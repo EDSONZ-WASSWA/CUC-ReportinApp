@@ -1,0 +1,27 @@
+<?php
+
+namespace App\Forms\Formula;
+
+/**
+ * Host-provided resolution for field references and host functions.
+ * The evaluator never touches answers directly — everything goes through here,
+ * which is what lets `prev()` reach into previous submissions and
+ * `church_count()` reach into the church register.
+ */
+interface Context
+{
+    /**
+     * Resolves a field path: one segment for a plain field, two for a table
+     * column (a list of values in row order), three for one table cell.
+     * Unknown references must return null, never throw.
+     *
+     * @param  list<string>  $path
+     */
+    public function resolve(array $path): mixed;
+
+    /** Same field in the same subject's previous period submission; null when there is none. */
+    public function prev(string $fieldKey): mixed;
+
+    /** Number of active entries of the given type in the subject's church register. */
+    public function churchCount(string $type): int;
+}
