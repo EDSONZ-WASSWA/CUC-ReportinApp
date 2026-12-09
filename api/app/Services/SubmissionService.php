@@ -110,6 +110,7 @@ final class SubmissionService
                     : null,
                 $prefill === 'church_count.organised' => self::contextData($submission)[1]['organised'] ?? null,
                 $prefill === 'church_count.company' => self::contextData($submission)[1]['company'] ?? null,
+                $prefill === 'church_count.branch' => self::contextData($submission)[1]['branch'] ?? null,
                 $prefill === 'church_count.congregations' => self::contextData($submission)[1]['congregations'] ?? null,
                 $prefill === 'last_membership' => $stats['stats.6'] ?? null,
                 default => null,
@@ -144,6 +145,71 @@ final class SubmissionService
                     if (is_numeric($carried)) {
                         $answers[$section['key']][$rowKey][$column['key']] = $carried + 0;
                         $answers['_meta']['carry'][$section['key'].'.'.$rowKey.'.'.$column['key']] = true;
+                        $changed = true;
+                    }
+                }
+            }
+        }
+
+        // Church-table column prefills from the targets table (e.g. quarterly tithe targets).
+        foreach ($definition->sections() as $section) {
+            if ($section['layout'] !== 'church_table') {
+                continue;
+            }
+            $targeted = array_filter($definition->columnsOf($section), fn ($c) => ($c['prefill'] ?? null) === 'target');
+            if (! $targeted) {
+                continue;
+            }
+            foreach (($answers[$section['key']] ?? []) as $rowKey => $row) {
+                if (! is_array($row) || $rowKey === '_totals' || ! isset($row['_church_id'])) {
+                    continue;
+                }
+                foreach ($targeted as $column) {
+                    if (! self::isBlankCell($row[$column['key']] ?? null)) {
+                        continue;
+                    }
+                    $target = \App\Models\Target::withoutGlobalScope('conference')
+                        ->where('form_id', $submission->form_id)
+                        ->where('field_key', $column['key'])
+                        ->where('scope_type', 'church')->where('scope_id', $row['_church_id'])
+                        ->where('year', $submission->period->year)
+                        ->where(function ($q) use ($submission) {
+                            $q->whereNull('quarter')->orWhere('quarter', $submission->period->number);
+                        })
+                        ->orderByDesc('quarter')->value('value');
+                    if ($target !== null) {
+                        $answers[$section['key']][$rowKey][$column['key']] = $target + 0;
+                        $changed = true;
+                    }
+                }
+            }
+        }
+
+        // Blocks sections: per-church prefills (e.g. total membership from the last stats report).
+        foreach ($definition->sections() as $section) {
+            if ($section['layout'] !== 'blocks' || ! is_array($answers[$section['key']] ?? null)) {
+                continue;
+            }
+            $inner = $definition->blockDefinition($section);
+            foreach ($answers[$section['key']] as $blockKey => $block) {
+                if (! is_array($block)) {
+                    continue;
+                }
+                $churchId = $block['_church_id'] ?? null;
+                $blockStats = $churchId
+                    ? self::statsMetricsForChurch($submission, (int) $churchId)
+                    : $stats;
+                foreach ($inner->fields() as $field) {
+                    $prefill = $field['prefill'] ?? null;
+                    if (! $prefill || ! self::isBlankCell($block[$field['section_key']][$field['key']] ?? null)) {
+                        continue;
+                    }
+                    $value = match (true) {
+                        $prefill === 'last_membership' => $blockStats['stats.6'] ?? null,
+                        default => null,
+                    };
+                    if ($value !== null) {
+                        $answers[$section['key']][$blockKey][$field['section_key']][$field['key']] = $value;
                         $changed = true;
                     }
                 }
@@ -185,20 +251,24 @@ final class SubmissionService
     {
         $answers = [];
 
-        // Church tables start with one empty row per active church in the district register.
-        foreach ($definition->sections() as $section) {
-            if ($section['layout'] !== 'church_table' || ! $subject['district_id']) {
-                continue;
-            }
-            $rows = [];
-            $churches = Church::withoutGlobalScope('conference')
+        $churches = $subject['district_id']
+            ? Church::withoutGlobalScope('conference')
                 ->where('district_id', $subject['district_id'])->where('active', true)
-                ->orderBy('name')->get();
-            foreach ($churches as $church) {
-                $rows['church_'.$church->id] = ['_church_id' => $church->id, '_church_name' => $church->name];
-            }
-            if ($rows) {
+                ->orderBy('name')->get()
+            : collect();
+
+        foreach ($definition->sections() as $section) {
+            if (in_array($section['layout'], ['church_table', 'blocks'], true) && $churches->isNotEmpty()) {
+                $rows = [];
+                foreach ($churches as $church) {
+                    $rows['church_'.$church->id] = ['_church_id' => $church->id, '_church_name' => $church->name];
+                }
                 $answers[$section['key']] = $rows;
+            }
+            if ($section['layout'] === 'blocks') {
+                // Whole-district mode keeps its own block so switching scope never loses entries.
+                $answers[$section['key']][\App\Forms\Blocks::DISTRICT_KEY] = ['_church_name' => 'All churches in the district'];
+                $answers['_meta']['scope'] = $answers['_meta']['scope'] ?? 'per_church';
             }
         }
 
@@ -221,9 +291,11 @@ final class SubmissionService
 
         // Structural rows the server owns (church register rows) survive every save.
         $sanitised = self::mergeStructure($submission, $definition, $sanitised);
+        // Derived repeating rows (e.g. land documentation mirrors the land inventory).
+        $sanitised = self::deriveRepeatingRows($definition, $sanitised);
 
-        [$prevAnswers, $churchCounts, $statsMetrics] = self::contextData($submission);
-        $recalculated = Calculator::recalculate($definition, $sanitised, $prevAnswers, $churchCounts, $statsMetrics);
+        [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums] = self::contextData($submission);
+        $recalculated = Calculator::recalculate($definition, $sanitised, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
         $completeness = Completeness::measure($definition, $recalculated, $naFlags);
 
         $submission->answers = $recalculated;
@@ -248,9 +320,9 @@ final class SubmissionService
         }
 
         $definition = new Definition($submission->formVersion->definition);
-        [$prevAnswers, $churchCounts, $statsMetrics] = self::contextData($submission);
+        [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums] = self::contextData($submission);
 
-        $answers = Calculator::recalculate($definition, $submission->answers ?? [], $prevAnswers, $churchCounts, $statsMetrics);
+        $answers = Calculator::recalculate($definition, $submission->answers ?? [], $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
         $completeness = Completeness::measure($definition, $answers);
 
         if ($completeness['missing'] !== []) {
@@ -259,7 +331,7 @@ final class SubmissionService
         }
 
         $violations = array_merge(
-            Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics),
+            Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums),
             Checks::incompleteRepeatingRows($definition, $answers),
         );
         $errors = array_filter($violations, fn ($v) => $v['severity'] === 'error');
@@ -308,7 +380,7 @@ final class SubmissionService
 
         $churchIds = [];
         foreach (($definition->sections()) as $section) {
-            if ($section['layout'] !== 'church_table') {
+            if (! in_array($section['layout'], ['church_table', 'blocks'], true)) {
                 continue;
             }
             foreach (($answers[$section['key']] ?? []) as $rowKey => $row) {
@@ -338,7 +410,7 @@ final class SubmissionService
     /**
      * Previous-period answers, register counts and cross-form stats metrics for formula context.
      *
-     * @return array{0: array<string, mixed>, 1: array<string, int>, 2: array<string, mixed>}
+     * @return array{0: array<string, mixed>, 1: array<string, int>, 2: array<string, mixed>, 3: array<string, mixed>}
      */
     public static function contextData(Submission $submission): array
     {
@@ -377,7 +449,7 @@ final class SubmissionService
             ];
         }
 
-        return [$previous?->answers ?? [], $counts, self::statsMetrics($submission)];
+        return [$previous?->answers ?? [], $counts, self::statsMetrics($submission), self::monthlySums($submission)];
     }
 
     /**
@@ -388,14 +460,58 @@ final class SubmissionService
      */
     public static function statsMetrics(Submission $submission): array
     {
+        $statsSubmission = self::latestStatsSubmission($submission);
+        if (! $statsSubmission) {
+            return [];
+        }
+
+        $map = [];
+        foreach ($statsSubmission->metrics as $metric) {
+            if ($metric->row_key === '_totals' || $metric->row_key === null) {
+                $map[$metric->field_key] = self::metricValue($metric);
+            }
+        }
+
+        return $map;
+    }
+
+    /** One church's metrics from the latest stats report (per-block prefills like total membership). */
+    public static function statsMetricsForChurch(Submission $submission, int $churchId): array
+    {
+        $statsSubmission = self::latestStatsSubmission($submission);
+        if (! $statsSubmission) {
+            return [];
+        }
+
+        $map = [];
+        foreach ($statsSubmission->metrics as $metric) {
+            if ($metric->church_id === $churchId) {
+                $map[$metric->field_key] = self::metricValue($metric);
+            }
+        }
+
+        return $map;
+    }
+
+    /** Metric values come back as decimal strings; normalise numerics for formulas and JSON. */
+    private static function metricValue(\App\Models\Metric $metric): mixed
+    {
+        $value = $metric->value_num ?? $metric->value_text;
+
+        return is_numeric($value) ? $value + 0 : $value;
+    }
+
+    /** The district's most recent submitted Secretary's Statistical Report at or before this period. */
+    private static function latestStatsSubmission(Submission $submission): ?Submission
+    {
         $statsForm = Form::withoutGlobalScope('conference')
             ->where('conference_id', $submission->conference_id)
             ->where('key', 'secretary_stats_q')->first();
         if (! $statsForm) {
-            return [];
+            return null;
         }
 
-        $statsSubmission = Submission::withoutGlobalScope('conference')
+        return Submission::withoutGlobalScope('conference')
             ->where('form_id', $statsForm->id)
             ->where('subject_type', $submission->subject_type)
             ->where('district_id', $submission->district_id)
@@ -412,18 +528,42 @@ final class SubmissionService
             ->orderByDesc('periods.year')->orderByDesc('periods.number')
             ->select('submissions.*')
             ->first();
-        if (! $statsSubmission) {
+    }
+
+    /**
+     * Sums of the subject's submitted district_monthly metrics inside this submission's
+     * quarterly period — what monthly_sum() reads (e.g. 'e.e1' = Section E tithe received).
+     *
+     * @return array<string, mixed>
+     */
+    public static function monthlySums(Submission $submission): array
+    {
+        $monthlyForm = Form::withoutGlobalScope('conference')
+            ->where('conference_id', $submission->conference_id)
+            ->where('key', 'district_monthly')->first();
+        if (! $monthlyForm || $submission->period->cycle !== 'quarterly') {
             return [];
         }
 
-        $map = [];
-        foreach ($statsSubmission->metrics as $metric) {
-            if ($metric->row_key === '_totals' || $metric->row_key === null) {
-                $map[$metric->field_key] = $metric->value_num ?? $metric->value_text;
-            }
-        }
+        $firstMonth = ($submission->period->number - 1) * 3 + 1;
+        $rows = \App\Models\Metric::withoutGlobalScope('conference')
+            ->where('metrics.conference_id', $submission->conference_id)
+            ->where('metrics.form_id', $monthlyForm->id)
+            ->where('metrics.district_id', $submission->district_id)
+            ->where('metrics.zone_id', $submission->zone_id)
+            ->join('submissions', 'submissions.id', '=', 'metrics.submission_id')
+            ->join('periods', 'periods.id', '=', 'metrics.period_id')
+            ->where('submissions.status', 'submitted')
+            ->where('submissions.subject_type', $submission->subject_type)
+            ->whereNull('submissions.deleted_at')
+            ->where('periods.cycle', 'monthly')
+            ->where('periods.year', $submission->period->year)
+            ->whereBetween('periods.number', [$firstMonth, $firstMonth + 2])
+            ->selectRaw('metrics.field_key, sum(metrics.value_num) as total')
+            ->groupBy('metrics.field_key')
+            ->pluck('total', 'metrics.field_key');
 
-        return $map;
+        return $rows->map(fn ($v) => $v === null ? null : $v + 0)->all();
     }
 
     /** CUC-2026-M11-BUSEGA-0001: conference, year, cycle+number, subject, sequence. */
@@ -461,13 +601,40 @@ final class SubmissionService
             $scalarTypes[$field['key']] = $field;
         }
 
+        // The scope switch is a legitimate client input; carry flags stay server-owned.
+        $scope = $clientAnswers['_meta']['scope'] ?? null;
+        if (in_array($scope, ['per_church', 'district'], true)) {
+            $out['_meta']['scope'] = $scope;
+        }
+
         foreach ($definition->sections() as $section) {
             $sectionKey = $section['key'];
             $input = $clientAnswers[$sectionKey] ?? null;
             if (! is_array($input)) {
                 continue;
             }
+            if (! empty($section['review_panel'])) {
+                continue; // office-use only — never writable through the fill endpoint
+            }
             $layout = $section['layout'];
+
+            if ($layout === 'blocks') {
+                $inner = $definition->blockDefinition($section);
+                foreach ($input as $blockKey => $block) {
+                    if (! is_array($block) || $blockKey === '_totals') {
+                        continue;
+                    }
+                    $sanitisedBlock = self::sanitise($inner, $block, $submission);
+                    // Block metadata is server-owned; the inner sanitise sees it as undeclared keys.
+                    foreach ($block as $k => $v) {
+                        if (str_starts_with((string) $k, '_') && $k !== '_meta') {
+                            $sanitisedBlock[$k] = $v;
+                        }
+                    }
+                    $out[$sectionKey][$blockKey] = $sanitisedBlock;
+                }
+                continue;
+            }
 
             if (in_array($layout, ['matrix', 'church_table'], true)) {
                 $columns = [];
@@ -483,8 +650,8 @@ final class SubmissionService
                             $out[$sectionKey][$rowKey][$colKey] = $value; // structure metadata
                             continue;
                         }
-                        if (! isset($columns[$colKey]) || ! empty($columns[$colKey]['calc'])) {
-                            continue; // undeclared or calculated — never trusted
+                        if (! isset($columns[$colKey]) || ! empty($columns[$colKey]['calc']) || ! empty($columns[$colKey]['read_only'])) {
+                            continue; // undeclared, calculated or read-only — never trusted
                         }
                         $out[$sectionKey][$rowKey][$colKey] = self::coerce($columns[$colKey]['type'] ?? 'integer', $value);
                     }
@@ -505,7 +672,7 @@ final class SubmissionService
                     $rowOut = [];
                     $anyValue = false;
                     foreach ($row as $colKey => $value) {
-                        if (! isset($columns[$colKey]) || ! empty($columns[$colKey]['calc'])) {
+                        if (! isset($columns[$colKey]) || ! empty($columns[$colKey]['calc']) || ! empty($columns[$colKey]['read_only'])) {
                             continue;
                         }
                         $coerced = self::coerce($columns[$colKey]['type'] ?? 'text', $value);
@@ -514,10 +681,11 @@ final class SubmissionService
                             $anyValue = true;
                         }
                     }
-                    if ($anyValue) {
+                    if ($anyValue || ! empty($section['derive_rows'])) {
                         $rowsOut[] = $rowOut;
                     }
-                    // fully blank rows are dropped entirely (spec 9.3)
+                    // fully blank rows are dropped entirely (spec 9.3) — except on derived
+                    // tables, where position in the list must stay aligned with the source.
                 }
                 $out[$sectionKey] = $rowsOut;
                 continue;
@@ -566,18 +734,33 @@ final class SubmissionService
         }
     }
 
-    /** Church-table rows come from the register — the client cannot invent or rename churches. */
+    /** Church rows and blocks come from the register — the client cannot invent or rename them. */
     private static function mergeStructure(Submission $submission, Definition $definition, array $sanitised): array
     {
         $existing = $submission->answers ?? [];
-        if (isset($existing['_meta']) && is_array($existing['_meta'])) {
-            $sanitised['_meta'] = $existing['_meta'];
+        // Server-owned meta (carry locks) survive; the client's _meta (scope) wins where valid.
+        $sanitised['_meta'] = array_merge(
+            is_array($existing['_meta'] ?? null) ? $existing['_meta'] : [],
+            is_array($sanitised['_meta'] ?? null) ? $sanitised['_meta'] : [],
+        );
+        if ($sanitised['_meta'] === []) {
+            unset($sanitised['_meta']);
         }
+        $carry = $existing['_meta']['carry'] ?? [];
+
         foreach ($definition->sections() as $section) {
-            if ($section['layout'] !== 'church_table') {
+            if (! in_array($section['layout'], ['church_table', 'blocks'], true)) {
                 continue;
             }
             $key = $section['key'];
+            $lockable = [];
+            if ($section['layout'] === 'church_table') {
+                foreach ($definition->columnsOf($section) as $column) {
+                    if (! empty($column['read_only']) || ! empty($column['carry_forward'])) {
+                        $lockable[] = $column['key'];
+                    }
+                }
+            }
             foreach (($existing[$key] ?? []) as $rowKey => $row) {
                 if (! is_array($row)) {
                     continue;
@@ -587,9 +770,62 @@ final class SubmissionService
                         $sanitised[$key][$rowKey][$meta] = $row[$meta];
                     }
                 }
+                // Server-set cells (carried or read-only) cannot be overwritten by a save.
+                foreach ($lockable as $colKey) {
+                    $locked = ! empty($carry["{$key}.{$rowKey}.{$colKey}"])
+                        || self::columnIsReadOnly($section, $definition, $colKey);
+                    if ($locked && ! self::isBlankCell($row[$colKey] ?? null)) {
+                        $sanitised[$key][$rowKey][$colKey] = $row[$colKey];
+                    }
+                }
             }
         }
 
         return $sanitised;
+    }
+
+    private static function columnIsReadOnly(array $section, Definition $definition, string $colKey): bool
+    {
+        foreach ($definition->columnsOf($section) as $column) {
+            if ($column['key'] === $colKey) {
+                return ! empty($column['read_only']);
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A section may declare "derive_rows": {"from": "a", "copy": {"location": "location"}}
+     * — its rows mirror the source table's rows positionally: copied cells are
+     * server-owned, the rest keep whatever the reporter typed on that row.
+     */
+    private static function deriveRepeatingRows(Definition $definition, array $answers): array
+    {
+        foreach ($definition->sections() as $section) {
+            $spec = $section['derive_rows'] ?? null;
+            if (! is_array($spec) || empty($spec['from'])) {
+                continue;
+            }
+            $sourceRows = $answers[$spec['from']] ?? [];
+            if (! is_array($sourceRows)) {
+                continue;
+            }
+            $copy = $spec['copy'] ?? [];
+            $existing = $answers[$section['key']] ?? [];
+            $derived = [];
+            $index = 0;
+            foreach (array_values($sourceRows) as $sourceRow) {
+                $row = is_array($existing[$index] ?? null) ? $existing[$index] : [];
+                foreach ($copy as $targetCol => $sourceCol) {
+                    $row[$targetCol] = is_array($sourceRow) ? ($sourceRow[$sourceCol] ?? null) : null;
+                }
+                $derived[] = $row;
+                $index++;
+            }
+            $answers[$section['key']] = $derived;
+        }
+
+        return $answers;
     }
 }

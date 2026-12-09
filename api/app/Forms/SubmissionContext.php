@@ -32,6 +32,7 @@ class SubmissionContext implements Context
         private readonly array $prevAnswers = [],
         private readonly array $churchCounts = [],
         private readonly array $statsMetrics = [],
+        private readonly array $monthlySums = [],
         private readonly ?string $rowSection = null,
         private readonly int|string|null $rowKey = null,
     ) {}
@@ -39,7 +40,7 @@ class SubmissionContext implements Context
     /** Same answers with a row scope for evaluating one row's calculated cells. */
     public function inRow(string $section, int|string $rowKey): self
     {
-        return new static($this->answers, $this->prevAnswers, $this->churchCounts, $this->statsMetrics, $section, $rowKey);
+        return new static($this->answers, $this->prevAnswers, $this->churchCounts, $this->statsMetrics, $this->monthlySums, $section, $rowKey);
     }
 
     public function resolve(array $path): mixed
@@ -67,6 +68,11 @@ class SubmissionContext implements Context
     public function statsMetric(string $fieldKey): mixed
     {
         return $this->statsMetrics[$fieldKey] ?? null;
+    }
+
+    public function monthlySum(string $fieldKey): mixed
+    {
+        return $this->monthlySums[$fieldKey] ?? null;
     }
 
     private function resolveScalar(string $key): mixed
@@ -121,12 +127,15 @@ class SubmissionContext implements Context
 
             return $out;
         }
-        foreach ($rows as $row) {
+        foreach ($rows as $rowKey => $row) {
             if (! is_array($row)) {
                 continue;
             }
             if (array_is_list($row)) {
                 continue; // blocks layer — not a table row
+            }
+            if ($rowKey === '_totals') {
+                continue; // the computed totals row is never part of an aggregate
             }
             $out[] = $row[$column] ?? null;
         }

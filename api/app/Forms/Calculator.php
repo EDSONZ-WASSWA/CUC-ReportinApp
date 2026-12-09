@@ -18,41 +18,77 @@ final class Calculator
      * @param  array<string, int>  $churchCounts
      * @return array<string, mixed> answers with calculated values written in
      */
-    public static function recalculate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = []): array
+    public static function recalculate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = [], array $monthlySums = []): array
     {
+        // Editable defaults (e.g. land summary counts) fill blanks before calc passes —
+        // a computed total may reference them.
+        self::applyDefaults($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+
         $calculated = $definition->calculated();
-        if (! $calculated) {
-            return $answers;
-        }
-
-        // Drop any client-supplied calculated values before recomputing.
-        foreach ($calculated as $calc) {
-            self::clearTarget($answers, $calc);
-        }
-
-        // Calculated fields may depend on other calculated fields. Iterate passes
-        // until stable; acyclic definition chains converge in a few passes.
-        $maxPasses = count($calculated) + 1;
-        for ($pass = 0; $pass < $maxPasses; $pass++) {
-            $before = json_encode($answers);
+        if ($calculated) {
+            // Drop any client-supplied calculated values before recomputing.
             foreach ($calculated as $calc) {
-                self::compute($definition, $answers, $calc, $prevAnswers, $churchCounts, $statsMetrics);
+                self::clearTarget($answers, $calc);
             }
-            if (json_encode($answers) === $before) {
-                break;
+
+            // Calculated fields may depend on other calculated fields. Iterate passes
+            // until stable; acyclic definition chains converge in a few passes.
+            $maxPasses = count($calculated) + 1;
+            for ($pass = 0; $pass < $maxPasses; $pass++) {
+                $before = json_encode($answers);
+                foreach ($calculated as $calc) {
+                    self::compute($definition, $answers, $calc, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+                }
+                if (json_encode($answers) === $before) {
+                    break;
+                }
+            }
+        }
+
+        // Blocks sections recalculate each active block as its own mini-form.
+        foreach ($definition->sections() as $section) {
+            if ($section['layout'] !== 'blocks' || ! is_array($answers[$section['key']] ?? null)) {
+                continue;
+            }
+            $inner = $definition->blockDefinition($section);
+            foreach ($answers[$section['key']] as $blockKey => $block) {
+                if (! is_array($block)) {
+                    continue;
+                }
+                $prevBlock = $prevAnswers[$section['key']][$blockKey] ?? [];
+                $answers[$section['key']][$blockKey] = self::recalculate(
+                    $inner, $block, is_array($prevBlock) ? $prevBlock : [], $churchCounts, $statsMetrics, $monthlySums,
+                );
             }
         }
 
         return $answers;
     }
 
+    /**
+     * `default_expr` fields are editable computed values: recomputed whenever the
+     * stored value is blank, left alone once the reporter types their own.
+     */
+    private static function applyDefaults(Definition $definition, array &$answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums): void
+    {
+        foreach ($definition->defaulted() as $default) {
+            $current = $answers[$default['section_key']][$default['key']] ?? null;
+            if ($current !== null && $current !== '') {
+                continue;
+            }
+            $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, false);
+            $value = Evaluator::evaluateString($default['expr'], $context);
+            $answers[$default['section_key']][$default['key']] = self::normalise($value);
+        }
+    }
+
     /** @param array<string, mixed> $calc */
-    private static function compute(Definition $definition, array &$answers, array $calc, array $prevAnswers, array $churchCounts, array $statsMetrics = []): void
+    private static function compute(Definition $definition, array &$answers, array $calc, array $prevAnswers, array $churchCounts, array $statsMetrics = [], array $monthlySums = []): void
     {
         $blankAsZero = $calc['blank_as_zero'] ?? false;
 
         if ($calc['kind'] === 'scalar') {
-            $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $blankAsZero);
+            $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero);
             $value = Evaluator::evaluateString($calc['expr'], $context);
             self::writeScalar($definition, $answers, $calc['key'], self::normalise($value));
 
@@ -69,7 +105,7 @@ final class Calculator
                 if ($rowKey === '_totals' || ! is_array($row)) {
                     continue;
                 }
-                $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $blankAsZero)->inRow($section, $rowKey);
+                $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero)->inRow($section, $rowKey);
                 $value = Evaluator::evaluateString($calc['expr'], $context);
                 $answers[$section][$rowKey][$calc['column']] = self::normalise($value);
             }
@@ -135,13 +171,13 @@ final class Calculator
         }
     }
 
-    private static function context(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, bool $blankAsZero): SubmissionContext
+    private static function context(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums, bool $blankAsZero): SubmissionContext
     {
         if (! $blankAsZero) {
-            return new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics);
+            return new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
         }
 
-        return new ZeroAsBlankContext($answers, $prevAnswers, $churchCounts, $statsMetrics);
+        return new ZeroAsBlankContext($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
     }
 
     /** Whole numbers come back as ints so JSON output and printouts do not show 104.0000. */

@@ -30,4 +30,10 @@ interface Context
      * Statistical Report at or before the current period. Null when none exists.
      */
     public function statsMetric(string $fieldKey): mixed;
+
+    /**
+     * Cross-form reference: the metric summed over the subject's monthly submissions
+     * (district_monthly) that fall inside the current quarterly period. Null when none.
+     */
+    public function monthlySum(string $fieldKey): mixed;
 }

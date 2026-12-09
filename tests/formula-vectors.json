@@ -533,6 +533,48 @@
             "expect": null
         },
         {
+            "name": "countdistinct over a column",
+            "expr": "countdistinct($t.loc)",
+            "values": {
+                "t": {
+                    "r1": { "loc": "Kampala" },
+                    "r2": { "loc": "Wakiso" },
+                    "r3": { "loc": "Kampala" },
+                    "r4": { "loc": null }
+                }
+            },
+            "expect": 2
+        },
+        {
+            "name": "countdistinct scalar",
+            "expr": "countdistinct($a)",
+            "values": {
+                "a": 4
+            },
+            "expect": 1
+        },
+        {
+            "name": "countdistinct missing is null",
+            "expr": "countdistinct($missing)",
+            "values": {},
+            "expect": null
+        },
+        {
+            "name": "monthly_sum reads cross-form total",
+            "expr": "monthly_sum('e.e1')",
+            "values": [],
+            "monthly_sums": {
+                "e.e1": 1500000
+            },
+            "expect": 1500000
+        },
+        {
+            "name": "monthly_sum missing is null",
+            "expr": "monthly_sum('e.e1')",
+            "values": [],
+            "expect": null
+        },
+        {
             "name": "membership deviation check fires",
             "expr": "abs($b_total - stats_metric('stats.6')) > stats_metric('stats.6') * 0.25",
             "values": {

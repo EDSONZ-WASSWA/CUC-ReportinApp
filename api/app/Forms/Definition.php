@@ -178,6 +178,62 @@ final class Definition
         return $out;
     }
 
+    /**
+     * Inner sections of a `blocks` layout — the block's own mini-form
+     * (scalar sections and tables, evaluated once per church/district block).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function blockSections(array $section): array
+    {
+        return $section['block_sections'] ?? [];
+    }
+
+    /** The block content of a `blocks` section as a standalone definition. */
+    public function blockDefinition(array $section): self
+    {
+        return new self([
+            'key' => $this->data['key'].'/'.$section['key'],
+            'cycle' => $this->data['cycle'],
+            'sections' => $this->blockSections($section),
+        ]);
+    }
+
+    /** Checks evaluated once per active block of a `blocks` section (block scope). */
+    public function blockChecks(): array
+    {
+        $out = [];
+        foreach ($this->sections() as $section) {
+            if ($section['layout'] !== 'blocks') {
+                continue;
+            }
+            foreach ($section['block_checks'] ?? [] as $check) {
+                $check['section'] = $section['key'];
+                $out[] = $check;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Scalar fields with a `default_expr`: a computed starting value that stays
+     * editable — filled only while the field is blank (land summary counts).
+     *
+     * @return list<array{key: string, section_key: string, expr: string}>
+     */
+    public function defaulted(): array
+    {
+        $out = [];
+        foreach ($this->fields() as $field) {
+            if (! empty($field['default_expr'])) {
+                $out[] = ['key' => $field['key'], 'section_key' => $field['section_key'], 'expr' => $field['default_expr']];
+            }
+        }
+
+        return $out;
+    }
+
     private function normaliseField(array $field, string $sectionKey, string $layout): array
     {
         return [
@@ -196,6 +252,7 @@ final class Definition
             'blank_as_zero' => $field['blank_as_zero'] ?? false,
             'min' => $field['min'] ?? null,
             'max' => $field['max'] ?? null,
+            'default_expr' => $field['default_expr'] ?? null,
         ];
     }
 
@@ -213,39 +270,54 @@ final class Definition
         $keys = [];
         $sectionKeys = [];
         foreach ($this->sections() as $section) {
-            if (empty($section['key']) || empty($section['layout'])) {
-                throw new InvalidArgumentException("Form '{$this->data['key']}': every section needs key and layout");
-            }
-            if (! in_array($section['layout'], self::LAYOUTS, true)) {
-                throw new InvalidArgumentException("Form '{$this->data['key']}': unknown layout '{$section['layout']}'");
-            }
+            $this->validateSection($section, $keys);
             if (in_array($section['key'], $sectionKeys, true)) {
                 throw new InvalidArgumentException("Form '{$this->data['key']}': duplicate section key '{$section['key']}'");
             }
             $sectionKeys[] = $section['key'];
-
-            foreach ($section['rows'] ?? [] as $row) {
-                $this->validateFieldKeys($row, $keys);
-            }
-            foreach ($section['fields'] ?? [] as $field) {
-                $this->validateFieldKeys($field, $keys);
-            }
-            foreach ($section['items'] ?? [] as $item) {
-                $this->validateFieldKeys($item, $keys);
-            }
-            foreach ($this->columnsOf($section) as $column) {
-                if (empty($column['key'])) {
-                    throw new InvalidArgumentException("Form '{$this->data['key']}': table column missing key");
-                }
-                $this->validateType($column);
-                $this->validateExpr($column['calc'] ?? null, "column '{$column['key']}'");
-            }
-            foreach ($section['row_checks'] ?? [] as $check) {
-                $this->validateCheck($check);
-            }
         }
         foreach ($this->checks() as $check) {
             $this->validateCheck($check);
+        }
+    }
+
+    /** @param list<string> $keys */
+    private function validateSection(array $section, array &$keys): void
+    {
+        if (empty($section['key']) || empty($section['layout'])) {
+            throw new InvalidArgumentException("Form '{$this->data['key']}': every section needs key and layout");
+        }
+        if (! in_array($section['layout'], self::LAYOUTS, true)) {
+            throw new InvalidArgumentException("Form '{$this->data['key']}': unknown layout '{$section['layout']}'");
+        }
+
+        foreach ($section['rows'] ?? [] as $row) {
+            $this->validateFieldKeys($row, $keys);
+        }
+        foreach ($section['fields'] ?? [] as $field) {
+            $this->validateFieldKeys($field, $keys);
+        }
+        foreach ($section['items'] ?? [] as $item) {
+            $this->validateFieldKeys($item, $keys);
+        }
+        foreach ($this->columnsOf($section) as $column) {
+            if (empty($column['key'])) {
+                throw new InvalidArgumentException("Form '{$this->data['key']}': table column missing key");
+            }
+            $this->validateType($column);
+            $this->validateExpr($column['calc'] ?? null, "column '{$column['key']}'");
+        }
+        foreach ($section['row_checks'] ?? [] as $check) {
+            $this->validateCheck($check);
+        }
+        foreach ($section['block_checks'] ?? [] as $check) {
+            $this->validateCheck($check);
+        }
+        foreach ($section['block_sections'] ?? [] as $inner) {
+            if (($inner['layout'] ?? null) === 'blocks' || ($inner['layout'] ?? null) === 'church_table') {
+                throw new InvalidArgumentException("Form '{$this->data['key']}': blocks cannot nest blocks or church tables");
+            }
+            $this->validateSection($inner, $keys);
         }
     }
 

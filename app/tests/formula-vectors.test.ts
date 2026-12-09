@@ -17,6 +17,7 @@ type Vector = {
   prev?: Record<string, unknown>;
   church_counts?: Record<string, number>;
   stats_metrics?: Record<string, unknown>;
+  monthly_sums?: Record<string, unknown>;
   expect: unknown;
 };
 
@@ -26,7 +27,7 @@ const { vectors } = JSON.parse(readFileSync(vectorsPath, 'utf8')) as { vectors: 
 describe('formula vectors (shared with PHP)', () => {
   for (const vector of vectors) {
     it(vector.name, () => {
-      const context = createArrayContext(vector.values ?? {}, vector.prev ?? {}, vector.church_counts ?? {}, vector.stats_metrics ?? {});
+      const context = createArrayContext(vector.values ?? {}, vector.prev ?? {}, vector.church_counts ?? {}, vector.stats_metrics ?? {}, vector.monthly_sums ?? {});
       const expected = vector.expect;
 
       if (expected && typeof expected === 'object' && !Array.isArray(expected) && (expected as { error?: boolean }).error) {

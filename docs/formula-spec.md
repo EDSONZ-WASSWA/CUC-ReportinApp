@@ -79,6 +79,8 @@ renamed row must degrade visibly, not crash.
 | `count(x)` | Number of non-null entries in an array (0 for scalars: 1 if non-null, 0 if null). |
 | `countif(arr, value)` | Entries equal to `value`. |
 | `countif(arr, op, value)` | Entries satisfying the comparison (`<`, `<=`, `>`, `>=`, `=`, `!=`). |
+| `countdistinct(x)` | Number of distinct non-null entries in an array (1 for a non-null scalar). Null in, null out. |
+| `monthly_sum(field_key)` | Cross-form reference: the metric `field_key` summed over the subject's submitted `district_monthly` reports for the months inside the current quarterly period. Host-provided; null when none exists. |
 | `min(a, ...)`, `max(a, ...)` | Extremes over scalars/arrays, nulls skipped. Null when all null. |
 | `round(x, digits?)` | Round half away from zero, default 0 digits. Null in, null out. |
 | `abs(x)` | Absolute value. Null in, null out. |

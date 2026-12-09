@@ -17,7 +17,18 @@ final class Completeness
         $total = 0;
         $missing = [];
 
+        // Sections the reporter never fills (review panels) do not count.
+        $reviewPanels = [];
+        foreach ($definition->sections() as $section) {
+            if (! empty($section['review_panel'])) {
+                $reviewPanels[$section['key']] = true;
+            }
+        }
+
         foreach ($definition->fields() as $field) {
+            if (isset($reviewPanels[$field['section_key']])) {
+                continue;
+            }
             if (! ($field['required'] ?? false) || ! empty($field['calc'])) {
                 continue;
             }
@@ -31,18 +42,45 @@ final class Completeness
             }
         }
 
+        // Blocks sections measure every active block against its inner definition.
+        foreach ($definition->sections() as $section) {
+            if ($section['layout'] !== 'blocks') {
+                continue;
+            }
+            $inner = $definition->blockDefinition($section);
+            foreach (Blocks::activeKeys($section, $answers) as $blockKey) {
+                $blockMissing = self::measure($inner, $answers[$section['key']][$blockKey] ?? [], $naFlags);
+                $filled += $blockMissing['filled'];
+                $total += $blockMissing['total'];
+                foreach ($blockMissing['missing'] as $key) {
+                    $missing[] = $section['key'].'.'.$blockKey.'.'.$key;
+                }
+            }
+        }
+
         // Required matrix columns count once per present row (a church row exists to be filled).
         foreach ($definition->sections() as $section) {
             if (! in_array($section['layout'], ['matrix', 'church_table'], true)) {
+                continue;
+            }
+            if (isset($reviewPanels[$section['key']])) {
                 continue;
             }
             $requiredColumns = array_filter($definition->columnsOf($section), fn ($c) => ($c['required'] ?? false) && empty($c['calc']));
             if (! $requiredColumns) {
                 continue;
             }
-            foreach (($answers[$section['key']] ?? []) as $rowKey => $row) {
-                if ($rowKey === '_totals' || ! is_array($row)) {
+            // Church rows exist to be filled; fixed matrix rows are required by declaration.
+            $rowKeys = $section['layout'] === 'matrix'
+                ? array_map(fn ($r) => $r['key'] ?? null, $section['rows'] ?? [])
+                : array_keys($answers[$section['key']] ?? []);
+            foreach ($rowKeys as $rowKey) {
+                if ($rowKey === null || $rowKey === '_totals') {
                     continue;
+                }
+                $row = $answers[$section['key']][$rowKey] ?? [];
+                if (! is_array($row)) {
+                    $row = [];
                 }
                 foreach ($requiredColumns as $column) {
                     $total++;

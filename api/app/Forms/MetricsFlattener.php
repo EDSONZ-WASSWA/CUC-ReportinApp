@@ -25,10 +25,34 @@ final class MetricsFlattener
         $numericTypes = ['integer', 'decimal', 'percent', 'currency', 'calculated'];
 
         foreach ($definition->sections() as $section) {
+            if (! empty($section['review_panel'])) {
+                continue; // office-use panels are not report metrics
+            }
             $sectionKey = $section['key'];
             $layout = $section['layout'];
             $sectionAnswers = $answers[$sectionKey] ?? null;
             if (! is_array($sectionAnswers)) {
+                continue;
+            }
+
+            // Blocks: each active block flattens like its own mini-form; the block
+            // key becomes the row key (inner rows become "block/row").
+            if ($layout === 'blocks') {
+                $inner = $definition->blockDefinition($section);
+                foreach (Blocks::activeKeys($section, $answers) as $blockKey) {
+                    $block = $answers[$sectionKey][$blockKey] ?? null;
+                    if (! is_array($block)) {
+                        continue;
+                    }
+                    $churchId = $churchIdsByRowKey[$sectionKey.'.'.$blockKey] ?? null;
+                    foreach (self::flatten($inner, $block, []) as $metric) {
+                        $metric['row_key'] = $metric['row_key'] === null
+                            ? (string) $blockKey
+                            : $blockKey.'/'.$metric['row_key'];
+                        $metric['church_id'] = $churchId;
+                        $metrics[] = $metric;
+                    }
+                }
                 continue;
             }
 

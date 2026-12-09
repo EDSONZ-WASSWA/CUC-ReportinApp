@@ -11,6 +11,7 @@ export interface FormulaContext {
   prev(fieldKey: string): unknown;
   churchCount(type: string): number;
   statsMetric(fieldKey: string): unknown;
+  monthlySum(fieldKey: string): unknown;
 }
 
 /** Reference implementation of FormulaContext over plain objects (same shape as ArrayContext in PHP). */
@@ -19,6 +20,7 @@ export function createArrayContext(
   prev: Record<string, unknown> = {},
   churchCounts: Record<string, number> = {},
   statsMetrics: Record<string, unknown> = {},
+  monthlySums: Record<string, unknown> = {},
 ): FormulaContext {
   return {
     resolve(path: string[]): unknown {
@@ -26,9 +28,9 @@ export function createArrayContext(
       if (path.length === 2) {
         const rows = values[path[0]];
         if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return null;
-        return Object.values(rows as Record<string, Record<string, unknown>>).map((row) =>
-          row && typeof row === 'object' ? (row[path[1]] ?? null) : null,
-        );
+        return Object.entries(rows as Record<string, Record<string, unknown>>)
+          .filter(([key]) => key !== '_totals')
+          .map(([, row]) => (row && typeof row === 'object' ? (row[path[1]] ?? null) : null));
       }
       if (path.length === 3) {
         const rows = values[path[0]] as Record<string, Record<string, unknown>> | null;
@@ -40,6 +42,7 @@ export function createArrayContext(
     prev: (fieldKey) => prev[fieldKey] ?? null,
     churchCount: (type) => churchCounts[type] ?? 0,
     statsMetric: (fieldKey) => statsMetrics[fieldKey] ?? null,
+    monthlySum: (fieldKey) => monthlySums[fieldKey] ?? null,
   };
 }
 
@@ -161,6 +164,10 @@ function evalCall(node: Extract<AstNode, { type: 'call' }>, context: FormulaCont
     const key = args[0] ? evaluate(args[0], context) : null;
     return key === null ? null : context.statsMetric(String(key));
   }
+  if (name === 'monthly_sum') {
+    const key = args[0] ? evaluate(args[0], context) : null;
+    return key === null ? null : context.monthlySum(String(key));
+  }
 
   const values = args.map((a) => evaluate(a, context));
 
@@ -173,6 +180,8 @@ function evalCall(node: Extract<AstNode, { type: 'call' }>, context: FormulaCont
       return fnCount(values[0] ?? null);
     case 'countif':
       return fnCountIf(values);
+    case 'countdistinct':
+      return fnCountDistinct(values[0] ?? null);
     case 'min':
       return fnMinMax(values, 'min');
     case 'max':
@@ -240,6 +249,17 @@ function fnCountIf(args: unknown[]): number | null {
     }
   }
   return count;
+}
+
+function fnCountDistinct(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  if (!Array.isArray(value)) return 1;
+  const seen: unknown[] = [];
+  for (const v of flatten(value)) {
+    if (v === null || v === undefined || seen.some((s) => looseEq(s, v))) continue;
+    seen.push(v);
+  }
+  return seen.length;
 }
 
 function fnMinMax(args: unknown[], which: 'min' | 'max'): number | null {

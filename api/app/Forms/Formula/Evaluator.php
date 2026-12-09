@@ -139,6 +139,11 @@ final class Evaluator
 
             return $key === null ? null : $context->statsMetric((string) $key);
         }
+        if ($name === 'monthly_sum') {
+            $key = isset($argNodes[0]) ? self::evaluate($argNodes[0], $context) : null;
+
+            return $key === null ? null : $context->monthlySum((string) $key);
+        }
 
         $args = array_map(fn (array $a) => self::evaluate($a, $context), $argNodes);
 
@@ -147,6 +152,7 @@ final class Evaluator
             'sumcol' => self::fnSum([$args[0] ?? null]),
             'count' => self::fnCount($args[0] ?? null),
             'countif' => self::fnCountIf($args),
+            'countdistinct' => self::fnCountDistinct($args[0] ?? null),
             'min' => self::fnMinMax($args, 'min'),
             'max' => self::fnMinMax($args, 'max'),
             'round' => self::fnRound($args),
@@ -222,6 +228,25 @@ final class Evaluator
         }
 
         return $count;
+    }
+
+    private static function fnCountDistinct(mixed $value): ?int
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (! is_array($value)) {
+            return $value === null ? 0 : 1;
+        }
+        $seen = [];
+        foreach (self::flatten($value) as $entry) {
+            if ($entry === null || in_array($entry, $seen)) {
+                continue;
+            }
+            $seen[] = $entry;
+        }
+
+        return count($seen);
     }
 
     /** @param list<mixed> $args */

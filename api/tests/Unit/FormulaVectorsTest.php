@@ -24,6 +24,7 @@ foreach (formulaVectors() as $vector) {
             $vector['prev'] ?? [],
             $vector['church_counts'] ?? [],
             $vector['stats_metrics'] ?? [],
+            $vector['monthly_sums'] ?? [],
         );
 
         $expect = $vector['expect'];

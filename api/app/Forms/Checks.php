@@ -15,10 +15,10 @@ final class Checks
      * @param  array<string, mixed>  $answers  already recalculated
      * @return list<array{id: string, severity: string, message: string, row: string|null}>
      */
-    public static function evaluate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = []): array
+    public static function evaluate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = [], array $monthlySums = []): array
     {
         $violations = [];
-        $context = new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics);
+        $context = new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
 
         foreach ($definition->checks() as $check) {
             if (Evaluator::evaluateString($check['expr'], $context) === true) {
@@ -44,7 +44,7 @@ final class Checks
                 if ($rowKey === '_totals' || ! is_array($row)) {
                     continue;
                 }
-                $rowContext = (new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics))->inRow($check['section'], $rowKey);
+                $rowContext = (new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums))->inRow($check['section'], $rowKey);
                 if (Evaluator::evaluateString($check['expr'], $rowContext) === true) {
                     $violations[] = [
                         'id' => $check['id'],
@@ -52,6 +52,33 @@ final class Checks
                         'message' => $check['message']['en'] ?? $check['id'],
                         'row' => (string) $rowKey,
                     ];
+                }
+            }
+        }
+
+        // Block checks and inner range limits run per active block with block scope.
+        foreach ($definition->sections() as $section) {
+            if ($section['layout'] !== 'blocks') {
+                continue;
+            }
+            $inner = $definition->blockDefinition($section);
+            foreach (Blocks::activeKeys($section, $answers) as $blockKey) {
+                $block = $answers[$section['key']][$blockKey];
+                $prevBlock = $prevAnswers[$section['key']][$blockKey] ?? [];
+                foreach ($section['block_checks'] ?? [] as $check) {
+                    $blockContext = new SubmissionContext($block, is_array($prevBlock) ? $prevBlock : [], $churchCounts, $statsMetrics, $monthlySums);
+                    if (Evaluator::evaluateString($check['expr'], $blockContext) === true) {
+                        $violations[] = [
+                            'id' => $check['id'],
+                            'severity' => $check['severity'],
+                            'message' => $check['message']['en'] ?? $check['id'],
+                            'row' => (string) $blockKey,
+                        ];
+                    }
+                }
+                foreach (self::rangeViolations($inner, $block) as $violation) {
+                    $violation['row'] = trim((string) $blockKey.($violation['row'] ? '.'.$violation['row'] : ''), '.');
+                    $violations[] = $violation;
                 }
             }
         }
@@ -69,7 +96,7 @@ final class Checks
             }
             $inputColumns = array_filter(
                 $definition->columnsOf($section),
-                fn ($c) => empty($c['calc']) && ($c['type'] ?? null) !== 'auto',
+                fn ($c) => empty($c['calc']) && empty($c['read_only']) && ($c['type'] ?? null) !== 'auto',
             );
             if (! $inputColumns) {
                 continue;

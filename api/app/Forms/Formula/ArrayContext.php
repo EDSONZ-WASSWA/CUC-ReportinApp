@@ -19,6 +19,7 @@ final class ArrayContext implements Context
         private readonly array $prev = [],
         private readonly array $churchCounts = [],
         private readonly array $statsMetrics = [],
+        private readonly array $monthlySums = [],
     ) {}
 
     public function resolve(array $path): mixed
@@ -59,5 +60,10 @@ final class ArrayContext implements Context
     public function statsMetric(string $fieldKey): mixed
     {
         return $this->statsMetrics[$fieldKey] ?? null;
+    }
+
+    public function monthlySum(string $fieldKey): mixed
+    {
+        return $this->monthlySums[$fieldKey] ?? null;
     }
 }
