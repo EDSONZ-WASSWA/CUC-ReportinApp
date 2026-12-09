@@ -87,6 +87,7 @@ renamed row must degrade visibly, not crash.
 | `prev($field)` | Same field in the same subject's previous period submission. Host-provided; null when there is none. Takes a field reference only. |
 | `church_count(type)` | Number of active entries of `type` in the subject district's church register. Host-provided. |
 | `blank(x)` | true when `x` is null, `''` or an empty array. |
+| `stats_metric(field_key)` | Cross-form reference (extension beyond the prompt, recorded in DECISIONS.md): a totals-row or scalar metric from the subject's most recent submitted Secretary's Statistical Report at or before the current period. Null when none exists — checks using it degrade to "not violated" through null propagation. Field keys are `section.column`, e.g. `'stats.6'` for end-of-quarter membership. |
 
 Unknown function names are a parse-time error. Wrong argument counts are a parse-time error where
 they can be detected statically, otherwise an evaluation error.

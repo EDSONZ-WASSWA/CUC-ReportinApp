@@ -1,0 +1,176 @@
+<?php
+
+namespace App\Forms;
+
+use App\Forms\Formula\Evaluator;
+
+/**
+ * Evaluates a definition's checks against recalculated answers.
+ * A check expression is the violation condition: true means violated, null or
+ * false mean not violated (blank inputs must not block submission on their own).
+ */
+final class Checks
+{
+    /**
+     * @param  array<string, mixed>  $answers  already recalculated
+     * @return list<array{id: string, severity: string, message: string, row: string|null}>
+     */
+    public static function evaluate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = []): array
+    {
+        $violations = [];
+        $context = new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics);
+
+        foreach ($definition->checks() as $check) {
+            if (Evaluator::evaluateString($check['expr'], $context) === true) {
+                $violations[] = [
+                    'id' => $check['id'],
+                    'severity' => $check['severity'],
+                    'message' => $check['message']['en'] ?? $check['id'],
+                    'row' => null,
+                ];
+            }
+        }
+
+        foreach (self::rangeViolations($definition, $answers) as $violation) {
+            $violations[] = $violation;
+        }
+
+        foreach ($definition->rowChecks() as $check) {
+            $rows = $answers[$check['section']] ?? [];
+            if (! is_array($rows)) {
+                continue;
+            }
+            foreach ($rows as $rowKey => $row) {
+                if ($rowKey === '_totals' || ! is_array($row)) {
+                    continue;
+                }
+                $rowContext = (new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics))->inRow($check['section'], $rowKey);
+                if (Evaluator::evaluateString($check['expr'], $rowContext) === true) {
+                    $violations[] = [
+                        'id' => $check['id'],
+                        'severity' => $check['severity'],
+                        'message' => $check['message']['en'] ?? $check['id'],
+                        'row' => (string) $rowKey,
+                    ];
+                }
+            }
+        }
+
+        return $violations;
+    }
+
+    /** Repeating-table rows must be fully blank or fully filled; half-filled rows are violations. */
+    public static function incompleteRepeatingRows(Definition $definition, array $answers): array
+    {
+        $violations = [];
+        foreach ($definition->sections() as $section) {
+            if ($section['layout'] !== 'repeating_table') {
+                continue;
+            }
+            $inputColumns = array_filter(
+                $definition->columnsOf($section),
+                fn ($c) => empty($c['calc']) && ($c['type'] ?? null) !== 'auto',
+            );
+            if (! $inputColumns) {
+                continue;
+            }
+            foreach (($answers[$section['key']] ?? []) as $index => $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $filled = 0;
+                $total = 0;
+                foreach ($inputColumns as $column) {
+                    if (! ($column['required'] ?? false)) {
+                        continue;
+                    }
+                    $total++;
+                    if (! self::isBlank($row[$column['key']] ?? null)) {
+                        $filled++;
+                    }
+                }
+                if ($total > 0 && $filled > 0 && $filled < $total) {
+                    $violations[] = [
+                        'id' => $section['key'].'-row-incomplete',
+                        'severity' => 'error',
+                        'message' => 'Row '.((int) $index + 1).' of "'.$section['title']['en'].'" is half-filled. Complete it or clear it.',
+                        'row' => (string) $index,
+                    ];
+                }
+            }
+        }
+
+        return $violations;
+    }
+
+    /**
+     * Numeric inputs violating a declared min/max are error violations. Blanks are
+     * exempt — missing values are a completeness matter, not a range violation.
+     *
+     * @return list<array{id: string, severity: string, message: string, row: string|null}>
+     */
+    public static function rangeViolations(Definition $definition, array $answers): array
+    {
+        $violations = [];
+
+        $checkValue = function (mixed $value, array $meta, string $label, ?string $row) use (&$violations): void {
+            if (! is_numeric($value)) {
+                return;
+            }
+            $number = $value + 0;
+            if (isset($meta['min']) && $number < $meta['min']) {
+                $violations[] = [
+                    'id' => 'range-min',
+                    'severity' => 'error',
+                    'message' => "{$label} cannot be less than {$meta['min']}.",
+                    'row' => $row,
+                ];
+            }
+            if (isset($meta['max']) && $number > $meta['max']) {
+                $violations[] = [
+                    'id' => 'range-max',
+                    'severity' => 'error',
+                    'message' => "{$label} cannot be more than {$meta['max']}.",
+                    'row' => $row,
+                ];
+            }
+        };
+
+        foreach ($definition->fields() as $field) {
+            if (! isset($field['min']) && ! isset($field['max'])) {
+                continue;
+            }
+            $label = $field['label']['en'] ?? $field['key'];
+            $checkValue($answers[$field['section_key']][$field['key']] ?? null, $field, $label, null);
+        }
+
+        foreach ($definition->sections() as $section) {
+            if (! in_array($section['layout'], ['matrix', 'church_table', 'repeating_table'], true)) {
+                continue;
+            }
+            $columns = array_filter(
+                $definition->columnsOf($section),
+                fn ($c) => isset($c['min']) || isset($c['max']),
+            );
+            if (! $columns) {
+                continue;
+            }
+            foreach (($answers[$section['key']] ?? []) as $rowKey => $row) {
+                if ($rowKey === '_totals' || ! is_array($row)) {
+                    continue;
+                }
+                foreach ($columns as $column) {
+                    $label = $column['label']['en'] ?? $column['key'];
+                    $checkValue($row[$column['key']] ?? null, $column, $label, (string) $rowKey);
+                }
+            }
+        }
+
+        return $violations;
+    }
+
+    private static function isBlank(mixed $value): bool
+    {
+        return $value === null || $value === '' || $value === [];
+    }
+}

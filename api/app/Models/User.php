@@ -48,6 +48,16 @@ class User extends Authenticatable
         return $this->hasMany(Posting::class);
     }
 
+    public function zoneLeaderships(): HasMany
+    {
+        return $this->hasMany(ZoneLeader::class);
+    }
+
+    public function delegations(): HasMany
+    {
+        return $this->hasMany(Delegation::class);
+    }
+
     public function isApproved(): bool
     {
         return $this->status === 'approved';

@@ -1,0 +1,156 @@
+<?php
+
+namespace App\Forms;
+
+use App\Forms\Formula\Context;
+use App\Forms\Formula\Evaluator;
+
+/**
+ * Recalculates every calculated field of a submission. The server does this on
+ * every save and on submit; whatever the client sent for calculated fields is
+ * discarded first, because the client is never trusted.
+ */
+final class Calculator
+{
+    /**
+     * @param  array<string, mixed>  $answers
+     * @param  array<string, mixed>  $prevAnswers
+     * @param  array<string, int>  $churchCounts
+     * @return array<string, mixed> answers with calculated values written in
+     */
+    public static function recalculate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = []): array
+    {
+        $calculated = $definition->calculated();
+        if (! $calculated) {
+            return $answers;
+        }
+
+        // Drop any client-supplied calculated values before recomputing.
+        foreach ($calculated as $calc) {
+            self::clearTarget($answers, $calc);
+        }
+
+        // Calculated fields may depend on other calculated fields. Iterate passes
+        // until stable; acyclic definition chains converge in a few passes.
+        $maxPasses = count($calculated) + 1;
+        for ($pass = 0; $pass < $maxPasses; $pass++) {
+            $before = json_encode($answers);
+            foreach ($calculated as $calc) {
+                self::compute($definition, $answers, $calc, $prevAnswers, $churchCounts, $statsMetrics);
+            }
+            if (json_encode($answers) === $before) {
+                break;
+            }
+        }
+
+        return $answers;
+    }
+
+    /** @param array<string, mixed> $calc */
+    private static function compute(Definition $definition, array &$answers, array $calc, array $prevAnswers, array $churchCounts, array $statsMetrics = []): void
+    {
+        $blankAsZero = $calc['blank_as_zero'] ?? false;
+
+        if ($calc['kind'] === 'scalar') {
+            $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $blankAsZero);
+            $value = Evaluator::evaluateString($calc['expr'], $context);
+            self::writeScalar($definition, $answers, $calc['key'], self::normalise($value));
+
+            return;
+        }
+
+        if ($calc['kind'] === 'column') {
+            $section = $calc['section'];
+            $rows = $answers[$section] ?? [];
+            if (! is_array($rows)) {
+                return;
+            }
+            foreach ($rows as $rowKey => $row) {
+                if ($rowKey === '_totals' || ! is_array($row)) {
+                    continue;
+                }
+                $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $blankAsZero)->inRow($section, $rowKey);
+                $value = Evaluator::evaluateString($calc['expr'], $context);
+                $answers[$section][$rowKey][$calc['column']] = self::normalise($value);
+            }
+
+            return;
+        }
+
+        if ($calc['kind'] === 'totals_row') {
+            $section = $calc['section'];
+            $rows = $answers[$section] ?? [];
+            if (! is_array($rows)) {
+                return;
+            }
+            $total = null;
+            $seen = false;
+            foreach ($rows as $rowKey => $row) {
+                if ($rowKey === '_totals' || ! is_array($row)) {
+                    continue;
+                }
+                $cell = $row[$calc['column']] ?? null;
+                if (is_numeric($cell)) {
+                    $total = ($total ?? 0) + $cell;
+                    $seen = true;
+                }
+            }
+            if ($seen) {
+                $answers[$section]['_totals'][$calc['column']] = self::normalise($total);
+            } else {
+                unset($answers[$section]['_totals'][$calc['column']]);
+            }
+        }
+    }
+
+    /** @param array<string, mixed> $calc */
+    private static function clearTarget(array &$answers, array $calc): void
+    {
+        if ($calc['kind'] === 'scalar') {
+            // Cleared lazily by overwriting; nothing to do here.
+            return;
+        }
+        if ($calc['kind'] === 'column') {
+            $section = $calc['section'];
+            foreach (($answers[$section] ?? []) as $rowKey => $row) {
+                if (is_array($row)) {
+                    unset($answers[$section][$rowKey][$calc['column']]);
+                }
+            }
+        }
+        if ($calc['kind'] === 'totals_row') {
+            unset($answers[$calc['section']]['_totals'][$calc['column']]);
+        }
+    }
+
+    /** Scalar calc fields write where their input siblings live: answers[section][key]. */
+    private static function writeScalar(Definition $definition, array &$answers, string $key, mixed $value): void
+    {
+        foreach ($definition->fields() as $field) {
+            if ($field['key'] === $key) {
+                $answers[$field['section_key']][$key] = $value;
+
+                return;
+            }
+        }
+    }
+
+    private static function context(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, bool $blankAsZero): SubmissionContext
+    {
+        if (! $blankAsZero) {
+            return new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics);
+        }
+
+        return new ZeroAsBlankContext($answers, $prevAnswers, $churchCounts, $statsMetrics);
+    }
+
+    /** Whole numbers come back as ints so JSON output and printouts do not show 104.0000. */
+    private static function normalise(mixed $value): mixed
+    {
+        if (is_float($value) && floor($value) === $value && abs($value) < 1e15) {
+            return (int) $value;
+        }
+
+        return $value;
+    }
+}

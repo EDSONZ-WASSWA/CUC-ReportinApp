@@ -25,7 +25,7 @@ export default function Pending() {
           variant="secondary"
           onPress={async () => {
             await refresh();
-            if (user?.status === 'active') router.replace('/(app)/dashboard');
+            if (user?.status === 'approved') router.replace('/(app)/dashboard');
           }}
         />
         <NeuButton

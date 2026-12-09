@@ -12,7 +12,7 @@ export default function AppLayout() {
   if (loading) return null;
   if (!user) return <Redirect href="/login" />;
   if (user.status === 'pending') return <Redirect href="/pending" />;
-  if (user.status !== 'active') return <Redirect href="/login" />;
+  if (user.status !== 'approved') return <Redirect href="/login" />;
 
   const links: { href: string; label: string; show: boolean }[] = [
     { href: '/(app)/dashboard', label: 'Home', show: true },

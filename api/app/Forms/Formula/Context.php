@@ -24,4 +24,10 @@ interface Context
 
     /** Number of active entries of the given type in the subject's church register. */
     public function churchCount(string $type): int;
+
+    /**
+     * Cross-form reference: a metric from the subject's most recent Secretary's
+     * Statistical Report at or before the current period. Null when none exists.
+     */
+    public function statsMetric(string $fieldKey): mixed;
 }

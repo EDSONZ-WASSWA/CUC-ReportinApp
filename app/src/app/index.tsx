@@ -17,6 +17,6 @@ export default function Index() {
   }
   if (!user) return <Redirect href="/login" />;
   if (user.status === 'pending') return <Redirect href="/pending" />;
-  if (user.status !== 'active') return <Redirect href="/login" />;
+  if (user.status !== 'approved') return <Redirect href="/login" />;
   return <Redirect href="/(app)/dashboard" />;
 }

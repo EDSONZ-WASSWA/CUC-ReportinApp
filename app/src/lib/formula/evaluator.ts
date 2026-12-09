@@ -10,6 +10,7 @@ export interface FormulaContext {
   resolve(path: string[]): unknown;
   prev(fieldKey: string): unknown;
   churchCount(type: string): number;
+  statsMetric(fieldKey: string): unknown;
 }
 
 /** Reference implementation of FormulaContext over plain objects (same shape as ArrayContext in PHP). */
@@ -17,6 +18,7 @@ export function createArrayContext(
   values: Record<string, unknown>,
   prev: Record<string, unknown> = {},
   churchCounts: Record<string, number> = {},
+  statsMetrics: Record<string, unknown> = {},
 ): FormulaContext {
   return {
     resolve(path: string[]): unknown {
@@ -37,6 +39,7 @@ export function createArrayContext(
     },
     prev: (fieldKey) => prev[fieldKey] ?? null,
     churchCount: (type) => churchCounts[type] ?? 0,
+    statsMetric: (fieldKey) => statsMetrics[fieldKey] ?? null,
   };
 }
 
@@ -153,6 +156,10 @@ function evalCall(node: Extract<AstNode, { type: 'call' }>, context: FormulaCont
   if (name === 'church_count') {
     const type = args[0] ? evaluate(args[0], context) : null;
     return context.churchCount(String(type ?? 'organised'));
+  }
+  if (name === 'stats_metric') {
+    const key = args[0] ? evaluate(args[0], context) : null;
+    return key === null ? null : context.statsMetric(String(key));
   }
 
   const values = args.map((a) => evaluate(a, context));

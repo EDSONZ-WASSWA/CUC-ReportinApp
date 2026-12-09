@@ -75,6 +75,9 @@ class DatabaseSeeder extends Seeder
         });
 
         $this->call(FormSeeder::class);
+
+        // Reporting periods one year ahead — idempotent, safe in every environment.
+        \App\Services\PeriodService::generate($conference->id);
     }
 
     private function seedPermissions(): void

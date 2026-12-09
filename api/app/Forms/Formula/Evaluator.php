@@ -134,6 +134,11 @@ final class Evaluator
 
             return $context->churchCount((string) ($type ?? 'organised'));
         }
+        if ($name === 'stats_metric') {
+            $key = isset($argNodes[0]) ? self::evaluate($argNodes[0], $context) : null;
+
+            return $key === null ? null : $context->statsMetric((string) $key);
+        }
 
         $args = array_map(fn (array $a) => self::evaluate($a, $context), $argNodes);
 

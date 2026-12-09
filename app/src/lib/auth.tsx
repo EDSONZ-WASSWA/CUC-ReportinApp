@@ -8,7 +8,7 @@ export type User = {
   name: string;
   email: string;
   phone: string;
-  status: 'pending' | 'active' | 'rejected' | 'deactivated';
+  status: 'pending' | 'approved' | 'rejected' | 'deactivated';
   must_change_password: boolean;
   conference: { id: number; name: string; slug: string } | null;
   roles: string[];

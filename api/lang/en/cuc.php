@@ -25,6 +25,13 @@ return [
         'no_conference_scope' => 'This action needs a conference.',
         'password_change_required' => 'You must change your temporary password before continuing.',
         'current_password_wrong' => 'Your current password is not correct.',
+        'form_not_published' => 'This form is not published yet.',
+        'not_a_zone_reporter' => 'You are not a zone leader or delegate for this form.',
+        'no_active_posting' => 'You have no active district posting.',
+        'already_submitted' => 'This report was already submitted.',
+        'incomplete_submission' => 'Required fields are still blank: :fields',
+        'check_failed' => 'A check on the form failed.',
+        'warnings_unacknowledged' => 'A warning must be acknowledged before you submit: :warning',
     ],
 
     'notifications' => [

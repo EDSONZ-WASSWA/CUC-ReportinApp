@@ -37,9 +37,14 @@ class AppException extends Exception
         return new self(409, $code, details: $details);
     }
 
-    public static function invalid(string $code, ?string $field = null): self
+    public static function invalid(string $code, ?string $field = null, array $replace = [], ?string $message = null): self
     {
-        return new self(422, $code, details: $field ? ['field' => $field] : null);
+        $e = new self(422, $code, $replace, details: $field ? ['field' => $field] : null);
+        if ($message !== null) {
+            $e->message = $message;
+        }
+
+        return $e;
     }
 
     public function render(): JsonResponse

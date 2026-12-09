@@ -20,7 +20,7 @@ export type AstNode =
 
 const KNOWN_FUNCTIONS = new Set([
   'sum', 'sumcol', 'count', 'countif', 'min', 'max', 'round', 'abs',
-  'if', 'pct', 'prev', 'church_count', 'blank',
+  'if', 'pct', 'prev', 'church_count', 'blank', 'stats_metric',
 ]);
 
 export function parse(expression: string): AstNode {
@@ -155,7 +155,7 @@ class Parser {
     let token = this.peek();
     if (!(token?.type === 'punct' && token.value === ')')) {
       args.push(this.parseOr());
-      while ((token = this.peek())?.type === 'punct' && token.value === ',') {
+      while ((token = this.peek()) !== undefined && token.type === 'punct' && token.value === ',') {
         this.pos++;
         args.push(this.parseOr());
       }

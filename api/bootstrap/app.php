@@ -36,6 +36,12 @@ return Application::configure(basePath: dirname(__DIR__))
             'approved' => EnsureApproved::class,
             'permission' => PermissionMiddleware::class,
         ]);
+        // Tenant scope must be in context before implicit route-model binding resolves
+        // conference-scoped models ({form:key}, {submission}); auth has already run by then.
+        $middleware->prependToPriorityList(
+            \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            ConferenceContext::class,
+        );
     })
     ->withExceptions(function (Exceptions $exceptions) use ($error): void {
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());

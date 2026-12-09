@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToConference;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Submission extends Model
@@ -55,5 +56,20 @@ class Submission extends Model
     public function submitter(): BelongsTo
     {
         return $this->belongsTo(User::class, 'submitted_by');
+    }
+
+    public function conference(): BelongsTo
+    {
+        return $this->belongsTo(Conference::class);
+    }
+
+    public function revisions(): HasMany
+    {
+        return $this->hasMany(SubmissionRevision::class);
+    }
+
+    public function metrics(): HasMany
+    {
+        return $this->hasMany(Metric::class);
     }
 }

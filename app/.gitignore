@@ -38,6 +38,10 @@ yarn-error.*
 
 example
 
+# local tooling
+.claude/
+.vscode/
+
 # generated native folders
 /ios
 /android
