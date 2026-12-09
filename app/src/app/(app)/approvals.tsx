@@ -1,0 +1,145 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { Colors, FontSize, LightTheme, Radius } from '../../constants/theme';
+import { api, ApiError } from '../../lib/api';
+import { GlassCard } from '../../ui/GlassCard';
+import { Screen } from '../../ui/Screen';
+
+type PendingRegistration = {
+  id: number;
+  name: string;
+  email: string;
+  phone: string;
+  requested_at: string | null;
+  district: string | null;
+  zone: string | null;
+  position: string | null;
+  conflict: boolean;
+};
+
+export default function Approvals() {
+  const [rows, setRows] = useState<PendingRegistration[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      const data = await api<{ data: PendingRegistration[] }>('registrations');
+      setRows(data.data);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not load pending registrations.');
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  async function decide(id: number, action: 'approve' | 'reject') {
+    setBusyId(id);
+    try {
+      if (action === 'approve') {
+        await api(`registrations/${id}/approve`, { method: 'POST' });
+      } else {
+        await api(`registrations/${id}/reject`, { method: 'POST', body: {} });
+      }
+      setRows((current) => current.filter((r) => r.id !== id));
+    } catch (e) {
+      const message = e instanceof ApiError ? e.message : 'Action failed.';
+      if (typeof Alert !== 'undefined' && Alert.alert) Alert.alert('Registration', message);
+      setError(message);
+      await load();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <Screen>
+      <View style={styles.page}>
+        <Text style={styles.heading}>Pending registrations</Text>
+        {error ? <Text style={styles.errorBanner}>{error}</Text> : null}
+        {rows.length === 0 && !error ? (
+          <GlassCard>
+            <Text style={styles.empty}>Nobody is waiting for approval right now.</Text>
+          </GlassCard>
+        ) : null}
+        {rows.map((r) => (
+          <GlassCard key={r.id} style={styles.card}>
+            <View style={styles.rowTop}>
+              <Text style={styles.name}>{r.name}</Text>
+              {r.conflict ? <Text style={styles.conflictBadge}>District already has a pastor</Text> : null}
+            </View>
+            <Text style={styles.detail}>
+              {r.position === 'district_pastor' ? 'District Pastor' : 'Associate Pastor'} — {r.district} ({r.zone})
+            </Text>
+            <Text style={styles.detail}>
+              {r.email} · {r.phone}
+            </Text>
+            {r.requested_at ? <Text style={styles.detailSoft}>Requested {new Date(r.requested_at).toLocaleDateString()}</Text> : null}
+            <View style={styles.actions}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyId === r.id}
+                onPress={() => decide(r.id, 'approve')}
+                style={[styles.actionButton, styles.approveButton]}
+              >
+                <Text style={styles.actionTextLight}>Approve</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyId === r.id}
+                onPress={() => decide(r.id, 'reject')}
+                style={[styles.actionButton, styles.rejectButton]}
+              >
+                <Text style={styles.actionTextLight}>Reject</Text>
+              </Pressable>
+            </View>
+          </GlassCard>
+        ))}
+      </View>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+  heading: { fontSize: FontSize.xl, fontWeight: '700', color: Colors.navy, marginBottom: 16 },
+  card: { marginBottom: 14 },
+  rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
+  name: { fontSize: FontSize.base, fontWeight: '700', color: LightTheme.text },
+  conflictBadge: {
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    color: Colors.warning,
+    backgroundColor: 'rgba(178, 106, 0, 0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  detail: { fontSize: FontSize.sm, color: LightTheme.text, marginTop: 4 },
+  detailSoft: { fontSize: FontSize.xs, color: LightTheme.textSoft, marginTop: 4 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 12 },
+  actionButton: {
+    borderRadius: Radius.control,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    minWidth: 100,
+    alignItems: 'center',
+  },
+  approveButton: { backgroundColor: Colors.success },
+  rejectButton: { backgroundColor: Colors.danger },
+  actionTextLight: { color: Colors.white, fontWeight: '700', fontSize: FontSize.sm },
+  empty: { color: LightTheme.textSoft, fontSize: FontSize.base, textAlign: 'center' },
+  errorBanner: {
+    color: Colors.danger,
+    backgroundColor: 'rgba(179, 38, 30, 0.08)',
+    borderRadius: 12,
+    padding: 10,
+    marginBottom: 12,
+    overflow: 'hidden',
+  },
+});
