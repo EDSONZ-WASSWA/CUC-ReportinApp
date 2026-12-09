@@ -1,0 +1,52 @@
+<?php
+
+/*
+ * Every user-facing server message. The app has its own en.json/lg.json for screen text; these are
+ * the messages the API returns. Luganda lives in lang/lg/cuc.php (falls back to English per key).
+ */
+return [
+    'errors' => [
+        'forbidden' => 'You do not have permission to do this.',
+        'not_found' => 'Not found.',
+        'unauthenticated' => 'Please sign in to continue.',
+        'session_expired' => 'You were signed out after a period of inactivity. Please sign in again.',
+        'validation_failed' => 'Some details are not valid.',
+        'invalid_credentials' => 'The email, phone number or password is not correct.',
+        'too_many_attempts' => 'Too many failed attempts. Please wait :minutes minute(s) and try again.',
+        'account_rejected' => 'Your registration was not approved. Please contact the Conference office.',
+        'account_deactivated' => 'This account has been deactivated. Please contact the Conference office.',
+        'account_exists' => 'An account with this email address or phone number already exists.',
+        'invalid_phone' => 'Enter a valid phone number.',
+        'district_not_in_zone' => 'That district does not belong to the zone you chose.',
+        'district_pastor_taken' => 'This district already has an active District Pastor.',
+        'already_decided' => 'This registration was already :status.',
+        'no_claim' => 'This registration has no district claim to approve.',
+        'own_registration' => 'You cannot decide on your own registration.',
+        'no_conference_scope' => 'This action needs a conference.',
+        'password_change_required' => 'You must change your temporary password before continuing.',
+        'current_password_wrong' => 'Your current password is not correct.',
+    ],
+
+    'notifications' => [
+        'registration_pending' => [
+            'title' => 'New registration awaiting approval',
+            'body' => ':name registered for :district.',
+        ],
+        'posting_conflict' => [
+            'title' => 'District Pastor claim needs attention',
+            'body' => ':name asked to be District Pastor of :district, which already has an active or competing District Pastor claim.',
+        ],
+        'account_approved' => [
+            'title' => 'Your registration was approved',
+            'body' => 'You can now sign in and use the reporting system.',
+        ],
+        'account_rejected' => [
+            'title' => 'Your registration was not approved',
+            'body' => ':reason',
+        ],
+    ],
+
+    'defaults' => [
+        'rejection_reason' => 'Please contact the Conference office for details.',
+    ],
+];

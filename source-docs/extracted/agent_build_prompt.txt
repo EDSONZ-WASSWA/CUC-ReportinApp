@@ -1,0 +1,350 @@
+TEXT EXTRACTED FROM: CUC Reporting System - Agent Build Prompt.docx
+================================================================================
+
+CUC Reporting System: Agent Build Prompt
+For the coding agent · 9 December 2026 · Attach the five source documents listed in section 4, then give the agent everything from section 1 onward.
+1. Mission
+You are a senior full-stack engineer with long experience in report-collection systems for church and non-profit organisations. Build, test and package the CUC Reporting System for the Central Uganda Conference (CUC) of the Seventh-day Adventist Church. It replaces paper monthly, quarterly and bi-annual reports with a web and phone app.
+The system is finished when all of these are true:
+Every pastor can register, be approved, and fill and submit their district's reports on a phone or a computer, online or offline.
+Every one of the 11 source forms exists in the app as a faithful copy of the paper form (section 4), with calculated fields and checks.
+Every user role has its own Dashboard, a My Forms area to fill what it is allowed to fill, and a My Data area to see, filter, export and print what it is allowed to see (section 14).
+The three officers see everything. Each of the 8 departmentals sees the data of the forms it owns, with charts. Zone leaders see their zone. Pastors see their own district.
+Departmentals and officers can design new forms and edit existing ones in a form builder, without code changes.
+The app is multi-conference from the first migration, with CUC as the first conference.
+The app looks modern and premium: glassmorphism and neumorphism with restrained 3D depth (section 7), in the CUC colours, with the SDA logo.
+The package runs on shared hosting (iFastNet) with Laravel and MySQL, and you deliver a deployment guide.
+2. How you must work
+Be autonomous. Do not stop to ask questions. When something is unspecified, choose the most sensible option, record it in DECISIONS.md (what you chose, why, how to change it) and continue. Stop only for a blocker you cannot work around, and say exactly what you need.
+Work in phases (section 19). Finish and test each phase before the next. Commit at the end of each phase. The app must run at the end of every phase.
+Copy the forms verbatim from the attached documents (section 4). Never retype a form from memory or from this prompt. This prompt describes structure, rules and decisions; the wording comes from the files.
+Quality bar: TypeScript in strict mode; typed PHP formatted with Pint; automated tests for every rule in this prompt; no placeholder text; no hard-coded user-facing text (everything goes through the translation files from day one); no unfinished core feature.
+Never trust the client. Every rule (permissions, completeness, formulas, checks, one report per district) is enforced on the server. The app repeats the rules only to give fast feedback.
+Do not add features beyond this prompt unless needed to make it work. List any addition in DECISIONS.md.
+Write documentation as you go: README.md, docs/architecture.md, docs/hosting-checklist.md, docs/formula-spec.md, docs/deployment.md, docs/admin-guide.md, docs/user-guide-pastor.md, and docs/source-typos.md.
+Finish with a report: what was built per phase, test results, every decision you made, known limits, and what the owner must supply (official SDA logo, Luganda review, hosting details).
+3. Context
+Organisation. CUC is divided into 4 zones and 1 station. Each holds districts. Each district has one District Pastor (the head) and zero or more Associate Pastors, plus several churches. Reports belong to the district, not to a person.
+The problem. Officers and departmentals struggle to get pastors to send monthly and quarterly reports. Forms exist on paper. You are turning them into an app where reports cannot be submitted half-finished, late reports are visible, and everyone sees live statistics.
+Officers: President, Executive Secretary, Executive Treasurer.
+Departmentals (8):
+Youth/Chaplaincy/Music
+Education/PARL
+Stewardship/Development/PGD
+Personal Ministry/AMR/Men Ministry (owns the Sabbath School form)
+Ministerial & Family Ministry
+Health Ministries
+Women and Children
+Communication/ASI
+Zones, station and districts (seed exactly; 41 districts). "Bunga Central" (KMZ) and "Bunga" (SKZ) are two different districts. District names are unique within a zone, never globally.
+[TABLE]
+Code | Name | Districts
+KMZ | Kampala Metropolitan Zone | Bunga Central, Kampala A, Kira Central
+CKZ | Central Kampala Zone | Makerere, Wakiso, Nansana, Masuliita, Maganjo, Matugga, Kawempe, Kampala B
+SKZ | South Kampala Zone | Najjanankumbi, Kajjansi, Entebbe, Kikajjo, Busega, Bulaga, Mpigi, Makindye, Bunga, Bussi, Wankulukuku
+EKZ | East Kampala Zone | Kireka, Kireka Town, Luzira, Bweyogere, Kyanja, Kanyanya, Gayaza
+SBS | South Buganda Station | Masaka, Nyendo, Kiweesa, Kitoma, Sembabule, Lwemiyaga, Kalangala, Kyazanga, Kyotera, Nabinene, Rakai, Bijaaba
+[/TABLE]
+South Buganda Zone does not exist; it is merged into South Buganda Station. Churches under each district are not given: pastors add them (section 8), and the admin can import them from CSV.
+Business rules you must implement exactly:
+All pastors create their own account (name, phone, email, password, zone, district, District Pastor or Associate). The Executive Secretary (or another officer, or the admin) approves it. An approved pastor stays approved; only the posting changes when they move.
+Departmental accounts are created by the President, Executive Secretary, Executive Treasurer or the admin.
+A district's report is one shared draft. The District Pastor and every Associate can edit it. Either one submits it, once. The other is told it is already submitted. A second submission is impossible.
+A report cannot be submitted until every required field is filled. Blank is not zero. Zero is accepted only where the field allows it, or where the pastor picks Not applicable on a field that allows it.
+Before submitting, the submitter sees a Preview of the finished report laid out like the paper form (zone leaders and delegated users too).
+A late report can still be submitted and carries a Late badge.
+Nobody edits a submitted figure directly. The Executive Secretary, another officer or the owning departmental sends the report back with a note. The author corrects it and submits again. Both versions are kept. Only the admin can reopen a report without a send-back, and only the admin can permanently delete data.
+When a district misses a due date, notify the 3 officers, the owning departmentals, the zone leader and the district's pastors. Show each pastor's phone number and email in the officers' and departmentals' view.
+Notifications are in-app and phone push only. No SMS and no email.
+Keep about 5 years of data. Remind the admin to back up. Language: English by default with a Luganda switch. Currency: UGX by default, other currencies addable in the admin panel.
+4. Source documents (attached) and how to copy them
+Five files are attached. Together they hold 11 distinct forms (12 form definitions, because the Youth document is split into a monthly form and a quarterly form).
+[TABLE]
+File | Contents
+QUARTER_REPORT_FORM_FOR_PASTORS.docx | Eight forms in one file, in this order: District Leader Monthly Report (A to N); Sabbath School Quarterly Reporting Form (A to L); Personal Ministries Quarterly Report; Digital Media Report Quarterly; Secretary's Statistical Report Quarterly; Women's Ministries Statistical Report; District Church Statistics (tithe performance, untitled on paper); Quarterly Church Land Reporting Form (A to F)
+New_Statistical_Reporting_form.xls | A copy of the Secretary's Statistical Report. Use it to confirm the column layout. It is not a separate form
+STEWARDSHIP_QUARLY_REPORT_CENTRAL_UGANDA_CONFERENCE.docx | Stewardship Quarterly Progress Report
+Uganda_Union_Mission_-Development_Form.docx | Church Development Department Bi-annual Report
+YOUTH_MINISTRIES_REPORTING_ACTIVITIES.docx | Youth Ministries, Public Campus Ministries, Chaplaincy Ministries, Music Ministries: a list of indicators marked monthly or quarterly
+[/TABLE]
+Procedure (do this first, in phase 2):
+Write tools/extract_forms.py (python-docx and xlrd) that dumps every document into structured JSON: headings, paragraphs, numbered items, tables with merged cells and column spans, in reading order. Keep the dumps in source-docs/extracted/.
+From the dumps, write one form definition file per form in api/database/forms/ (format in section 9). Take every title, section heading, item number, label, column heading and printed note exactly as written, including capitals and punctuation.
+Write tools/verify_forms.py: for each definition, compare every label against the source text and fail on any difference that is not in the approved list below. Run it in the test suite.
+Rebuild each form's layout to mimic the paper form on screen and in print: the same section order, numbering, table shapes, multi-row headings (the Secretary's Statistical Report has two-line column headings with grouped columns), and two-column item layouts (Personal Ministries).
+Paper signature lines become a declaration tick with the submitter's name, date and time. Allow an optional photo of a stamped page.
+Approved changes to the source text (the only ones):
+Form 1: the title says "quarter" and gives a quarterly deadline. Title it "District Leader Monthly Report" and use the monthly due rule.
+Personal Ministries: the second item numbered 13 becomes 14.
+Digital Media: under the TikTok and Instagram headings the instruction says "Facebook pages"; change that word to "TikTok accounts" and "Instagram accounts".
+Stewardship: "Month" at the top becomes "Quarter".
+Women's Ministries: delete the row "South Buganda Zone" (merged into the station).
+Youth Ministries quarterly Chaplaincy items printed as 3 and 4 are numbered 1 and 2 in the quarterly form.
+District Church Statistics (tithe): add the title and column headings in section 10.
+Add the print title and reporting-period header that the paper form lacks.
+Any other apparent spelling or wording error stays as printed. List each one in docs/source-typos.md so the form owner can fix it in the form builder.
+5. Fixed technical decisions
+Backend: PHP with the newest Laravel release that supports PHP 8.2. MySQL 5.7 or newer (JSON columns). Packages: laravel/sanctum (token auth), spatie/laravel-permission, maatwebsite/excel, barryvdh/laravel-dompdf, minishlink/web-push. Pest for tests.
+Frontend: the latest stable Expo SDK, React Native with React Native Web, TypeScript strict, Expo Router. One code base produces the web build (static files) and the Android and iOS apps. Recommended libraries (replace with an equivalent that works on both web and native if needed): TanStack Query for server state, Zustand for local state, react-hook-form with zod, react-native-reanimated, react-native-svg, react-native-gifted-charts or equivalent for charts, expo-blur, expo-linear-gradient, i18next, expo-notifications, expo-secure-store.
+Hosting constraints (iFastNet shared hosting). Design for the lowest common denominator:
+No WebSockets and no always-running workers. Use short polling (15 seconds while a form is open and on window focus, with ETag) for shared-draft updates. Run the Laravel scheduler from one cron job every minute, and run the queue with queue:work --stop-when-empty from that scheduler, using the database queue driver.
+Do not assume SSH or Composer on the server. Provide deploy/build-package.sh that produces a ready-to-upload zip with vendor/ included and the web build placed correctly.
+Do not assume mysqldump. Implement the backup as a PHP dumper (chunked, streamed to a file) with a download link, with mysqldump used only if present.
+Do not assume symlinks. Serve stored files through a controller that checks permissions.
+Keep memory low: chunk Excel exports and PDF generation; limit uploads (photos are compressed on the device to about 1 MB before upload).
+Write docs/hosting-checklist.md listing what the owner must confirm on the actual plan: PHP version, MySQL version, cron frequency, disk space, upload size limit, SSL, openssl and gmp extensions (for Web Push).
+Push: Expo push service for the native apps, standard Web Push (VAPID) for browsers, and always an in-app inbox. If an environment cannot send push, the inbox and polling still work.
+6. Repository layout
+cuc-reporting/
+  README.md  DECISIONS.md
+  source-docs/            the five attached files and extracted/ dumps
+  tools/                  extract_forms.py, verify_forms.py
+  api/                    Laravel application
+    app/  database/migrations/  database/seeders/
+    database/forms/       one JSON definition per form (section 9)
+    tests/
+  app/                    Expo application (web, Android, iOS)
+    src/ui/               design system components (section 7)
+    src/features/         auth, forms, reports, dashboards, admin, notifications
+    src/i18n/             en.json, lg.json
+    src/offline/          stores, sync queue
+  deploy/                 build-package.sh, .env.example, .htaccess templates
+  docs/
+7. Design system: the look and feel
+The app must look premium and current, and stay fast on a cheap Android phone with weak signal. Use glassmorphism for containers, neumorphism (soft UI) for controls, and restrained 3D depth for emphasis. Everything uses the CUC colours.
+7.1 Tokens
+Implement as theme tokens (light theme default, derived dark theme, user toggle plus system setting).
+[TABLE]
+Token | Value | Use
+navy | #003365 | Brand colour: headers, primary buttons, primary chart series, logo bar
+white | #ffffff | Base surfaces and text on navy
+mist | #c8cee9 | Panels, page gradient end, chart fills, borders
+teal | #2c6e8a | Accents, links, secondary chart series, focus ring
+ink | #0b1f33 | Body text on light surfaces
+ink-soft | #3d5166 | Secondary text
+neu-base | #e8ebf7 | Base colour of neumorphic surfaces
+success | #1e7f5c | Submitted, approved
+warning | #b26a00 | Due soon, Late badge
+danger | #b3261e | Overdue, errors
+[/TABLE]
+Generate tint scales (50 to 900) for navy and teal. Chart palette in order: #003365, #2c6e8a, #7a86c9, #e0a43a, #c0504d, #4aa37b, #8d6bb0. Use patterns or direct labels as well as colour, so charts work for colour-blind users.
+Type: a variable sans-serif pair bundled with the app (no external font requests): Plus Jakarta Sans for headings and Inter for text, with full glyph coverage for Luganda (including the letter ŋ). Base size 16. Scale 12, 14, 16, 20, 24, 32, 44. Spacing on a 4-point grid. Radius: 24 for cards and sheets, 16 for controls, 999 for pills.
+7.2 Page background
+A soft vertical gradient from white through #eef0fa to mist, with two large blurred colour orbs behind the content (teal at about 25 percent opacity top right, navy at about 15 percent bottom left) that drift slowly. This gives the glass something to refract. Dark theme: deep navy gradient with the same orbs dimmed.
+7.3 Glassmorphism (containers)
+Use for cards, the sidebar, the top bar, the bottom tab bar, sheets, modals, toasts and chart cards.
+Fill: white at 55 to 70 percent opacity on light (navy at 40 to 55 percent on dark).
+Backdrop blur 16 to 24 and saturate 150 percent.
+1 px border in white at 60 percent, plus a 1 px inner top highlight (inset, white at 80 percent) for a specular edge, in the style of current "liquid glass" interfaces.
+Shadow: 0 8 px 32 px in navy at 12 percent.
+Glass sits on the gradient and orbs only. Never stack more than two glass layers. Text on glass must still pass contrast: use ink on light glass and white on dark glass, and add an opaque scrim behind long text.
+7.4 Neumorphism (controls)
+Use for buttons, inputs, toggles, sliders, steppers, checkboxes, radio chips and segmented controls.
+Base colour neu-base. Raised state: two shadows, light (white at 90 percent, offset -6, -6, blur 14) and dark (navy at 18 percent, offset 6, 6, blur 14). Pressed and input state: the same shadows inset.
+Primary buttons are navy with a soft raised shadow and a light top edge. Secondary buttons are neumorphic neu-base.
+Neumorphism must stay usable: every input also has a visible 1 px border, focus shows a 2 px teal ring, error shows a danger border plus an icon and text, and disabled states differ by more than shadow. Touch targets are at least 44 by 44 points.
+7.5 3D and depth (use sparingly, only where it helps)
+KPI cards tilt up to 8 degrees toward the pointer on web (and with a gentle gyroscope response on native, optional), with perspective 800, a moving glossy highlight, and a layered icon that floats a few points above the card.
+Charts get depth: extruded bars with a visible side face, a donut with an inner shadow and a soft ground shadow, line charts with a glow under the line. Keep them readable first.
+Page and sheet transitions use depth (a slight scale and blur on the page behind). Use the View Transitions API on web where available.
+Only animate transform and opacity. No WebGL in the first release; if a hero graphic is wanted, use layered SVG and CSS transforms.
+7.6 Motion
+Spring-based, 150 to 300 ms. Skeleton loaders (shimmer) instead of spinners. Count-up numbers on KPI cards. Success states use a short check animation. All motion stops when the system's reduce-motion setting is on.
+7.7 Components to build (in app/src/ui)
+GlassCard, GlassSidebar, GlassTopBar, GlassTabBar, GlassSheet, GlassModal, Toast, NeuButton, NeuInput (text, number, UGX amount with thousands separators, date), NeuTextArea, NeuSelect, NeuToggle, NeuCheckbox, NeuRadioChips, NeuSegmented, NeuStepper, KpiCard (3D tilt, trend arrow, sparkline), ChartCard (bar, line, donut, stacked, heatmap grid, progress ring), DataTable (a table on wide screens, stacked cards on phones, sorting, filters, column chooser, export), FormSection (collapsible, with completion badge), StatusBadge (Draft, Due soon, Submitted, Late, Returned, Overdue), EmptyState, SkeletonBlock, Avatar, LanguageToggle, ThemeToggle, NotificationBell, OfflineBanner, SyncIndicator, ProgressBar, FilePicker with camera, SignatureDeclaration.
+7.8 Layout and navigation
+Desktop and wide tablets: a glass sidebar on the left (logo, role-based menu), a glass top bar (search, language toggle, theme toggle, notifications, profile), content in a max-width grid.
+Phones: a glass bottom tab bar with the four most-used destinations, a floating action button for the main action (continue the current report), and a top bar with the SDA logo.
+The SDA logo shows on the login screen, in the top bar, on PDFs and on printouts. Ship a clearly named placeholder asset at app/assets/brand/sda-logo.placeholder.svg and api/resources/brand/, and make the logo replaceable per conference in the admin panel. State in the README that the official logo file must replace it.
+7.9 Fallbacks, performance and accessibility
+Where blur is expensive or unsupported (low-end Android, old browsers, or the setting reduce transparency), replace glass with a solid surface of the same tint. Detect once and cache the choice. Offer a manual "Lite look" switch in the profile.
+Targets: first meaningful screen in under 3 seconds on a mid-range phone on 3G; initial web JavaScript under 1 MB gzipped; charts and the form builder load lazily; images and fonts are bundled and compressed; data-saver friendly (no autoplay, no large images).
+Accessibility: WCAG 2.2 AA contrast for text and controls, full keyboard use on web, screen-reader labels on every control and chart (with a data-table alternative for each chart), visible focus, respect for text-size settings.
+Every screen has loading, empty, error and offline states.
+8. Data model
+Use migrations, Eloquent models, factories and seeders. Every tenant table has conference_id and a global scope that filters on it. Use soft deletes everywhere except audit_logs. Permanent deletion exists only as an admin purge endpoint that asks for confirmation and writes an audit entry. Use foreign keys and indexes. All money is stored as DECIMAL(20,4) with a currency code.
+[TABLE]
+Table | Key columns and notes
+conferences | name, slug, logo_path, theme (JSON), default_language, default_currency, structure_labels (JSON, such as zone and district names), settings (JSON), is_demo, status
+zones | conference_id, code, name, type (zone or station), sort. Unique on conference and code
+districts | conference_id, zone_id, name, status. Unique on zone_id and name (so Bunga in SKZ and Bunga Central in KMZ never clash)
+churches | conference_id, district_id, name, type (organised, company, branch), active, sort
+users | conference_id (null only for the Platform Owner), name, phone, email, password, status (pending, approved, rejected, deactivated), language, theme, lite_look, policy_accepted_at, last_login_at. Phone and email unique within a conference
+postings | user_id, district_id, position (district_pastor or associate), starts_on, ends_on. One active district_pastor per district; a second claim creates a conflict task for the Executive Secretary
+zone_leaders | zone_id, user_id, starts_on, ends_on
+departments, department_users | The 8 departmentals; department_users links directors and assistants
+officer_assistants | assistant_user_id, officer_user_id, permissions (JSON)
+delegations | user_id, form_id (nullable for all), scope_type (conference, zone, district), scope_id, expires_on, granted_by, revoked_at
+device_tokens | user_id, platform, token, last_seen_at
+forms | key, name, department_id, cycle (monthly, quarterly, biannual), subject_level (district or zone), due_rule (JSON), status (draft, published, archived), current_version_id
+form_versions | form_id, version, definition (JSON, section 9), checksum, published_at, created_by
+periods | cycle, year, number (month 1 to 12, quarter 1 to 4, half 1 or 2), starts_on, ends_on, due_on, label
+submissions | form_id, form_version_id, period_id, subject_type, district_id, zone_id, subject_key (generated: subject_type plus the district or zone id), status (draft, submitted, returned), answers (JSON), answers_version (integer for concurrency), is_late, completeness_pct, reference_no (unique), submitted_by, submitted_at. Unique on form_id, period_id and subject_key. Do not rely on a unique index over nullable columns, because MySQL allows duplicate NULLs
+submission_revisions | submission_id, version, snapshot (JSON), action (submitted, returned, resubmitted, reopened), actor_id, note, created_at
+draft_field_edits | submission_id, field_path, user_id, edited_at (kept 30 days; drives merge and the "who is editing" display)
+metrics | submission_id, form_id, period_id, district_id, zone_id, church_id (nullable), field_key, row_key (nullable), value_num DECIMAL(20,4), value_text (nullable), currency_code (nullable). Rebuilt in the same transaction as every submit. Indexed on (conference_id, form_id, period_id, field_key) and (district_id, period_id). All dashboards read from this table
+corrections | submission_id, requested_by, note, requested_at, resolved_at, resolved_by
+attachments | submission_id, field_key, path, mime, size, checksum, uploaded_by
+notifications | user_id, type, title, body, data (JSON), read_at
+announcements, announcement_reads | author_id, title, body, audience (JSON), attachment_path, published_at
+targets | form_id, field_key, scope_type, scope_id, year, quarter (nullable), value
+currencies | code, name, symbol, decimals, is_default, active
+settings | conference_id, key, value (JSON)
+audit_logs | user_id, action, subject_type, subject_id, ip, user_agent, meta (JSON), created_at
+backups | path, size, created_by, created_at, downloaded_at
+[/TABLE]
+Seeders: the CUC conference, the 4 zones and the station, the 41 districts, the 8 departments, the 12 form definitions, the default UGX currency, default settings, one Platform Owner, one Conference Admin, and the demo conference (section 17).
+9. The form engine
+Every form is data. A form definition is a versioned JSON document that one engine renders on screen, in the preview, in print and in exports. Nothing about a specific form is written into code.
+9.1 Definition format
+{
+  "key": "sabbath_school_q",
+  "title": { "en": "SABBATH SCHOOL QUARTERLY REPORTING FORM", "lg": null },
+  "cycle": "quarterly",
+  "subject_level": "district",
+  "scope_switch": null,
+  "header": [ { "key": "district", "type": "auto", "source": "district.name", "label": { "en": "DISTRICT" } } ],
+  "sections": [
+    {
+      "id": "A",
+      "title": { "en": "SECTION A: SABBATH SCHOOL ORGANIZATION AND COVERAGE" },
+      "assigned_role": null,
+      "layout": "table",
+      "columns": [ { "key": "no", "label": { "en": "No." } }, { "key": "indicator", "label": { "en": "Reporting Indicator" } }, { "key": "value", "label": { "en": "Number" } } ],
+      "rows": [
+        { "no": "1", "key": "a1", "label": { "en": "Number of Branch Sabbath Schools" }, "type": "integer", "required": true, "zero": "allowed" },
+        { "no": "4", "key": "a4", "label": { "en": "Total Number of Sabbath Schools" }, "type": "integer", "calc": "$a1 + $a2 + $a3" }
+      ]
+    }
+  ],
+  "checks": [ { "id": "ss-j2", "severity": "error", "expr": "$j2 <= $j1", "message": { "en": "Districts that submitted cannot exceed the districts in the zone." } } ],
+  "print": { "paper": "A4", "orientation": "portrait", "template": "paper" }
+}
+9.2 Field and layout types
+integer, decimal, percent, currency (amount with a currency code, UGX default), text, long_text, date, yes_no, single_choice, multi_choice, attachment (photo or file), auto (filled by the system: reporting period, district, zone, date of submission, pastor name), calculated, declaration, and the layout types: table (fixed rows), repeating_table (the user adds rows, with min_rows and printed_rows for how many blank rows show on paper), church_table (one row per church in the district register), two_column_items, matrix (rows by columns, with grouped multi-row headings), blocks (a group repeated once per church), narrative (text boxes).
+9.3 Required, zero and not applicable
+A required number field must contain a typed value. Blank is never zero.
+zero: "allowed" (default) or "not_allowed" (for example total membership).
+na: true allows Not applicable on that field. It counts as complete and is stored as null with an na flag.
+In a repeating_table, a row must be fully blank or fully filled. A fully blank row is ignored.
+9.4 Checks
+A check has a severity. error blocks submission. warning shows in the preview and requires the submitter to tick "I have checked this" and may carry a note, then submission is allowed. Officers see the warnings and notes.
+9.5 Formulas
+Write docs/formula-spec.md and implement a small, safe expression language with two implementations (PHP on the server, TypeScript in the app) that share one set of test vectors in tests/formula-vectors.json. Never use eval. Required features: + - * /, comparison and boolean operators, $field references (including $table.col and $table[row].col), and the functions sum, sumcol, count, countif, min, max, round, abs, if, pct(a, b) (returns null when b is 0), prev($field) (the same field in the same district's previous period submission), church_count(type) and blank($field). A calculated field is read-only. If an input is blank the result is blank, shown as a dash, unless the form sets blank_as_zero for that field. The server recalculates everything on save and on submit and ignores any calculated value the client sends.
+9.6 Scope switch (per church or whole district)
+A form can declare scope_switch. It renders as two check boxes at the top of the form, behaving as a radio pair: Report per church and Report for the whole district. Per church repeats the form's blocks once for each active church in the register and requires every block to be complete. Whole district shows one block with the church shown as "All churches in the district". The choice is stored in the submission, can be changed while the report is a draft (with a warning that entries in the other mode are kept but ignored), and every dashboard sums per-church blocks to the district. Build this in the engine so that any form owner can switch it on for any form in the form builder. The Stewardship form uses it (section 10).
+9.7 Assigned sections
+A section can be assigned to a role (for example Sabbath School District Coordinator or church Treasurer). At launch nothing is assigned, and the pastor fills every section. The assignment fields and permission checks exist so that church-level logins can be switched on later without changing forms.
+9.8 Versioning and the form builder
+Saving a change in the builder creates a new version for periods that have not opened yet. Submitted reports keep the version they were filled in.
+The builder lets an owner add, rename, reorder and remove sections, fields, tables, rows and columns; set required, zero, not applicable, validation, formulas and checks; set the label in English and Luganda; set the cycle and due rule; preview the form with sample data; and run a formula tester. It shows a plain-language summary of every formula.
+Officers can edit any form. A departmental can edit only its own. Every change is audited.
+Provide a seeded starter template for forms with no paper original, so Education/PARL, Health, Ministerial and Family, Men's Ministry, Children and ASI can start quickly.
+9.9 Rendering, preview and print
+The same definition drives: the fill screen (one section at a time on a phone, with a stepper and completion badges; all sections on a wide screen), the Preview (read-only, laid out like the paper form, with calculated totals, warnings and blank-field markers), the paper-identical print and PDF, and the Excel export. Printing uses an A4 layout that matches the paper form, with the SDA logo and the reference number.
+10. The forms: decisions and rules
+The wording of every form comes from the source files (section 4). This section gives the keys, the owners, the decisions that were made, and the calculated fields and checks. Calculated fields are read-only. "Prefill" means the app fills the value and the pastor may correct it unless stated.
+[TABLE]
+Key | Form | Cycle | Owner | Subject
+district_monthly | District Leader Monthly Report (A to N) | Monthly | Officers (sections shared, see below) | District
+sabbath_school_q | Sabbath School Quarterly Reporting Form (A to L) | Quarterly | Personal Ministry/AMR/Men | District
+personal_ministries_q | Personal Ministries Quarterly Report | Quarterly | Personal Ministry/AMR/Men | District
+digital_media_q | Digital Media Report Quarterly | Quarterly | Communication/ASI | District
+secretary_stats_q | Secretary's Statistical Report Quarterly | Quarterly | Executive Secretary | District
+womens_ministries_q | Women's Ministries Statistical Report | Quarterly | Women and Children | Zone (filled by the zone leader or a delegated user)
+church_tithe_q | District Church Statistics: Tithe Performance | Quarterly | Stewardship/Development/PGD and the Treasurer | District
+land_q | Quarterly Church Land Reporting Form (A to F) | Quarterly | Stewardship/Development/PGD | District
+stewardship_q | Stewardship Quarterly Progress Report | Quarterly | Stewardship/Development/PGD | District, with scope switch
+development_h | Church Development Department Bi-annual Report | Bi-annual | Stewardship/Development/PGD | District
+youth_m | Youth Ministries Reporting, monthly items: Youth, PCM, Chaplaincy | Monthly | Youth/Chaplaincy/Music | District
+youth_q | Youth Ministries Reporting, quarterly items: Youth, PCM, Chaplaincy, Music | Quarterly | Youth/Chaplaincy/Music | District
+[/TABLE]
+Sharing the monthly report. Officers see the whole report. Departmentals see only these sections: A to everyone who sees the report; B Ministerial and Family; C Personal Ministry; D Executive Secretary; E Treasurer and Stewardship; F Executive Secretary and every departmental; G Education/PARL; H Health Ministries and Women and Children; I to N officers only. Implement this as section visibility rules in the definition, not in code.
+Due dates (defaults, editable per form): monthly forms by the 5th day after the month ends; quarterly forms by the 5th day after the quarter ends (calendar quarters); the bi-annual form by 5 July for January to June and by 5 January for July to December. Create periods automatically by a scheduled job, one year ahead.
+10.1 district_monthly
+Header: reporting month and year. A General Information: name, district, station or zone and date of submission are filled by the system. Organised churches, companies and congregations (organised plus companies plus branches) are prefilled from the church register and read-only. Number of church members is prefilled from the last Secretary's Statistical Report (membership at end of quarter) and editable.
+E Financial: checks (error): tithe remitted must not exceed tithe received; offerings remitted must not exceed offerings received. Calculated: churches that did not submit financial reports equals organised churches minus churches that submitted (check: submitted must not exceed organised churches).
+Sections K and L are repeating_tables (printed 4 and 5 rows, user can add rows). J and M are narrative fields. N is the declaration.
+10.2 sabbath_school_q
+Header: the Sabbath School district coordinator's name and contact are fields the pastor fills.
+Calculated: A4 equals A1 + A2 + A3. Section B total equals rows 1 to 9. Section E total (row 9) equals rows 1 to 8. Section H total offerings equals rows 1 to 4. J5 equals J3 minus J4.
+Prefill J1 with the number of districts in the zone. Checks (error): J2 not above J1; J4 not above J3.
+Warning: Section B total membership differs from the district's membership by more than 25 percent.
+10.3 personal_ministries_q
+Two-column layout: items 1 to 15 left, 16 to 29 right (29 is blank on paper; keep it as an optional text-and-number line labelled by the pastor).
+Item 15 (total organised churches) is prefilled from the register and read-only.
+Decision on totals: item 24 Total Converts this Quarter is calculated as 2 + 5 + 9 + 21 + 23 (converts from public evangelism, from Bible studies, Bible correspondence school baptisms, baptisms from other witnessing projects, and satellite evangelism baptisms). Item 25 Total Baptisms this Quarter is typed by the pastor, because it is the district's official baptism count and must agree with the Secretary's Statistical Report. Warning: item 25 is less than 9 + 21 + 23. Warning: item 25 differs from the baptisms total on the Secretary's Statistical Report for the same quarter. Checks (error): items 16 and 28 not above item 15.
+10.4 digital_media_q
+Header: organisation reporting, submitted by, and the period ("For").
+A repeating_table with printed 20 rows (one per organisation: district, church board, company, Sabbath School or church institution). For each organisation the columns follow the paper: YouTube (followers, reach/engagements), total watch hours uploaded, Facebook (followers, reach), TikTok (followers, engagements/shares), total video views, Instagram (followers, interactions), total views. The Totals row is calculated for every numeric column. Keep the printed instructions and the AWR podcast note.
+10.5 secretary_stats_q
+Rebuild the exact grouped header with the printed column codes: 7, 21, 2b, 3a, 3b, 3c, 4a, 4b, 4c, 4d, 5a, 5b, 5c, 5d, 5e, 6, 16a, 16b. Group labels: Church Attendance, Church Membership At Beginning Of Quarter, Members Added During Quarter (Baptism, Profession of Faith, Letters Received, Adjustments), Members Dropped During Quarter (Letters Granted, Death, Apostacies, Missing, Adjustments), Church Membership At End Of Quarter, Church Attendance (2nd and 7th Sabbath count).
+One row per church, from the register (a church_table), plus a calculated totals row. The district is column 7.
+Calculated: column 6 equals 3c + (4a + 4b + 4c + 4d) minus (5a + 5b + 5c + 5d + 5e). Column 3c is carried forward from the same church's column 6 in the previous quarter with prev(); for a church with no previous report it is typed. After the first report the carried value is read-only (only the admin or a send-back can change it).
+Checks (error): column 6 must not be negative; every count is a non-negative whole number. Date sent is the submission time. "Date received" is set when the Executive Secretary presses Mark received.
+10.6 womens_ministries_q
+Subject is the zone. Each zone's submission has one row for its own zone or station; the department's screen, print and export assemble the five rows (KMZ, CKZ, SKZ, EKZ, SBS) and a calculated totals row, matching the paper table. Columns as printed. Header: Year and Quarter.
+Filled by the zone leader. Admin and officers can grant a delegation that lets a non-admin user fill it for a zone (section 11).
+10.7 church_tithe_q (title and headings decided)
+Title: District Church Statistics: Tithe Performance for the Quarter, with the quarter and district in the header. The paper table has 14 blank columns after the church name, so use these 14 headings (the Treasurer and Stewardship can rename them in the form builder):
+Month 1 Tithe Received
+Month 1 Tithe Remitted to CUC
+Month 2 Tithe Received
+Month 2 Tithe Remitted to CUC
+Month 3 Tithe Received
+Month 3 Tithe Remitted to CUC
+Total Tithe Received (calculated)
+Total Tithe Remitted (calculated)
+Outstanding (calculated, 7 minus 8)
+Quarterly Target (prefilled from the targets table when set, otherwise typed; optional)
+Percent of Target (calculated, 7 divided by 10)
+Previous Quarter Total Received (prefilled from the previous quarter, read-only)
+Change on Previous Quarter, percent (calculated)
+Remarks
+One row per church from the register, with the printed "No." and "Church Name" columns, a totals row, amounts in UGX (or the conference currency).
+Checks: error if remitted exceeds received for a month; warning if the quarter total received differs from the sum of Section E tithe received in the three monthly reports.
+10.8 land_q
+Keep sections A to E as tables with their printed row counts, each with an Add row button. A inventory (location, block, plot, type of registration, date acquired). B documentation: every property from A appears automatically as a row (location is read-only); the pastor fills title available, survey plan available, land agreement available, physical boundaries marked (yes or no) and remarks. C issues. D new acquisitions (including purchase price in UGX). E development and use.
+F summary counts are prefilled from the tables (total properties = rows in A; with titles, with survey plans, with marked boundaries = yes answers in B; without titles = total minus with titles; new acquisitions = rows in D) and editable, with a warning that explains any difference from the tables. "Properties with unresolved land disputes" is prefilled as the number of distinct locations in C. "Properties surveyed during the quarter" is typed.
+For CUC office use (date received, reviewed by, remarks, signature) is a review panel only officers and the owning departmental can complete in the app. It does not appear in the pastor's fill screen.
+10.9 stewardship_q
+Scope switch on (section 9.6): the two check boxes at the top let the pastor report per church (one block per church in the register, all required) or for the whole district (one block).
+Block content: date, quarter (the paper says Month; see section 4), district, church, total membership (prefilled for each church from the last Secretary's Statistical Report), members participating in returning tithe and in giving offering with calculated percentages (participating divided by total membership times 100, one decimal), the tithes and offerings table for months 1 to 3 (total sum of T and O is calculated), the stewardship activities table (9 rows by 3 months, labels exactly as printed including repeated "Total attendence" rows), the strategic plan question (yes or no), challenges, remedies, and the three signatory names (Stewardship Coordinator, District Leader, local church Treasurer) typed by the pastor with one declaration.
+Checks (error): participating counts not above total membership.
+10.10 development_h (bi-annual)
+Periods: January to June and July to December. Labels exactly as printed, including the lettered items a to t under Church Projects.
+Calculated: Number of all congregations equals organised churches + companies + Sabbath School branches (prefilled from the register, editable with a warning if different).
+Decision on the lands total: "Total number of churches owned lands" is typed. Items titles, Kabaka land, agreements only and without documents are checked against it (error if any item is above the total). Warning if titles + agreements only + without documents differs from the total, because land on Kabaka land can also hold a title or agreement.
+Warning: the four worker's-house counts do not add up to the number of organised churches (each organised church is in exactly one category). Warning: the four church-structure counts add up to more than all congregations.
+Members status: warning if (with P.7 + without P.7) differs from (self-employment + under employment + without a job), because both split the same baptized members.
+Check (error): if the number of fundraisings (p) is 0 then the amount (q) must be 0. Seminars is a repeating_table with 10 printed rows.
+Signatories (Development Director, Treasurer, District Leader) are typed by the pastor with one declaration.
+10.11 youth_m and youth_q
+Source indicators are split by the words Monthly Reporting and Quarterly Reporting in each part. youth_m: A Youth Ministries items 1 to 3; B Public Campus Ministries items 1 and 2; C Chaplaincy items 1 to 6. youth_q: A items 4 to 7, B items 3 to 5, C quarterly items (numbered 1 and 2), D Music Ministries items 1 to 3.
+Item "Membership of each club/ministry, disaggregated by gender" is a matrix: rows Adventurer, Pathfinder, Ambassador, Young Adult; columns Male, Female, Total (calculated). "Investitures and Inductions held including the number" has two number fields: held, and number of persons.
+11. Accounts, roles and access
+11.1 Roles
+platform_owner, conference_admin, president, executive_secretary, executive_treasurer, officer_assistant, departmental_director, zone_leader, district_pastor, associate_pastor, delegated_user. Implement with spatie/laravel-permission. Roles are per conference; the platform_owner is global.
+11.2 Data scope (enforced in every query and policy)
+[TABLE]
+Role | Can see | Can fill
+district_pastor, associate_pastor | Their district's reports (all history), church register, the district dashboard, headline figures of a few other districts in the same zone | Their district's reports
+zone_leader | All districts in their zone, compliance, totals | The zone form(s)
+departmental_director | Reports and metrics of the forms their department owns (plus shared sections), all zones | Nothing by default; can design their forms
+president, executive_secretary, executive_treasurer | Everything in the conference | Nothing by default
+officer_assistant | What the officer who added them allows (default: read and export) | As allowed
+delegated_user | Only the forms and scope in the delegation, until it expires | The delegated forms
+conference_admin | Everything, plus administration | Anything (for support), always audited
+platform_owner | Conferences and system health only; no report data unless a Conference Admin turns on support access for a set time | None
+[/TABLE]
+Write a test matrix that attempts every action as every role and asserts the result.
+11.3 Permissions
+users.approve, users.update, users.reset_password, departments.create, forms.design.any, forms.design.own, reports.fill.district, reports.fill.zone, reports.view.all, reports.view.owned_forms, reports.view.zone, reports.view.district, reports.return, reports.mark_received, reports.reopen, reports.export, announcements.send, reminders.send, delegations.manage, targets.manage, backups.manage, currencies.manage, settings.manage, data.purge, audit.view, demo.manage, conferences.manage.
+11.4 Registration, approval and sign-in
+Registration collects name, phone, email, password, zone (select), district (select, filtered by the chosen zone), and District Pastor or Associate. Show the data policy and record acceptance.
+The account stays pending until the Executive Secretary, another officer or the admin approves or rejects it, with an optional note. They can also create an account directly. Notify them of every new pending account.
+Sign in with email or phone number plus password. Throttle attempts, lock after repeated failures, expire idle sessions, and use Sanctum tokens (web: secure cookie or token in memory, native: expo-secure-store).
+A forgotten password is reset only by the Executive Secretary or the admin, who set a temporary password that must be changed at the next login. There is no email reset.
+The Executive Secretary and the admin edit pastor details and change postings (the old posting is kept as history). Retirement deactivates an account; it is never deleted by anyone but the admin purge.
+The system holds the church register per district. A pastor adds and edits churches on first login (a setup checklist screen) and later; the Executive Secretary and admin can correct it; the admin can import it from CSV.
+Delegations: the admin or any officer picks a user, a form (or all), a scope (zone, district or conference) and an expiry. Show active delegations to the admin. Delegated users see only a simple version of the app with their delegated forms.

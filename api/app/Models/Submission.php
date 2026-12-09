@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToConference;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Submission extends Model
+{
+    use BelongsToConference, SoftDeletes;
+
+    protected $table = 'submissions';
+
+    /** Generated and system columns are never mass-assigned. */
+    protected $guarded = ['id', 'alive_key', 'conference_key', 'subject_key', 'active_pastor_district', 'created_at', 'updated_at', 'deleted_at'];
+
+    protected function casts(): array
+    {
+        return [
+            'answers' => 'array',
+            'is_late' => 'boolean',
+            'completeness_pct' => 'decimal:2',
+            'submitted_at' => 'datetime',
+            'received_at' => 'datetime',
+        ];
+    }
+
+    public function form(): BelongsTo
+    {
+        return $this->belongsTo(Form::class);
+    }
+
+    public function formVersion(): BelongsTo
+    {
+        return $this->belongsTo(FormVersion::class);
+    }
+
+    public function period(): BelongsTo
+    {
+        return $this->belongsTo(Period::class);
+    }
+
+    public function district(): BelongsTo
+    {
+        return $this->belongsTo(District::class);
+    }
+
+    public function zone(): BelongsTo
+    {
+        return $this->belongsTo(Zone::class);
+    }
+
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'submitted_by');
+    }
+}

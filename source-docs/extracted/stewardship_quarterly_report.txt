@@ -1,0 +1,10 @@
+RAW TEXT EXTRACTED FROM: STEWARDSHIP QUARLY REPORT CENTRAL UGANDA CONFERENCE.docx
+================================================================================
+
+CENTRAL UGANDA CONFERENCE,STEWARDSHIP QUARTLY PROGRESS REPORT FORM   Date: ……………………………………………                     Month…………………….DISTRICT:  ...………………………………….  CHURCH: ……………………………Total Membership: ……………………………… Membership Participating in Returning Tithe: ……………………… Percentage: ……….Membership Participating in Giving Offering: ……………………… Percentage: ……….Tithes and Offerings Received 1st Month2nd Month3rd Month Total Tithe Returned Total Offering GivenTotal Sum of T & O Stewardship Activities 1st Month2nd Month 3rd Month Stewardship WOPTotal attendenceSeminars ConductedTotal AttendanceVisits ConductedCommitments SignedStanding Orders SentApp. Letters Issued (KAH)Stewardship Sabbath conductedDo you have a strategic plan for the Stewardship Ministries at your local church? …What Challenges do you face in this ministry? …………………………………………….………………………………………………………………………………………………………………………………………………………………………………………………What are your proposed remedies to these Challenges? ………………………………….………………………………………………………………………………………………………………………………………………………………………………………………Signatures and Rubber Stamp: Stewardship Coordinator, Name: ………………………….. Sign …………………………..District Leader Name: ……………………………………. Sign…………………………….Local church Treasurer, Name: ………………………………… Sign …………………........
+
+NOTE (from the build prompt, section 4 "Approved changes"): "Month" at the top
+becomes "Quarter" — this is the one approved wording change for this form.
+Everything else above is kept exactly as printed, including the repeated
+"Total attendence" row label and the "……" placeholder dots (render those as
+real input fields, not literal dots).

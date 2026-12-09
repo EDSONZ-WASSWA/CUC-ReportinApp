@@ -1,0 +1,21 @@
+RAW TEXT EXTRACTED FROM: YOUTH MINISTRIES REPORTING ACTIVITIES.docx
+================================================================================
+
+A. YOUTH MINISTRIESMonthly ReportingNumber of youth-led evangelistic and community service activities conducted.Number of young people participating in youth ministry activities.Number of youth baptisms during the reporting period.Quarterly ReportingNumber of active Adventurer, Pathfinder, Ambassador, and Young Adult Clubs/Ministries.Number of Master guides and Senior Youth LeadersMembership of each club/ministry, disaggregated by gender.Investitures and Inductions held including the numberB. PUBLIC CAMPUS MINISTRIES (PCM)Monthly ReportingNumber of PCM fellowship or outreach activities conducted.Number of students participating in PCM activities.Quarterly ReportingNumber of active PCM associations.Number of students in associationNumber of students baptized through PCM initiatives.C. CHAPLAINCY MINISTRIESMonthly ReportingNumber of Church schools in your districtNumber of church-related schoolsNumber of primary schoolsNumber of secondary schoolsNumber of spiritual programs conducted in schools and other institutions.Number of institutions reached through chaplaincy ministry.Quarterly ReportingNumber of active chaplains serving in institutions.Number of baptisms resulting from institutional ministry.D. MUSIC MINISTRIESQuarterly ReportingNumber of active church choirs and organized singing groups.Number of music training or capacity-building programs conducted.Number of music evangelism or outreach activities conducted.
+
+NOTE (build prompt section 4): this file splits into two form definitions,
+youth_m (monthly) and youth_q (quarterly):
+  youth_m: A items 1-3 (Youth Ministries monthly); B items 1-2 (PCM monthly);
+           C items 1-6 (Chaplaincy monthly: "Number of Church schools in your
+           district" through "Number of institutions reached through
+           chaplaincy ministry" — 6 items).
+  youth_q: A items 4-7 (Youth Ministries quarterly); B items 3-5 (PCM
+           quarterly); C quarterly items printed as 3rd/4th but renumbered 1
+           and 2 in the quarterly form ("Number of active chaplains serving
+           in institutions" = 1, "Number of baptisms resulting from
+           institutional ministry" = 2); D items 1-3 (Music Ministries,
+           quarterly only — there is no monthly Music section on paper).
+"Membership of each club/ministry, disaggregated by gender" is a matrix: rows
+Adventurer / Pathfinder / Ambassador / Young Adult, columns Male / Female /
+Total (calculated). "Investitures and Inductions held including the number"
+is two number fields: investitures/inductions held, and number of persons.
