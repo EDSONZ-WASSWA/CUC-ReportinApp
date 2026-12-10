@@ -26,13 +26,13 @@
         { "no": "1", "key": "a1", "label": { "en": "Number of active Adventurer, Pathfinder, Ambassador, and Young Adult Clubs/Ministries" }, "type": "integer", "required": true, "zero": "allowed", "min": 0 },
         { "no": "2", "key": "a2", "label": { "en": "Number of Master guides and Senior Youth Leaders" }, "type": "integer", "required": true, "zero": "allowed", "min": 0 },
         { "no": "4", "key": "a4_held", "label": { "en": "Investitures and Inductions held" }, "type": "integer", "required": true, "zero": "allowed", "min": 0 },
-        { "no": "4", "key": "a4_persons", "label": { "en": "Investitures and Inductions — number of persons" }, "type": "integer", "required": true, "zero": "allowed", "min": 0 }
+        { "no": "4", "key": "a4_persons", "label": { "en": "including the number" }, "type": "integer", "required": true, "zero": "allowed", "min": 0 }
       ]
     },
     {
       "id": "A-MATRIX",
       "key": "a_membership",
-      "title": { "en": "3. Membership of each club/ministry, disaggregated by gender" },
+      "title": { "en": "Membership of each club/ministry, disaggregated by gender" },
       "assigned_role": null,
       "layout": "matrix",
       "rows": [

@@ -1,0 +1,176 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Delegation;
+use App\Models\DepartmentUser;
+use App\Models\District;
+use App\Models\Form;
+use App\Models\Submission;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+
+/**
+ * The data-scope table of the build prompt (section 11.2) as queries. Permissions decide what a
+ * viewer may see; fill rights come from an active posting, a zone leadership or a live delegation.
+ */
+final class ReportScope
+{
+    /** Every submission this user may view (already conference-scoped by the model). */
+    public static function submissionsQuery(User $user): Builder
+    {
+        $query = Submission::query();
+        if ($user->hasPermissionTo('reports.view.all')) {
+            return $query;
+        }
+
+        return $query->where(function (Builder $q) use ($user) {
+            $hasAny = false;
+
+            if ($user->hasPermissionTo('reports.view.owned_forms')) {
+                $departmentIds = DepartmentUser::query()->where('user_id', $user->id)->pluck('department_id');
+                if ($departmentIds->isNotEmpty()) {
+                    $hasAny = true;
+                    $q->orWhereHas('form', fn (Builder $f) => $f->whereIn('department_id', $departmentIds));
+                }
+            }
+
+            if ($user->hasPermissionTo('reports.view.zone')) {
+                $zoneIds = $user->zoneLeaderships()->whereNull('ends_on')->pluck('zone_id');
+                if ($zoneIds->isNotEmpty()) {
+                    $hasAny = true;
+                    $districtIds = District::query()->whereIn('zone_id', $zoneIds)->select('id');
+                    $q->orWhere(function (Builder $z) use ($zoneIds, $districtIds) {
+                        $z->whereIn('zone_id', $zoneIds)->orWhereIn('district_id', $districtIds);
+                    });
+                }
+            }
+
+            if ($user->hasPermissionTo('reports.view.district')) {
+                $districtIds = $user->postings()->where('status', 'active')->pluck('district_id');
+                if ($districtIds->isNotEmpty()) {
+                    $hasAny = true;
+                    $q->orWhereIn('district_id', $districtIds);
+                }
+            }
+
+            foreach (self::activeDelegations($user) as $delegation) {
+                $hasAny = true;
+                $q->orWhere(function (Builder $d) use ($delegation) {
+                    if ($delegation->form_id) {
+                        $d->where('form_id', $delegation->form_id);
+                    }
+                    match ($delegation->scope_type) {
+                        'conference' => null,
+                        'district' => $d->where('district_id', $delegation->scope_id),
+                        'zone' => $d->where(function (Builder $z) use ($delegation) {
+                            $z->where('zone_id', $delegation->scope_id)
+                                ->orWhereIn('district_id', District::query()->where('zone_id', $delegation->scope_id)->select('id'));
+                        }),
+                        default => $d->whereRaw('1 = 0'),
+                    };
+                });
+            }
+
+            if (! $hasAny) {
+                $q->whereRaw('1 = 0');
+            }
+        });
+    }
+
+    public static function canView(User $user, Submission $submission): bool
+    {
+        return self::submissionsQuery($user)->whereKey($submission->getKey())->exists();
+    }
+
+    /**
+     * May this user enter data for this form at all? District pastors and associates fill
+     * district-level forms for their posted district; zone leaders fill zone-level forms for
+     * their zone; delegates fill whatever their live delegation covers.
+     */
+    public static function canFill(User $user, Form $form): bool
+    {
+        if ($form->subject_level === 'district' && $user->hasPermissionTo('reports.fill.district')
+            && $user->postings()->where('status', 'active')->exists()) {
+            return true;
+        }
+        if ($form->subject_level === 'zone' && $user->hasPermissionTo('reports.fill.zone')
+            && $user->zoneLeaderships()->whereNull('ends_on')->exists()) {
+            return true;
+        }
+
+        return self::activeDelegations($user)
+            ->contains(fn (Delegation $d) => $d->form_id === null || $d->form_id === $form->id);
+    }
+
+    /** May this user enter data for this specific submission's subject? */
+    public static function canFillSubmission(User $user, Submission $submission): bool
+    {
+        if (! self::canFill($user, $submission->form)) {
+            return false;
+        }
+
+        if ($submission->district_id) {
+            $posted = $user->postings()->where('status', 'active')->where('district_id', $submission->district_id)->exists();
+
+            return $posted || self::activeDelegations($user)->contains(
+                fn (Delegation $d) => ($d->form_id === null || $d->form_id === $submission->form_id)
+                    && ($d->scope_type === 'conference' || ($d->scope_type === 'district' && (int) $d->scope_id === (int) $submission->district_id))
+            );
+        }
+
+        $leads = $user->zoneLeaderships()->whereNull('ends_on')->where('zone_id', $submission->zone_id)->exists();
+
+        return $leads || self::activeDelegations($user)->contains(
+            fn (Delegation $d) => ($d->form_id === null || $d->form_id === $submission->form_id)
+                && ($d->scope_type === 'conference' || ($d->scope_type === 'zone' && (int) $d->scope_id === (int) $submission->zone_id))
+        );
+    }
+
+    /** Published forms this user can fill (the My Forms list). */
+    public static function fillableForms(User $user): Collection
+    {
+        return Form::query()
+            ->where('status', 'published')
+            ->whereNotNull('current_version_id')
+            ->get()
+            ->filter(fn (Form $form) => self::canFill($user, $form))
+            ->values();
+    }
+
+    /** Non-revoked, non-expired delegations of this user. */
+    public static function activeDelegations(User $user): Collection
+    {
+        return $user->delegations()
+            ->whereNull('revoked_at')
+            ->where(fn ($q) => $q->whereNull('expires_on')->orWhere('expires_on', '>=', now()->toDateString()))
+            ->get();
+    }
+
+    /**
+     * The status a viewer sees. `late` and `overdue` distinguish reports that missed the due date;
+     * `not_started` marks a period with no draft at all (call with null).
+     */
+    public static function displayStatus(?Submission $submission): string
+    {
+        if ($submission === null) {
+            return 'not_started';
+        }
+        if ($submission->status === 'returned') {
+            return 'returned';
+        }
+        if ($submission->status === 'submitted') {
+            return $submission->is_late ? 'late' : 'submitted';
+        }
+        $dueOn = $submission->period?->due_on;
+        if ($dueOn && $dueOn->endOfDay()->isPast()) {
+            return 'overdue';
+        }
+        if ($dueOn && now()->startOfDay()->diffInDays($dueOn->startOfDay(), false) <= 3) {
+            return 'due_soon';
+        }
+
+        return 'draft';
+    }
+}

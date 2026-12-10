@@ -41,3 +41,41 @@
   prompt's note (the source's "quarterly items printed as 3rd/4th" become 1 and
   2); item 3 (membership matrix) and item 4 (investitures held + persons) keep
   their printed numbers in labels.
+
+## R3a workflow & scope decisions
+
+- **`display_status` order** (ReportScope::displayStatus): returned > submitted/late
+  > overdue > due_soon (due within 3 days) > draft > not_started. `late` only
+  decorates submitted reports; an unsubmitted past-due draft is `overdue`.
+- **Fill ≠ view**: `save`/`submit`/`draft` require `ReportScope::canFill*`
+  (active posting, zone leadership or live delegation), while `show`/`preview`/
+  `revisions`/`index` require `canView`. Officers can read everything but cannot
+  type into a district's report.
+- **Delegations as fill grants**: a live (non-revoked, non-expired) delegation is
+  itself the right to fill — `subjectFor` resolves a delegated district/zone when
+  the user has no posting/leadership. Delegated users hold no `reports.*`
+  permissions by design.
+- **Departmental return** is restricted to forms whose `department_id` matches a
+  `department_users` row of the director; officers/admin (`reports.view.all`)
+  return any form.
+- **`received` writes a revision too** (`action: 'received'`) even though the
+  status stays `submitted`, so the revisions timeline shows the office receipt.
+- **`reopen` clears `received_*`** — a reopened report goes back to a fresh draft
+  including its receipt stamp; the audit log keeps the history.
+- **Church register gate**: pastors write only their posted district's register;
+  `users.update` (executive secretary, admin) is the "correct the register"
+  permission, mirroring the user-directory correction right. Unique name per
+  district is enforced both in code (`church_name_taken`) and by the
+  `district_id,name,alive_key` unique index.
+- **Overdue sweep** (`reports:notify-overdue`, daily 07:00 Africa/Kampala) covers
+  periods due within the last 60 days only, so a fresh install doesn't notify the
+  whole history. Idempotency is `app_notifications.data.key` =
+  `overdue:{form_key}:{period_id}:{subject_key}`; a `returned` (unresubmitted)
+  report still counts as missing.
+- **Dashboard `previous` cadence**: membership compares to the previous stats
+  period, tithe to the previous quarterly period, baptisms YTD to the previous
+  calendar year. Figures come from `metrics` `_totals` rows only
+  (`stats.6`, `stats.4a`, `tithe.total_received` — see docs/api.md).
+- **`NotificationService::notify`** is the single call site for user-facing
+  notifications: dedupes recipients, writes the in-app row via `Notifier`, and
+  holds the `dispatchPush()` hook that R4 wires to Expo push.

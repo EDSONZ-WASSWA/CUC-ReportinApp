@@ -1,8 +1,12 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\ChurchController;
+use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DirectoryController;
 use App\Http\Controllers\Api\V1\FormController;
+use App\Http\Controllers\Api\V1\MyFormsController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\RegistrationController;
 use App\Http\Controllers\Api\V1\SubmissionController;
 use Illuminate\Support\Facades\Route;
@@ -28,9 +32,29 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::get('forms', [FormController::class, 'index']);
         Route::get('forms/{form:key}', [FormController::class, 'show']);
         Route::post('forms/{form:key}/periods/{period}/draft', [SubmissionController::class, 'draft']);
+        Route::get('submissions', [SubmissionController::class, 'index']);
         Route::get('submissions/mine', [SubmissionController::class, 'mine']);
         Route::get('submissions/{submission}', [SubmissionController::class, 'show'])->whereNumber('submission');
+        Route::get('submissions/{submission}/revisions', [SubmissionController::class, 'revisions'])->whereNumber('submission');
         Route::put('submissions/{submission}', [SubmissionController::class, 'save'])->whereNumber('submission');
+        Route::post('submissions/{submission}/preview', [SubmissionController::class, 'preview'])->whereNumber('submission');
         Route::post('submissions/{submission}/submit', [SubmissionController::class, 'submit'])->whereNumber('submission');
+        Route::post('submissions/{submission}/return', [SubmissionController::class, 'sendBack'])->whereNumber('submission');
+        Route::post('submissions/{submission}/received', [SubmissionController::class, 'received'])
+            ->whereNumber('submission')->middleware('permission:reports.mark_received');
+        Route::post('submissions/{submission}/reopen', [SubmissionController::class, 'reopen'])
+            ->whereNumber('submission')->middleware('permission:reports.reopen');
+
+        Route::get('my/forms', [MyFormsController::class, 'forms']);
+        Route::get('dashboard', [DashboardController::class, 'show']);
+
+        Route::get('notifications', [NotificationController::class, 'index']);
+        Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
+        Route::post('notifications/read-all', [NotificationController::class, 'readAll']);
+        Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->whereNumber('notification');
+
+        Route::get('churches', [ChurchController::class, 'index']);
+        Route::post('churches', [ChurchController::class, 'store']);
+        Route::put('churches/{church}', [ChurchController::class, 'update'])->whereNumber('church');
     });
 });

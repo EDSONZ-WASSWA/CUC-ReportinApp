@@ -9,6 +9,7 @@ use App\Forms\Completeness;
 use App\Forms\Definition;
 use App\Forms\MetricsFlattener;
 use App\Models\Church;
+use App\Models\Correction;
 use App\Models\Form;
 use App\Models\FormVersion;
 use App\Models\Period;
@@ -39,6 +40,7 @@ final class SubmissionService
                 ?? $user->delegations()
                     ->where(fn ($q) => $q->where('form_id', $form->id)->orWhereNull('form_id'))
                     ->whereNull('revoked_at')
+                    ->where(fn ($q) => $q->whereNull('expires_on')->orWhere('expires_on', '>=', now()->toDateString()))
                     ->where('scope_type', 'zone')
                     ->value('scope_id');
             if (! $zoneId) {
@@ -50,7 +52,20 @@ final class SubmissionService
 
         $posting = $user->postings()->where('status', 'active')->with('district')->first();
         if (! $posting) {
-            throw AppException::forbidden('no_active_posting', 'You have no active district posting.');
+            $districtId = $user->delegations()
+                ->where(fn ($q) => $q->where('form_id', $form->id)->orWhereNull('form_id'))
+                ->whereNull('revoked_at')
+                ->where(fn ($q) => $q->whereNull('expires_on')->orWhere('expires_on', '>=', now()->toDateString()))
+                ->where('scope_type', 'district')
+                ->value('scope_id');
+            $district = $districtId
+                ? \App\Models\District::withoutGlobalScope('conference')->find($districtId)
+                : null;
+            if (! $district) {
+                throw AppException::forbidden('no_active_posting', 'You have no active district posting.');
+            }
+
+            return ['subject_type' => 'district', 'district_id' => $district->id, 'zone_id' => $district->zone_id];
         }
 
         return ['subject_type' => 'district', 'district_id' => $posting->district_id, 'zone_id' => $posting->district->zone_id];
@@ -307,8 +322,44 @@ final class SubmissionService
     }
 
     /**
-     * Submit: completeness must be full on required fields, error checks must pass,
-     * warnings need explicit acknowledgement. Writes metrics in the same transaction.
+     * The figures a reviewer sees before deciding: server-recalculated answers, completeness
+     * and every check outcome (errors and warnings). No state changes — submit() runs the
+     * same evaluation before it writes.
+     *
+     * @return array{answers: array, completeness: array{pct: float, missing: list<string>}, violations: list<array>}
+     */
+    public static function preview(Submission $submission): array
+    {
+        $result = self::evaluate($submission);
+        unset($result['definition']);
+
+        return $result;
+    }
+
+    /**
+     * Recalculate the stored answers against the current definition and run every check.
+     *
+     * @return array{definition: Definition, answers: array, completeness: array, violations: list<array>}
+     */
+    private static function evaluate(Submission $submission): array
+    {
+        $definition = new Definition($submission->formVersion->definition);
+        [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums] = self::contextData($submission);
+
+        $answers = Calculator::recalculate($definition, $submission->answers ?? [], $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+        $completeness = Completeness::measure($definition, $answers);
+        $violations = array_values(array_merge(
+            Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums),
+            Checks::incompleteRepeatingRows($definition, $answers),
+        ));
+
+        return ['definition' => $definition, 'answers' => $answers, 'completeness' => $completeness, 'violations' => $violations];
+    }
+
+    /**
+     * Submit (or resubmit a returned report): completeness must be full on required fields,
+     * error checks must pass, warnings need explicit acknowledgement. Writes metrics in the
+     * same transaction. A resubmit resolves the open corrections and keeps the reference number.
      *
      * @param list<string> $acknowledgedWarnings check ids the submitter ticked off
      * @param array<string, string> $warningNotes optional notes per warning
@@ -318,22 +369,15 @@ final class SubmissionService
         if ($submission->status === 'submitted') {
             throw AppException::invalid('already_submitted', 'submission');
         }
+        $isResubmit = $submission->status === 'returned';
 
-        $definition = new Definition($submission->formVersion->definition);
-        [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums] = self::contextData($submission);
-
-        $answers = Calculator::recalculate($definition, $submission->answers ?? [], $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
-        $completeness = Completeness::measure($definition, $answers);
+        ['definition' => $definition, 'answers' => $answers, 'completeness' => $completeness, 'violations' => $violations] = self::evaluate($submission);
 
         if ($completeness['missing'] !== []) {
             $fields = implode(', ', array_slice($completeness['missing'], 0, 8)).(count($completeness['missing']) > 8 ? '…' : '');
             throw AppException::invalid('incomplete_submission', 'answers', ['fields' => $fields]);
         }
 
-        $violations = array_merge(
-            Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums),
-            Checks::incompleteRepeatingRows($definition, $answers),
-        );
         $errors = array_filter($violations, fn ($v) => $v['severity'] === 'error');
         if ($errors) {
             $first = array_values($errors)[0];
@@ -346,7 +390,20 @@ final class SubmissionService
             throw AppException::invalid('warnings_unacknowledged', 'answers', ['warning' => $first['message']]);
         }
 
-        return DB::transaction(function () use ($submission, $user, $definition, $answers, $completeness) {
+        return DB::transaction(function () use ($submission, $user, $definition, $answers, $completeness, $isResubmit) {
+            $returners = [];
+            if ($isResubmit) {
+                $openCorrections = Correction::query()
+                    ->where('submission_id', $submission->id)
+                    ->whereNull('resolved_at')
+                    ->get();
+                $returners = $openCorrections->pluck('requested_by')->unique()->all();
+                Correction::query()
+                    ->where('submission_id', $submission->id)
+                    ->whereNull('resolved_at')
+                    ->update(['resolved_at' => now(), 'resolved_by' => $user->id]);
+            }
+
             $submission->answers = $answers;
             $submission->status = 'submitted';
             $submission->submitted_by = $user->id;
@@ -363,14 +420,180 @@ final class SubmissionService
                 'submission_id' => $submission->id,
                 'version' => ($submission->revisions()->max('version') ?? 0) + 1,
                 'snapshot' => ['answers' => $answers, 'status' => 'submitted'],
-                'action' => 'submit',
+                'action' => $isResubmit ? 'resubmit' : 'submit',
                 'actor_id' => $user->id,
             ]);
 
             self::writeMetrics($submission, $definition, $answers);
 
+            AuditLogger::record($isResubmit ? 'submission.resubmit' : 'submission.submit', $submission->conference_id, $user->id, 'submission', $submission->id, [
+                'reference_no' => $submission->reference_no,
+            ]);
+
+            $submission->refresh();
+            self::notifySubmitted($submission, $user, $isResubmit, $returners);
+
+            return $submission;
+        });
+    }
+
+    /**
+     * Send a submitted report back for correction (build prompt section 3). Lifts the
+     * carry-forward locks so the author may correct carried cells (section 10.5).
+     */
+    public static function returnToAuthor(Submission $submission, User $actor, string $note): Submission
+    {
+        if ($submission->status !== 'submitted') {
+            throw AppException::invalid('not_submitted', 'submission');
+        }
+
+        return DB::transaction(function () use ($submission, $actor, $note) {
+            $answers = $submission->answers ?? [];
+            unset($answers['_meta']['carry']);
+
+            $submission->answers = $answers;
+            $submission->status = 'returned';
+            $submission->save();
+
+            Correction::create([
+                'conference_id' => $submission->conference_id,
+                'submission_id' => $submission->id,
+                'requested_by' => $actor->id,
+                'note' => $note,
+                'requested_at' => now(),
+            ]);
+
+            SubmissionRevision::create([
+                'conference_id' => $submission->conference_id,
+                'submission_id' => $submission->id,
+                'version' => ($submission->revisions()->max('version') ?? 0) + 1,
+                'snapshot' => ['answers' => $answers, 'status' => 'returned'],
+                'action' => 'return',
+                'actor_id' => $actor->id,
+                'note' => $note,
+            ]);
+
+            AuditLogger::record('submission.return', $submission->conference_id, $actor->id, 'submission', $submission->id, [
+                'reference_no' => $submission->reference_no, 'note' => $note,
+            ]);
+
+            $recipients = self::subjectReporters($submission)
+                ->when($submission->submitted_by, fn ($c) => $c->push($submission->submitter))
+                ->whereNotNull('id')->unique('id')->reject(fn (User $u) => $u->id === $actor->id);
+            NotificationService::notify($recipients, $submission->conference_id, 'report_returned', [
+                'form' => $submission->form->name,
+                'subject' => self::subjectName($submission),
+                'reference' => $submission->reference_no,
+                'name' => $actor->name,
+                'note' => $note,
+            ], ['submission_id' => $submission->id, 'note' => $note]);
+
             return $submission->refresh();
         });
+    }
+
+    /** Mark a submitted report as received at the Conference office (shows "Date received"). */
+    public static function markReceived(Submission $submission, User $actor): Submission
+    {
+        if ($submission->status !== 'submitted') {
+            throw AppException::invalid('not_submitted', 'submission');
+        }
+
+        $submission->received_at = now();
+        $submission->received_by = $actor->id;
+        $submission->save();
+
+        SubmissionRevision::create([
+            'conference_id' => $submission->conference_id,
+            'submission_id' => $submission->id,
+            'version' => ($submission->revisions()->max('version') ?? 0) + 1,
+            'snapshot' => ['status' => 'submitted'],
+            'action' => 'received',
+            'actor_id' => $actor->id,
+        ]);
+        AuditLogger::record('submission.received', $submission->conference_id, $actor->id, 'submission', $submission->id, [
+            'reference_no' => $submission->reference_no,
+        ]);
+
+        return $submission->refresh();
+    }
+
+    /** Admin escape hatch: a submitted report goes back to draft for the district to fix. */
+    public static function reopen(Submission $submission, User $actor, ?string $note = null): Submission
+    {
+        if ($submission->status !== 'submitted') {
+            throw AppException::invalid('not_submitted', 'submission');
+        }
+
+        return DB::transaction(function () use ($submission, $actor, $note) {
+            $submission->status = 'draft';
+            $submission->received_at = null;
+            $submission->received_by = null;
+            $submission->save();
+
+            SubmissionRevision::create([
+                'conference_id' => $submission->conference_id,
+                'submission_id' => $submission->id,
+                'version' => ($submission->revisions()->max('version') ?? 0) + 1,
+                'snapshot' => ['status' => 'draft'],
+                'action' => 'reopen',
+                'actor_id' => $actor->id,
+                'note' => $note,
+            ]);
+
+            AuditLogger::record('submission.reopen', $submission->conference_id, $actor->id, 'submission', $submission->id, [
+                'reference_no' => $submission->reference_no, 'note' => $note,
+            ]);
+
+            return $submission->refresh();
+        });
+    }
+
+    /** The district's other active pastors get told a shared report went in; a resubmit tells the returner. */
+    private static function notifySubmitted(Submission $submission, User $user, bool $isResubmit, array $returners): void
+    {
+        $replace = [
+            'form' => $submission->form->name,
+            'subject' => self::subjectName($submission),
+            'reference' => $submission->reference_no,
+            'name' => $user->name,
+        ];
+
+        if ($isResubmit) {
+            NotificationService::notify(
+                User::query()->whereIn('id', $returners)->get(),
+                $submission->conference_id, 'report_resubmitted', $replace,
+                ['submission_id' => $submission->id],
+            );
+
+            return;
+        }
+
+        $others = self::subjectReporters($submission)->reject(fn (User $u) => $u->id === $user->id);
+        NotificationService::notify($others, $submission->conference_id, 'report_submitted', $replace, [
+            'submission_id' => $submission->id,
+        ]);
+    }
+
+    /** Users who report for this subject: active district postings, or the zone's leaders. */
+    private static function subjectReporters(Submission $submission): \Illuminate\Support\Collection
+    {
+        if ($submission->district_id) {
+            return User::query()
+                ->where('status', 'approved')
+                ->whereHas('postings', fn ($q) => $q->where('status', 'active')->where('district_id', $submission->district_id))
+                ->get();
+        }
+
+        return User::query()
+            ->where('status', 'approved')
+            ->whereHas('zoneLeaderships', fn ($q) => $q->whereNull('ends_on')->where('zone_id', $submission->zone_id))
+            ->get();
+    }
+
+    private static function subjectName(Submission $submission): string
+    {
+        return $submission->district?->name ?? $submission->zone?->name ?? '';
     }
 
     /** Replace all metrics rows for a submission — dashboards never read answers JSON. */

@@ -21,4 +21,9 @@ class Metric extends Model
             'value_num' => 'decimal:4',
         ];
     }
+
+    public function period(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Period::class);
+    }
 }

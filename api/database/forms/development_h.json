@@ -135,9 +135,9 @@
       "assigned_role": null,
       "layout": "fields",
       "fields": [
-        { "key": "dev_director", "label": { "en": "Reported by — Development Director: (Name)" }, "type": "text", "required": true },
-        { "key": "treasurer", "label": { "en": "Checked by — Treasurer: (Name)" }, "type": "text", "required": true },
-        { "key": "district_leader", "label": { "en": "Approved by — DISTRICT LEADER: (Name)" }, "type": "text", "required": true },
+        { "key": "dev_director", "label": { "en": "Development Director: (Name)" }, "type": "text", "required": true },
+        { "key": "treasurer", "label": { "en": "Treasurer: (Name)" }, "type": "text", "required": true },
+        { "key": "district_leader", "label": { "en": "DISTRICT LEADER: (Name)" }, "type": "text", "required": true },
         { "key": "declaration", "label": { "en": "I certify this report is accurate" }, "type": "declaration", "required": true }
       ]
     }

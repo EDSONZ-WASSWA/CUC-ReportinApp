@@ -32,6 +32,8 @@ return [
         'incomplete_submission' => 'Required fields are still blank: :fields',
         'check_failed' => 'A check on the form failed.',
         'warnings_unacknowledged' => 'A warning must be acknowledged before you submit: :warning',
+        'not_submitted' => 'This report has not been submitted.',
+        'church_name_taken' => 'A church with this name already exists in that district.',
     ],
 
     'notifications' => [
@@ -50,6 +52,22 @@ return [
         'account_rejected' => [
             'title' => 'Your registration was not approved',
             'body' => ':reason',
+        ],
+        'report_submitted' => [
+            'title' => ':form submitted for :subject',
+            'body' => ':name submitted :reference.',
+        ],
+        'report_returned' => [
+            'title' => ':form returned for correction',
+            'body' => ':name returned :reference (:subject): :note',
+        ],
+        'report_resubmitted' => [
+            'title' => ':form resubmitted for :subject',
+            'body' => ':name resubmitted :reference.',
+        ],
+        'report_overdue' => [
+            'title' => ':form for :subject is overdue',
+            'body' => 'The :period report for :subject has not been submitted (due :due).',
         ],
     ],
 

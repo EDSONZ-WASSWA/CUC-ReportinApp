@@ -278,8 +278,8 @@
       "layout": "fields",
       "fields": [
         { "key": "n_declaration_text", "type": "heading", "label": { "en": "I certify that the information provided in this report is true and reflects the pastoral, evangelistic, administrative and financial activities conducted in my district during the reporting month." } },
-        { "key": "n_declaration", "label": { "en": "I certify this report is true" }, "type": "declaration", "required": true },
-        { "key": "n_leader_name", "label": { "en": "DISTRICT LEADER (PASTOR) — Name" }, "type": "text", "required": true }
+        { "key": "n_declaration", "label": { "en": "I certify that the information provided in this report is true and reflects the pastoral, evangelistic, administrative and financial activities conducted in my district during the reporting month." }, "type": "declaration", "required": true },
+        { "key": "n_leader_name", "label": { "en": "DISTRICT LEADER (PASTOR) Name" }, "type": "text", "required": true }
       ]
     }
   ],

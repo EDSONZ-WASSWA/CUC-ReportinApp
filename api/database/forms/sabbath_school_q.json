@@ -256,7 +256,7 @@
       "fields": [
         { "key": "l_declaration_text", "type": "heading", "label": { "en": "I certify that the information provided in this report is accurate and reflects the Sabbath School activities and performance within my district during the reporting quarter." } },
         { "key": "l_declaration", "label": { "en": "I certify this report is accurate" }, "type": "declaration", "required": true },
-        { "key": "l_leader_name", "label": { "en": "DISTRICT LEADER — Name" }, "type": "text", "required": true }
+        { "key": "l_leader_name", "label": { "en": "DISTRICT LEADER Name" }, "type": "text", "required": true }
       ]
     }
   ],
