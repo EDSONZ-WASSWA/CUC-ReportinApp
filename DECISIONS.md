@@ -79,3 +79,25 @@
 - **`NotificationService::notify`** is the single call site for user-facing
   notifications: dedupes recipients, writes the in-app row via `Notifier`, and
   holds the `dispatchPush()` hook that R4 wires to Expo push.
+- **R4 exports**: one `PaperData` normalizer feeds both PDF (dompdf Blade) and Excel
+  (maatwebsite view export) — no per-form templates; orientation comes from the
+  definition's `print` key (`church_table` → landscape). `womens_ministries_q` has a
+  dedicated assembler (five zone rows in zone sort order + totals; "(not submitted)"
+  marker for missing zones) because it is zone-subject.
+- **ETag poll**: `GET submissions/{id}` ETags `answers_version` + last edit id +
+  status; `If-None-Match` → 304. `last_edit {user_name, at}` rides the show payload
+  so the app can say "Updated by X" without a second request.
+- **Offline merge**: the app's pending `changed_paths` always win locally; remote
+  values merge under them on poll. Row deletions travel as paths absent from
+  `answers`; `removePath` splices JS arrays and the server reindexes list arrays so
+  JSON never encodes a gap as an object.
+- **Attachments**: stored under `storage/app/private/attachments/` (the `local`
+  disk, never public); download streams through a scope-checked route. jpeg/png/pdf,
+  ≤5MB; the app compresses photos to ~1MB on-device before upload. Online-only —
+  nothing is queued offline.
+- **Backups**: PHP dumper is the default (iFastNet has no shell tools); mysqldump
+  is used only when found on PATH. `POST /backups` runs synchronously — the
+  conference database is small and the request is permission-gated to
+  `backups.manage`. Retention = last 10 (`settings.backups.retention`).
+- **Queue/cron**: single every-minute cron runs `schedule:run`, which drains the
+  database queue via `queue:work --stop-when-empty` (iFastNet pattern — no daemon).
