@@ -160,3 +160,37 @@ Removes the device (own devices only; others → 404).
 `{web_push: {enabled, vapid_public_key}}`. `enabled` is false when the gmp
 extension or the VAPID keys are missing — the client then skips Web Push
 registration and relies on the in-app inbox.
+
+## Directory
+
+### `GET /directory/org`
+Signed-in conference structure for pickers: `{ "zones": [{ "id", "code", "name", "type", "districts": [{ "id", "name", "status" }] }] }`.
+
+## Announcements (every user)
+
+`GET /announcements` (paginated, `{id,title,body,author,published_at,read,has_attachment}`) ·
+`POST /announcements/{id}/read` · `GET /announcements/{id}/attachment`.
+
+## Admin (all writes audited)
+
+| Endpoint | Permission |
+|---|---|
+| `GET/POST /admin/users`, `GET/PUT /admin/users/{id}`, `POST /admin/users/{id}/posting`, `…/deactivate`, `…/reactivate` | `users.update` |
+| `POST /admin/users/{id}/reset-password` → `{temporary_password}` (shown once) | `users.reset_password` |
+| `GET/POST/PUT /admin/departments`, `GET/POST/DELETE /admin/departments/{id}/members` | `departments.create` |
+| `GET/POST /admin/zone-leaders`, `POST /admin/zone-leaders/{id}/end` | `users.update` |
+| `GET/POST/DELETE /admin/assistants` — `{user_id, permissions[]}` narrowed to the `officer_assistant` role ceiling | `users.update` |
+| `GET/POST /admin/delegations`, `POST /admin/delegations/{id}/revoke` — `{user_id, form_key?, scope_type, scope_id?, expires_on?}` | `delegations.manage` |
+| `GET/POST/PUT /admin/currencies` — one default; `active:false` instead of delete | `currencies.manage` |
+| `GET/PUT /admin/settings` (`name, default_language, default_currency, due_offset_days`), `POST /admin/settings/logo` (png/svg ≤1MB) | `settings.manage` |
+| `GET/PUT /admin/support-access` — `{until}` platform-owner support window | `settings.manage` |
+| `GET/POST/PUT/DELETE /admin/targets` — `{form_key, field_key, scope_type, scope_id?, year, quarter?, value}` | `targets.manage` |
+| `GET/POST /admin/announcements`, `POST /admin/announcements/{id}/publish` — `{title, body, audience: {roles?|zone_ids?|district_ids?|{}=all}, publish?}` | `announcements.send` |
+| `POST /admin/reminders` `{form_key, period_id}` → notifies unsubmitted subjects, deduped per day | `reminders.send` |
+| `GET /admin/audit-logs?user_id&action&from&to` | `audit.view` |
+| `POST /admin/purge` `{type: users|submissions|churches, id, confirm:"PERMANENTLY DELETE"}` — soft-deleted rows only | `data.purge` |
+| `GET /admin/churches/import/template`, `POST /admin/churches/import` (multipart `file`, `dry_run` 0/1; CSV `zone_code,district,church_name,type[,active]`; dry-run returns per-row `{line,ok,errors,action}`, commit upserts by district+name) | `settings.manage` |
+
+Section visibility: `GET /submissions/{id}` (definition + answers), `POST …/preview` and the
+PDF/XLSX exports drop sections whose `visible_to` doesn't match the viewer (fillers and
+`reports.view.all` see all).

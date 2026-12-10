@@ -101,3 +101,55 @@
   `backups.manage`. Retention = last 10 (`settings.backups.retention`).
 - **Queue/cron**: single every-minute cron runs `schedule:run`, which drains the
   database queue via `queue:work --stop-when-empty` (iFastNet pattern — no daemon).
+
+## R5a — admin suite & imports
+
+- **mysqldump credentials**: the password never goes on the command line (visible
+  in process lists on shared hosting) — a 0600 `--defaults-extra-file` is written
+  beside the dump and deleted in `finally`. Any mysqldump failure logs a warning
+  and falls back to the PHP dumper (`backup.mysqldump` config / `BACKUP_MYSQLDUMP`
+  env overrides the binary path).
+- **Officer assistants**: the `officer_assistant` role grant is the ceiling; each
+  `officer_assistants.permissions` JSON narrows it (union across granting
+  officers; null JSON = the role grant). Enforced by `User::hasPermissionTo`, so
+  middleware, `canView` and `/me` all agree — the app hides what the officer did
+  not grant.
+- **Section visibility (§10)**: `visible_to` tokens are matched against
+  'everyone', the viewer's role names, their department keys, 'every_departmental'
+  and 'officers'. Fillers and `reports.view.all` holders see everything; other
+  viewers (departmentals, zone leaders, delegated users) get the filtered set —
+  the spec defines sharing only for departmentals vs officers, so non-departmental
+  viewers behave like departmentals with no department keys ('everyone' sections
+  only). Answers for hidden sections are dropped from show/preview payloads and
+  `PaperData`, not just hidden in the UI. A `returned` report still counts as
+  unsubmitted for reminders (the author must resubmit).
+- **Departmentals and the monthly report**: `district_monthly` has
+  `owner_department = null`, so `view.owned_forms` alone could never reach it —
+  yet §10 is precisely about departmentals reading it. `ReportScope` therefore
+  grants departmental members view scope over `district_monthly`; `SectionVisibility`
+  does the narrowing.
+- **Admin posting moves** are additive: the pastor/associate role is assigned but
+  other roles (e.g. departmental) are kept; `syncRoles` is only used on account
+  creation. Ended postings stay with `status='ended'` + `ends_on` (the
+  `active_pastor_district` generated column keeps the one-pastor rule honest).
+- **Password resets** return the temporary password in the response body, shown
+  once in the app; `must_change_password` is enforced by `EnsureApproved`
+  (password_change_required 403) and the app forces `/change-password`.
+- **CSV church import** is gated by `settings.manage` (the register-correction
+  gate, same reasoning as `users.update` for single-row edits; documented
+  because the import bypasses ChurchController). Upsert key is
+  (district_id, church name); dry-run and commit share one parser/validator.
+- **Due-date rule**: `reporting.due_offset_days` (settings.manage) shifts the
+  due date for periods generated after the change; existing periods keep their
+  `due_on`. `forms.due_rule` exists but is unused — periods are shared per
+  cycle, so a per-form offset has nothing to attach to yet.
+- **Support access**: `settings.platform.support_access_until` (ISO timestamp)
+  gates platform_owner in `ReportScope::submissionsQuery` — the owner sees no
+  report data unless a conference admin opened the window. Minimal by design;
+  the owner has no conference context of their own.
+- **Demo conference**: spec §17 is absent from the source document, so the demo
+  shape is a decision: `DemoConferenceSeeder` builds slug `demo` (is_demo) with
+  2 zones, 4 districts, 2 churches each, one account per role (shared throwaway
+  `Demo-Throwaway1`), and 4 submitted `district_monthly` reports so dashboards
+  show data. `demo:reset` deletes rows by `conference_id` only (asserted in
+  tests to never touch CUC) and reseeds.
