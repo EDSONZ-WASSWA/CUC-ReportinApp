@@ -16,6 +16,8 @@ export type RendererProps = {
   carryLocks?: Record<string, boolean>; // _meta.carry dotted keys
   errors?: Record<string, string>;
   missing?: Set<string>;
+  naFlags?: Record<string, boolean>; // field_key → flagged N/A (server contract: keyed by field key)
+  onToggleNa?: (path: string, fieldKey: string) => void;
   onlySectionKey?: string; // phone stepper renders one section at a time
   churches?: { id: number; name: string }[]; // for blocks/church_table labelling fallback
 };
@@ -128,6 +130,8 @@ function SectionBody({
               locked={isLocked(props, prefix, f.key)}
               errors={props.errors}
               missing={props.missing}
+              na={props.naFlags?.[f.key]}
+              onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, f.key) : undefined}
             />
           ))}
         </View>
@@ -151,6 +155,8 @@ function SectionBody({
                   locked={isLocked(props, prefix, f.key)}
                   errors={props.errors}
                   missing={props.missing}
+                  na={props.naFlags?.[f.key]}
+                  onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, f.key) : undefined}
                 />
               ))}
             </View>
@@ -184,6 +190,8 @@ function SectionBody({
                     value={data?.[row.key]}
                     onChange={(v) => set(row.key, v)}
                     readOnly={props.readOnly}
+                    na={props.naFlags?.[row.key]}
+                    onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${row.key}`, row.key) : undefined}
                     locked={isLocked(props, prefix, row.key)}
                     error={props.errors?.[`${prefix}.${row.key}`] ?? (props.missing?.has(`${prefix}.${row.key}`) ? 'Required' : undefined)}
                     compact

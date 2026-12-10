@@ -35,8 +35,10 @@ export default function FillScreen() {
   const save = useSave();
 
   const [draftAnswers, setDraftAnswers] = useState<Answers | null>(null);
+  const [naFlags, setNaFlags] = useState<Record<string, boolean>>({});
   const baselineRef = useRef<Answers | null>(null); // last server copy — changed_paths are diffed against this
   const changedRef = useRef<string[]>([]);
+  const naDirtyRef = useRef(false); // na_flags are save-level state, not answer paths
   const versionRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sync, setSync] = useState<SyncState>('idle');
@@ -68,16 +70,17 @@ export default function FillScreen() {
   }, [isNew, params.form, params.period]);
 
   const flush = useCallback(() => {
-    if (!id || !draftAnswers || changedRef.current.length === 0) return;
+    if (!id || !draftAnswers || (changedRef.current.length === 0 && !naDirtyRef.current)) return;
     const paths = [...new Set(changedRef.current)];
     setSync('saving');
     save.mutate(
-      { id, answers: draftAnswers, changed_paths: paths, base_version: versionRef.current },
+      { id, answers: draftAnswers, na_flags: naFlags, changed_paths: paths, base_version: versionRef.current },
       {
         onSuccess: (d) => {
           const server = d.submission.answers ?? {};
           baselineRef.current = server;
           changedRef.current = [];
+          naDirtyRef.current = false;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
           setDraftAnswers(server); // server's recalculated values are authoritative
           setSync('saved');
@@ -86,7 +89,7 @@ export default function FillScreen() {
         onError: () => setSync('failed'),
       },
     );
-  }, [id, draftAnswers, save]);
+  }, [id, draftAnswers, naFlags, save]);
 
   const scheduleSave = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -139,6 +142,15 @@ export default function FillScreen() {
         }
         return next;
       });
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
+
+  const onToggleNa = useCallback(
+    (_path: string, fieldKey: string) => {
+      setNaFlags((f) => ({ ...f, [fieldKey]: !f[fieldKey] }));
+      naDirtyRef.current = true;
       scheduleSave();
     },
     [scheduleSave],
@@ -221,6 +233,8 @@ export default function FillScreen() {
           onAddRow={editable ? onAddRow : undefined}
           onRemoveRow={editable ? onRemoveRow : undefined}
           carryLocks={carryLocks}
+          naFlags={naFlags}
+          onToggleNa={editable ? onToggleNa : undefined}
           readOnly={!editable}
           onlySectionKey={section?.key}
         />
