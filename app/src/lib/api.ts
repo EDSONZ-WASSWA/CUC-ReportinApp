@@ -68,20 +68,31 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
     // non-JSON error page (e.g. a proxy or server crash)
   }
 
+  // Backend envelope (bootstrap/app.php): { error: { code, message, details } }.
+  const err = (payload.error ?? {}) as { code?: string; message?: string; details?: unknown };
+
   if (response.status === 401) {
     await clearToken();
-    throw new ApiError(401, String(payload.code ?? 'unauthenticated'), String(payload.message ?? 'Please sign in again.'));
+    throw new ApiError(401, String(err.code ?? 'unauthenticated'), String(err.message ?? 'Please sign in again.'));
   }
   if (response.status === 422) {
-    const errors = (payload.errors ?? {}) as Record<string, string[]>;
-    const first = Object.values(errors)[0]?.[0];
-    throw new ApiError(422, 'validation', first ?? String(payload.message ?? 'Please check the highlighted fields.'), errors);
+    // details is [{field, message}] — fold into {field: messages[]} for field errors.
+    const fields: Record<string, string[]> = {};
+    if (Array.isArray(err.details)) {
+      for (const d of err.details) {
+        if (d && typeof d === 'object' && 'field' in d) {
+          const rec = d as { field: string; message: string };
+          (fields[rec.field] ??= []).push(rec.message);
+        }
+      }
+    }
+    throw new ApiError(422, String(err.code ?? 'validation'), String(err.message ?? 'Please check the highlighted fields.'), fields);
   }
   if (!response.ok) {
     throw new ApiError(
       response.status,
-      String(payload.code ?? 'error'),
-      String(payload.message ?? 'Something went wrong. Please try again.'),
+      String(err.code ?? 'error'),
+      String(err.message ?? 'Something went wrong. Please try again.'),
     );
   }
   return payload as T;

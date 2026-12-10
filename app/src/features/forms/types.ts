@@ -1,0 +1,136 @@
+/** Definition + submission shapes shared across the form renderer (mirror of api/app/Forms). */
+
+export type Label = { en?: string } | string;
+
+export type FieldType =
+  | 'integer'
+  | 'decimal'
+  | 'percent'
+  | 'currency'
+  | 'text'
+  | 'long_text'
+  | 'date'
+  | 'yes_no'
+  | 'declaration'
+  | 'auto'
+  | 'choice'
+  | 'multi_choice'
+  | 'heading'
+  | 'blank';
+
+export type FieldDef = {
+  key: string;
+  no?: string;
+  label?: Label;
+  type?: FieldType;
+  required?: boolean;
+  zero?: 'allowed' | 'not_allowed';
+  na?: boolean;
+  calc?: string;
+  default_expr?: string;
+  prefill?: string;
+  read_only?: boolean;
+  carry_forward?: boolean;
+  options?: { value: string; label: Label }[];
+  column?: 'left' | 'right';
+  min?: number;
+  max?: number;
+  total?: string;
+};
+
+export type ColumnDef = FieldDef;
+export type RowDef = { key: string; no?: string; label?: Label; type?: FieldType } & FieldDef;
+
+export type SectionDef = {
+  id?: string;
+  key: string;
+  title?: Label;
+  layout:
+    | 'fields'
+    | 'table'
+    | 'repeating_table'
+    | 'church_table'
+    | 'two_column_items'
+    | 'matrix'
+    | 'blocks'
+    | 'narrative'
+    | 'declaration';
+  assigned_role?: string | null;
+  review_panel?: boolean;
+  visible_to?: string[];
+  instructions?: Label;
+  fields?: FieldDef[];
+  items?: FieldDef[];
+  rows?: RowDef[];
+  columns?: ColumnDef[];
+  column_groups?: { label: Label; columns: string[] }[];
+  row_label_column?: string;
+  printed_rows?: number;
+  min_rows?: number;
+  totals_label?: Label;
+  block_sections?: SectionDef[];
+  derive_rows?: { from: string; columns?: Record<string, string> };
+};
+
+export type FormDefinition = {
+  key: string;
+  title?: Label;
+  cycle?: string;
+  subject_level?: string;
+  owner_department?: string | null;
+  sections: SectionDef[];
+  checks?: unknown[];
+};
+
+export type Answers = Record<string, any>;
+
+export type Submission = {
+  id: number;
+  reference_no: string | null;
+  form: { key: string; title: string };
+  form_key: string;
+  period: { id: number; label: string; due_on: string } | null;
+  district: string | null;
+  zone: string | null;
+  status: 'draft' | 'submitted' | 'returned';
+  display_status: DisplayStatus;
+  is_late: boolean;
+  completeness_pct: number;
+  submitted_at: string | null;
+  received_at: string | null;
+  answers_version: number;
+  answers?: Answers;
+  definition?: FormDefinition;
+  pastors?: { name: string; phone: string | null; email: string | null }[];
+};
+
+export type DisplayStatus =
+  | 'returned'
+  | 'submitted'
+  | 'late'
+  | 'overdue'
+  | 'due_soon'
+  | 'draft'
+  | 'not_started';
+
+export type MyFormItem = {
+  form: { key: string; title: string };
+  period: { id: number; label: string; due_on: string };
+  submission_id: number | null;
+  display_status: DisplayStatus;
+  completeness_pct: number;
+};
+
+export type Violation = { id: string; severity: 'error' | 'warning'; message: string; row?: string | null };
+
+export type PreviewResult = {
+  answers: Answers;
+  completeness: { pct: number; missing: string[] };
+  violations: Violation[];
+};
+
+export function label(text: Label | undefined | null): string {
+  if (text == null) return '';
+  if (typeof text === 'string') return text;
+  return text.en ?? '';
+}

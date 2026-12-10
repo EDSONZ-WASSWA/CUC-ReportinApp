@@ -1,0 +1,505 @@
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { Colors, FontSize, Radius } from '../../../constants/theme';
+import { NeuButton } from '../../../ui/NeuButton';
+import { SegmentedControl } from '../../../ui/SegmentedControl';
+import { label, type Answers, type FieldDef, type FormDefinition, type SectionDef } from '../types';
+import { FieldControl } from './FieldControl';
+
+export type RendererProps = {
+  definition: FormDefinition;
+  answers: Answers;
+  onChange?: (path: string, value: unknown) => void;
+  onRemoveRow?: (sectionKey: string, index: number) => void;
+  onAddRow?: (sectionKey: string) => void;
+  readOnly?: boolean; // paper mode — show values, no controls affordance beyond text
+  carryLocks?: Record<string, boolean>; // _meta.carry dotted keys
+  errors?: Record<string, string>;
+  missing?: Set<string>;
+  onlySectionKey?: string; // phone stepper renders one section at a time
+  churches?: { id: number; name: string }[]; // for blocks/church_table labelling fallback
+};
+
+/**
+ * Definition-driven form renderer (spec 9.2–9.6, 9.9). In paper/readOnly mode every
+ * control renders as read-only text — the Preview and report detail reuse this.
+ */
+export function FormRenderer(props: RendererProps) {
+  const sections = (props.definition.sections ?? []).filter(
+    (s) => !s.review_panel && (!props.onlySectionKey || s.key === props.onlySectionKey),
+  );
+  return (
+    <View>
+      {sections.map((section) => (
+        <SectionRenderer key={section.key} section={section} {...props} />
+      ))}
+    </View>
+  );
+}
+
+function SectionRenderer({ section, ...props }: RendererProps & { section: SectionDef }) {
+  const answers = props.answers[section.key];
+  const set = (fieldKey: string, value: unknown) => props.onChange?.(`${section.key}.${fieldKey}`, value);
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{label(section.title)}</Text>
+      {section.instructions ? <Text style={styles.instructions}>{label(section.instructions)}</Text> : null}
+      {section.layout === 'blocks' ? (
+        <BlocksSection section={section} blockAnswers={answers ?? {}} {...props} />
+      ) : (
+        <SectionBody section={section} data={answers} set={set} prefix={section.key} {...props} />
+      )}
+    </View>
+  );
+}
+
+/** Field label + control, shared by every layout. */
+function Field({
+  field,
+  value,
+  onChange,
+  prefix,
+  readOnly,
+  locked,
+  errors,
+  missing,
+  na,
+  onToggleNa,
+  compact,
+}: {
+  field: FieldDef;
+  value: unknown;
+  onChange: (v: unknown) => void;
+  prefix: string;
+} & Pick<RendererProps, 'readOnly' | 'errors' | 'missing'> & {
+  locked?: boolean;
+  na?: boolean;
+  onToggleNa?: () => void;
+  compact?: boolean;
+}) {
+  const fieldLabel = label(field.label);
+  const required = field.required === true;
+  const isMissing = missing?.has(`${prefix}.${field.key}`) === true;
+  return (
+    <View style={styles.field}>
+      {fieldLabel ? (
+        <Text style={styles.fieldLabel}>
+          {(field.no ? `${field.no}. ` : '') + fieldLabel}
+          {required ? <Text style={styles.required}> *</Text> : null}
+        </Text>
+      ) : null}
+      <FieldControl
+        field={field}
+        value={value}
+        onChange={onChange}
+        readOnly={readOnly}
+        locked={locked}
+        na={na}
+        onToggleNa={onToggleNa}
+        error={errors?.[`${prefix}.${field.key}`] ?? (isMissing ? 'Required' : undefined)}
+        compact={compact}
+      />
+    </View>
+  );
+}
+
+function SectionBody({
+  section,
+  data,
+  set,
+  prefix,
+  ...props
+}: { section: SectionDef; data: any; set: (k: string, v: unknown) => void; prefix: string } & RendererProps) {
+  switch (section.layout) {
+    case 'fields':
+    case 'narrative':
+    case 'declaration':
+      return (
+        <View>
+          {(section.fields ?? []).map((f) => (
+            <Field
+              key={f.key}
+              field={f}
+              value={data?.[f.key]}
+              onChange={(v) => set(f.key, v)}
+              prefix={prefix}
+              readOnly={props.readOnly}
+              locked={isLocked(props, prefix, f.key)}
+              errors={props.errors}
+              missing={props.missing}
+            />
+          ))}
+        </View>
+      );
+
+    case 'two_column_items': {
+      const left = (section.items ?? []).filter((i) => i.column !== 'right');
+      const right = (section.items ?? []).filter((i) => i.column === 'right');
+      return (
+        <View style={styles.twoCol}>
+          {[left, right].map((col, idx) => (
+            <View key={idx} style={styles.twoColCell}>
+              {col.map((f) => (
+                <Field
+                  key={f.key}
+                  field={f}
+                  value={data?.[f.key]}
+                  onChange={(v) => set(f.key, v)}
+                  prefix={prefix}
+                  readOnly={props.readOnly}
+                  locked={isLocked(props, prefix, f.key)}
+                  errors={props.errors}
+                  missing={props.missing}
+                />
+              ))}
+            </View>
+          ))}
+        </View>
+      );
+    }
+
+    case 'table':
+      return (
+        <View>
+          {(section.rows ?? []).map((row, rowIdx) => {
+            if (row.type === 'heading' || row.type === 'blank') {
+              return row.type === 'heading' ? (
+                <Text key={row.key ?? `heading-${rowIdx}`} style={styles.rowHeading}>{label(row.label)}</Text>
+              ) : (
+                <View key={row.key ?? `blank-${rowIdx}`} style={{ height: 10 }} />
+              );
+            }
+            return (
+              <View key={row.key} style={styles.tableRow}>
+                <View style={styles.tableRowLabel}>
+                  <Text style={styles.fieldLabel}>
+                    {(row.no ? `${row.no}. ` : '') + label(row.label)}
+                    {row.required ? <Text style={styles.required}> *</Text> : null}
+                  </Text>
+                </View>
+                <View style={styles.tableRowControl}>
+                  <FieldControl
+                    field={row}
+                    value={data?.[row.key]}
+                    onChange={(v) => set(row.key, v)}
+                    readOnly={props.readOnly}
+                    locked={isLocked(props, prefix, row.key)}
+                    error={props.errors?.[`${prefix}.${row.key}`] ?? (props.missing?.has(`${prefix}.${row.key}`) ? 'Required' : undefined)}
+                    compact
+                  />
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      );
+
+    case 'matrix':
+      return <GridTable section={section} data={data} set={set} prefix={prefix} {...props} />;
+
+    case 'church_table':
+      return <ChurchTable section={section} data={data} prefix={prefix} {...props} />;
+
+    case 'repeating_table':
+      return <RepeatingTable section={section} data={data} prefix={prefix} {...props} />;
+
+    default:
+      return null;
+  }
+}
+
+function isLocked(props: RendererProps, prefix: string, key: string): boolean {
+  return props.carryLocks?.[`${prefix}.${key}`] === true;
+}
+
+function cellLocked(props: RendererProps, sectionKey: string, rowKey: string, colKey: string, readOnlyCol?: boolean): boolean {
+  return readOnlyCol === true || props.carryLocks?.[`${sectionKey}.${rowKey}.${colKey}`] === true;
+}
+
+/** matrix + fixed-row grid. */
+function GridTable({ section, data, set, prefix, ...props }: { section: SectionDef; data: any; set: (k: string, v: unknown) => void; prefix: string } & RendererProps) {
+  const columns = section.columns ?? [];
+  const rows = section.rows ?? [];
+  const totalsRow = data?._totals;
+  const hasTotals = columns.some((c) => c.total === 'sum' || c.calc);
+
+  const cell = (rowKey: string, column: FieldDef) => (
+    <FieldControl
+      field={column}
+      value={data?.[rowKey]?.[column.key]}
+      onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${column.key}`, v)}
+      readOnly={props.readOnly}
+      locked={cellLocked(props, section.key, rowKey, column.key, column.read_only)}
+      error={props.errors?.[`${prefix}.${rowKey}.${column.key}`]}
+      compact
+    />
+  );
+
+  return (
+    <ScrollView horizontal>
+      <View>
+        <View style={styles.gridRow}>
+          <Text style={[styles.gridHead, styles.gridRowLabel]}>{label(section.row_label_column) || ' '}</Text>
+          {columns.map((c) => (
+            <Text key={c.key} style={styles.gridHead}>{label(c.label)}</Text>
+          ))}
+        </View>
+        {rows.map((row) => (
+          <View key={row.key} style={styles.gridRow}>
+            <Text style={[styles.gridRowLabel, styles.gridCell]}>{label(row.label)}</Text>
+            {columns.map((c) => (
+              <View key={c.key} style={styles.gridCellWrap}>{cell(row.key, c)}</View>
+            ))}
+          </View>
+        ))}
+        {hasTotals && totalsRow ? (
+          <View style={styles.gridRow}>
+            <Text style={[styles.gridRowLabel, styles.gridCell, styles.totalText]}>{label(section.totals_label) || 'Total'}</Text>
+            {columns.map((c) => (
+              <View key={c.key} style={styles.gridCellWrap}>
+                <Text style={styles.totalText}>{totalsRow[c.key] ?? '—'}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
+    </ScrollView>
+  );
+}
+
+/** church_table: sticky church-name column, two-row grouped header, totals row. */
+function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef; data: any; prefix: string } & RendererProps) {
+  const columns = section.columns ?? [];
+  const groups = section.column_groups ?? [];
+  const grouped = new Set(groups.flatMap((g) => g.columns));
+  const rowKeys = Object.keys(data ?? {}).filter((k) => k !== '_totals' && k !== '_meta');
+  const totalsRow = data?._totals;
+
+  return (
+    <ScrollView horizontal>
+      <View>
+        {groups.length > 0 ? (
+          <View style={styles.gridRow}>
+            <View style={styles.gridRowLabel} />
+            {groups.map((g, i) => (
+              <Text key={i} style={[styles.gridHead, { width: g.columns.length * 110, textAlign: 'center' }]}>
+                {label(g.label)}
+              </Text>
+            ))}
+            {columns.filter((c) => !grouped.has(c.key)).map((c) => (
+              <Text key={c.key} style={styles.gridHead} />
+            ))}
+          </View>
+        ) : null}
+        <View style={styles.gridRow}>
+          <Text style={[styles.gridHead, styles.gridRowLabel]}>Church</Text>
+          {columns.map((c) => (
+            <Text key={c.key} style={styles.gridHead}>{label(c.label)}</Text>
+          ))}
+        </View>
+        {rowKeys.map((rowKey) => {
+          const row = data[rowKey];
+          const name = row?._church_name ?? rowKey.replace(/^church_/, 'Church ');
+          return (
+            <View key={rowKey} style={styles.gridRow}>
+              <Text style={[styles.gridRowLabel, styles.gridCell]} numberOfLines={1}>{name}</Text>
+              {columns.map((c) => (
+                <View key={c.key} style={styles.gridCellWrap}>
+                  <FieldControl
+                    field={c}
+                    value={row?.[c.key]}
+                    onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${c.key}`, v)}
+                    readOnly={props.readOnly}
+                    locked={cellLocked(props, section.key, rowKey, c.key, c.read_only || c.carry_forward)}
+                    error={props.errors?.[`${prefix}.${rowKey}.${c.key}`]}
+                    compact
+                  />
+                </View>
+              ))}
+            </View>
+          );
+        })}
+        {totalsRow ? (
+          <View style={styles.gridRow}>
+            <Text style={[styles.gridRowLabel, styles.gridCell, styles.totalText]}>{label(section.totals_label) || 'Total'}</Text>
+            {columns.map((c) => (
+              <View key={c.key} style={styles.gridCellWrap}>
+                <Text style={styles.totalText}>{totalsRow[c.key] ?? '—'}</Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+      </View>
+    </ScrollView>
+  );
+}
+
+/** repeating_table: stored rows + add/remove; printed_rows are the paper's blank rows. */
+function RepeatingTable({ section, data, prefix, ...props }: { section: SectionDef; data: unknown; prefix: string } & RendererProps) {
+  const columns = section.columns ?? [];
+  const rows: any[] = Array.isArray(data) ? data : [];
+  const printed = section.printed_rows ?? 0;
+  const shown = Math.max(rows.length, Math.min(printed, 1)); // at least one editable row
+  const list = rows.length >= shown ? rows : [...rows, ...Array.from({ length: shown - rows.length }, () => ({}))];
+
+  return (
+    <View>
+      <ScrollView horizontal>
+        <View>
+          <View style={styles.gridRow}>
+            <Text style={[styles.gridHead, { width: 40 }]}>No.</Text>
+            {columns.map((c) => (
+              <Text key={c.key} style={styles.gridHead}>{label(c.label)}</Text>
+            ))}
+            {!props.readOnly ? <View style={{ width: 44 }} /> : null}
+          </View>
+          {list.map((row, i) => (
+            <View key={i} style={styles.gridRow}>
+              <Text style={[styles.gridCell, { width: 40 }]}>{i + 1}</Text>
+              {columns.map((c) => (
+                <View key={c.key} style={styles.gridCellWrap}>
+                  <FieldControl
+                    field={c}
+                    value={row?.[c.key]}
+                    onChange={(v) => props.onChange?.(`${prefix}.${i}.${c.key}`, v)}
+                    readOnly={props.readOnly}
+                    locked={c.read_only || cellLocked(props, section.key, String(i), c.key)}
+                    error={props.errors?.[`${prefix}.${i}.${c.key}`]}
+                    compact
+                  />
+                </View>
+              ))}
+              {!props.readOnly ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => props.onRemoveRow?.(section.key, i)}
+                  style={styles.removeRow}
+                >
+                  <Text style={styles.removeRowText}>×</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+      {!props.readOnly ? (
+        <NeuButton title="Add row" variant="secondary" onPress={() => props.onAddRow?.(section.key)} />
+      ) : null}
+      {printed > 0 ? <Text style={styles.printedNote}>The paper form prints {printed} rows.</Text> : null}
+    </View>
+  );
+}
+
+/** blocks: per-church blocks vs one district block, with the scope-switch radio pair. */
+function BlocksSection({ section, blockAnswers, ...props }: { section: SectionDef; blockAnswers: Record<string, any> } & RendererProps) {
+  const scope: 'per_church' | 'district' = props.answers?._meta?.scope ?? 'district';
+  const setScope = (v: string) => props.onChange?.('_meta.scope', v);
+  const blockKeys = Object.keys(blockAnswers).filter((k) => k !== '_district' && !k.startsWith('_'));
+  const hasKeptOtherMode = scope === 'district' ? blockKeys.length > 0 : Boolean(blockAnswers._district);
+
+  return (
+    <View>
+      <SegmentedControl
+        options={[
+          { value: 'per_church', label: 'Report per church' },
+          { value: 'district', label: 'Report for the whole district' },
+        ]}
+        value={scope}
+        onChange={setScope}
+        disabled={props.readOnly}
+      />
+      {hasKeptOtherMode ? (
+        <Text style={styles.switchWarn}>
+          Entries made in the other mode are kept but ignored while this mode is selected.
+        </Text>
+      ) : null}
+      {scope === 'district' ? (
+        <BlockBody section={section} block={blockAnswers._district ?? {}} prefix={`${section.key}._district`} {...props} />
+      ) : (
+        blockKeys.map((blockKey) => {
+          const block = blockAnswers[blockKey] ?? {};
+          const name = block._church_name ?? blockKey.replace(/^church_/, 'Church ');
+          return (
+            <View key={blockKey} style={styles.blockCard}>
+              <Text style={styles.blockTitle}>{name}</Text>
+              <BlockBody section={section} block={block} prefix={`${section.key}.${blockKey}`} {...props} />
+            </View>
+          );
+        })
+      )}
+    </View>
+  );
+}
+
+function BlockBody({ section, block, prefix, ...props }: { section: SectionDef; block: Record<string, any>; prefix: string } & RendererProps) {
+  return (
+    <View>
+      {(section.block_sections ?? []).map((inner) => (
+        <View key={inner.key} style={{ marginTop: 10 }}>
+          <Text style={styles.blockSectionTitle}>{label(inner.title)}</Text>
+          <SectionBody
+            section={inner}
+            data={block[inner.key]}
+            set={(k, v) => props.onChange?.(`${prefix}.${inner.key}.${k}`, v)}
+            prefix={`${prefix}.${inner.key}`}
+            {...props}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { marginBottom: 28 },
+  sectionTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.navy, marginBottom: 4, textTransform: 'uppercase' },
+  instructions: { fontSize: FontSize.xs, color: Colors.inkSoft, marginBottom: 10, fontStyle: 'italic' },
+  field: { marginBottom: 10 },
+  fieldLabel: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.inkSoft, marginBottom: 4 },
+  required: { color: Colors.danger },
+  twoCol: { flexDirection: 'row', gap: 16, flexWrap: 'wrap' },
+  twoColCell: { flex: 1, minWidth: 260 },
+  rowHeading: { fontSize: FontSize.base, fontWeight: '700', color: Colors.navy, marginTop: 8, marginBottom: 4 },
+  tableRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 8 },
+  tableRowLabel: { flex: 1, paddingTop: 10 },
+  tableRowControl: { width: 200 },
+  gridRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  gridHead: {
+    width: 110,
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    color: Colors.navy,
+    padding: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(0,51,101,0.15)',
+  },
+  gridRowLabel: { width: 180, paddingTop: 12 },
+  gridCell: { fontSize: FontSize.sm, color: Colors.ink, padding: 6, paddingLeft: 0 },
+  gridCellWrap: { width: 110, padding: 2 },
+  totalText: { fontWeight: '800', color: Colors.navy, fontSize: FontSize.sm, padding: 6 },
+  removeRow: {
+    width: 40,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  removeRowText: { fontSize: 22, color: Colors.danger, fontWeight: '700' },
+  printedNote: { fontSize: FontSize.xs, color: Colors.inkSoft, fontStyle: 'italic' },
+  switchWarn: {
+    marginTop: 8,
+    fontSize: FontSize.xs,
+    color: Colors.warning,
+    fontStyle: 'italic',
+  },
+  blockCard: {
+    marginTop: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(0,51,101,0.12)',
+    borderRadius: Radius.card,
+    padding: 14,
+    backgroundColor: 'rgba(255,255,255,0.5)',
+  },
+  blockTitle: { fontSize: FontSize.base, fontWeight: '800', color: Colors.teal },
+  blockSectionTitle: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.navy, textTransform: 'uppercase' },
+});

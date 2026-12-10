@@ -35,8 +35,18 @@ class SubmissionController extends Controller
         $input = $request->validate([
             'answers' => ['required', 'array'],
             'na_flags' => ['nullable', 'array'],
+            'changed_paths' => ['nullable', 'array'],
+            'changed_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,3}$/'],
+            'base_version' => ['nullable', 'integer', 'min:1'],
         ]);
-        $submission = SubmissionService::saveDraft($submission, $input['answers'], $input['na_flags'] ?? []);
+        $submission = SubmissionService::saveDraft(
+            $submission,
+            $input['answers'],
+            $input['na_flags'] ?? [],
+            $request->user(),
+            $input['changed_paths'] ?? null,
+            isset($input['base_version']) ? (int) $input['base_version'] : null,
+        );
 
         return response()->json(['submission' => $this->present($submission, true)]);
     }

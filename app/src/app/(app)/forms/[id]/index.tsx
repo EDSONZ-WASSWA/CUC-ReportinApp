@@ -1,0 +1,319 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+
+import { Colors, FontSize } from '../../../../constants/theme';
+import { useDraft, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
+import { recalculate } from '../../../../features/forms/calc';
+import { diffPaths, writePath } from '../../../../features/forms/paths';
+import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
+import { label, type Answers, type SectionDef, type Submission } from '../../../../features/forms/types';
+import { sectionProgress } from '../../../../features/forms/progress';
+import { ApiError } from '../../../../lib/api';
+import { GlassCard } from '../../../../ui/GlassCard';
+import { NeuButton } from '../../../../ui/NeuButton';
+import { Screen } from '../../../../ui/Screen';
+import { StatusBadge } from '../../../../ui/StatusBadge';
+import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../../ui/states';
+
+type SyncState = 'idle' | 'saving' | 'saved' | 'failed';
+
+/**
+ * Fill screen — shared draft editor (spec 3, 9.9). Autosaves 1.5s after the last
+ * edit sending only changed_paths + base_version; the server's recalculated
+ * answers replace local values after each save.
+ */
+export default function FillScreen() {
+  const params = useLocalSearchParams<{ id: string; form?: string; period?: string }>();
+  const isNew = params.id === 'new';
+  const id = isNew ? null : Number(params.id);
+  const { width } = useWindowDimensions();
+  const wide = width >= 900;
+
+  const { data: fetched, isLoading, error, refetch } = useSubmission(id);
+  const draft = useDraft();
+  const save = useSave();
+
+  const [draftAnswers, setDraftAnswers] = useState<Answers | null>(null);
+  const baselineRef = useRef<Answers | null>(null); // last server copy — changed_paths are diffed against this
+  const changedRef = useRef<string[]>([]);
+  const versionRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [sync, setSync] = useState<SyncState>('idle');
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [sectionIdx, setSectionIdx] = useState(0);
+
+  const submission: Submission | undefined = draft.data?.submission ?? fetched;
+  const definition = submission?.definition;
+  const editable = submission && (submission.status === 'draft' || submission.status === 'returned');
+
+  // Seed local draft from the server copy once it arrives.
+  useEffect(() => {
+    if (submission?.answers && baselineRef.current === null) {
+      baselineRef.current = submission.answers;
+      setDraftAnswers(submission.answers);
+      versionRef.current = submission.answers_version ?? 0;
+    }
+  }, [submission?.answers, submission?.answers_version]);
+
+  // "new?form=X&period=Y" → create/find the draft then deep-link to it.
+  useEffect(() => {
+    if (isNew && params.form && params.period && !draft.isPending && !draft.isSuccess) {
+      draft.mutate(
+        { formKey: params.form, periodId: Number(params.period) },
+        { onSuccess: (d) => router.replace(`/(app)/forms/${d.submission.id}` as never) },
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNew, params.form, params.period]);
+
+  const flush = useCallback(() => {
+    if (!id || !draftAnswers || changedRef.current.length === 0) return;
+    const paths = [...new Set(changedRef.current)];
+    setSync('saving');
+    save.mutate(
+      { id, answers: draftAnswers, changed_paths: paths, base_version: versionRef.current },
+      {
+        onSuccess: (d) => {
+          const server = d.submission.answers ?? {};
+          baselineRef.current = server;
+          changedRef.current = [];
+          versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
+          setDraftAnswers(server); // server's recalculated values are authoritative
+          setSync('saved');
+          setSavedAt(new Date());
+        },
+        onError: () => setSync('failed'),
+      },
+    );
+  }, [id, draftAnswers, save]);
+
+  const scheduleSave = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(flush, 1500);
+  }, [flush]);
+  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+
+  const onChange = useCallback(
+    (path: string, value: unknown) => {
+      setDraftAnswers((current) => {
+        const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
+        writePath(next, path, value);
+        if (definition) recalculate(definition.sections, next); // instant feedback
+        if (baselineRef.current) {
+          changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
+        }
+        return next;
+      });
+      scheduleSave();
+    },
+    [definition, scheduleSave],
+  );
+
+  const onAddRow = useCallback(
+    (sectionKey: string) => {
+      setDraftAnswers((current) => {
+        const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
+        const rows: unknown[] = Array.isArray(next[sectionKey]) ? [...next[sectionKey]] : [];
+        rows.push({});
+        next[sectionKey] = rows;
+        if (baselineRef.current) {
+          changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
+        }
+        return next;
+      });
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
+
+  const onRemoveRow = useCallback(
+    (sectionKey: string, index: number) => {
+      setDraftAnswers((current) => {
+        const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
+        const rows: unknown[] = Array.isArray(next[sectionKey]) ? [...next[sectionKey]] : [];
+        rows.splice(index, 1);
+        next[sectionKey] = rows;
+        if (baselineRef.current) {
+          changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
+        }
+        return next;
+      });
+      scheduleSave();
+    },
+    [scheduleSave],
+  );
+
+  const sections = useMemo(
+    () => (definition?.sections ?? []).filter((s) => !s.review_panel),
+    [definition],
+  );
+
+  const { data: revisions } = useRevisions(id);
+  const sendBackNote = useMemo(
+    () => [...(revisions ?? [])].reverse().find((r) => r.action === 'return')?.note ?? null,
+    [revisions],
+  );
+
+  if (isNew) {
+    return (
+      <Screen>
+        {draft.isError ? (
+          <ErrorState message={draft.error instanceof Error ? draft.error.message : 'Could not start the report.'} />
+        ) : (
+          <SkeletonBlock height={200} />
+        )}
+      </Screen>
+    );
+  }
+
+  if (error) {
+    return (
+      <Screen>
+        {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : (
+          <ErrorState message={error.message} onRetry={() => void refetch()} />
+        )}
+      </Screen>
+    );
+  }
+  if (isLoading || !submission || !definition || !draftAnswers) {
+    return <Screen><SkeletonBlock height={200} /><SkeletonBlock height={200} /></Screen>;
+  }
+
+  const carryLocks = (draftAnswers._meta?.carry ?? {}) as Record<string, boolean>;
+  const section = wide ? undefined : sections[Math.min(sectionIdx, sections.length - 1)];
+
+  return (
+    <Screen>
+      <View style={styles.header}>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.title}>{label(submission.form.title)}</Text>
+          <Text style={styles.sub}>
+            {submission.period?.label} · {submission.district ?? submission.zone ?? ''} · Due {submission.period?.due_on}
+          </Text>
+        </View>
+        <StatusBadge status={submission.display_status} />
+      </View>
+
+      {submission.status === 'returned' ? (
+        <GlassCard style={styles.returnBanner}>
+          <Text style={styles.returnTitle}>Sent back for correction</Text>
+          {sendBackNote ? <Text style={styles.returnNote}>{sendBackNote}</Text> : null}
+        </GlassCard>
+      ) : null}
+
+      <SyncIndicator state={sync} savedAt={savedAt} onRetry={() => { setSync('idle'); flush(); }} />
+
+      {!wide ? (
+        <Stepper
+          sections={sections}
+          current={sectionIdx}
+          onSelect={setSectionIdx}
+          answers={draftAnswers}
+        />
+      ) : null}
+
+      <GlassCard style={{ marginTop: 12 }}>
+        <FormRenderer
+          definition={definition}
+          answers={draftAnswers}
+          onChange={editable ? onChange : undefined}
+          onAddRow={editable ? onAddRow : undefined}
+          onRemoveRow={editable ? onRemoveRow : undefined}
+          carryLocks={carryLocks}
+          readOnly={!editable}
+          onlySectionKey={section?.key}
+        />
+      </GlassCard>
+
+      {!wide ? (
+        <View style={styles.stepNav}>
+          <NeuButton
+            title="Back"
+            variant="secondary"
+            disabled={sectionIdx === 0}
+            onPress={() => setSectionIdx((i) => Math.max(0, i - 1))}
+          />
+          {sectionIdx < sections.length - 1 ? (
+            <NeuButton title="Next section" onPress={() => setSectionIdx((i) => i + 1)} />
+          ) : (
+            <NeuButton title="Preview & submit" onPress={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }} />
+          )}
+        </View>
+      ) : (
+        <View style={styles.stepNav}>
+          <View />
+          <NeuButton title="Preview & submit" onPress={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }} />
+        </View>
+      )}
+    </Screen>
+  );
+}
+
+function Stepper({
+  sections, current, onSelect, answers,
+}: { sections: SectionDef[]; current: number; onSelect: (i: number) => void; answers: Answers }) {
+  return (
+    <View style={styles.stepper}>
+      {sections.map((s, i) => {
+        const p = sectionProgress(s, answers[s.key]);
+        return (
+          <Pressable
+            key={s.key}
+            accessibilityRole="button"
+            onPress={() => onSelect(i)}
+            style={[styles.step, i === current && styles.stepActive]}
+          >
+            <Text style={[styles.stepText, i === current && styles.stepTextActive]} numberOfLines={1}>
+              {i + 1}
+            </Text>
+            {p.done === p.total && p.total > 0 ? <Text style={styles.stepDone}>✓</Text> : null}
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function SyncIndicator({ state, savedAt, onRetry }: { state: SyncState; savedAt: Date | null; onRetry: () => void }) {
+  if (state === 'idle' && !savedAt) return null;
+  const time = savedAt?.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  return (
+    <View style={styles.sync}>
+      {state === 'saving' ? <Text style={styles.syncText}>Saving…</Text> : null}
+      {state === 'saved' ? <Text style={styles.syncText}>Saved {time}</Text> : null}
+      {state === 'failed' ? (
+        <Pressable onPress={onRetry} accessibilityRole="button">
+          <Text style={[styles.syncText, { color: Colors.danger }]}>Not saved — tap to retry</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 12, gap: 12 },
+  title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.navy },
+  sub: { fontSize: FontSize.xs, color: Colors.inkSoft, marginTop: 2 },
+  returnBanner: { borderColor: 'rgba(178,106,0,0.5)', marginBottom: 10 },
+  returnTitle: { fontWeight: '800', color: Colors.warning, marginBottom: 4 },
+  returnNote: { color: Colors.ink, fontSize: FontSize.sm },
+  sync: { minHeight: 22, alignItems: 'flex-end' },
+  syncText: { fontSize: FontSize.xs, color: Colors.inkSoft, fontStyle: 'italic' },
+  stepper: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  step: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(0,51,101,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.white,
+  },
+  stepActive: { backgroundColor: Colors.navy, borderColor: Colors.navy },
+  stepText: { fontWeight: '700', color: Colors.inkSoft, fontSize: FontSize.sm },
+  stepTextActive: { color: Colors.white },
+  stepDone: { position: 'absolute', top: -4, right: -2, fontSize: 10, color: Colors.success, fontWeight: '800' },
+  stepNav: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14, marginBottom: 30 },
+});

@@ -180,7 +180,7 @@ export default function Register() {
           <Pressable onPress={() => setAccepted(!accepted)} style={styles.policyRow} accessibilityRole="checkbox" accessibilityState={{ checked: accepted }}>
             <View style={[styles.checkbox, accepted && styles.checkboxOn]}>{accepted ? <Text style={styles.tick}>✓</Text> : null}</View>
             <Text style={styles.policyText}>
-              I accept that my data is used for the Conference's reporting work, as described in the data policy.
+              I accept that my data is used for the Conference&apos;s reporting work, as described in the data policy.
             </Text>
           </Pressable>
 

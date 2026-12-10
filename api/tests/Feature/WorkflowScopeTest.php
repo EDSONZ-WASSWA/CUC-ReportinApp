@@ -449,3 +449,73 @@ test('notifications endpoints serve only the caller’s inbox', function () {
     $this->postJson('/api/v1/notifications/read-all', [], $headers)->assertOk();
     $this->getJson('/api/v1/notifications/unread-count', $headers)->assertJsonPath('unread', 0);
 });
+
+test('changed_paths lets two authors edit different fields; same field is last write wins', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $associate = $this->makeUser('associate_pastor', $district, 'associate_pastor');
+    $submission = app(CurrentConference::class)->within($district->conference_id, function () use ($pastor) {
+        return SubmissionService::draft($pastor, Form::query()->where('key', 'sabbath_school_q')->firstOrFail(), wflowPeriod());
+    });
+    $base = $submission->answers_version;
+
+    // Pastor edits a.a1 from the base version; associate edits a.a2 from the same base — both land.
+    $this->putJson("/api/v1/submissions/{$submission->id}", [
+        'answers' => ['a' => ['a1' => 2]],
+        'changed_paths' => ['a.a1'],
+        'base_version' => $base,
+    ], be($pastor))->assertOk()->assertJsonPath('submission.answers.a.a1', 2);
+
+    $this->putJson("/api/v1/submissions/{$submission->id}", [
+        'answers' => ['a' => ['a2' => 1]],
+        'changed_paths' => ['a.a2'],
+        'base_version' => $base,
+    ], be($associate))->assertOk()->assertJsonPath('submission.answers.a.a2', 1)
+        ->assertJsonPath('submission.answers.a.a1', 2); // pastor's edit survives
+
+    // Same field: the second writer wins.
+    $this->putJson("/api/v1/submissions/{$submission->id}", [
+        'answers' => ['a' => ['a1' => 9]],
+        'changed_paths' => ['a.a1'],
+    ], be($pastor))->assertOk()->assertJsonPath('submission.answers.a.a1', 9);
+    $this->putJson("/api/v1/submissions/{$submission->id}", [
+        'answers' => ['a' => ['a1' => 5]],
+        'changed_paths' => ['a.a1'],
+    ], be($associate))->assertOk()->assertJsonPath('submission.answers.a.a1', 5);
+
+    // Each path wrote a draft_field_edits row with the editor.
+    $edits = \App\Models\DraftFieldEdit::withoutGlobalScope('conference')
+        ->where('submission_id', $submission->id)->orderBy('id')->get();
+    expect($edits->pluck('field_path')->all())->toBe(['a.a1', 'a.a2', 'a.a1', 'a.a1'])
+        ->and($edits->pluck('user_id')->unique()->sort()->values()->all())
+        ->toBe(collect([$pastor->id, $associate->id])->sort()->values()->all());
+});
+
+test('a changed_path absent from the payload removes the node (repeating row delete)', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $form = Form::withoutGlobalScope('conference')->where('key', 'digital_media_q')->firstOrFail();
+    $submission = app(CurrentConference::class)->within($district->conference_id, function () use ($pastor, $form) {
+        return SubmissionService::draft($pastor, $form, wflowPeriod());
+    });
+    // Section 'media' is digital_media_q's repeating_table; rows are a positional list.
+    $this->putJson("/api/v1/submissions/{$submission->id}", [
+        'answers' => ['media' => [
+            ['organisation' => 'Main Church', 'yt_followers' => 2],
+            ['organisation' => 'Branch Church', 'yt_followers' => 1],
+        ]],
+        'changed_paths' => ['media.0', 'media.1'],
+    ], be($pastor))->assertOk();
+
+    // Row index 1 absent from the payload removes that row; row 0 survives.
+    $this->putJson("/api/v1/submissions/{$submission->id}", [
+        'answers' => ['media' => [
+            ['organisation' => 'Main Church', 'yt_followers' => 2],
+        ]],
+        'changed_paths' => ['media.0', 'media.1'],
+    ], be($pastor))->assertOk();
+
+    $answers = Submission::withoutGlobalScope('conference')->findOrFail($submission->id)->answers;
+    expect($answers['media'][1] ?? null)->toBeNull()
+        ->and($answers['media'][0]['organisation'] ?? null)->toBe('Main Church');
+});

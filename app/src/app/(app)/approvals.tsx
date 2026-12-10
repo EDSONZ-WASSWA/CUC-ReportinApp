@@ -34,6 +34,7 @@ export default function Approvals() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- async load populates state
     load();
   }, [load]);
 

@@ -10,6 +10,7 @@ use App\Forms\Definition;
 use App\Forms\MetricsFlattener;
 use App\Models\Church;
 use App\Models\Correction;
+use App\Models\DraftFieldEdit;
 use App\Models\Form;
 use App\Models\FormVersion;
 use App\Models\Period;
@@ -297,12 +298,44 @@ final class SubmissionService
      * @param array<string, mixed> $clientAnswers
      * @param array<string, bool> $naFlags
      */
-    public static function saveDraft(Submission $submission, array $clientAnswers, array $naFlags = []): Submission
+    /**
+     * Autosave. Two modes:
+     *  - full replace (no changed_paths): the payload is the whole answers document;
+     *  - path apply (changed_paths set): only the listed dot paths are taken from the payload
+     *    and written onto the stored answers — two authors can edit different fields of the
+     *    shared district draft without clobbering each other, and each path lands a
+     *    draft_field_edits row. A listed path absent from the payload removes that node
+     *    (how a repeating_table row is deleted). base_version is the answers_version the
+     *    editor started from — kept for the R4 sync conflict UI, no rejection here.
+     */
+    public static function saveDraft(Submission $submission, array $clientAnswers, array $naFlags = [], ?User $editor = null, ?array $changedPaths = null, ?int $baseVersion = null): Submission
     {
         abort_if($submission->status === 'submitted', 422, 'A submitted report cannot be edited.');
 
         $definition = new Definition($submission->formVersion->definition);
         $sanitised = self::sanitise($definition, $clientAnswers, $submission);
+
+        if ($changedPaths !== null) {
+            $base = $submission->answers ?? [];
+            foreach ($changedPaths as $path) {
+                [$found, $value] = self::readPath($sanitised, (string) $path);
+                if ($found) {
+                    self::writePath($base, (string) $path, $value);
+                } else {
+                    self::removePath($base, (string) $path);
+                }
+                if ($editor) {
+                    DraftFieldEdit::create([
+                        'conference_id' => $submission->conference_id,
+                        'submission_id' => $submission->id,
+                        'field_path' => (string) $path,
+                        'user_id' => $editor->id,
+                        'edited_at' => now(),
+                    ]);
+                }
+            }
+            $sanitised = $base;
+        }
 
         // Structural rows the server owns (church register rows) survive every save.
         $sanitised = self::mergeStructure($submission, $definition, $sanitised);
@@ -594,6 +627,52 @@ final class SubmissionService
     private static function subjectName(Submission $submission): string
     {
         return $submission->district?->name ?? $submission->zone?->name ?? '';
+    }
+
+    /**
+     * Read a dot path (`a.a1`, `stats.church_12.4a`, `k.2.name`) from an answers-shaped array.
+     *
+     * @return array{0: bool, 1: mixed} found flag and value
+     */
+    private static function readPath(array $data, string $path): array
+    {
+        $node = $data;
+        foreach (explode('.', $path) as $segment) {
+            if (! is_array($node) || ! array_key_exists($segment, $node)) {
+                return [false, null];
+            }
+            $node = $node[$segment];
+        }
+
+        return [true, $node];
+    }
+
+    private static function writePath(array &$data, string $path, mixed $value): void
+    {
+        $node = &$data;
+        $segments = explode('.', $path);
+        $leaf = array_pop($segments);
+        foreach ($segments as $segment) {
+            if (! isset($node[$segment]) || ! is_array($node[$segment])) {
+                $node[$segment] = [];
+            }
+            $node = &$node[$segment];
+        }
+        $node[$leaf] = $value;
+    }
+
+    private static function removePath(array &$data, string $path): void
+    {
+        $node = &$data;
+        $segments = explode('.', $path);
+        $leaf = array_pop($segments);
+        foreach ($segments as $segment) {
+            if (! isset($node[$segment]) || ! is_array($node[$segment])) {
+                return;
+            }
+            $node = &$node[$segment];
+        }
+        unset($node[$leaf]);
     }
 
     /** Replace all metrics rows for a submission — dashboards never read answers JSON. */

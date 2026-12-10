@@ -24,9 +24,22 @@ Scoped list (data scope per role, build prompt 11.2). Query filters: `form` (key
 `pastors` appears only for viewers with `reports.view.all` or `reports.view.owned_forms`.
 
 ### `GET /submissions/{id}` · `PUT /submissions/{id}` · `POST /submissions/{id}/submit`
-Show (with `answers` + `definition`), autosave draft `{answers, na_flags?}`, submit
+Show (with `answers` + `definition`), autosave draft, submit
 `{acknowledged_warnings?, warning_notes?}`. Save/submit require fill rights on the subject
 (own district posting or live delegation), not just view.
+
+Save body: `{answers, na_flags?, changed_paths?, base_version?}`.
+- Without `changed_paths`: full-replace (the payload is the whole answers document).
+- With `changed_paths` (dot paths like `a.a1`, `stats.church_12.4a`, `media.0.organisation`):
+  only those paths are taken from `answers` and written onto the stored answers — the basis
+  of the shared district draft (two authors editing different fields don't clobber each
+  other) and of R4 offline sync. One `draft_field_edits` row is recorded per path.
+  A listed path **absent** from `answers` removes that node — that is how a repeating_table
+  row is deleted (paths address the stored positional row index, `media.0` = first row).
+- `base_version`: the `answers_version` the editor started from (echoed back; reserved for
+  the R4 conflict UI — the server does not reject on mismatch, last write wins per path).
+Response: `{submission}` with full `answers` and `answers_version` — the server's
+recalculated values are authoritative.
 
 ### `POST /submissions/{id}/preview`
 No state change. Returns what submit checks:
