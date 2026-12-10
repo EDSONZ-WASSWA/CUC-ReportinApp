@@ -20,6 +20,7 @@ export default function RootLayout() {
           <Stack.Screen name="login" />
           <Stack.Screen name="register" />
           <Stack.Screen name="pending" />
+          <Stack.Screen name="change-password" />
           <Stack.Screen name="(app)" />
         </Stack>
       </AuthProvider>

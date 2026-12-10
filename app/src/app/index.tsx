@@ -16,6 +16,7 @@ export default function Index() {
     );
   }
   if (!user) return <Redirect href="/login" />;
+  if (user.must_change_password) return <Redirect href={"/change-password" as never} />;
   if (user.status === 'pending') return <Redirect href="/pending" />;
   if (user.status !== 'approved') return <Redirect href="/login" />;
   return <Redirect href="/(app)/dashboard" />;

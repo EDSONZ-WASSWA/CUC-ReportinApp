@@ -29,16 +29,20 @@ export default function AppLayout() {
 
   if (loading) return null;
   if (!user) return <Redirect href="/login" />;
+  if (user.must_change_password) return <Redirect href={"/change-password" as never} />;
   if (user.status === 'pending') return <Redirect href="/pending" />;
   if (user.status !== 'approved') return <Redirect href="/login" />;
 
   const canFill = can('reports.fill.district') || can('reports.fill.zone') || user.roles.includes('delegated_user');
+  const adminPerms = ['users.update', 'users.reset_password', 'departments.create', 'delegations.manage', 'currencies.manage', 'settings.manage', 'targets.manage', 'announcements.send', 'reminders.send', 'audit.view', 'data.purge'];
   const items: NavItem[] = [
     { href: '/(app)/dashboard', label: 'Home', show: true },
     { href: '/(app)/forms', label: 'My Forms', show: canFill },
     { href: '/(app)/reports', label: 'Reports', show: true },
     { href: '/(app)/churches', label: 'Churches', show: can('reports.fill.district') || can('users.update') },
     { href: '/(app)/approvals', label: 'Approvals', show: can('users.approve') },
+    { href: '/(app)/announcements', label: 'Announcements', show: true },
+    { href: '/(app)/admin', label: 'Admin', show: adminPerms.some((p) => can(p)) },
     { href: '/(app)/backups', label: 'Backups', show: can('backups.manage') },
     { href: '/(app)/notifications', label: 'Notifications', show: true },
     { href: '/(app)/profile', label: 'Profile', show: true },

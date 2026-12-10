@@ -22,7 +22,7 @@ export default function Login() {
     setBusy(true);
     try {
       const user = await signIn(identifier.trim(), password);
-      router.replace(user.status === 'pending' ? '/pending' : '/(app)/dashboard');
+      router.replace((user.must_change_password ? '/change-password' : user.status === 'pending' ? '/pending' : '/(app)/dashboard') as never);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Sign-in failed. Please try again.');
     } finally {

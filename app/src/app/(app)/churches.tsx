@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Colors, FontSize, Radius } from '../../constants/theme';
+import { useOrgDirectory } from '../../features/admin/api';
 import { useChurches, useSaveChurch, type Church } from '../../features/churches/api';
 import { ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -58,13 +59,7 @@ export default function ChurchesScreen() {
         <NeuButton title="Add church" onPress={() => openEditor('new')} />
       </View>
       {canPickDistrict ? (
-        <TextInput
-          value={districtId?.toString() ?? ''}
-          onChangeText={(t) => setDistrictId(t ? Number(t) : undefined)}
-          placeholder="District id (blank = your district)"
-          placeholderTextColor={Colors.inkSoft}
-          style={styles.districtInput}
-        />
+        <DistrictPicker districtId={districtId} onChange={setDistrictId} />
       ) : (
         <Text style={styles.hint}>{user?.postings?.[0]?.district.name ?? ''}</Text>
       )}
@@ -124,7 +119,41 @@ export default function ChurchesScreen() {
   );
 }
 
+/** Zone → district picker for officers correcting another district's register. */
+function DistrictPicker({ districtId, onChange }: { districtId: number | undefined; onChange: (id: number | undefined) => void }) {
+  const zones = useOrgDirectory().data ?? [];
+  const [zoneId, setZoneId] = useState<number | undefined>(undefined);
+  const districts = zones.find((z) => z.id === zoneId)?.districts ?? [];
+
+  return (
+    <View style={{ marginBottom: 10 }}>
+      <View style={styles.pickRow}>
+        {zones.map((z) => (
+          <Pressable key={z.id} onPress={() => { setZoneId(z.id); onChange(undefined); }} style={[styles.chip, zoneId === z.id && styles.chipOn]} accessibilityRole="button">
+            <Text style={[styles.chipText, zoneId === z.id && styles.chipTextOn]}>{z.name}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {zoneId ? (
+        <View style={[styles.pickRow, { marginTop: 6 }]}>
+          {districts.map((d) => (
+            <Pressable key={d.id} onPress={() => onChange(d.id)} style={[styles.chip, districtId === d.id && styles.chipOn]} accessibilityRole="button">
+              <Text style={[styles.chipText, districtId === d.id && styles.chipTextOn]}>{d.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {!districtId ? <Text style={styles.hint}>Pick a zone then a district (blank = your district).</Text> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  pickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chip: { borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, minHeight: 32 },
+  chipOn: { backgroundColor: Colors.navy },
+  chipText: { color: Colors.inkSoft, fontSize: FontSize.xs, fontWeight: '600' },
+  chipTextOn: { color: Colors.white },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.navy },
   hint: { fontSize: FontSize.sm, color: Colors.inkSoft, marginBottom: 12 },

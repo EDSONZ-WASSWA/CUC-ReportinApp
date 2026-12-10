@@ -1,0 +1,36 @@
+import { Platform } from 'react-native';
+
+import { API_BASE, ApiError } from '../../lib/api';
+import { getToken } from '../../lib/storage';
+
+/** Multipart POST for admin uploads (logo, church CSV import). */
+export async function postFile<T>(path: string, field: string, file: File | { uri: string; name: string; type: string }, extra: Record<string, string> = {}): Promise<T> {
+  const token = await getToken();
+  const body = new FormData();
+  body.append(field, file as unknown as Blob);
+  for (const [k, v] of Object.entries(extra)) body.append(k, v);
+
+  const res = await fetch(`${API_BASE}/${path}`, {
+    method: 'POST',
+    headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(res.status, json?.error?.code ?? 'upload_failed', json?.error?.message ?? `Upload failed (${res.status})`);
+  }
+  return json as T;
+}
+
+/** Web-only file picker; native callers should pass an asset URI instead. */
+export function pickFileWeb(accept: string): Promise<File | null> {
+  if (Platform.OS !== 'web') return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.onchange = () => resolve(input.files?.[0] ?? null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
