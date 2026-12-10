@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Colors, FontSize, LightTheme } from '../../constants/theme';
 import { useDashboard } from '../../features/dashboards/api';
 import { useChurches } from '../../features/churches/api';
-import { ApiError } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { GlassCard } from '../../ui/GlassCard';
 import { NeuButton } from '../../ui/NeuButton';
@@ -14,8 +15,19 @@ import { ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
 
 /** Home dashboard — role-shaped from GET dashboard (spec 7.8). */
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const { data, isLoading, error, refetch } = useDashboard();
+  const canBackup = can('backups.manage');
+  const { data: backup } = useQuery({
+    queryKey: ['backups'],
+    enabled: canBackup,
+    queryFn: () => api<{ data: { id: number; created_at: string | null }[] }>('backups'),
+    select: (d) => ({
+      stale: d.data.length === 0 || Date.now() - new Date(d.data[0].created_at ?? 0).getTime() > 7 * 86_400_000,
+      empty: d.data.length === 0,
+    }),
+    retry: false,
+  });
   const isPastor = user?.postings?.some((p) => p.position === 'district_pastor' || p.position === 'associate_pastor');
   const { data: churches } = useChurches();
   const noChurches = isPastor && (churches ?? []).length === 0;
@@ -33,6 +45,16 @@ export default function Dashboard() {
       {isLoading ? <SkeletonBlock lines={4} /> : null}
       {error && !(error instanceof ApiError && error.status === 0) ? (
         <ErrorState message={error.message} onRetry={() => void refetch()} />
+      ) : null}
+
+      {backup?.stale ? (
+        <GlassCard style={styles.setup}>
+          <Text style={styles.setupTitle}>Database backup is overdue</Text>
+          <Text style={styles.setupBody}>
+            {backup.empty ? 'No backup has ever been taken.' : 'The newest backup is older than 7 days.'}
+          </Text>
+          <NeuButton title="Open Backups" onPress={() => router.push('/(app)/backups' as never)} />
+        </GlassCard>
       ) : null}
 
       {noChurches ? (

@@ -39,6 +39,7 @@ export default function AppLayout() {
     { href: '/(app)/reports', label: 'Reports', show: true },
     { href: '/(app)/churches', label: 'Churches', show: can('reports.fill.district') || can('users.update') },
     { href: '/(app)/approvals', label: 'Approvals', show: can('users.approve') },
+    { href: '/(app)/backups', label: 'Backups', show: can('backups.manage') },
     { href: '/(app)/notifications', label: 'Notifications', show: true },
     { href: '/(app)/profile', label: 'Profile', show: true },
   ];
