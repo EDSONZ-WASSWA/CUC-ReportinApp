@@ -57,7 +57,7 @@ export default function AppLayout() {
           <View style={styles.sideNav}>
             {items.filter((i) => i.show).map((i) => (
               <Link key={i.href} href={i.href as never} asChild>
-                <Pressable style={[styles.sideItem, isActive(i.href) && styles.sideItemActive]} accessibilityRole="button">
+                <Pressable style={StyleSheet.flatten([styles.sideItem, isActive(i.href) && styles.sideItemActive])} accessibilityRole="button">
                   <Text style={[styles.sideText, isActive(i.href) && styles.sideTextActive]}>{i.label}</Text>
                 </Pressable>
               </Link>
