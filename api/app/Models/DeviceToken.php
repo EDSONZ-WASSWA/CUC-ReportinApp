@@ -18,6 +18,7 @@ class DeviceToken extends Model
     protected function casts(): array
     {
         return [
+            'keys' => 'array',
             'last_seen_at' => 'datetime',
         ];
     }

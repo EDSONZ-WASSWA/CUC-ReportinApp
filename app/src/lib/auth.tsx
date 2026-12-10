@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { api, ApiError } from './api';
+import { registerForPush } from './push';
 import { clearToken, getToken, setToken } from './storage';
 
 export type User = {
@@ -40,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const data = await api<{ user: User }>('me');
       setUser(data.user);
+      if (data.user.status === 'approved') void registerForPush();
     } catch (error) {
       if (error instanceof ApiError && (error.status === 401 || error.status === 0)) setUser(null);
     }
@@ -58,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     await setToken(data.token);
     setUser(data.user);
+    if (data.user.status === 'approved') void registerForPush();
     return data.user;
   }, []);
 

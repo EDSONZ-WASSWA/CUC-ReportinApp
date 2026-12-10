@@ -111,3 +111,18 @@ contacts on officer/department copies.
 
 Writers: pastors only for their posted district; `users.update` for any district (register
 correction). `church_name_taken` (422) when the name repeats in one district.
+
+## Push devices
+
+### `POST /devices`
+Register a push token. Body `{token, platform: ios|android|web, endpoint?, keys?}`.
+For `platform: web` the subscription `endpoint` is the unique token and `keys` is
+`{p256dh, auth}` from `PushSubscription.toJSON()`. Response 201 `{device:{id,platform}}`.
+
+### `DELETE /devices/{id}`
+Removes the device (own devices only; others → 404).
+
+### `GET /push/config`
+`{web_push: {enabled, vapid_public_key}}`. `enabled` is false when the gmp
+extension or the VAPID keys are missing — the client then skips Web Push
+registration and relies on the in-app inbox.

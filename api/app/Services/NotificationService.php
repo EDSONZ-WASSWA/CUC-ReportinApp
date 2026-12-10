@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SendPushNotification;
 use App\Models\User;
 use Illuminate\Support\Collection;
 
@@ -31,12 +32,15 @@ final class NotificationService
         Notifier::send(array_values($ids), $conferenceId, $type, $replace, $data);
 
         foreach ($ids as $id) {
-            self::dispatchPush($id, $type, $data);
+            self::dispatchPush($id, $type, $replace, $data);
         }
     }
 
-    /** Push fan-out arrives in R4; the in-app row is the durable record. */
-    private static function dispatchPush(int $userId, string $type, array $data): void
+    /** Push fan-out (Expo + Web Push) goes through the database queue; the in-app row is the durable record. */
+    private static function dispatchPush(int $userId, string $type, array $replace, array $data): void
     {
+        $title = __("cuc.notifications.{$type}.title", $replace);
+        $body = __("cuc.notifications.{$type}.body", $replace);
+        SendPushNotification::dispatch($userId, $title, $body, $data);
     }
 }

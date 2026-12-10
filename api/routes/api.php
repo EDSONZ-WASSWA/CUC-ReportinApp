@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\ChurchController;
 use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\DirectoryController;
 use App\Http\Controllers\Api\V1\FormController;
 use App\Http\Controllers\Api\V1\MyFormsController;
@@ -52,6 +53,10 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);
         Route::post('notifications/read-all', [NotificationController::class, 'readAll']);
         Route::post('notifications/{notification}/read', [NotificationController::class, 'read'])->whereNumber('notification');
+
+        Route::post('devices', [DeviceController::class, 'store']);
+        Route::delete('devices/{device}', [DeviceController::class, 'destroy'])->whereNumber('device');
+        Route::get('push/config', [DeviceController::class, 'config']);
 
         Route::get('churches', [ChurchController::class, 'index']);
         Route::post('churches', [ChurchController::class, 'store']);

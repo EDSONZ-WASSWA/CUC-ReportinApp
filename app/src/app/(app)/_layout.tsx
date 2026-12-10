@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 import { Colors, FontSize, LightTheme, Radius } from '../../constants/theme';
 import { useAuth } from '../../lib/auth';
+import { listenForPushTaps } from '../../lib/push';
+import { useEffect } from 'react';
 import { NotificationBell } from '../../features/notifications/NotificationBell';
 import { useMyForms } from '../../features/forms/api';
 
@@ -17,6 +19,13 @@ export default function AppLayout() {
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
   const { data: myForms } = useMyForms();
+
+  // Tapping a native push notification deep-links to the report (spec 3 push behaviour).
+  useEffect(() => {
+    let unsub: (() => void) | undefined;
+    void listenForPushTaps((id) => router.push(`/(app)/reports/${id}` as never)).then((u) => { unsub = u; });
+    return () => unsub?.();
+  }, []);
 
   if (loading) return null;
   if (!user) return <Redirect href="/login" />;
