@@ -28,9 +28,12 @@ final class BackupService
         $path = $dir.DIRECTORY_SEPARATOR.$name;
 
         $mysqldump = self::mysqldumpPath();
-        if ($mysqldump !== null) {
-            self::dumpWithMysqldump($mysqldump, $path);
+        if ($mysqldump !== null && self::dumpWithMysqldump($mysqldump, $path)) {
+            // mysqldump succeeded
         } else {
+            if ($mysqldump !== null) {
+                Log::warning('mysqldump failed — falling back to the PHP dumper');
+            }
             self::dumpWithPhp($path);
         }
 
@@ -54,6 +57,10 @@ final class BackupService
 
     private static function mysqldumpPath(): ?string
     {
+        $override = config('backup.mysqldump');
+        if (is_string($override) && $override !== '') {
+            return is_file($override) ? $override : null;
+        }
         $cmd = PHP_OS_FAMILY === 'Windows' ? 'where mysqldump 2>NUL' : 'command -v mysqldump 2>/dev/null';
         $out = @shell_exec($cmd);
         $path = $out ? trim(explode("\n", $out)[0]) : '';
@@ -61,31 +68,47 @@ final class BackupService
         return $path !== '' && is_file($path) ? $path : null;
     }
 
-    private static function dumpWithMysqldump(string $bin, string $path): void
+    /**
+     * Password goes through a 0600 --defaults-extra-file, never the command line
+     * (it would be visible in the process list on shared hosting). Returns false
+     * on any failure so the caller falls back to the PHP dumper.
+     */
+    private static function dumpWithMysqldump(string $bin, string $path): bool
     {
         $db = config('database.connections.'.config('database.default'));
         $tmp = $path.'.tmp.sql';
-        $cmd = sprintf(
-            '"%s" --host=%s --port=%s --user=%s %s %s > "%s"',
-            $bin,
-            escapeshellarg($db['host'] ?? '127.0.0.1'),
-            (int) ($db['port'] ?? 3306),
-            escapeshellarg($db['username'] ?? 'root'),
-            isset($db['password']) && $db['password'] !== '' ? '--password='.escapeshellarg($db['password']) : '',
-            escapeshellarg($db['database']),
-            $tmp,
-        );
-        exec($cmd, $out, $code);
-        if ($code !== 0 || ! is_file($tmp) || filesize($tmp) === 0) {
-            @unlink($tmp);
-            throw new \RuntimeException('mysqldump failed — falling back is unsafe here; check credentials');
+        $cnf = $path.'.cred.cnf';
+        try {
+            file_put_contents($cnf, "[client]\nuser=".($db['username'] ?? 'root')."\npassword=".($db['password'] ?? '')."\n");
+            chmod($cnf, 0600);
+            $cmd = sprintf(
+                '"%s" --defaults-extra-file="%s" --host=%s --port=%s %s > "%s"',
+                $bin,
+                $cnf,
+                escapeshellarg($db['host'] ?? '127.0.0.1'),
+                (int) ($db['port'] ?? 3306),
+                escapeshellarg($db['database']),
+                $tmp,
+            );
+            exec($cmd, $out, $code);
+            if ($code !== 0 || ! is_file($tmp) || filesize($tmp) === 0) {
+                @unlink($tmp);
+
+                return false;
+            }
+            $in = fopen($tmp, 'rb');
+            $out2 = gzopen($path, 'wb9');
+            stream_copy_to_stream($in, $out2);
+            fclose($in);
+            gzclose($out2);
+            unlink($tmp);
+
+            return true;
+        } catch (\Throwable) {
+            return false;
+        } finally {
+            @unlink($cnf);
         }
-        $in = fopen($tmp, 'rb');
-        $out2 = gzopen($path, 'wb9');
-        stream_copy_to_stream($in, $out2);
-        fclose($in);
-        gzclose($out2);
-        unlink($tmp);
     }
 
     /**

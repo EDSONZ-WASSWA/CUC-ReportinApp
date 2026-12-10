@@ -61,6 +61,16 @@ it('lists backups and downloads the gzip for backups.manage holders only', funct
     $this->get('/api/v1/backups', $this->tokenHeaders($pastor))->assertForbidden();
 });
 
+it('falls back to the PHP dumper when the configured mysqldump fails', function () {
+    \Illuminate\Support\Facades\Log::spy();
+    config(['backup.mysqldump' => PHP_BINARY]); // exists but is not mysqldump → exec fails
+
+    $backup = \App\Services\BackupService::run();
+    $sql = gzdecode(file_get_contents(storage_path('app/'.$backup->path)));
+    expect($sql)->toContain('CREATE TABLE')->toContain('php dumper');
+    \Illuminate\Support\Facades\Log::shouldHaveReceived('warning')->with(\Mockery::pattern('/mysqldump/i'));
+});
+
 it('reminds admins when the latest backup is stale, once per day', function () {
     $admin = $this->makeUser('conference_admin');
     $old = Backup::create(['conference_id' => $admin->conference_id, 'path' => 'backups/old.sql.gz', 'size' => 1]);
