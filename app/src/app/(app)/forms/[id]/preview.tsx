@@ -5,8 +5,10 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Colors, FontSize, Radius } from '../../../../constants/theme';
 import { usePreview, useSubmission, useSubmit } from '../../../../features/forms/api';
 import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
+import { pickAndUploadAttachment } from '../../../../features/forms/upload';
 import { label, type Violation } from '../../../../features/forms/types';
 import { ApiError } from '../../../../lib/api';
+import { isOnline } from '../../../../offline/net';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
@@ -27,6 +29,7 @@ export default function PreviewScreen() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per id
   useEffect(() => { if (numId) preview.mutate(numId); }, [numId]);
@@ -42,21 +45,27 @@ export default function PreviewScreen() {
 
   const doSubmit = () => {
     setSubmitError(null);
-    submit.mutate(
-      {
-        id: numId,
-        acknowledged_warnings: warnings.filter((w) => ack[warningKey(w)]).map(warningKey),
-        warning_notes: Object.fromEntries(Object.entries(notes).filter(([, v]) => v.trim() !== '')),
-      },
-      {
-        onSuccess: (d) => setSubmitted(d.submission.reference_no ?? `#${d.submission.id}`),
-        onError: (e) => setSubmitError(
-          e instanceof ApiError && e.code === 'already_submitted'
-            ? 'This report was already submitted by another pastor.'
-            : e.message,
-        ),
-      },
-    );
+    void isOnline().then((online) => {
+      if (!online) {
+        setSubmitError('You are offline — submitting requires a connection. Your draft is saved on this device.');
+        return;
+      }
+      submit.mutate(
+        {
+          id: numId,
+          acknowledged_warnings: warnings.filter((w) => ack[warningKey(w)]).map(warningKey),
+          warning_notes: Object.fromEntries(Object.entries(notes).filter(([, v]) => v.trim() !== '')),
+        },
+        {
+          onSuccess: (d) => setSubmitted(d.submission.reference_no ?? `#${d.submission.id}`),
+          onError: (e) => setSubmitError(
+            e instanceof ApiError && e.code === 'already_submitted'
+              ? 'This report was already submitted by another pastor.'
+              : e.message,
+          ),
+        },
+      );
+    });
   };
 
   return (
@@ -132,6 +141,39 @@ export default function PreviewScreen() {
             );
           })}
 
+          {(submission.status === 'draft' || submission.status === 'returned') ? (
+            <GlassCard style={{ marginTop: 12 }}>
+              <Text style={styles.attachTitle}>Stamped page (optional)</Text>
+              {(submission.attachments ?? []).map((a) => (
+                <Text key={a.id} style={styles.attachLine}>
+                  • {a.field_key} — {a.mime === 'application/pdf' ? 'PDF' : 'photo'}, {Math.round(a.size / 1024)} KB
+                </Text>
+              ))}
+              <NeuButton
+                title={attaching ? 'Uploading…' : 'Attach photo of stamped page'}
+                variant="secondary"
+                disabled={attaching}
+                onPress={() => {
+                  setSubmitError(null);
+                  void isOnline().then((online) => {
+                    if (!online) {
+                      setSubmitError('Attachments upload online only — reconnect and try again.');
+                      return;
+                    }
+                    setAttaching(true);
+                    pickAndUploadAttachment(numId, 'stamped_page')
+                      .catch((e) => {
+                        if (!(e instanceof ApiError && e.code === 'cancelled')) {
+                          setSubmitError(e instanceof Error ? e.message : 'Upload failed');
+                        }
+                      })
+                      .finally(() => setAttaching(false));
+                  });
+                }}
+              />
+            </GlassCard>
+          ) : null}
+
           {submitError ? <ErrorState message={submitError} /> : null}
 
           <View style={styles.actions}>
@@ -160,6 +202,8 @@ const styles = StyleSheet.create({
   errorText: { color: Colors.ink, fontSize: FontSize.sm, marginBottom: 4 },
   warnCard: { borderColor: 'rgba(178,106,0,0.5)', marginTop: 12 },
   warnTitle: { fontWeight: '700', color: Colors.warning, marginBottom: 8, fontSize: FontSize.sm },
+  attachTitle: { fontWeight: '800', color: Colors.navy, marginBottom: 8, fontSize: FontSize.base },
+  attachLine: { fontSize: FontSize.xs, color: Colors.inkSoft, marginBottom: 4 },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   checkbox: {
     width: 26,

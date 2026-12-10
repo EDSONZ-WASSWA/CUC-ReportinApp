@@ -48,6 +48,19 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
     );
   }
 
+  if (type === 'attachment') {
+    // Files upload via the preview screen (multipart endpoint) — the stored
+    // value is the attachment id; show state here.
+    return (
+      <View style={styles.wrap}>
+        <Text style={styles.attachHint}>
+          {showValue ? 'Photo attached' : 'Attach a photo from the Preview screen'}
+        </Text>
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+      </View>
+    );
+  }
+
   if (type === 'choice' || type === 'multi_choice') {
     const options = (field.options ?? []).map((o) => ({ value: o.value, label: label(o.label) }));
     return (
@@ -149,6 +162,7 @@ const styles = StyleSheet.create({
   readonly: { justifyContent: 'center', backgroundColor: 'rgba(0,51,101,0.04)' },
   readonlyText: { color: Colors.ink, fontSize: FontSize.sm, fontWeight: '600' },
   error: { color: Colors.danger, fontSize: FontSize.xs, marginTop: 2 },
+  attachHint: { color: Colors.inkSoft, fontSize: FontSize.xs, fontStyle: 'italic', paddingVertical: 8 },
   lockHint: { color: Colors.inkSoft, fontSize: FontSize.xs, marginTop: 2, fontStyle: 'italic' },
   naPill: {
     minHeight: 36,

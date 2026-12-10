@@ -72,4 +72,9 @@ class Submission extends Model
     {
         return $this->hasMany(Metric::class);
     }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(Attachment::class);
+    }
 }
