@@ -1,0 +1,22 @@
+import { defineConfig } from '@playwright/test';
+
+// Runs the Expo web dev server (see npm script `e2e` / `e2e:server`) at
+// E2E_BASE_URL against the API at E2E_API_BASE_URL.
+const baseURL = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:8082';
+
+export default defineConfig({
+  testDir: './e2e',
+  timeout: 300_000,
+  expect: { timeout: 15_000 },
+  workers: 1,
+  retries: 0,
+  reporter: [['list']],
+  use: {
+    baseURL,
+    actionTimeout: 15_000,
+  },
+  projects: [
+    { name: 'desktop', use: { viewport: { width: 1280, height: 800 } } },
+    { name: 'phone', use: { viewport: { width: 390, height: 844 } } },
+  ],
+});

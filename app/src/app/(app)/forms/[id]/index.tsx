@@ -37,7 +37,11 @@ export default function FillScreen() {
   const save = useSave();
 
   const [draftAnswers, setDraftAnswers] = useState<Answers | null>(null);
+  // Ref mirror: flush() runs inside setTimeout with a stale closure, so it
+  // must read the latest answers from a ref — state would lag the last edit.
+  const answersRef = useRef<Answers | null>(null);
   const [naFlags, setNaFlags] = useState<Record<string, boolean>>({});
+  const naFlagsRef = useRef<Record<string, boolean>>({});
   const baselineRef = useRef<Answers | null>(null); // last server copy — changed_paths are diffed against this
   const changedRef = useRef<string[]>([]);
   const naDirtyRef = useRef(false); // na_flags are save-level state, not answer paths
@@ -71,8 +75,10 @@ export default function FillScreen() {
         changedRef.current = paths;
         setPendingCount(paths.length);
         setSync('offline');
+        answersRef.current = merged;
         setDraftAnswers(merged);
       } else {
+        answersRef.current = server;
         setDraftAnswers(server);
       }
       baselineRef.current = server;
@@ -92,11 +98,12 @@ export default function FillScreen() {
   }, [isNew, params.form, params.period]);
 
   const flush = useCallback(() => {
-    if (!id || !draftAnswers || (changedRef.current.length === 0 && !naDirtyRef.current)) return;
+    const current = answersRef.current;
+    if (!id || !current || (changedRef.current.length === 0 && !naDirtyRef.current)) return;
     const paths = [...new Set(changedRef.current)];
     setSync('saving');
     save.mutate(
-      { id, answers: draftAnswers, na_flags: naFlags, changed_paths: paths, base_version: versionRef.current },
+      { id, answers: current, na_flags: naFlagsRef.current, changed_paths: paths, base_version: versionRef.current },
       {
         onSuccess: (d) => {
           const server = d.submission.answers ?? {};
@@ -105,6 +112,7 @@ export default function FillScreen() {
           naDirtyRef.current = false;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
           if (id) { void clearQueue(id); setPendingCount(0); }
+          answersRef.current = server;
           setDraftAnswers(server); // server's recalculated values are authoritative
           setSync('saved');
           setSavedAt(new Date());
@@ -114,10 +122,10 @@ export default function FillScreen() {
             // Offline — persist the pending paths so they replay on reconnect.
             const values: Record<string, unknown> = {};
             for (const p of paths) {
-              const r = readPath(draftAnswers, p);
+              const r = readPath(current, p);
               if (r.found) values[p] = r.value;
             }
-            void enqueue(id, { paths, values, na_flags: naFlags, base_version: versionRef.current })
+            void enqueue(id, { paths, values, na_flags: naFlagsRef.current, base_version: versionRef.current })
               .then((q) => setPendingCount(collapseQueue(q).paths.length));
             setSync('offline');
           } else {
@@ -126,7 +134,7 @@ export default function FillScreen() {
         },
       },
     );
-  }, [id, draftAnswers, naFlags, save]);
+  }, [id, save]);
 
   const scheduleSave = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -148,11 +156,14 @@ export default function FillScreen() {
       versionRef.current = res.submission.answers_version ?? versionRef.current;
       const pending = changedRef.current;
       if (pending.length === 0) {
+        answersRef.current = remote;
         setDraftAnswers(remote);
       } else {
-        setDraftAnswers((cur) =>
-          cur ? mergeRemoteAnswers(cur, remote, pending).merged : remote,
-        );
+        setDraftAnswers((cur) => {
+          const merged = cur ? mergeRemoteAnswers(cur, remote, pending).merged : remote;
+          answersRef.current = merged;
+          return merged;
+        });
         flush(); // connectivity is back — replay pending changes
       }
       if (res.submission.last_edit?.user_name) setUpdatedBy(res.submission.last_edit.user_name);
@@ -180,6 +191,7 @@ export default function FillScreen() {
         if (baselineRef.current) {
           changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
         }
+        answersRef.current = next;
         return next;
       });
       scheduleSave();
@@ -197,6 +209,7 @@ export default function FillScreen() {
         if (baselineRef.current) {
           changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
         }
+        answersRef.current = next;
         return next;
       });
       scheduleSave();
@@ -214,6 +227,7 @@ export default function FillScreen() {
         if (baselineRef.current) {
           changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
         }
+        answersRef.current = next;
         return next;
       });
       scheduleSave();
@@ -223,7 +237,11 @@ export default function FillScreen() {
 
   const onToggleNa = useCallback(
     (_path: string, fieldKey: string) => {
-      setNaFlags((f) => ({ ...f, [fieldKey]: !f[fieldKey] }));
+      setNaFlags((f) => {
+        const next = { ...f, [fieldKey]: !f[fieldKey] };
+        naFlagsRef.current = next;
+        return next;
+      });
       naDirtyRef.current = true;
       scheduleSave();
     },
