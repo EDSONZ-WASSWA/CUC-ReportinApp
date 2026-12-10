@@ -16,7 +16,8 @@ export type FieldType =
   | 'choice'
   | 'multi_choice'
   | 'heading'
-  | 'blank';
+  | 'blank'
+  | 'attachment';
 
 export type FieldDef = {
   key: string;
@@ -102,6 +103,8 @@ export type Submission = {
   answers?: Answers;
   definition?: FormDefinition;
   pastors?: { name: string; phone: string | null; email: string | null }[];
+  last_edit?: { user_name: string | null; at: string } | null;
+  attachments?: { id: number; field_key: string; mime: string; size: number }[];
 };
 
 export type DisplayStatus =

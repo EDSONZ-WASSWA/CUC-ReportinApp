@@ -1,13 +1,27 @@
 /** Server-state hooks for the reporting flow (react-query). */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api } from '../../lib/api';
+import { api, API_BASE, ApiError } from '../../lib/api';
+import { getToken } from '../../lib/storage';
+import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
 import type { MyFormItem, PreviewResult, Submission } from './types';
 
 export function useMyForms() {
   return useQuery({
     queryKey: ['my-forms'],
-    queryFn: () => api<{ data: MyFormItem[] }>('my/forms'),
+    queryFn: async () => {
+      try {
+        const d = await api<{ data: MyFormItem[] }>('my/forms');
+        void cachePut(cacheKeys.myForms, d);
+        return d;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 0) {
+          const cached = await cacheGet<{ data: MyFormItem[] }>(cacheKeys.myForms);
+          if (cached) return cached;
+        }
+        throw e;
+      }
+    },
     select: (d) => d.data,
   });
 }
@@ -16,9 +30,42 @@ export function useSubmission(id: number | null) {
   return useQuery({
     queryKey: ['submission', id],
     enabled: id != null,
-    queryFn: () => api<{ submission: Submission }>(`submissions/${id}`),
+    queryFn: async () => {
+      try {
+        const d = await api<{ submission: Submission }>(`submissions/${id}`);
+        void cachePut(cacheKeys.submission(id!), d);
+        return d;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 0) {
+          const cached = await cacheGet<{ submission: Submission }>(cacheKeys.submission(id!));
+          if (cached) return cached;
+        }
+        throw e;
+      }
+    },
     select: (d) => d.submission,
   });
+}
+
+export type PollResult =
+  | { notModified: true }
+  | { notModified: false; submission: Submission; etag: string | null };
+
+/** Shared-draft poll — If-None-Match → 304 short-circuit (spec: 15s while open). */
+export async function pollSubmission(id: number, etag: string | null): Promise<PollResult> {
+  const token = await getToken();
+  const res = await fetch(`${API_BASE}/submissions/${id}`, {
+    headers: {
+      Accept: 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(etag ? { 'If-None-Match': etag } : {}),
+    },
+  });
+  if (res.status === 304) return { notModified: true };
+  if (!res.ok) throw new ApiError(res.status, 'poll_failed', `Poll failed (${res.status})`);
+  const body = (await res.json()) as { submission: Submission };
+  void cachePut(cacheKeys.submission(id), body);
+  return { notModified: false, submission: body.submission, etag: res.headers.get('ETag') };
 }
 
 export function useDraft() {

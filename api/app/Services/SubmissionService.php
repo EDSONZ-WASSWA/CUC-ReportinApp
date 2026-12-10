@@ -423,7 +423,7 @@ final class SubmissionService
             throw AppException::invalid('warnings_unacknowledged', 'answers', ['warning' => $first['message']]);
         }
 
-        return DB::transaction(function () use ($submission, $user, $definition, $answers, $completeness, $isResubmit) {
+        return DB::transaction(function () use ($submission, $user, $definition, $answers, $completeness, $isResubmit, $warnings, $warningNotes) {
             $returners = [];
             if ($isResubmit) {
                 $openCorrections = Correction::query()
@@ -452,7 +452,12 @@ final class SubmissionService
                 'conference_id' => $submission->conference_id,
                 'submission_id' => $submission->id,
                 'version' => ($submission->revisions()->max('version') ?? 0) + 1,
-                'snapshot' => ['answers' => $answers, 'status' => 'submitted'],
+                'snapshot' => [
+                    'answers' => $answers,
+                    'status' => 'submitted',
+                    'warnings' => array_values($warnings),
+                    'warning_notes' => $warningNotes,
+                ],
                 'action' => $isResubmit ? 'resubmit' : 'submit',
                 'actor_id' => $user->id,
             ]);
@@ -673,6 +678,11 @@ final class SubmissionService
             $node = &$node[$segment];
         }
         unset($node[$leaf]);
+        if ($node !== [] && count(array_filter(array_keys($node), 'is_int')) === count($node)) {
+            // All remaining keys are list indices — reindex so a gap doesn't
+            // JSON-encode as an object.
+            $node = array_values($node);
+        }
     }
 
     /** Replace all metrics rows for a submission — dashboards never read answers JSON. */

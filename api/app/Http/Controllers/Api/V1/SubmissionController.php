@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\AppException;
 use App\Http\Controllers\Controller;
 use App\Models\DepartmentUser;
+use App\Models\DraftFieldEdit;
 use App\Models\Form;
 use App\Models\Period;
 use App\Models\Submission;
@@ -147,19 +148,10 @@ class SubmissionController extends Controller
             'late' => ['nullable', 'boolean'],
         ]);
 
-        $query = ReportScope::submissionsQuery($request->user())
-            ->with(['form', 'period', 'district.zone'])
-            ->when($request->string('form')->isNotEmpty(), fn (Builder $q) => $q->whereHas('form', fn (Builder $f) => $f->where('key', $request->string('form')->toString())))
-            ->when($request->filled('period'), fn (Builder $q) => $q->where('period_id', (int) $request->input('period')))
-            ->when($request->filled('year'), fn (Builder $q) => $q->whereHas('period', fn (Builder $p) => $p->where('year', (int) $request->input('year'))))
-            ->when($request->filled('zone'), fn (Builder $q) => $q->where(fn (Builder $z) => $z
-                ->where('zone_id', (int) $request->input('zone'))
-                ->orWhereHas('district', fn (Builder $d) => $d->where('zone_id', (int) $request->input('zone')))))
-            ->when($request->filled('district'), fn (Builder $q) => $q->where('district_id', (int) $request->input('district')))
-            ->when($request->filled('status'), fn (Builder $q) => $q->where('status', $request->input('status')))
-            ->when($request->filled('late'), fn (Builder $q) => $q->where('is_late', $request->boolean('late')))
-            ->orderByDesc('period_id')
-            ->orderBy('district_id');
+        $query = ReportScope::filteredSubmissionsQuery(
+            $request->user(),
+            $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late']),
+        );
 
         $page = $query->paginate(25);
         $seeContacts = $request->user()->hasPermissionTo('reports.view.all')
@@ -200,7 +192,23 @@ class SubmissionController extends Controller
     {
         $this->canView($request, $submission);
 
-        return response()->json(['submission' => $this->present($submission, true)]);
+        $lastEdit = DraftFieldEdit::where('submission_id', $submission->id)
+            ->with('user:id,name')
+            ->latest('edited_at')
+            ->first();
+
+        $etag = '"sub-'.$submission->id.'-v'.$submission->answers_version.'-'.($lastEdit?->id ?? 0).'-'.$submission->status.'"';
+        if ($request->headers->get('If-None-Match') === $etag) {
+            return response()->json(null, 304)->setEtag($etag);
+        }
+
+        $payload = $this->present($submission, true);
+        $payload['last_edit'] = $lastEdit ? [
+            'user_name' => $lastEdit->user?->name,
+            'at' => $lastEdit->edited_at->toIso8601String(),
+        ] : null;
+
+        return response()->json(['submission' => $payload])->setEtag($etag);
     }
 
     private function canView(Request $request, Submission $submission): void
@@ -266,6 +274,12 @@ class SubmissionController extends Controller
         if ($withAnswers) {
             $out['answers'] = $s->answers;
             $out['definition'] = $s->formVersion->definition;
+            $out['attachments'] = $s->attachments->map(fn ($a) => [
+                'id' => $a->id,
+                'field_key' => $a->field_key,
+                'mime' => $a->mime,
+                'size' => $a->size,
+            ])->values()->all();
         }
 
         return $out;

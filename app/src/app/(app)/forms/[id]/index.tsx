@@ -3,20 +3,22 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Colors, FontSize } from '../../../../constants/theme';
-import { useDraft, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
+import { pollSubmission, useDraft, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
 import { recalculate } from '../../../../features/forms/calc';
-import { diffPaths, writePath } from '../../../../features/forms/paths';
+import { diffPaths, readPath, removePath, writePath } from '../../../../features/forms/paths';
 import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
 import { label, type Answers, type SectionDef, type Submission } from '../../../../features/forms/types';
 import { sectionProgress } from '../../../../features/forms/progress';
 import { ApiError } from '../../../../lib/api';
+import { mergeRemoteAnswers } from '../../../../offline/merge';
+import { clearQueue, collapseQueue, enqueue, getQueue } from '../../../../offline/queue';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
 import { StatusBadge } from '../../../../ui/StatusBadge';
 import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../../ui/states';
 
-type SyncState = 'idle' | 'saving' | 'saved' | 'failed';
+type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
 
 /**
  * Fill screen — shared draft editor (spec 3, 9.9). Autosaves 1.5s after the last
@@ -44,19 +46,39 @@ export default function FillScreen() {
   const [sync, setSync] = useState<SyncState>('idle');
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [sectionIdx, setSectionIdx] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0); // offline-queued paths
+  const [updatedBy, setUpdatedBy] = useState<string | null>(null);
+  const etagRef = useRef<string | null>(null);
 
   const submission: Submission | undefined = draft.data?.submission ?? fetched;
   const definition = submission?.definition;
   const editable = submission && (submission.status === 'draft' || submission.status === 'returned');
 
-  // Seed local draft from the server copy once it arrives.
+  // Seed local draft from the server copy once it arrives — offline-queued
+  // edits (from a previous session) are applied on top so nothing is lost.
   useEffect(() => {
-    if (submission?.answers && baselineRef.current === null) {
-      baselineRef.current = submission.answers;
-      setDraftAnswers(submission.answers);
+    if (!submission?.answers || baselineRef.current !== null || !id) return;
+    void (async () => {
+      const server = submission.answers!;
+      const queue = await getQueue(id);
+      if (queue.length > 0) {
+        const { paths, values } = collapseQueue(queue);
+        const merged: Answers = JSON.parse(JSON.stringify(server));
+        for (const p of paths) {
+          if (p in values) writePath(merged, p, values[p]);
+          else removePath(merged, p);
+        }
+        changedRef.current = paths;
+        setPendingCount(paths.length);
+        setSync('offline');
+        setDraftAnswers(merged);
+      } else {
+        setDraftAnswers(server);
+      }
+      baselineRef.current = server;
       versionRef.current = submission.answers_version ?? 0;
-    }
-  }, [submission?.answers, submission?.answers_version]);
+    })();
+  }, [submission?.answers, submission?.answers_version, id]);
 
   // "new?form=X&period=Y" → create/find the draft then deep-link to it.
   useEffect(() => {
@@ -82,11 +104,26 @@ export default function FillScreen() {
           changedRef.current = [];
           naDirtyRef.current = false;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
+          if (id) { void clearQueue(id); setPendingCount(0); }
           setDraftAnswers(server); // server's recalculated values are authoritative
           setSync('saved');
           setSavedAt(new Date());
         },
-        onError: () => setSync('failed'),
+        onError: (e) => {
+          if (e instanceof ApiError && e.status === 0 && id) {
+            // Offline — persist the pending paths so they replay on reconnect.
+            const values: Record<string, unknown> = {};
+            for (const p of paths) {
+              const r = readPath(draftAnswers, p);
+              if (r.found) values[p] = r.value;
+            }
+            void enqueue(id, { paths, values, na_flags: naFlags, base_version: versionRef.current })
+              .then((q) => setPendingCount(collapseQueue(q).paths.length));
+            setSync('offline');
+          } else {
+            setSync('failed');
+          }
+        },
       },
     );
   }, [id, draftAnswers, naFlags, save]);
@@ -96,6 +133,43 @@ export default function FillScreen() {
     timerRef.current = setTimeout(flush, 1500);
   }, [flush]);
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
+
+  // Shared-draft poll: every 15s + on window focus, If-None-Match → 304.
+  // A newer server copy merges in under the user's pending paths; if we were
+  // offline the pending changes flush straight back out on success.
+  const poll = useCallback(async () => {
+    if (!id || !editable || sync === 'saving') return;
+    try {
+      const res = await pollSubmission(id, etagRef.current);
+      if (res.notModified) return;
+      etagRef.current = res.etag;
+      const remote = res.submission.answers ?? {};
+      baselineRef.current = remote;
+      versionRef.current = res.submission.answers_version ?? versionRef.current;
+      const pending = changedRef.current;
+      if (pending.length === 0) {
+        setDraftAnswers(remote);
+      } else {
+        setDraftAnswers((cur) =>
+          cur ? mergeRemoteAnswers(cur, remote, pending).merged : remote,
+        );
+        flush(); // connectivity is back — replay pending changes
+      }
+      if (res.submission.last_edit?.user_name) setUpdatedBy(res.submission.last_edit.user_name);
+    } catch {
+      // poll failure is silent — the next tick retries
+    }
+  }, [id, editable, sync, flush]);
+
+  useEffect(() => {
+    const t = setInterval(() => void poll(), 15_000);
+    const onFocus = () => void poll();
+    if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
+    return () => {
+      clearInterval(t);
+      if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
+    };
+  }, [poll]);
 
   const onChange = useCallback(
     (path: string, value: unknown) => {
@@ -214,7 +288,7 @@ export default function FillScreen() {
         </GlassCard>
       ) : null}
 
-      <SyncIndicator state={sync} savedAt={savedAt} onRetry={() => { setSync('idle'); flush(); }} />
+      <SyncIndicator state={sync} savedAt={savedAt} pending={pendingCount} updatedBy={updatedBy} onRetry={() => { setSync('idle'); flush(); }} />
 
       {!wide ? (
         <Stepper
@@ -289,18 +363,22 @@ function Stepper({
   );
 }
 
-function SyncIndicator({ state, savedAt, onRetry }: { state: SyncState; savedAt: Date | null; onRetry: () => void }) {
-  if (state === 'idle' && !savedAt) return null;
+function SyncIndicator({ state, savedAt, pending, updatedBy, onRetry }: {
+  state: SyncState; savedAt: Date | null; pending: number; updatedBy: string | null; onRetry: () => void;
+}) {
+  if (state === 'idle' && !savedAt && !updatedBy) return null;
   const time = savedAt?.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   return (
     <View style={styles.sync}>
       {state === 'saving' ? <Text style={styles.syncText}>Saving…</Text> : null}
       {state === 'saved' ? <Text style={styles.syncText}>Saved {time}</Text> : null}
+      {state === 'offline' ? <Text style={[styles.syncText, { color: Colors.warning }]}>Offline — {pending} changes waiting</Text> : null}
       {state === 'failed' ? (
         <Pressable onPress={onRetry} accessibilityRole="button">
           <Text style={[styles.syncText, { color: Colors.danger }]}>Not saved — tap to retry</Text>
         </Pressable>
       ) : null}
+      {updatedBy ? <Text style={styles.syncText}>Updated by {updatedBy}</Text> : null}
     </View>
   );
 }

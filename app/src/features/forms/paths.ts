@@ -38,7 +38,8 @@ export function removePath(data: Answers, path: string): Answers {
     if (next === null || typeof next !== 'object') return data;
     node = next as Record<string, unknown>;
   }
-  delete node[leaf];
+  if (Array.isArray(node)) node.splice(Number(leaf), 1);
+  else delete node[leaf];
   return data;
 }
 
