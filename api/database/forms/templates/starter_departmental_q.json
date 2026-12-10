@@ -1,0 +1,69 @@
+{
+  "key": "template_starter",
+  "title": { "en": "DEPARTMENTAL QUARTERLY REPORT", "lg": null },
+  "description": "Starter template for departments with no paper original (Education/PARL, Health, Ministerial and Family, Men's Ministry, Children, ASI): a few numeric indicators with a calculated total, a narrative section and a declaration.",
+  "cycle": "quarterly",
+  "subject_level": "district",
+  "owner_department": null,
+  "scope_switch": null,
+  "header": [
+    { "key": "quarter_year", "type": "auto", "source": "period.label", "label": { "en": "QUARTER / YEAR" } },
+    { "key": "district", "type": "auto", "source": "district.name", "label": { "en": "DISTRICT" } },
+    { "key": "district_leader", "type": "auto", "source": "pastor.name", "label": { "en": "DISTRICT LEADER" } },
+    { "key": "submitted_at", "type": "auto", "source": "submission.date", "label": { "en": "DATE OF SUBMISSION" } }
+  ],
+  "sections": [
+    {
+      "id": "A",
+      "key": "a",
+      "title": { "en": "SECTION A: ACTIVITIES" },
+      "layout": "table",
+      "columns": [
+        { "key": "no", "label": { "en": "No." } },
+        { "key": "indicator", "label": { "en": "Reporting Indicator" } },
+        { "key": "value", "label": { "en": "Number" } }
+      ],
+      "rows": [
+        { "no": "1", "key": "a1", "label": { "en": "Programmes held" }, "type": "integer", "required": true, "zero": "allowed" },
+        { "no": "2", "key": "a2", "label": { "en": "Meetings held" }, "type": "integer", "required": true, "zero": "allowed" },
+        { "no": "3", "key": "a3", "label": { "en": "Training sessions conducted" }, "type": "integer", "required": true, "zero": "allowed" },
+        { "no": "", "key": "a_total", "label": { "en": "TOTAL" }, "type": "integer", "calc": "$a1 + $a2 + $a3" }
+      ]
+    },
+    {
+      "id": "B",
+      "key": "b",
+      "title": { "en": "SECTION B: REACH" },
+      "layout": "table",
+      "columns": [
+        { "key": "no", "label": { "en": "No." } },
+        { "key": "indicator", "label": { "en": "Reporting Indicator" } },
+        { "key": "value", "label": { "en": "Number" } }
+      ],
+      "rows": [
+        { "no": "1", "key": "b1", "label": { "en": "People reached" }, "type": "integer", "required": true, "zero": "allowed" },
+        { "no": "2", "key": "b2", "label": { "en": "Members involved" }, "type": "integer", "required": true, "zero": "allowed" }
+      ]
+    },
+    {
+      "id": "N",
+      "key": "n",
+      "title": { "en": "CHALLENGES AND PLANS" },
+      "layout": "narrative",
+      "fields": [
+        { "key": "n_challenges", "type": "long_text", "label": { "en": "Challenges faced" }, "required": true },
+        { "key": "n_plans", "type": "long_text", "label": { "en": "Plans for next quarter" }, "required": true }
+      ]
+    },
+    {
+      "id": "D",
+      "key": "d",
+      "title": { "en": "DECLARATION" },
+      "layout": "fields",
+      "fields": [
+        { "key": "d_declaration_text", "type": "heading", "label": { "en": "I declare that this report is a true record of the work of this department in the district for the period stated." } },
+        { "key": "declaration", "type": "declaration", "label": { "en": "I certify this report is accurate" }, "required": true }
+      ]
+    }
+  ]
+}

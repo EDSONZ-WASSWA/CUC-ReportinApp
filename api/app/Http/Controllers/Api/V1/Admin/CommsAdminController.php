@@ -148,7 +148,7 @@ class CommsAdminController extends Controller
                 ? User::query()->where('status', 'approved')->whereHas('postings', fn ($q) => $q->where('status', 'active')->where('district_id', $subject['id']))->get()
                 : User::query()->where('status', 'approved')->whereHas('zoneLeaderships', fn ($q) => $q->whereNull('ends_on')->where('zone_id', $subject['id']))->get();
             NotificationService::notify($recipients, $conference->id, 'report_reminder',
-                ['form' => $form->name, 'subject' => $subject['name'], 'period' => $period->label, 'due' => $period->due_on->toDateString()],
+                ['form' => $form->name, 'subject' => $subject['name'], 'period' => $period->label, 'due' => $form->dueOn($period)->toDateString()],
                 ['key' => $key, 'form' => $form->key, 'period_id' => $period->id]);
             $sent += $recipients->count();
         }

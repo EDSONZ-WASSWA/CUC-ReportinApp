@@ -156,13 +156,13 @@ final class DashboardService
 
             $submitted = (clone $base)->count();
             $late = (clone $base)->where('is_late', true)->count();
-            $pastDue = $period->due_on->endOfDay()->isPast();
+            $pastDue = $form->dueOn($period)->endOfDay()->isPast();
 
             $rows[] = [
                 'form_key' => $form->key,
                 'form_title' => $form->name,
                 'period_label' => $period->label,
-                'due_on' => $period->due_on->toDateString(),
+                'due_on' => $form->dueOn($period)->toDateString(),
                 'expected' => $expected,
                 'submitted' => $submitted,
                 'late' => $late,
@@ -284,7 +284,7 @@ final class DashboardService
                 ->orderByDesc('year')->orderByDesc('number')
                 ->first();
             if ($period) {
-                $latestPeriodIds[] = [$form->id, $period->id, $period->due_on->endOfDay()->isPast()];
+                $latestPeriodIds[] = [$form->id, $period->id, $form->dueOn($period)->endOfDay()->isPast()];
             }
         }
         if ($latestPeriodIds === []) {

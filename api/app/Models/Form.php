@@ -38,4 +38,35 @@ class Form extends Model
     {
         return $this->hasMany(FormVersion::class);
     }
+
+    public function draftVersion(): ?FormVersion
+    {
+        return $this->versions()->whereNull('published_at')->latest('version')->first();
+    }
+
+    /**
+     * Effective due date for this form in a period. Periods are shared per cycle, so a
+     * per-form override (due_rule.offset_days) is applied at read time on top of the
+     * period end; otherwise the generated periods.due_on stands.
+     */
+    public function dueOn(Period $period): \Illuminate\Support\Carbon
+    {
+        $offset = $this->due_rule['offset_days'] ?? null;
+
+        return $offset === null ? $period->due_on : $period->ends_on->copy()->addDays((int) $offset);
+    }
+
+    /**
+     * The version a new draft in the given period is filled against: the version that was
+     * current when the period opened (latest published before starts_on). Falls back to the
+     * earliest published version for periods that predate any publish.
+     */
+    public function versionForPeriod(Period $period): ?FormVersion
+    {
+        $published = $this->versions()->whereNotNull('published_at')->orderBy('version')->get();
+        $open = $period->starts_on->startOfDay();
+        $eligible = $published->filter(fn (FormVersion $v) => $v->published_at->lt($open));
+
+        return $eligible->last() ?? $published->first();
+    }
 }

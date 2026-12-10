@@ -173,7 +173,9 @@ final class ReportScope
         if ($submission->status === 'submitted') {
             return $submission->is_late ? 'late' : 'submitted';
         }
-        $dueOn = $submission->period?->due_on;
+        $dueOn = $submission->period == null ? null
+            : ($submission->form == null ? $submission->period->due_on
+                : $submission->form->dueOn($submission->period));
         if ($dueOn && $dueOn->endOfDay()->isPast()) {
             return 'overdue';
         }

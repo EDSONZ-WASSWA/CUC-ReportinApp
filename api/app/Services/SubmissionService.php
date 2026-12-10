@@ -76,7 +76,7 @@ final class SubmissionService
     public static function draft(User $user, Form $form, Period $period): Submission
     {
         $subject = self::subjectFor($user, $form);
-        $version = $form->currentVersion;
+        $version = $form->versionForPeriod($period);
         if (! $version) {
             throw AppException::invalid('form_not_published', 'form');
         }
@@ -442,7 +442,7 @@ final class SubmissionService
             $submission->submitted_by = $user->id;
             $submission->submitted_at = now();
             $submission->completeness_pct = $completeness['pct'];
-            $submission->is_late = $submission->period->due_on->endOfDay()->isPast();
+            $submission->is_late = $submission->form->dueOn($submission->period)->endOfDay()->isPast();
             if (! $submission->reference_no) {
                 $submission->reference_no = self::referenceNo($submission);
             }

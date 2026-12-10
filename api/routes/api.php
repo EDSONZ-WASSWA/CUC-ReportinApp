@@ -148,6 +148,16 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::post('admin/announcements/{announcement}/publish', [Admin\CommsAdminController::class, 'publishAnnouncement'])->whereNumber('announcement');
         });
         Route::post('admin/reminders', [Admin\CommsAdminController::class, 'sendReminder'])->middleware('permission:reminders.send');
+        Route::middleware('permission:forms.design.any|forms.design.own')->group(function () {
+            Route::get('design/forms', [Admin\DesignController::class, 'forms']);
+            Route::post('design/forms', [Admin\DesignController::class, 'storeForm']);
+            Route::get('design/forms/{form:key}', [Admin\DesignController::class, 'show']);
+            Route::put('design/forms/{form:key}/draft', [Admin\DesignController::class, 'saveDraft']);
+            Route::post('design/forms/{form:key}/publish', [Admin\DesignController::class, 'publish']);
+            Route::delete('design/forms/{form:key}/draft', [Admin\DesignController::class, 'discardDraft']);
+            Route::get('design/templates', [Admin\DesignController::class, 'templates']);
+            Route::post('design/formula/test', [Admin\DesignController::class, 'testFormula']);
+        });
         Route::get('admin/audit-logs', [Admin\OpsAdminController::class, 'auditLogs'])->middleware('permission:audit.view');
         Route::post('admin/purge', [Admin\OpsAdminController::class, 'purge'])->middleware('permission:data.purge');
     });

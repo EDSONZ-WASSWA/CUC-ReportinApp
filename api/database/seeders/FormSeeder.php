@@ -54,6 +54,13 @@ class FormSeeder extends Seeder
             if ($current?->checksum === $checksum) {
                 return;
             }
+            // Never clobber a version published through the form builder (created_by is
+            // set by DesignController; seeder-created versions leave it null).
+            if ($current?->created_by !== null) {
+                $this->command?->line("  skipped {$definition['key']} (builder-managed version)");
+
+                return;
+            }
 
             $version = FormVersion::query()->create([
                 'form_id' => $form->id,

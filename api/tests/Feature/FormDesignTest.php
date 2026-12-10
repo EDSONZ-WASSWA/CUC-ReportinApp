@@ -1,0 +1,188 @@
+<?php
+
+use App\Models\AuditLog;
+use App\Models\Department;
+use App\Models\Form;
+use App\Models\Period;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+use function Pest\Laravel\deleteJson;
+use function Pest\Laravel\getJson;
+use function Pest\Laravel\postJson;
+use function Pest\Laravel\putJson;
+
+beforeEach(function () {
+    $this->admin = $this->makeUser('conference_admin');
+    $this->officer = $this->makeUser('executive_secretary');
+    $this->pastor = $this->makeUser('district_pastor', $this->district('Bunga Central'));
+    $this->departmental = $this->makeUser('departmental_director');
+    $this->department = Department::withoutGlobalScope('conference')->where('key', 'personal_ministry_amr_men')->firstOrFail();
+    DB::table('department_users')->insert([
+        'conference_id' => $this->cuc()->id,
+        'department_id' => $this->department->id,
+        'user_id' => $this->departmental->id,
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    Auth::forgetGuards();
+});
+
+// ---------- access ----------
+
+it('lists only forms the caller may design', function () {
+    $all = getJson('/api/v1/design/forms', $this->tokenHeaders($this->officer))->assertOk()->json('data');
+    expect(count($all))->toBe(Form::query()->count());
+
+    Auth::forgetGuards();
+    $own = getJson('/api/v1/design/forms', $this->tokenHeaders($this->departmental))->assertOk()->json('data');
+    expect(collect($own)->pluck('key')->all())->toContain('sabbath_school_q')
+        ->not->toContain('district_monthly');
+
+    Auth::forgetGuards();
+    getJson('/api/v1/design/forms', $this->tokenHeaders($this->pastor))->assertForbidden();
+});
+
+it('forbids a departmental designer from another department\'s form', function () {
+    getJson('/api/v1/design/forms/district_monthly', $this->tokenHeaders($this->departmental))->assertForbidden();
+    Auth::forgetGuards();
+    getJson('/api/v1/design/forms/sabbath_school_q', $this->tokenHeaders($this->departmental))->assertOk();
+});
+
+// ---------- draft editing ----------
+
+it('saves a draft, reports structured issues, and audits every save', function () {
+    $res = getJson('/api/v1/design/forms/sabbath_school_q', $this->tokenHeaders($this->officer))->assertOk();
+    $definition = $res->json('published.definition');
+    expect($res->json('draft'))->toBeNull();
+
+    // A broken formula gives an issue at the element path.
+    $bad = $definition;
+    $bad['sections'][1]['rows'][0]['calc'] = 'sum(';
+    putJson('/api/v1/design/forms/sabbath_school_q/draft', ['definition' => $bad], $this->tokenHeaders($this->officer))
+        ->assertStatus(422)
+        ->assertJsonPath('error.details.0.path', 'sections[1].rows[0].calc');
+    Auth::forgetGuards();
+
+    $good = $definition;
+    $good['sections'][1]['rows'][0]['label']['en'] = 'Edited label';
+    putJson('/api/v1/design/forms/sabbath_school_q/draft', ['definition' => $good], $this->tokenHeaders($this->officer))
+        ->assertOk()->assertJsonPath('version', $res->json('published.version') + 1);
+
+    Auth::forgetGuards();
+    $again = getJson('/api/v1/design/forms/sabbath_school_q', $this->tokenHeaders($this->officer))->assertOk();
+    expect($again->json('draft.definition.sections.1.rows.0.label.en'))->toBe('Edited label');
+    expect(AuditLog::where('action', 'form.draft.save')->count())->toBe(1);
+});
+
+// ---------- publish + versioning ----------
+
+it('applies a published version only to periods that have not opened', function () {
+    $officer = $this->tokenHeaders($this->officer);
+    $form = Form::withoutGlobalScope('conference')->where('key', 'sabbath_school_q')->firstOrFail();
+    $oldVersion = $form->current_version_id;
+
+    // Draft in an open quarter keeps the version it was created with.
+    $openPeriod = Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')->where('starts_on', '<=', now()->toDateString())->orderByDesc('starts_on')->firstOrFail();
+    $draftRes = postJson("/api/v1/forms/sabbath_school_q/periods/{$openPeriod->id}/draft", [], $this->tokenHeaders($this->pastor))->assertOk();
+    Auth::forgetGuards();
+
+    $definition = getJson('/api/v1/design/forms/sabbath_school_q', $officer)->json('published.definition');
+    $definition['sections'][1]['rows'][0]['label']['en'] = 'Builder-edited label';
+    putJson('/api/v1/design/forms/sabbath_school_q/draft', ['definition' => $definition], $officer)->assertOk();
+    Auth::forgetGuards();
+    $pub = postJson('/api/v1/design/forms/sabbath_school_q/publish', [], $officer)->assertOk();
+    expect($pub->json('version'))->toBeGreaterThan(1);
+
+    // The draft created before publish still points at the old version.
+    $submission = \App\Models\Submission::withoutGlobalScope('conference')->findOrFail($draftRes->json('submission.id'));
+    expect($submission->form_version_id)->toBe($oldVersion);
+
+    // A NEW draft in the same already-open period still uses the pre-publish version.
+    $other = $this->makeUser('district_pastor', $this->district('Makerere'));
+    Auth::forgetGuards();
+    $res2 = postJson("/api/v1/forms/sabbath_school_q/periods/{$openPeriod->id}/draft", [], $this->tokenHeaders($other))->assertOk();
+    expect(\App\Models\Submission::withoutGlobalScope('conference')->findOrFail($res2->json('submission.id'))->form_version_id)->toBe($oldVersion);
+});
+
+it('discards a draft without touching the published version', function () {
+    $officer = $this->tokenHeaders($this->officer);
+    $form = Form::withoutGlobalScope('conference')->where('key', 'sabbath_school_q')->firstOrFail();
+    $definition = getJson('/api/v1/design/forms/sabbath_school_q', $officer)->json('published.definition');
+    putJson('/api/v1/design/forms/sabbath_school_q/draft', ['definition' => $definition], $officer)->assertOk();
+    Auth::forgetGuards();
+    deleteJson('/api/v1/design/forms/sabbath_school_q/draft', [], $officer)->assertOk();
+    expect($form->fresh()->draftVersion())->toBeNull()
+        ->and(AuditLog::where('action', 'form.draft.discard')->exists())->toBeTrue();
+});
+
+// ---------- new form from template ----------
+
+it('creates a form from the starter template and serves the template list', function () {
+    getJson('/api/v1/design/templates', $this->tokenHeaders($this->officer))
+        ->assertOk()->assertJsonFragment(['key' => 'starter_departmental_q']);
+    Auth::forgetGuards();
+
+    $res = postJson('/api/v1/design/forms', [
+        'key' => 'education_q', 'title' => 'EDUCATION AND PARL QUARTERLY REPORT',
+        'cycle' => 'quarterly', 'subject_level' => 'district',
+        'owner_department' => $this->department->key,
+        'template' => 'starter_departmental_q',
+    ], $this->tokenHeaders($this->officer))->assertCreated();
+
+    $form = Form::withoutGlobalScope('conference')->where('key', 'education_q')->firstOrFail();
+    expect($form->status)->toBe('draft')
+        ->and($form->current_version_id)->toBeNull()
+        ->and($res->json('draft.definition.sections'))->toHaveCount(4);
+    expect(AuditLog::where('action', 'form.create')->exists())->toBeTrue();
+
+    // A departmental designer cannot create a form owned by another department.
+    Auth::forgetGuards();
+    postJson('/api/v1/design/forms', [
+        'key' => 'other_dept_q', 'title' => 'X', 'cycle' => 'quarterly', 'subject_level' => 'district',
+    ], $this->tokenHeaders($this->departmental))->assertForbidden();
+});
+
+// ---------- formula tester ----------
+
+it('evaluates formulas server-side with answers and reports parse errors', function () {
+    $res = postJson('/api/v1/design/formula/test', [
+        'expr' => 'pct($a, $b)', 'answers' => ['a' => 30, 'b' => 120],
+    ], $this->tokenHeaders($this->officer))->assertOk();
+    expect($res->json('value'))->toEqual(25.0)->and($res->json('error'))->toBeNull();
+
+    Auth::forgetGuards();
+    $bad = postJson('/api/v1/design/formula/test', ['expr' => 'sum('], $this->tokenHeaders($this->officer))->assertOk();
+    expect($bad->json('error'))->toBeString();
+
+    Auth::forgetGuards();
+    postJson('/api/v1/design/formula/test', ['expr' => '1+1'], $this->tokenHeaders($this->pastor))->assertForbidden();
+});
+
+// ---------- seeder non-clobber ----------
+
+it('does not let the seeder clobber a builder-published version', function () {
+    $officer = $this->tokenHeaders($this->officer);
+    $form = Form::withoutGlobalScope('conference')->where('key', 'sabbath_school_q')->firstOrFail();
+    $definition = getJson('/api/v1/design/forms/sabbath_school_q', $officer)->json('published.definition');
+    $definition['sections'][1]['rows'][0]['label']['en'] = 'Builder label survives reseed';
+    putJson('/api/v1/design/forms/sabbath_school_q/draft', ['definition' => $definition], $officer)->assertOk();
+    Auth::forgetGuards();
+    postJson('/api/v1/design/forms/sabbath_school_q/publish', [], $officer)->assertOk();
+    $builderVersion = $form->fresh()->current_version_id;
+
+    $this->seed(\Database\Seeders\FormSeeder::class);
+
+    expect($form->fresh()->current_version_id)->toBe($builderVersion)
+        ->and($form->fresh()->currentVersion->definition['sections'][1]['rows'][0]['label']['en'])->toBe('Builder label survives reseed');
+});
+
+// ---------- per-form due rule ----------
+
+it('lets a form override the global due offset via due_rule', function () {
+    $form = Form::withoutGlobalScope('conference')->where('key', 'sabbath_school_q')->firstOrFail();
+    $period = Period::withoutGlobalScope('conference')->where('cycle', $form->cycle)->firstOrFail();
+    expect($form->dueOn($period)->toDateString())->toBe($period->due_on->toDateString());
+    $form->update(['due_rule' => ['offset_days' => 10]]);
+    expect($form->fresh()->dueOn($period)->toDateString())
+        ->toBe($period->ends_on->copy()->addDays(10)->toDateString());
+});

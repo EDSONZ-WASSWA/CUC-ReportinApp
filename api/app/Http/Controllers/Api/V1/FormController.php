@@ -56,7 +56,7 @@ class FormController extends Controller
                 'number' => $p->number,
                 'starts_on' => $p->starts_on->toDateString(),
                 'ends_on' => $p->ends_on->toDateString(),
-                'due_on' => $p->due_on->toDateString(),
+                'due_on' => $form->dueOn($p)->toDateString(),
                 'open' => $p->ends_on->isPast() || $p->starts_on->isPast(),
             ])->values(),
         ]);

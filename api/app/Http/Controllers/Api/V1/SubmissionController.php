@@ -271,7 +271,7 @@ class SubmissionController extends Controller
             'period' => $s->period ? [
                 'id' => $s->period->id,
                 'label' => $s->period->label,
-                'due_on' => $s->period->due_on->toDateString(),
+                'due_on' => $s->form->dueOn($s->period)->toDateString(),
             ] : null,
             'district' => $s->district?->name,
             'zone' => $s->district?->zone?->name ?? $s->zone?->name,

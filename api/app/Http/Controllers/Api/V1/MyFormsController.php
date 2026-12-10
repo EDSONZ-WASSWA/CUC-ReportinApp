@@ -59,7 +59,7 @@ class MyFormsController extends Controller
                     'period' => [
                         'id' => $period->id,
                         'label' => $period->label,
-                        'due_on' => $period->due_on->toDateString(),
+                        'due_on' => $form->dueOn($period)->toDateString(),
                     ],
                     'submission_id' => $submission?->id,
                     'display_status' => $status,

@@ -55,6 +55,9 @@ class NotifyOverdue extends Command
 
         foreach ($periods as $period) {
             foreach ($forms->where('cycle', $period->cycle) as $form) {
+                if (! $form->dueOn($period)->endOfDay()->isPast()) {
+                    continue;
+                }
                 $subjects = $form->subject_level === 'district'
                     ? $districts->map(fn (District $d) => ['type' => 'district', 'id' => $d->id, 'district' => $d])
                     : \App\Models\Zone::query()->get()->map(fn ($z) => ['type' => 'zone', 'id' => $z->id, 'zone' => $z]);
