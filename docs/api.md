@@ -191,6 +191,19 @@ Signed-in conference structure for pickers: `{ "zones": [{ "id", "code", "name",
 | `POST /admin/purge` `{type: users|submissions|churches, id, confirm:"PERMANENTLY DELETE"}` — soft-deleted rows only | `data.purge` |
 | `GET /admin/churches/import/template`, `POST /admin/churches/import` (multipart `file`, `dry_run` 0/1; CSV `zone_code,district,church_name,type[,active]`; dry-run returns per-row `{line,ok,errors,action}`, commit upserts by district+name) | `settings.manage` |
 
+## Form builder (`forms.design.any` for all forms, `forms.design.own` for department-owned forms only)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /design/forms` | Forms the caller may design: `{key,name,cycle,subject_level,department,status,published_version,draft_version,can_publish}` |
+| `POST /design/forms` `{key,title,title_lg?,cycle,subject_level,owner_department?,due_offset_days?,template?}` | Creates form (status `draft`) + draft version 1 from `GET /design/templates` or a blank shell |
+| `GET /design/forms/{key}` | `{published:{version,published_at,definition}, draft:{version,definition,updated_at}, applies_to:{id,label,starts_on}}` |
+| `PUT /design/forms/{key}/draft` `{definition}` | Validates and upserts the single draft version; 422 `{error.details:[{path,message}]}` with JSON paths like `sections[2].rows[4].calc` |
+| `POST /design/forms/{key}/publish` | Draft → published; applies to periods whose `starts_on` is after today (drafts in open periods keep the version current when the period opened) |
+| `DELETE /design/forms/{key}/draft` | Discard the unpublished draft |
+| `GET /design/templates` | Starter templates (`database/forms/templates/*.json`) |
+| `POST /design/formula/test` `{expr,answers?,prev?,church_counts?}` | `{value}` or `{error}` via the PHP evaluator |
+
 Section visibility: `GET /submissions/{id}` (definition + answers), `POST …/preview` and the
 PDF/XLSX exports drop sections whose `visible_to` doesn't match the viewer (fillers and
 `reports.view.all` see all).

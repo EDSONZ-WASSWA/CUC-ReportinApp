@@ -141,8 +141,28 @@
   (district_id, church name); dry-run and commit share one parser/validator.
 - **Due-date rule**: `reporting.due_offset_days` (settings.manage) shifts the
   due date for periods generated after the change; existing periods keep their
-  `due_on`. `forms.due_rule` exists but is unused — periods are shared per
-  cycle, so a per-form offset has nothing to attach to yet.
+  `due_on`. A per-form override `forms.due_rule.offset_days` (settable in the
+  builder) takes precedence at read time — `Form::dueOn($period)` returns
+  `period.ends_on + offset` when the override exists, else the generated
+  `period.due_on`. Periods are shared per cycle so the override cannot change
+  the stored row; every display/overdue site calls `Form::dueOn`.
+- **Form builder versioning**: a `form_versions` row with `published_at = null`
+  is the draft (one per form, enforced in `DesignController`). Publish stamps
+  `published_at` and swaps `forms.current_version_id`. New drafts are created
+  against `Form::versionForPeriod($period)` — the latest version published
+  before the period's `starts_on` (the version current when it opened), with a
+  fallback to the earliest published version. Submissions pin `form_version_id`
+  at draft creation, so open periods and submitted reports keep their version.
+- **Builder vs seeder**: seeder-created versions have `created_by = null`;
+  builder versions set it. `FormSeeder` skips any form whose current version
+  is builder-managed rather than clobbering it.
+- **Builder validation**: `PUT design/forms/{key}/draft` returns 422 with
+  `{path, message}` issues (JSON paths like `sections[2].rows[4].calc`) for
+  missing keys, unknown layouts/types and unparseable formulas; the full
+  `Definition` constructor still runs and surfaces any deeper error at path null.
+- **Builder ownership**: `forms.design.own` requires `form.department_id` to be
+  one of the user's department memberships; forms with no owner_department are
+  officer-only (`forms.design.any`).
 - **Support access**: `settings.platform.support_access_until` (ISO timestamp)
   gates platform_owner in `ReportScope::submissionsQuery` — the owner sees no
   report data unless a conference admin opened the window. Minimal by design;
