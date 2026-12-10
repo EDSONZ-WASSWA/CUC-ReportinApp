@@ -6,6 +6,7 @@ import { Colors, FontSize, Radius } from '../../../constants/theme';
 import { useRevisions, useSubmission, useWorkflowAction } from '../../../features/forms/api';
 import { FormRenderer } from '../../../features/forms/renderer/FormRenderer';
 import { label } from '../../../features/forms/types';
+import { downloadExport } from '../../../features/reports/download';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { GlassCard } from '../../../ui/GlassCard';
@@ -48,6 +49,16 @@ export default function ReportDetailScreen() {
   const canReturn = can('reports.return') && submission.status === 'submitted';
   const canReceived = can('reports.mark_received') && submission.status === 'submitted';
   const canReopen = can('reports.reopen') && submission.status === 'submitted';
+  const canExport = can('reports.export');
+
+  const exportFile = async (format: 'pdf' | 'xlsx') => {
+    setActionError(null);
+    try {
+      await downloadExport(`submissions/${numId}/${format}`, `${submission.reference_no ?? `submission-${numId}`}.${format === 'pdf' ? 'pdf' : 'xlsx'}`);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Export failed');
+    }
+  };
 
   const run = (mut: typeof doReturn, body: { id: number; note?: string }, after?: () => void) => {
     setActionError(null);
@@ -83,7 +94,7 @@ export default function ReportDetailScreen() {
 
       {actionError ? <ErrorState message={actionError} /> : null}
 
-      {(canReturn || canReceived || canReopen) ? (
+      {(canReturn || canReceived || canReopen || canExport) ? (
         <View style={styles.actions}>
           {canReturn ? <NeuButton title="Send back" variant="secondary" onPress={() => setReturnOpen(true)} /> : null}
           {canReceived ? (
@@ -94,6 +105,8 @@ export default function ReportDetailScreen() {
             />
           ) : null}
           {canReopen ? <NeuButton title="Reopen" variant="secondary" onPress={() => setReopenOpen(true)} /> : null}
+          {canExport ? <NeuButton title="Export PDF" variant="secondary" onPress={() => void exportFile('pdf')} /> : null}
+          {canExport ? <NeuButton title="Export Excel" variant="secondary" onPress={() => void exportFile('xlsx')} /> : null}
         </View>
       ) : null}
 

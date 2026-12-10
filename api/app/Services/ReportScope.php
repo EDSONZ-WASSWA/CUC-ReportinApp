@@ -173,4 +173,27 @@ final class ReportScope
 
         return 'draft';
     }
+
+    /**
+     * submissionsQuery + the list/export filters (form key, period, year, zone,
+     * district, status, late). Shared by GET submissions and the export endpoints.
+     *
+     * @param array{form?: string, period?: int, year?: int, zone?: int, district?: int, status?: string, late?: bool} $filters
+     */
+    public static function filteredSubmissionsQuery(User $user, array $filters): Builder
+    {
+        return self::submissionsQuery($user)
+            ->with(['form', 'period', 'district.zone'])
+            ->when(! empty($filters['form']), fn (Builder $q) => $q->whereHas('form', fn (Builder $f) => $f->where('key', $filters['form'])))
+            ->when(! empty($filters['period']), fn (Builder $q) => $q->where('period_id', (int) $filters['period']))
+            ->when(! empty($filters['year']), fn (Builder $q) => $q->whereHas('period', fn (Builder $p) => $p->where('year', (int) $filters['year'])))
+            ->when(! empty($filters['zone']), fn (Builder $q) => $q->where(fn (Builder $z) => $z
+                ->where('zone_id', (int) $filters['zone'])
+                ->orWhereHas('district', fn (Builder $d) => $d->where('zone_id', (int) $filters['zone']))))
+            ->when(! empty($filters['district']), fn (Builder $q) => $q->where('district_id', (int) $filters['district']))
+            ->when(! empty($filters['status']), fn (Builder $q) => $q->where('status', $filters['status']))
+            ->when(array_key_exists('late', $filters) && $filters['late'] !== null, fn (Builder $q) => $q->where('is_late', filter_var($filters['late'], FILTER_VALIDATE_BOOLEAN)))
+            ->orderByDesc('period_id')
+            ->orderBy('district_id');
+    }
 }

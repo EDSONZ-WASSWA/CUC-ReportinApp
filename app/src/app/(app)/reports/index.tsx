@@ -4,8 +4,10 @@ import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } fro
 
 import { Colors, FontSize, Radius } from '../../../constants/theme';
 import { useFormsList, useSubmissions, type ReportFilters } from '../../../features/reports/api';
+import { downloadExport } from '../../../features/reports/download';
 import type { Submission } from '../../../features/forms/types';
 import { ApiError } from '../../../lib/api';
+import { useAuth } from '../../../lib/auth';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Screen } from '../../../ui/Screen';
 import { StatusBadge } from '../../../ui/StatusBadge';
@@ -15,6 +17,8 @@ import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../u
 export default function ReportsScreen() {
   const { width } = useWindowDimensions();
   const wide = width >= 900;
+  const { can } = useAuth();
+  const [exportError, setExportError] = useState<string | null>(null);
   const [filters, setFilters] = useState<ReportFilters>({});
   const [page, setPage] = useState(1);
   const { data: forms } = useFormsList();
@@ -43,7 +47,25 @@ export default function ReportsScreen() {
         >
           <Text style={[styles.chipText, filters.late && styles.chipTextOn]}>Late only</Text>
         </Pressable>
+        {can('reports.export') ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setExportError(null);
+              const qs = Object.entries(filters)
+                .filter(([, v]) => v !== undefined && v !== '')
+                .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+                .join('&');
+              void downloadExport(`submissions/export.xlsx${qs ? `?${qs}` : ''}`, 'reports.xlsx')
+                .catch((e) => setExportError(e instanceof Error ? e.message : 'Export failed'));
+            }}
+            style={[styles.chip, styles.chipOn]}
+          >
+            <Text style={[styles.chipText, styles.chipTextOn]}>Export Excel</Text>
+          </Pressable>
+        ) : null}
       </View>
+      {exportError ? <ErrorState message={exportError} /> : null}
       {(forms ?? []).length > 0 ? (
         <View style={styles.filters}>
           {(forms ?? []).map((f) => (

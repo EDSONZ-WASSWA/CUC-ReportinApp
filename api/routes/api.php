@@ -1,10 +1,13 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AttachmentController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\ChurchController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\DirectoryController;
+use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\FormController;
 use App\Http\Controllers\Api\V1\MyFormsController;
 use App\Http\Controllers\Api\V1\NotificationController;
@@ -43,8 +46,20 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::post('submissions/{submission}/return', [SubmissionController::class, 'sendBack'])->whereNumber('submission');
         Route::post('submissions/{submission}/received', [SubmissionController::class, 'received'])
             ->whereNumber('submission')->middleware('permission:reports.mark_received');
+        Route::post('submissions/{submission}/attachments', [AttachmentController::class, 'store'])->whereNumber('submission');
+        Route::get('attachments/{attachment}', [AttachmentController::class, 'show'])->whereNumber('attachment');
+        Route::delete('attachments/{attachment}', [AttachmentController::class, 'destroy'])->whereNumber('attachment');
+
         Route::post('submissions/{submission}/reopen', [SubmissionController::class, 'reopen'])
             ->whereNumber('submission')->middleware('permission:reports.reopen');
+
+        Route::middleware('permission:reports.export')->group(function () {
+            Route::get('submissions/export.xlsx', [ExportController::class, 'listXlsx']);
+            Route::get('submissions/{submission}/pdf', [ExportController::class, 'pdf'])->whereNumber('submission');
+            Route::get('submissions/{submission}/xlsx', [ExportController::class, 'xlsx'])->whereNumber('submission');
+            Route::get('forms/womens_ministries_q/periods/{period}/assembled.{format}', [ExportController::class, 'assembledWomens'])
+                ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx']);
+        });
 
         Route::get('my/forms', [MyFormsController::class, 'forms']);
         Route::get('dashboard', [DashboardController::class, 'show']);
@@ -57,6 +72,12 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::post('devices', [DeviceController::class, 'store']);
         Route::delete('devices/{device}', [DeviceController::class, 'destroy'])->whereNumber('device');
         Route::get('push/config', [DeviceController::class, 'config']);
+
+        Route::middleware('permission:backups.manage')->group(function () {
+            Route::get('backups', [BackupController::class, 'index']);
+            Route::post('backups', [BackupController::class, 'store']);
+            Route::get('backups/{backup}/download', [BackupController::class, 'download'])->whereNumber('backup');
+        });
 
         Route::get('churches', [ChurchController::class, 'index']);
         Route::post('churches', [ChurchController::class, 'store']);

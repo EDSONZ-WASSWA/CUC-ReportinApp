@@ -41,6 +41,10 @@ Save body: `{answers, na_flags?, changed_paths?, base_version?}`.
 Response: `{submission}` with full `answers` and `answers_version` — the server's
 recalculated values are authoritative.
 
+Show also returns `last_edit {user_name, at} | null` (latest `draft_field_edits` row) and
+sets an `ETag` keyed on `answers_version` + last edit + status. Send `If-None-Match` with
+the returned ETag to get `304` when nothing changed — this is the 15s shared-draft poll.
+
 ### `POST /submissions/{id}/preview`
 No state change. Returns what submit checks:
 ```json
@@ -68,6 +72,36 @@ Actions: `submit`, `resubmit`, `return`, `received`, `reopen`.
 
 ### `GET /submissions/mine`
 The caller's own submissions (legacy list for the My Data screen), newest first.
+
+## Exports
+
+All export endpoints require permission `reports.export` plus `ReportScope::canView` (or `view.all`) on the subject.
+
+### `GET /submissions/{id}/pdf`
+A4 (orientation from the form definition's `print` key), paper-identical layout rendered from the definition — logo, reference number, submitted by/at, received date, acknowledged warnings with notes. `Content-Type: application/pdf`. `church_table` forms render landscape at small font.
+
+### `GET /submissions/{id}/xlsx`
+Same structure as an `.xlsx` workbook (one sheet per section; `_totals` rows appended where the definition calculates them).
+
+### `GET /submissions/export.xlsx?<same filters as GET /submissions>`
+Filtered list export (rows: reference, form, period, subject, status, submitted/received dates, completeness). Chunked query.
+
+### `GET /forms/womens_ministries_q/periods/{period}/assembled.(pdf|xlsx)`
+Department print/export assembling the five zone rows (zone sort order: KMZ, CKZ, SKZ, EKZ, SBS) plus a totals row; missing zones appear as "(not submitted)". Requires `view.all` or `view.owned_forms` scope over the form.
+
+## Attachments
+
+`POST /submissions/{id}/attachments` — multipart `{file, field_key}`; jpeg/png/pdf, ≤5MB;
+sha256 checksum recorded; stored under `storage/app/private/attachments/` (not public).
+Fill rights + draft/returned status required. `GET /attachments/{id}` streams the file to
+anyone who can view the submission. `DELETE /attachments/{id}` while draft/returned.
+The submission show payload lists `attachments: [{id, field_key, mime, size}]`.
+
+## Backups (perm `backups.manage`)
+
+`GET /backups` (paginated), `POST /backups` (runs synchronously, returns the row),
+`GET /backups/{id}/download` (streams `.sql.gz`, sets `downloaded_at`, audit-logged).
+Restore is manual — `docs/backup-restore.md`. Retention keeps the last 10.
 
 ## `GET /my/forms`
 Everything the caller can fill now: per fillable form the started periods (newest first, max 4),
