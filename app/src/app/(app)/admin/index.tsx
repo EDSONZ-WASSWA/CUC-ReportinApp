@@ -16,6 +16,7 @@ export default function AdminIndex() {
     { href: '/(app)/admin/teams', label: 'Teams', hint: 'Departments, zone leaders, officer assistants, delegations', show: can('departments.create') || can('users.update') || can('delegations.manage') },
     { href: '/(app)/admin/reference', label: 'Reference data', hint: 'Currencies, settings, logo, targets', show: can('currencies.manage') || can('settings.manage') || can('targets.manage') },
     { href: '/(app)/admin/comms', label: 'Communications', hint: 'Announcements and report reminders', show: can('announcements.send') || can('reminders.send') },
+    { href: '/(app)/admin/forms', label: 'Form builder', hint: 'Design and publish form versions', show: can('forms.design.any') || can('forms.design.own') },
     { href: '/(app)/admin/system', label: 'System', hint: 'Audit log, church CSV import, support access, purge', show: can('audit.view') || can('settings.manage') || can('data.purge') },
   ].filter((i) => i.show);
 

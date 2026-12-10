@@ -1,6 +1,6 @@
 /** Definition + submission shapes shared across the form renderer (mirror of api/app/Forms). */
 
-export type Label = { en?: string } | string;
+export type Label = { en?: string; lg?: string } | string;
 
 export type FieldType =
   | 'integer'
@@ -11,6 +11,8 @@ export type FieldType =
   | 'long_text'
   | 'date'
   | 'yes_no'
+  | 'single_choice'
+  | 'calculated'
   | 'declaration'
   | 'auto'
   | 'choice'

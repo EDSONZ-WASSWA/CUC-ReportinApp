@@ -80,9 +80,9 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
     const fields: Record<string, string[]> = {};
     if (Array.isArray(err.details)) {
       for (const d of err.details) {
-        if (d && typeof d === 'object' && 'field' in d) {
-          const rec = d as { field: string; message: string };
-          (fields[rec.field] ??= []).push(rec.message);
+        if (d && typeof d === 'object' && ('field' in d || 'path' in d)) {
+          const rec = d as { field?: string; path?: string; message: string };
+          (fields[rec.field ?? rec.path ?? '_'] ??= []).push(rec.message);
         }
       }
     }
