@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Admin;
+use App\Http\Controllers\Api\V1\AnnouncementController;
 use App\Http\Controllers\Api\V1\AttachmentController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BackupController;
@@ -82,5 +84,71 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::get('churches', [ChurchController::class, 'index']);
         Route::post('churches', [ChurchController::class, 'store']);
         Route::put('churches/{church}', [ChurchController::class, 'update'])->whereNumber('church');
+
+        Route::get('directory/org', [DirectoryController::class, 'org']);
+        Route::get('announcements', [AnnouncementController::class, 'index']);
+        Route::post('announcements/{announcement}/read', [AnnouncementController::class, 'read'])->whereNumber('announcement');
+        Route::get('announcements/{announcement}/attachment', [AnnouncementController::class, 'attachment'])->whereNumber('announcement');
+
+        // ---- Admin suite (every write is audited) ----
+        Route::middleware('permission:users.update')->group(function () {
+            Route::get('admin/users', [Admin\UserAdminController::class, 'index']);
+            Route::post('admin/users', [Admin\UserAdminController::class, 'store']);
+            Route::get('admin/users/{user}', [Admin\UserAdminController::class, 'show'])->whereNumber('user');
+            Route::put('admin/users/{user}', [Admin\UserAdminController::class, 'update'])->whereNumber('user');
+            Route::post('admin/users/{user}/posting', [Admin\UserAdminController::class, 'posting'])->whereNumber('user');
+            Route::post('admin/users/{user}/deactivate', [Admin\UserAdminController::class, 'deactivate'])->whereNumber('user');
+            Route::post('admin/users/{user}/reactivate', [Admin\UserAdminController::class, 'reactivate'])->whereNumber('user');
+            Route::get('admin/zone-leaders', [Admin\OrgAdminController::class, 'zoneLeaders']);
+            Route::post('admin/zone-leaders', [Admin\OrgAdminController::class, 'assignZoneLeader']);
+            Route::post('admin/zone-leaders/{zoneLeader}/end', [Admin\OrgAdminController::class, 'endZoneLeader'])->whereNumber('zoneLeader');
+            Route::get('admin/assistants', [Admin\OrgAdminController::class, 'assistants']);
+            Route::post('admin/assistants', [Admin\OrgAdminController::class, 'storeAssistant']);
+            Route::delete('admin/assistants/{assistant}', [Admin\OrgAdminController::class, 'revokeAssistant'])->whereNumber('assistant');
+        });
+        Route::post('admin/users/{user}/reset-password', [Admin\UserAdminController::class, 'resetPassword'])
+            ->whereNumber('user')->middleware('permission:users.reset_password');
+
+        Route::middleware('permission:departments.create')->group(function () {
+            Route::get('admin/departments', [Admin\OrgAdminController::class, 'departments']);
+            Route::post('admin/departments', [Admin\OrgAdminController::class, 'storeDepartment']);
+            Route::put('admin/departments/{department}', [Admin\OrgAdminController::class, 'updateDepartment'])->whereNumber('department');
+            Route::get('admin/departments/{department}/members', [Admin\OrgAdminController::class, 'departmentMembers'])->whereNumber('department');
+            Route::post('admin/departments/{department}/members', [Admin\OrgAdminController::class, 'addDepartmentMember'])->whereNumber('department');
+            Route::delete('admin/departments/{department}/members/{user}', [Admin\OrgAdminController::class, 'removeDepartmentMember'])->whereNumber(['department', 'user']);
+        });
+        Route::middleware('permission:delegations.manage')->group(function () {
+            Route::get('admin/delegations', [Admin\OrgAdminController::class, 'delegations']);
+            Route::post('admin/delegations', [Admin\OrgAdminController::class, 'storeDelegation']);
+            Route::post('admin/delegations/{delegation}/revoke', [Admin\OrgAdminController::class, 'revokeDelegation'])->whereNumber('delegation');
+        });
+        Route::middleware('permission:currencies.manage')->group(function () {
+            Route::get('admin/currencies', [Admin\ReferenceAdminController::class, 'currencies']);
+            Route::post('admin/currencies', [Admin\ReferenceAdminController::class, 'storeCurrency']);
+            Route::put('admin/currencies/{currency}', [Admin\ReferenceAdminController::class, 'updateCurrency'])->whereNumber('currency');
+        });
+        Route::middleware('permission:settings.manage')->group(function () {
+            Route::get('admin/settings', [Admin\ReferenceAdminController::class, 'settings']);
+            Route::put('admin/settings', [Admin\ReferenceAdminController::class, 'updateSettings']);
+            Route::post('admin/settings/logo', [Admin\ReferenceAdminController::class, 'uploadLogo']);
+            Route::get('admin/support-access', [Admin\OpsAdminController::class, 'supportAccess']);
+            Route::put('admin/support-access', [Admin\OpsAdminController::class, 'updateSupportAccess']);
+            Route::get('admin/churches/import/template', [Admin\ChurchImportController::class, 'template']);
+            Route::post('admin/churches/import', [Admin\ChurchImportController::class, 'import']);
+        });
+        Route::middleware('permission:targets.manage')->group(function () {
+            Route::get('admin/targets', [Admin\ReferenceAdminController::class, 'targets']);
+            Route::post('admin/targets', [Admin\ReferenceAdminController::class, 'storeTarget']);
+            Route::put('admin/targets/{target}', [Admin\ReferenceAdminController::class, 'updateTarget'])->whereNumber('target');
+            Route::delete('admin/targets/{target}', [Admin\ReferenceAdminController::class, 'destroyTarget'])->whereNumber('target');
+        });
+        Route::middleware('permission:announcements.send')->group(function () {
+            Route::get('admin/announcements', [Admin\CommsAdminController::class, 'announcements']);
+            Route::post('admin/announcements', [Admin\CommsAdminController::class, 'storeAnnouncement']);
+            Route::post('admin/announcements/{announcement}/publish', [Admin\CommsAdminController::class, 'publishAnnouncement'])->whereNumber('announcement');
+        });
+        Route::post('admin/reminders', [Admin\CommsAdminController::class, 'sendReminder'])->middleware('permission:reminders.send');
+        Route::get('admin/audit-logs', [Admin\OpsAdminController::class, 'auditLogs'])->middleware('permission:audit.view');
+        Route::post('admin/purge', [Admin\OpsAdminController::class, 'purge'])->middleware('permission:data.purge');
     });
 });

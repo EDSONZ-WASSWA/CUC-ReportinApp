@@ -33,4 +33,9 @@ class Delegation extends Model
     {
         return $this->belongsTo(Form::class);
     }
+
+    public function grantedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'granted_by');
+    }
 }

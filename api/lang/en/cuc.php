@@ -73,6 +73,14 @@ return [
             'title' => 'Database backup is overdue',
             'body' => 'The last backup is :days days old. Run Backups → Back up now, or schedule backup:run.',
         ],
+        'announcement' => [
+            'title' => ':title',
+            'body' => ':body',
+        ],
+        'report_reminder' => [
+            'title' => 'Reminder: :form for :subject',
+            'body' => 'Please submit the :period report for :subject (due :due).',
+        ],
     ],
 
     'defaults' => [

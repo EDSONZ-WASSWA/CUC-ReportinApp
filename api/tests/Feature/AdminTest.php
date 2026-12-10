@@ -1,0 +1,213 @@
+<?php
+
+use App\Models\Announcement;
+use App\Models\Department;
+use App\Models\District;
+use App\Models\OfficerAssistant;
+use App\Models\Setting;
+use App\Models\User;
+use App\Support\Access;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+use function Pest\Laravel\deleteJson;
+use function Pest\Laravel\getJson;
+use function Pest\Laravel\postJson;
+use function Pest\Laravel\putJson;
+
+beforeEach(function () {
+    $this->admin = $this->makeUser('conference_admin');
+    $this->officer = $this->makeUser('executive_secretary');
+    $this->pastor = $this->makeUser('district_pastor', $this->district('Bunga Central'));
+    Auth::forgetGuards();
+});
+
+// ---------- users admin ----------
+
+it('lists and searches conference users for users.update holders only', function () {
+    getJson('/api/v1/admin/users', $this->tokenHeaders($this->admin))->assertOk()->assertJsonStructure(['data']);
+    Auth::forgetGuards();
+    getJson('/api/v1/admin/users?search=bunga', $this->tokenHeaders($this->officer))->assertOk();
+    Auth::forgetGuards();
+    getJson('/api/v1/admin/users', $this->tokenHeaders($this->pastor))->assertForbidden();
+});
+
+it('creates a departmental account with a temporary password shown once', function () {
+    $department = Department::withoutGlobalScope('conference')->where('key', 'health_ministries')->firstOrFail();
+    $res = postJson('/api/v1/admin/users', [
+        'name' => 'Dept Director', 'email' => 'dept@example.test',
+        'role' => 'departmental_director', 'department_id' => $department->id,
+    ], $this->tokenHeaders($this->officer))->assertCreated();
+
+    $user = User::where('email', 'dept@example.test')->firstOrFail();
+    expect($user->must_change_password)->toBeTrue()
+        ->and($user->hasRole('departmental_director'))->toBeTrue()
+        ->and($res->json('temporary_password'))->toBeString()
+        ->and(DB::table('department_users')->where('user_id', $user->id)->exists())->toBeTrue();
+});
+
+it('changes a posting keeping history and enforces the one-pastor rule', function () {
+    $other = $this->district('Makerere');
+    $res = postJson("/api/v1/admin/users/{$this->pastor->id}/posting", [
+        'district_id' => $other->id, 'position' => 'district_pastor',
+    ], $this->tokenHeaders($this->admin))->assertOk();
+
+    $old = $this->pastor->postings()->where('district_id', $this->district('Bunga Central')->id)->first();
+    expect($old->status)->toBe('ended')->and($old->ends_on)->not->toBeNull();
+    expect($this->pastor->postings()->where('district_id', $other->id)->where('status', 'active')->exists())->toBeTrue();
+
+    // A second pastor cannot take the same district.
+    $rival = $this->makeUser('district_pastor');
+    postJson("/api/v1/admin/users/{$rival->id}/posting", [
+        'district_id' => $other->id, 'position' => 'district_pastor',
+    ], $this->tokenHeaders($this->admin))->assertStatus(409);
+});
+
+it('deactivates an account, revoking its tokens, and reactivates it', function () {
+    $token = $this->pastor->createToken('x')->plainTextToken;
+    postJson("/api/v1/admin/users/{$this->pastor->id}/deactivate", [], $this->tokenHeaders($this->admin))->assertOk();
+    expect($this->pastor->fresh()->status)->toBe('deactivated')
+        ->and($this->pastor->tokens()->count())->toBe(0);
+    postJson("/api/v1/admin/users/{$this->pastor->id}/reactivate", [], $this->tokenHeaders($this->admin))->assertOk();
+    expect($this->pastor->fresh()->status)->toBe('approved');
+});
+
+it('resets a password to a temporary one and forces a change', function () {
+    $res = postJson("/api/v1/admin/users/{$this->pastor->id}/reset-password", [], $this->tokenHeaders($this->officer));
+    $res->assertOk();
+    $temporary = $res->json('temporary_password');
+    expect($this->pastor->fresh()->must_change_password)->toBeTrue();
+
+    // Sign in with the temporary password → every protected route demands the change.
+    $login = postJson('/api/v1/auth/login', ['identifier' => $this->pastor->email, 'password' => $temporary])->assertOk();
+    $headers = ['Authorization' => 'Bearer '.$login->json('token'), 'Accept' => 'application/json'];
+    Auth::forgetGuards(); // guard cache still holds the officer from the reset call
+    getJson('/api/v1/my/forms', $headers)->assertForbidden();
+    postJson('/api/v1/auth/password', [
+        'current_password' => $temporary, 'password' => 'New-Password1', 'password_confirmation' => 'New-Password1',
+    ], $headers)->assertOk();
+    expect($this->pastor->fresh()->must_change_password)->toBeFalse();
+});
+
+// ---------- departments, zone leaders, assistants, delegations ----------
+
+it('manages departments and members', function () {
+    postJson('/api/v1/admin/departments', ['key' => 'literature', 'name' => 'Literature Ministry'], $this->tokenHeaders($this->admin))->assertCreated();
+    $department = Department::withoutGlobalScope('conference')->where('key', 'literature')->firstOrFail();
+    postJson("/api/v1/admin/departments/{$department->id}/members", ['user_id' => $this->pastor->id], $this->tokenHeaders($this->admin))->assertCreated();
+    expect($this->pastor->fresh()->hasRole('departmental_director'))->toBeTrue();
+    deleteJson("/api/v1/admin/departments/{$department->id}/members/{$this->pastor->id}", [], $this->tokenHeaders($this->admin))->assertOk();
+
+    Auth::forgetGuards();
+    postJson('/api/v1/admin/departments', ['key' => 'x2', 'name' => 'X'], $this->tokenHeaders($this->pastor))->assertForbidden();
+});
+
+it('narrows an officer assistant by the permissions JSON, role grant as ceiling', function () {
+    $res = postJson('/api/v1/admin/assistants', [
+        'user_id' => $this->pastor->id, 'permissions' => ['reports.export', 'users.update'],
+    ], $this->tokenHeaders($this->officer))->assertCreated();
+    // users.update is outside the assistant ceiling → intersected out
+    expect($res->json('assistant.permissions'))->toBe(['reports.export']);
+
+    $assistant = $this->pastor->fresh();
+    expect($assistant->hasPermissionTo('reports.export'))->toBeTrue()
+        ->and($assistant->hasPermissionTo('reports.view.all'))->toBeFalse();
+
+    // /me reports the narrowed set so the app hides what the officer did not grant
+    Auth::forgetGuards();
+    $me = getJson('/api/v1/me', $this->tokenHeaders($assistant))->json('user');
+    expect($me['permissions'])->toContain('reports.export')->not->toContain('reports.view.all');
+});
+
+it('creates and revokes delegations with the delegated_user role granted', function () {
+    $res = postJson('/api/v1/admin/delegations', [
+        'user_id' => $this->pastor->id, 'scope_type' => 'district',
+        'scope_id' => $this->district('Makerere')->id, 'expires_on' => now()->addDays(10)->toDateString(),
+    ], $this->tokenHeaders($this->admin))->assertCreated();
+    expect($this->pastor->fresh()->hasRole('delegated_user'))->toBeTrue();
+
+    postJson("/api/v1/admin/delegations/{$res->json('delegation.id')}/revoke", [], $this->tokenHeaders($this->admin))->assertOk();
+    expect(DB::table('delegations')->where('id', $res->json('delegation.id'))->value('revoked_at'))->not->toBeNull();
+});
+
+// ---------- currencies, settings, targets ----------
+
+it('keeps one default currency and deactivates instead of deleting', function () {
+    postJson('/api/v1/admin/currencies', ['code' => 'KES', 'name' => 'Kenyan Shilling', 'symbol' => 'KSh', 'is_default' => true],
+        $this->tokenHeaders($this->admin))->assertCreated();
+    expect(DB::table('currencies')->where('code', 'UGX')->value('is_default'))->toBe(0)
+        ->and(DB::table('currencies')->where('code', 'KES')->value('is_default'))->toBe(1);
+    $kes = DB::table('currencies')->where('code', 'KES')->first();
+    putJson("/api/v1/admin/currencies/{$kes->id}", ['active' => false], $this->tokenHeaders($this->admin))->assertOk();
+    expect(DB::table('currencies')->where('id', $kes->id)->value('active'))->toBe(0);
+});
+
+it('updates settings and the due-date offset for new periods only', function () {
+    putJson('/api/v1/admin/settings', ['name' => 'Renamed Conference', 'due_offset_days' => 9], $this->tokenHeaders($this->admin))->assertOk();
+    expect($this->cuc()->fresh()->name)->toBe('Renamed Conference')
+        ->and(Setting::where('key', 'reporting.due_offset_days')->value('value'))->toBe(9);
+
+    Auth::forgetGuards();
+    putJson('/api/v1/admin/settings', ['name' => 'Nope'], $this->tokenHeaders($this->officer))->assertForbidden();
+});
+
+it('cruds targets', function () {
+    $res = postJson('/api/v1/admin/targets', [
+        'form_key' => 'church_tithe_q', 'field_key' => 'tithe.total', 'scope_type' => 'conference',
+        'year' => now()->year, 'value' => 1000000,
+    ], $this->tokenHeaders($this->officer))->assertCreated();
+    putJson('/api/v1/admin/targets/'.$res->json('target.id'), ['value' => 2000000], $this->tokenHeaders($this->officer))->assertOk();
+    deleteJson('/api/v1/admin/targets/'.$res->json('target.id'), [], $this->tokenHeaders($this->officer))->assertOk();
+});
+
+// ---------- announcements, reminders, audit, purge, support ----------
+
+it('publishes an announcement to the role audience with read tracking', function () {
+    $res = postJson('/api/v1/admin/announcements', [
+        'title' => 'Quarter close', 'body' => 'Submit by Friday.',
+        'audience' => ['roles' => ['district_pastor']], 'publish' => true,
+    ], $this->tokenHeaders($this->officer))->assertCreated();
+
+    expect(DB::table('app_notifications')->where('type', 'announcement')->where('user_id', $this->pastor->id)->exists())->toBeTrue();
+
+    Auth::forgetGuards();
+    getJson('/api/v1/announcements', $this->tokenHeaders($this->pastor))->assertOk()->assertJsonFragment(['title' => 'Quarter close']);
+    postJson("/api/v1/announcements/{$res->json('announcement.id')}/read", [], $this->tokenHeaders($this->pastor))->assertOk();
+    expect(DB::table('announcement_reads')->where('announcement_id', $res->json('announcement.id'))->exists())->toBeTrue();
+});
+
+it('sends reminders to districts that have not submitted, deduped per day', function () {
+    $period = DB::table('periods')->where('cycle', 'monthly')->first();
+    $payload = ['form_key' => 'district_monthly', 'period_id' => $period->id];
+    $first = postJson('/api/v1/admin/reminders', $payload, $this->tokenHeaders($this->officer))->assertOk();
+    expect($first->json('recipients'))->toBeGreaterThan(0);
+    $second = postJson('/api/v1/admin/reminders', $payload, $this->tokenHeaders($this->officer))->assertOk();
+    expect($second->json('recipients'))->toBe(0);
+});
+
+it('lists audit logs for audit.view and purges soft-deleted rows only with the phrase', function () {
+    $victim = $this->makeUser('district_pastor');
+    $victim->delete();
+
+    postJson('/api/v1/admin/purge', ['type' => 'users', 'id' => $victim->id, 'confirm' => 'WRONG'], $this->tokenHeaders($this->admin))->assertStatus(422);
+    postJson('/api/v1/admin/purge', ['type' => 'users', 'id' => $victim->id, 'confirm' => 'PERMANENTLY DELETE'], $this->tokenHeaders($this->admin))->assertOk();
+    expect(User::withTrashed()->find($victim->id))->toBeNull()
+        ->and(DB::table('audit_logs')->where('action', 'data.purge')->exists())->toBeTrue();
+
+    getJson('/api/v1/admin/audit-logs?action=data', $this->tokenHeaders($this->admin))->assertOk();
+    Auth::forgetGuards();
+    getJson('/api/v1/admin/audit-logs', $this->tokenHeaders($this->pastor))->assertForbidden();
+    Auth::forgetGuards();
+    postJson('/api/v1/admin/purge', ['type' => 'users', 'id' => 1, 'confirm' => 'PERMANENTLY DELETE'], $this->tokenHeaders($this->officer))->assertForbidden();
+});
+
+it('toggles platform-owner support access', function () {
+    getJson('/api/v1/admin/support-access', $this->tokenHeaders($this->admin))->assertOk()->assertJsonPath('support_access.active', false);
+    putJson('/api/v1/admin/support-access', ['until' => now()->addDay()->toIso8601String()], $this->tokenHeaders($this->admin))->assertOk();
+    getJson('/api/v1/admin/support-access', $this->tokenHeaders($this->admin))->assertJsonPath('support_access.active', true);
+});
+
+it('serves the zones+districts picker directory', function () {
+    getJson('/api/v1/directory/org', $this->tokenHeaders($this->admin))->assertOk()
+        ->assertJsonStructure(['zones' => [['id', 'code', 'districts' => [['id', 'name']]]]]);
+});

@@ -21,4 +21,14 @@ class OfficerAssistant extends Model
             'permissions' => 'array',
         ];
     }
+
+    public function assistant(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assistant_user_id');
+    }
+
+    public function officer(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(User::class, 'officer_user_id');
+    }
 }

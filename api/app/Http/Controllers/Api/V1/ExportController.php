@@ -26,7 +26,7 @@ class ExportController extends Controller
         Gate::forUser($request->user())->authorize('reports.export');
         abort_unless(ReportScope::canView($request->user(), $submission), 403);
 
-        $data = PaperData::build($submission->loadMissing(['form', 'formVersion', 'period', 'district', 'zone', 'submitter', 'conference']));
+        $data = PaperData::build($submission->loadMissing(['form', 'formVersion', 'period', 'district', 'zone', 'submitter', 'conference']), $request->user());
 
         return Pdf::loadView('reports.submission', $data)
             ->setPaper('a4', $data['orientation'])
@@ -39,7 +39,7 @@ class ExportController extends Controller
         abort_unless(ReportScope::canView($request->user(), $submission), 403);
 
         return Excel::download(
-            new SubmissionXlsxExport($submission),
+            new SubmissionXlsxExport($submission, $request->user()),
             ($submission->reference_no ?? 'draft').'.xlsx',
         );
     }

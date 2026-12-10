@@ -95,7 +95,7 @@ class AuthController extends Controller
             'must_change_password' => $user->must_change_password,
             'conference' => $user->conference ? ['id' => $user->conference->id, 'name' => $user->conference->name, 'slug' => $user->conference->slug] : null,
             'roles' => $user->getRoleNames()->values(),
-            'permissions' => $user->getAllPermissions()->pluck('name')->values(),
+            'permissions' => $user->effectivePermissions(),
             'postings' => $postings->map(fn ($p) => [
                 'position' => $p->position,
                 'district' => ['id' => $p->district->id, 'name' => $p->district->name],

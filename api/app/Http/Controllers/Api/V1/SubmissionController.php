@@ -12,6 +12,7 @@ use App\Models\Submission;
 use App\Models\SubmissionRevision;
 use App\Models\User;
 use App\Services\ReportScope;
+use App\Services\SectionVisibility;
 use App\Services\SubmissionService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -75,8 +76,24 @@ class SubmissionController extends Controller
     public function preview(Request $request, Submission $submission): JsonResponse
     {
         $this->canView($request, $submission);
+        $result = SubmissionService::preview($submission);
 
-        return response()->json(SubmissionService::preview($submission));
+        // Section visibility: hidden sections' answers and "missing" markers drop out.
+        if (! SectionVisibility::canSeeAll($request->user(), $submission)) {
+            $definition = $submission->formVersion->definition;
+            [$filtered, $answers] = SectionVisibility::filter($definition, $result['answers'], $request->user(), $submission);
+            $hidden = array_diff(
+                array_column($definition['sections'] ?? [], 'key'),
+                array_column($filtered['sections'] ?? [], 'key'),
+            );
+            $result['answers'] = $answers;
+            $result['completeness']['missing'] = array_values(array_filter(
+                $result['completeness']['missing'] ?? [],
+                fn ($m) => ! collect($hidden)->contains(fn ($s) => str_starts_with((string) $m, $s.'.')),
+            ));
+        }
+
+        return response()->json($result);
     }
 
     /** Send a submitted report back for correction. Body: { note } */
@@ -272,8 +289,10 @@ class SubmissionController extends Controller
             ])->values()->all() : [];
         }
         if ($withAnswers) {
-            $out['answers'] = $s->answers;
-            $out['definition'] = $s->formVersion->definition;
+            [$definition, $answers] = SectionVisibility::filter(
+                $s->formVersion->definition, $s->answers ?? [], request()->user(), $s);
+            $out['answers'] = $answers;
+            $out['definition'] = $definition;
             $out['attachments'] = $s->attachments->map(fn ($a) => [
                 'id' => $a->id,
                 'field_key' => $a->field_key,

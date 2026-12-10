@@ -13,10 +13,14 @@ use App\Models\SubmissionRevision;
 final class PaperData
 {
     /** @return array<string, mixed> */
-    public static function build(Submission $submission): array
+    public static function build(Submission $submission, ?\App\Models\User $viewer = null): array
     {
         $definition = $submission->formVersion->definition;
         $answers = $submission->answers ?? [];
+        if ($viewer !== null) {
+            // Section visibility (§10): the export shows only what this viewer may see.
+            [$definition, $answers] = \App\Services\SectionVisibility::filter($definition, $answers, $viewer, $submission);
+        }
 
         $sections = [];
         foreach ($definition['sections'] ?? [] as $section) {

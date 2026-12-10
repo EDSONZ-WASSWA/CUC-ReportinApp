@@ -14,4 +14,9 @@ class Department extends Model
 
     /** Generated and system columns are never mass-assigned. */
     protected $guarded = ['id', 'alive_key', 'conference_key', 'subject_key', 'active_pastor_district', 'created_at', 'updated_at', 'deleted_at'];
+
+    public function members(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(DepartmentUser::class);
+    }
 }

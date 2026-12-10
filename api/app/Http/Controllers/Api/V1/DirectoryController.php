@@ -29,4 +29,19 @@ class DirectoryController extends Controller
                 ]),
         ])]);
     }
+
+    /**
+     * Signed-in zones→districts directory for pickers (admin screens, churches, filters).
+     * Conference-scoped by the model global scope.
+     */
+    public function org(): JsonResponse
+    {
+        return response()->json(['zones' => Zone::query()
+            ->with(['districts' => fn ($q) => $q->orderBy('name')])
+            ->orderBy('sort')->get()
+            ->map(fn (Zone $z) => [
+                'id' => $z->id, 'code' => $z->code, 'name' => $z->name, 'type' => $z->type,
+                'districts' => $z->districts->map(fn ($d) => ['id' => $d->id, 'name' => $d->name, 'status' => $d->status])->values(),
+            ])]);
+    }
 }

@@ -21,6 +21,13 @@ final class ReportScope
     public static function submissionsQuery(User $user): Builder
     {
         $query = Submission::query();
+        // Platform owner sees no report data unless a conference admin opened a support window.
+        if ($user->hasRole(\App\Support\Access::PLATFORM_OWNER)) {
+            $until = \App\Models\Setting::withoutGlobalScope('conference')
+                ->where('conference_id', app(\App\Support\CurrentConference::class)->id())
+                ->where('key', 'platform.support_access_until')->value('value');
+            abort_unless($until && now()->lt($until), 403, 'Support access is not open.');
+        }
         if ($user->hasPermissionTo('reports.view.all')) {
             return $query;
         }
@@ -33,6 +40,9 @@ final class ReportScope
                 if ($departmentIds->isNotEmpty()) {
                     $hasAny = true;
                     $q->orWhereHas('form', fn (Builder $f) => $f->whereIn('department_id', $departmentIds));
+                    // Section 10: the shared monthly report is readable by every departmental
+                    // (each sees only their own sections — enforced in SectionVisibility).
+                    $q->orWhereHas('form', fn (Builder $f) => $f->where('key', 'district_monthly'));
                 }
             }
 
