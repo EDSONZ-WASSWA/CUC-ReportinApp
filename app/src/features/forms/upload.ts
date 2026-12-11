@@ -1,12 +1,15 @@
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
+
+import i18n from '../../i18n';
 
 import { API_BASE, ApiError } from '../../lib/api';
 import { getToken } from '../../lib/storage';
 
 /**
- * Picks a photo (camera roll/camera on native, file dialog on web), compresses
- * to ~1MB via expo-image-manipulator on native, and uploads it as a multipart
- * attachment. Uploads are online-only — callers gate with isOnline().
+ * Picks a photo (camera or library on native — the user is asked first, spec
+ * 7.7 FilePicker; file dialog on web), compresses to ~1MB via
+ * expo-image-manipulator on native, and uploads it as a multipart attachment.
+ * Uploads are online-only — callers gate with isOnline().
  */
 export async function pickAndUploadAttachment(submissionId: number, fieldKey: string): Promise<{ id: number }> {
   if (Platform.OS === 'web') {
@@ -17,11 +20,19 @@ export async function pickAndUploadAttachment(submissionId: number, fieldKey: st
 
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const ImagePicker = require('expo-image-picker') as typeof import('expo-image-picker');
-  const result = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
-    quality: 0.8,
-    allowsEditing: false,
-  });
+
+  const source = await pickSource();
+  if (source === 'cancel') throw new ApiError(0, 'cancelled', 'No source chosen');
+
+  const options = { mediaTypes: ['images'] as ('images')[], quality: 0.8, allowsEditing: false };
+  let result;
+  if (source === 'camera') {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) throw new ApiError(0, 'permission_denied', 'Camera permission denied');
+    result = await ImagePicker.launchCameraAsync(options);
+  } else {
+    result = await ImagePicker.launchImageLibraryAsync(options);
+  }
   if (result.canceled || !result.assets[0]) throw new ApiError(0, 'cancelled', 'No photo chosen');
 
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -35,6 +46,22 @@ export async function pickAndUploadAttachment(submissionId: number, fieldKey: st
   const uri = compressed.uri;
   const name = uri.split('/').pop() ?? 'photo.jpg';
   return upload(submissionId, fieldKey, { uri, name, type: 'image/jpeg' });
+}
+
+/** "Camera or library?" chooser before the native picker opens. */
+function pickSource(): Promise<'camera' | 'library' | 'cancel'> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      i18n.t('common.attach_photo_title'),
+      undefined,
+      [
+        { text: i18n.t('common.take_photo'), onPress: () => resolve('camera') },
+        { text: i18n.t('common.choose_from_library'), onPress: () => resolve('library') },
+        { text: i18n.t('common.cancel'), style: 'cancel', onPress: () => resolve('cancel') },
+      ],
+      { cancelable: true, onDismiss: () => resolve('cancel') },
+    );
+  });
 }
 
 function pickFileWeb(): Promise<File | null> {
