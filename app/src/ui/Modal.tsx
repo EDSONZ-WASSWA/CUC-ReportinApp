@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { Modal as RnModal, Pressable, StyleSheet, Text } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize } from '../constants/theme';
+import { FontSize } from '../constants/theme';
+import { useTheme } from '../lib/theme';
 import { GlassCard } from './GlassCard';
 
 /** Simple centred dialog used for notes/confirmations. */
@@ -16,12 +18,14 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   return (
     <RnModal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
+      <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel={t('common.close')}>
         <Pressable onPress={(e) => e.stopPropagation()} style={styles.cardWrap}>
           <GlassCard>
-            <Text style={styles.title}>{title}</Text>
+            <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
             {children}
           </GlassCard>
         </Pressable>
@@ -39,5 +43,5 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   cardWrap: { width: '100%', maxWidth: 480 },
-  title: { fontSize: FontSize.lg, fontWeight: '700', color: Colors.navy, marginBottom: 12 },
+  title: { fontSize: FontSize.lg, fontWeight: '700', marginBottom: 12 },
 });

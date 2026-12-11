@@ -36,11 +36,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   // Post-login: the account's saved preferences win over the device copy.
   // Render-phase adjustment (React's recommended alternative to syncing props in an effect).
-  const [seenPrefs, setSeenPrefs] = useState<{ theme?: ThemeMode | null; lite?: boolean } | null>(null);
-  if (seenPrefs === null || user?.theme !== seenPrefs.theme || user?.lite_look !== seenPrefs.lite) {
-    setSeenPrefs({ theme: user?.theme ?? null, lite: user?.lite_look });
-    if (user?.theme) setModeState(user.theme);
-    if (user?.lite_look !== undefined) setLiteLookState(user.lite_look);
+  // Normalise to null first — `user?.theme` is `undefined` while logged out and
+  // must compare equal across renders or the adjustment never settles.
+  const userTheme = user?.theme ?? null;
+  const userLite = user?.lite_look ?? null;
+  const [seenPrefs, setSeenPrefs] = useState<{ theme: ThemeMode | null; lite: boolean | null } | null>(null);
+  if (seenPrefs === null || userTheme !== seenPrefs.theme || userLite !== seenPrefs.lite) {
+    setSeenPrefs({ theme: userTheme, lite: userLite });
+    if (userTheme) setModeState(userTheme);
+    if (userLite !== null) setLiteLookState(userLite);
   }
 
   const setMode = useCallback(

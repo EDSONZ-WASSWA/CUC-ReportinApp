@@ -1,15 +1,18 @@
 import { Link } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { Colors, Radius } from '../../constants/theme';
 import { useUnreadCount } from './api';
 
 /** Top-bar bell: unread badge, polls unread-count every 60s and on window focus. */
 export function NotificationBell() {
+  const { t } = useTranslation();
   const { data: unread } = useUnreadCount();
+  const label = (unread ?? 0) > 0 ? `${t('nav.notifications')} (${unread})` : t('nav.notifications');
   return (
     <Link href={'/(app)/notifications' as never} asChild>
-      <Pressable accessibilityRole="button" accessibilityLabel="Notifications" style={styles.bell}>
+      <Pressable accessibilityRole="button" accessibilityLabel={label} style={styles.bell}>
         <Text style={styles.icon}>🔔</Text>
         {(unread ?? 0) > 0 ? (
           <View style={styles.badge}>
