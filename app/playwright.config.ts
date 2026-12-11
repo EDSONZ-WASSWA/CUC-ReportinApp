@@ -13,7 +13,9 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL,
-    actionTimeout: 15_000,
+    // php artisan serve is single-threaded: bursts of app API calls queue
+    // serially, so 15s is too tight under load. 30s covers the queue tail.
+    actionTimeout: 30_000,
   },
   projects: [
     { name: 'desktop', use: { viewport: { width: 1280, height: 800 } } },

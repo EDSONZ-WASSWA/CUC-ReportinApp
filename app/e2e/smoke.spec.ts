@@ -95,7 +95,7 @@ async function login(page: Page, role: Role): Promise<void> {
       return t && t !== prev;
     },
     oldToken,
-    { timeout: 20_000 },
+    { timeout: 45_000 }, // single-threaded dev API queues login behind other requests
   );
   await settle(page);
 }
