@@ -83,6 +83,8 @@ async function login(page: Page, role: Role): Promise<void> {
   await page.goto('/login');
   await settle(page, 1500);
   const idBox = page.locator('input').first();
+  // Metro can take >30s to serve a cold web bundle; wait before clicking.
+  await idBox.waitFor({ state: 'visible', timeout: 90_000 });
   await idBox.click();
   await idBox.pressSequentially(id, { delay: 15 });
   const pwBox = page.locator('input[type="password"]');
@@ -293,15 +295,20 @@ test.describe('core flow', () => {
 
     // UI: open the draft, type into a text field, autosave shows "Saved".
     await page.goto(`/(app)/forms/${subId}`);
-    await page.locator('input').first().waitFor({ state: 'visible', timeout: 90_000 });
+    // The top-bar search box is also an <input> — wait for a real form field.
+    const formBox = 'input:not([readonly]):not([aria-label="Search"]):not([placeholder*="Search"])';
+    await page.locator(formBox).first().waitFor({ state: 'visible', timeout: 90_000 });
     await page.waitForTimeout(800);
-    const firstBox = page.locator('input:not([readonly])').first();
-    await firstBox.click();
-    await firstBox.pressSequentially('7', { delay: 15 });
+    const firstBox = page.locator(formBox).first();
+    // fill() skips hit-target checks — church_table cells sit under sticky overlays.
+    await firstBox.fill('77');
     await expect(page.getByText(/Saved \d/i).first()).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole('button', { name: /Preview & submit/i }).click();
-    await settle(page, 2500);
+    // Warnings appear only after the preview API call returns — wait for the
+    // actions row ("Back to form") which renders with the result.
+    await page.getByRole('button', { name: /Back to form/i }).waitFor({ state: 'visible', timeout: 60_000 });
+    await settle(page, 500);
 
     // Acknowledge any warning checkboxes, then submit.
     const checks = page.getByRole('checkbox');
@@ -316,7 +323,8 @@ test.describe('core flow', () => {
       throw new Error(`submit disabled; page text: ${body}`, { cause: e });
     }
     await submitBtn.click();
-    await expect(page.getByText(/^Submitted$/i).first()).toBeVisible({ timeout: 20_000 });
+    // submit() re-runs the full form evaluation server-side (~20s on a dev box).
+    await expect(page.getByText(/^Submitted$/i).first()).toBeVisible({ timeout: 90_000 });
 
     // --- Admin: send it back with a note ---
     await login(page, 'admin');
