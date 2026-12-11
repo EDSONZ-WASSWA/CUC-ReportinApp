@@ -40,6 +40,7 @@ final class DashboardService
             'role_view' => $view,
             'period_summaries' => self::periodSummaries($forms, $districtIds, $zoneIds),
             'kpis' => self::kpis($districtIds),
+            'membership_trend' => self::membershipTrend($districtIds),
             'districts' => in_array($view, ['zone', 'conference'], true)
                 ? self::districtBreakdown($forms, $districtIds)
                 : null,
@@ -224,6 +225,45 @@ final class DashboardService
             ->where('field_key', $fieldKey)->where('row_key', '_totals')
             ->whereIn('district_id', $districtIds)
             ->sum('value_num');
+    }
+
+    /**
+     * Membership totals for the last four stats periods with data, oldest first — the
+     * aggregate series the dashboard's line chart draws (spec 7.8 dashboard charts).
+     *
+     * @return list<array{period_id: int, label: string, value: float}>
+     */
+    private static function membershipTrend(Collection $districtIds): array
+    {
+        $formId = Form::query()->where('key', self::STATS_FORM)->value('id');
+        if (! $formId || $districtIds->isEmpty()) {
+            return [];
+        }
+
+        $periodIds = Metric::query()
+            ->where('form_id', $formId)->where('field_key', self::MEMBERSHIP_FIELD)->where('row_key', '_totals')
+            ->whereIn('district_id', $districtIds)
+            ->distinct()->orderByDesc('period_id')->limit(4)
+            ->pluck('period_id');
+        if ($periodIds->isEmpty()) {
+            return [];
+        }
+
+        $sums = Metric::query()
+            ->where('form_id', $formId)->whereIn('period_id', $periodIds)
+            ->where('field_key', self::MEMBERSHIP_FIELD)->where('row_key', '_totals')
+            ->whereIn('district_id', $districtIds)
+            ->selectRaw('period_id, sum(value_num) as total')
+            ->groupBy('period_id')
+            ->pluck('total', 'period_id');
+
+        return Period::query()
+            ->whereIn('id', $periodIds)
+            ->orderBy('year')->orderBy('number')
+            ->get()
+            ->map(fn (Period $p) => ['period_id' => $p->id, 'label' => $p->label, 'value' => (float) ($sums[$p->id] ?? 0)])
+            ->values()
+            ->all();
     }
 
     private static function baptismsTotal(Collection $districtIds, int $year): float

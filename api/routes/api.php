@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\FormController;
 use App\Http\Controllers\Api\V1\MyFormsController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\RegistrationController;
+use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\SubmissionController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,6 +26,7 @@ Route::post('auth/login', [AuthController::class, 'login']);
 
 Route::middleware(['auth:sanctum', 'conference'])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
+    Route::patch('me/preferences', [AuthController::class, 'updatePreferences']);
     Route::post('auth/logout', [AuthController::class, 'logout']);
     Route::post('auth/password', [AuthController::class, 'changePassword']);
 
@@ -65,6 +67,7 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
 
         Route::get('my/forms', [MyFormsController::class, 'forms']);
         Route::get('dashboard', [DashboardController::class, 'show']);
+        Route::get('search', [SearchController::class, 'index']);
 
         Route::get('notifications', [NotificationController::class, 'index']);
         Route::get('notifications/unread-count', [NotificationController::class, 'unreadCount']);

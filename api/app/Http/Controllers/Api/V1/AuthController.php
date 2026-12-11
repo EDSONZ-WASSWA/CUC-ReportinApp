@@ -58,6 +58,22 @@ class AuthController extends Controller
         return response()->json(['user' => $this->profile($request->user())]);
     }
 
+    /**
+     * PATCH me/preferences — look-and-feel choices the app persists server-side so
+     * language/theme/lite-look follow the account across devices (spec section 7).
+     */
+    public function updatePreferences(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'language' => ['sometimes', 'string', Rule::in(['en', 'lg'])],
+            'theme' => ['sometimes', 'string', Rule::in(['light', 'dark', 'system'])],
+            'lite_look' => ['sometimes', 'boolean'],
+        ]);
+        $request->user()->update($input);
+
+        return response()->json(['user' => $this->profile($request->user())]);
+    }
+
     public function changePassword(Request $request): JsonResponse
     {
         $input = $request->validate([
