@@ -26,9 +26,18 @@ npx tsc --noEmit
 npx expo lint
 npx vitest run
 
-# E2E (from app/): needs an API on :8001 against the testing DB and an Expo web
-# dev server on :8082 (see `npm run e2e:server`). Ports 8000/8081 are reserved.
-npm run e2e          # ~15 min
+# E2E (from app/): needs an API on :8001 and an Expo web dev server on :8082
+# (`npm run e2e:server`). Ports 8000/8081 are reserved.
+npm run e2e          # ~15–25 min
+
+# E2E test API — IMPORTANT: `php artisan serve` strips env vars not in its
+# passthrough list, so `DB_DATABASE=x php artisan serve` silently uses .env.
+# Either run the built-in server directly:
+DB_DATABASE=cuc_v3_testing php -S 127.0.0.1:8001 -t api/public
+# or create api/.env.testing (copy of .env with DB_DATABASE=cuc_v3_testing and
+# APP_ENV=testing) and run `php artisan serve --port=8001 --env=testing`.
+# Smoke users are provisioned with `api/provision-e2e.php`
+# (DB_DATABASE=<db> php artisan tinker --execute="include 'provision-e2e.php';").
 ```
 
 ## Stale Metro bundle / API base URL gotcha
