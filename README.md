@@ -48,7 +48,7 @@ Log in with the seeded conference admin
 ### Tests
 
 ```bash
-cd api && ./vendor/bin/pest        # ~194 feature/unit tests
+cd api && ./vendor/bin/pest        # 195 tests / 801 assertions
 cd app && npx tsc --noEmit         # typecheck
 cd app && npx expo lint            # eslint
 cd app && npx vitest run           # ~97 unit tests (forms engine, offline, i18n)
