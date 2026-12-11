@@ -138,7 +138,7 @@ function DistrictPicker({ districtId, onChange }: { districtId: number | undefin
       <View style={styles.pickRow}>
         {zones.map((z) => (
           <Pressable key={z.id} onPress={() => { setZoneId(z.id); onChange(undefined); }} style={[styles.chip, zoneId === z.id && styles.chipOn]} accessibilityRole="button">
-            <Text style={[styles.chipText, zoneId === z.id && styles.chipTextOn]}>{z.name}</Text>
+            <Text style={[styles.chipText, { color: zoneId === z.id ? Colors.white : theme.textSoft }]}>{z.name}</Text>
           </Pressable>
         ))}
       </View>
@@ -146,7 +146,7 @@ function DistrictPicker({ districtId, onChange }: { districtId: number | undefin
         <View style={[styles.pickRow, { marginTop: 6 }]}>
           {districts.map((d) => (
             <Pressable key={d.id} onPress={() => onChange(d.id)} style={[styles.chip, districtId === d.id && styles.chipOn]} accessibilityRole="button">
-              <Text style={[styles.chipText, districtId === d.id && styles.chipTextOn]}>{d.name}</Text>
+              <Text style={[styles.chipText, { color: districtId === d.id ? Colors.white : theme.textSoft }]}>{d.name}</Text>
             </Pressable>
           ))}
         </View>
@@ -160,8 +160,7 @@ const styles = StyleSheet.create({
   pickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: { borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, minHeight: 32 },
   chipOn: { backgroundColor: Colors.navy },
-  chipText: { color: Colors.inkSoft, fontSize: FontSize.xs, fontWeight: '600' },
-  chipTextOn: { color: Colors.white },
+  chipText: { fontSize: FontSize.xs, fontWeight: '600' },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
   title: { fontSize: FontSize.xl, fontFamily: Fonts.headingExtra },
   hint: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 12 },

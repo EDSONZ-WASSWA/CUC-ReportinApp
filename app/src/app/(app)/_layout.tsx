@@ -10,7 +10,9 @@ import { useEffect } from 'react';
 import { NotificationBell } from '../../features/notifications/NotificationBell';
 import { SearchBox } from '../../features/search/SearchBox';
 import { useMyForms } from '../../features/forms/api';
+import { useOnline } from '../../offline/net';
 import { Avatar } from '../../ui/Avatar';
+import { OfflineBanner } from '../../ui/states';
 import { BrandLogo } from '../../ui/BrandLogo';
 import { LanguageToggle } from '../../ui/LanguageToggle';
 import { ThemeToggle } from '../../ui/ThemeToggle';
@@ -25,6 +27,7 @@ export default function AppLayout() {
   const { t } = useTranslation();
   const { theme, resolved } = useTheme();
   const pathname = usePathname();
+  const online = useOnline();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
   const { data: myForms } = useMyForms();
@@ -113,6 +116,7 @@ export default function AppLayout() {
           </Link>
         </View>
         <View style={styles.body}>
+          {!online ? <View style={styles.offlineWrap}><OfflineBanner /></View> : null}
           <Slot />
         </View>
       </View>
@@ -137,7 +141,15 @@ export default function AppLayout() {
           {tabs.map((i) => (
             <Link key={i.href} href={i.href as never} asChild>
               <Pressable style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: isActive(i.href) }}>
-                <Text style={[styles.tabText, { color: theme.textSoft }, isActive(i.href) && styles.tabTextActive]}>{t(i.labelKey)}</Text>
+                <Text
+                  style={[
+                    styles.tabText,
+                    { color: theme.textSoft },
+                    isActive(i.href) && { color: theme.accent, fontFamily: Fonts.bodyBold },
+                  ]}
+                >
+                  {t(i.labelKey)}
+                </Text>
               </Pressable>
             </Link>
           ))}
@@ -179,7 +191,7 @@ const styles = StyleSheet.create({
   },
   tabItem: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center' },
   tabText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
-  tabTextActive: { color: Colors.navy, fontFamily: Fonts.bodyBold },
+  offlineWrap: { paddingHorizontal: 16, paddingTop: 8 },
   fab: {
     position: 'absolute',
     right: 20,

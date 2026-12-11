@@ -30,7 +30,7 @@ export default function AnnouncementsScreen() {
         <Pressable key={a.id} onPress={() => !a.read && markRead.mutate(a.id)} accessibilityRole="button">
           <GlassCard style={[styles.card, !a.read && styles.unread]}>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.name, { color: theme.text }, !a.read && styles.unreadText]}>{a.title}</Text>
+              <Text style={[styles.name, { color: !a.read ? theme.accent : theme.text }]}>{a.title}</Text>
               <Text style={[styles.meta, { color: theme.textSoft }]}>{a.author ?? t('announcements.office')} · {a.published_at?.slice(0, 10)}</Text>
               <Text style={[styles.body, { color: theme.text }]}>{a.body}</Text>
             </View>
@@ -46,7 +46,6 @@ const styles = StyleSheet.create({
   title: { fontSize: FontSize.xl, fontFamily: Fonts.headingExtra, marginBottom: 12 },
   card: { marginBottom: 8, flexDirection: 'row', alignItems: 'flex-start' },
   unread: { borderLeftWidth: 3, borderLeftColor: Colors.teal },
-  unreadText: { color: Colors.navy },
   name: { fontFamily: Fonts.bodySemi },
   meta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
   body: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 6 },

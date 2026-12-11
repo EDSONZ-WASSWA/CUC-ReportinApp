@@ -139,7 +139,7 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
           <NeuButton title={t('common.discard')} variant="danger" onPress={() => setConfirm('discard')} />
         ) : null}
       </View>
-      {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+      {notice ? <Text style={[styles.notice, { color: theme.accent }]}>{notice}</Text> : null}
       {issues.length ? (
         <GlassCard style={styles.issueCard}>
           <Text style={styles.issueTitle}>{t('admin.definition_problems')}</Text>
@@ -432,7 +432,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', marginBottom: 8 },
   title: { fontSize: FontSize.lg, fontWeight: '800' },
   hint: { fontSize: FontSize.sm, marginTop: 2, marginBottom: 8 },
-  notice: { color: Colors.navy, marginVertical: 6 },
+  notice: { marginVertical: 6 },
   actions: { flexDirection: 'row', gap: 8, marginBottom: 8, flexWrap: 'wrap' },
   card: { marginTop: 12 },
   issueCard: { marginVertical: 8, borderColor: Colors.danger, borderWidth: 1 },

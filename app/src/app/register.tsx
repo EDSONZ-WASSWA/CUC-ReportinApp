@@ -140,7 +140,7 @@ export default function Register() {
               accessibilityRole="radio"
               accessibilityState={{ selected: position === p.key }}
             >
-              <Text style={[styles.choiceTitle, { color: theme.text }, position === p.key && styles.choiceTitleActive]}>{p.label}</Text>
+              <Text style={[styles.choiceTitle, { color: position === p.key ? theme.accent : theme.text }]}>{p.label}</Text>
               <Text style={[styles.choiceHint, { color: theme.textSoft }]}>{p.hint}</Text>
             </Pressable>
           ))}
@@ -175,7 +175,7 @@ export default function Register() {
                     accessibilityRole="button"
                     accessibilityState={{ selected: districtId === d.id }}
                   >
-                    <Text style={[styles.districtName, { color: theme.text }, districtId === d.id && styles.choiceTitleActive]}>{d.name}</Text>
+                    <Text style={[styles.districtName, { color: districtId === d.id ? theme.accent : theme.text }]}>{d.name}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -233,7 +233,6 @@ const styles = StyleSheet.create({
   },
   choiceActive: { borderColor: Colors.navy, backgroundColor: 'rgba(0,51,101,0.08)' },
   choiceTitle: { fontWeight: '700', fontSize: FontSize.base },
-  choiceTitleActive: { color: Colors.navy },
   choiceHint: { fontSize: FontSize.xs, marginTop: 2 },
   policyRow: { flexDirection: 'row', alignItems: 'flex-start', marginVertical: 14, gap: 10 },
   checkbox: {

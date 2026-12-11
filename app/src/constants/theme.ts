@@ -45,6 +45,8 @@ export type Theme = {
   glassBorder: string;
   text: string;
   textSoft: string;
+  /** Emphasis text (active tabs, unread titles, section accents) — stays AA-legible on each background. */
+  accent: string;
   inputBg: string;
 };
 
@@ -56,6 +58,7 @@ export const LightTheme: Theme = {
   glassBorder: 'rgba(255, 255, 255, 0.6)',
   text: Colors.ink,
   textSoft: Colors.inkSoft,
+  accent: Colors.navy,
   inputBg: Colors.neuBase,
 };
 
@@ -67,5 +70,6 @@ export const DarkTheme: Theme = {
   glassBorder: 'rgba(255, 255, 255, 0.18)',
   text: '#f2f6ff',
   textSoft: '#b9c6dd',
+  accent: '#8ecbff',
   inputBg: '#123155',
 };

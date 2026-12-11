@@ -55,7 +55,7 @@ export default function NotificationsScreen() {
             <View style={styles.itemRow}>
               {!n.read_at ? <View style={styles.dot} /> : <View style={styles.dotSpace} />}
               <View style={{ flex: 1 }}>
-                <Text style={[styles.itemTitle, { color: theme.text }, !n.read_at && styles.itemTitleUnread]}>{n.title}</Text>
+                <Text style={[styles.itemTitle, { color: !n.read_at ? theme.accent : theme.text }, !n.read_at && styles.itemTitleUnread]}>{n.title}</Text>
                 {n.body ? <Text style={[styles.itemBody, { color: theme.textSoft }]}>{n.body}</Text> : null}
                 <Text style={[styles.itemTime, { color: theme.textSoft }]}>{n.created_at}</Text>
               </View>
@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.teal, marginTop: 5 },
   dotSpace: { width: 8 },
   itemTitle: { fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
-  itemTitleUnread: { fontFamily: Fonts.bodyBold, color: Colors.navy },
+  itemTitleUnread: { fontFamily: Fonts.bodyBold },
   itemBody: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 4 },
   itemTime: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 6 },
 });

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 /** True when the device reports connectivity. Unknown → optimistic true. */
 export async function isOnline(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && 'onLine' in navigator) {
@@ -11,4 +13,35 @@ export async function isOnline(): Promise<boolean> {
   } catch {
     return true;
   }
+}
+
+/**
+ * Reactive connectivity flag for the global offline banner (spec 7.9).
+ * Web: `online`/`offline` window events. Native: expo-network poll every 20s.
+ */
+export function useOnline(): boolean {
+  const [online, setOnline] = useState(true);
+
+  useEffect(() => {
+    let alive = true;
+    const check = () => void isOnline().then((v) => { if (alive) setOnline(v); });
+    check();
+
+    if (typeof window !== 'undefined' && 'addEventListener' in window) {
+      window.addEventListener('online', check);
+      window.addEventListener('offline', check);
+      return () => {
+        alive = false;
+        window.removeEventListener('online', check);
+        window.removeEventListener('offline', check);
+      };
+    }
+    const timer = setInterval(check, 20_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  return online;
 }

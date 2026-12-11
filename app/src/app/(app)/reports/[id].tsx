@@ -87,7 +87,7 @@ export default function ReportDetailScreen() {
 
       {submission.pastors?.length ? (
         <GlassCard style={{ marginBottom: 12 }}>
-          <Text style={styles.actionsTitle}>{t('reports.pastors')}</Text>
+          <Text style={[styles.actionsTitle, { color: theme.accent }]}>{t('reports.pastors')}</Text>
           {submission.pastors.map((p, i) => (
             <Text key={i} style={styles.pastorLine}>
               {p.name}{p.phone ? ` · ${p.phone}` : ''}{p.email ? ` · ${p.email}` : ''}
@@ -120,7 +120,7 @@ export default function ReportDetailScreen() {
 
       {(revisions ?? []).length > 0 ? (
         <GlassCard style={{ marginTop: 14 }}>
-          <Text style={styles.actionsTitle}>{t('reports.history')}</Text>
+          <Text style={[styles.actionsTitle, { color: theme.accent }]}>{t('reports.history')}</Text>
           {revisions!.map((r, i) => (
             <View key={i} style={[styles.revRow, { borderBottomColor: theme.glassBorder }]}>
               <Text style={styles.revAction}>{r.action}</Text>
@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
   sub: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
   pastorLine: { fontSize: FontSize.sm, color: Colors.teal, fontFamily: Fonts.body, marginTop: 4 },
   actions: { flexDirection: 'row', gap: 10, marginBottom: 12, flexWrap: 'wrap' },
-  actionsTitle: { fontFamily: Fonts.heading, color: Colors.navy, marginBottom: 8, fontSize: FontSize.base },
+  actionsTitle: { fontFamily: Fonts.heading, marginBottom: 8, fontSize: FontSize.base },
   revRow: { flexDirection: 'row', gap: 10, paddingVertical: 6, borderBottomWidth: 1 },
   revAction: { width: 90, fontFamily: Fonts.bodySemi, color: Colors.teal, fontSize: FontSize.xs, textTransform: 'uppercase' },
   revMeta: { flex: 1, fontSize: FontSize.xs, fontFamily: Fonts.body },
