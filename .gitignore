@@ -2,3 +2,6 @@
 Thumbs.db
 *.log
 /tmp/
+
+# Build artifacts
+deploy/dist/

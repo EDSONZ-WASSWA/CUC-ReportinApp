@@ -9,10 +9,11 @@ import { clearToken, getToken } from './storage';
  * the same network reaches `php artisan serve --host 0.0.0.0`.
  */
 function resolveBaseUrl(): string {
-  // Dev-mode escape hatch (web only): a stale Metro bundle once shipped a baked
-  // test API port to real users. `cuc_api_base` in localStorage wins over every
-  // baked-in value so recovery is a one-line console command, not a rebuild.
-  if (__DEV__ && Platform.OS === 'web') {
+  // Escape hatch (web only, dev AND production): a stale bundle once shipped a
+  // baked test API port to real users. `cuc_api_base` in localStorage wins over
+  // every baked-in value so recovery is a one-line console command, not a
+  // rebuild — also useful if the API ever moves to another host.
+  if (Platform.OS === 'web') {
     try {
       const override = window.localStorage.getItem('cuc_api_base');
       if (override) return override.replace(/\/$/, '');
@@ -23,6 +24,13 @@ function resolveBaseUrl(): string {
 
   const configured = (Constants.expoConfig?.extra as { apiBaseUrl?: string } | undefined)?.apiBaseUrl;
   if (configured) return configured.replace(/\/$/, '');
+
+  // The shared-hosting deployment serves the SPA and the Laravel API from the
+  // same origin (SPA at /, API under /api), so the web build needs no baked URL
+  // and works on whatever domain it is uploaded to.
+  if (!__DEV__ && Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/api/v1`;
+  }
 
   if (__DEV__) {
     const hostUri = Constants.expoConfig?.hostUri;
