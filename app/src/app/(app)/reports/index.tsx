@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Radius } from '../../../constants/theme';
@@ -10,15 +10,13 @@ import type { Submission } from '../../../features/forms/types';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useTheme } from '../../../lib/theme';
-import { GlassCard } from '../../../ui/GlassCard';
+import { DataTable, type DataColumn } from '../../../ui/DataTable';
 import { Screen } from '../../../ui/Screen';
 import { StatusBadge } from '../../../ui/StatusBadge';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
 
 /** Reports / My Data — scoped submission list with filters (spec 7.8). */
 export default function ReportsScreen() {
-  const { width } = useWindowDimensions();
-  const wide = width >= 900;
   const { can } = useAuth();
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -96,16 +94,27 @@ export default function ReportsScreen() {
         <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} />
       ) : null}
 
-      {wide ? <ReportTable items={items} /> : items.map((s) => <ReportCard key={s.id} item={s} />)}
+      {!isLoading && !error && items.length > 0 ? (
+        <DataTable
+          columns={reportColumns(t)}
+          rows={items}
+          rowKey={(s) => s.id}
+          onRowPress={(s) => router.push(`/(app)/reports/${s.id}` as never)}
+          defaultSortKey="period"
+          defaultSortDesc
+          defaultHidden={['pastors']}
+          exportName={can('reports.export') ? 'reports' : undefined}
+        />
+      ) : null}
 
       {data && data.meta.last_page > 1 ? (
         <View style={styles.pager}>
           <Pressable disabled={page <= 1} onPress={() => setPage((p) => p - 1)} accessibilityRole="button">
-            <Text style={[styles.pagerText, page <= 1 && styles.pagerOff]}>{t('reports.prev')}</Text>
+            <Text style={[styles.pagerText, { color: theme.accent }, page <= 1 && styles.pagerOff]}>{t('reports.prev')}</Text>
           </Pressable>
-          <Text style={styles.pagerText}>{data.meta.current_page} / {data.meta.last_page}</Text>
+          <Text style={[styles.pagerText, { color: theme.accent }]}>{data.meta.current_page} / {data.meta.last_page}</Text>
           <Pressable disabled={page >= data.meta.last_page} onPress={() => setPage((p) => p + 1)} accessibilityRole="button">
-            <Text style={[styles.pagerText, page >= data.meta.last_page && styles.pagerOff]}>{t('reports.next')}</Text>
+            <Text style={[styles.pagerText, { color: theme.accent }, page >= data.meta.last_page && styles.pagerOff]}>{t('reports.next')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -130,62 +139,44 @@ function pastorsLine(item: Submission): string | null {
   return item.pastors.map((p) => [p.name, p.phone ?? p.email].filter(Boolean).join(' · ')).join('  |  ');
 }
 
-function ReportCard({ item }: { item: Submission }) {
-  const { theme } = useTheme();
-  return (
-    <Pressable onPress={() => router.push(`/(app)/reports/${item.id}` as never)} accessibilityRole="button">
-      <GlassCard style={styles.card}>
-        <View style={styles.cardRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>{item.form.title}</Text>
-            <Text style={[styles.cardSub, { color: theme.textSoft }]}>
-              {item.period?.label} · {item.district ?? item.zone ?? ''} · {item.reference_no ?? 'draft'}
-            </Text>
-          </View>
-          <StatusBadge status={item.display_status} />
-        </View>
-        {pastorsLine(item) ? <Text style={styles.pastors}>{pastorsLine(item)}</Text> : null}
-      </GlassCard>
-    </Pressable>
-  );
-}
-
-function ReportTable({ items }: { items: Submission[] }) {
-  const { t } = useTranslation();
-  const { theme } = useTheme();
-  const [sortKey, setSortKey] = useState<'period' | 'district' | 'status'>('period');
-  const sorted = [...items].sort((a, b) => {
-    if (sortKey === 'district') return (a.district ?? '').localeCompare(b.district ?? '');
-    if (sortKey === 'status') return a.display_status.localeCompare(b.display_status);
-    return (b.period?.id ?? 0) - (a.period?.id ?? 0);
-  });
-  const head = (key: typeof sortKey, text: string) => (
-    <Pressable onPress={() => setSortKey(key)} accessibilityRole="button" accessibilityLabel={text}>
-      <Text style={styles.th}>{text}{sortKey === key ? ' ↓' : ''}</Text>
-    </Pressable>
-  );
-  return (
-    <GlassCard>
-      <View style={styles.tr}>
-        <Text style={[styles.th, { flex: 2 }]}>{t('common.form')}</Text>
-        {head('period', t('reports.filter_period'))}
-        {head('district', t('reports.district_zone'))}
-        <Text style={styles.th}>{t('reports.ref')}</Text>
-        {head('status', t('reports.filter_status'))}
-      </View>
-      {sorted.map((s) => (
-        <Pressable key={s.id} onPress={() => router.push(`/(app)/reports/${s.id}` as never)} accessibilityRole="button">
-          <View style={styles.tr}>
-            <Text style={[styles.td, { flex: 2, color: theme.text }]} numberOfLines={1}>{s.form.title}</Text>
-            <Text style={[styles.td, { color: theme.text }]}>{s.period?.label}</Text>
-            <Text style={[styles.td, { color: theme.text }]}>{s.district ?? s.zone ?? '—'}</Text>
-            <Text style={[styles.td, { color: theme.text }]}>{s.reference_no ?? '—'}</Text>
-            <View style={styles.td}><StatusBadge status={s.display_status} /></View>
-          </View>
-        </Pressable>
-      ))}
-    </GlassCard>
-  );
+/** Column set for the reports DataTable — used on both the wide table and the stacked cards. */
+function reportColumns(t: (key: string) => string): DataColumn<Submission>[] {
+  return [
+    {
+      key: 'form',
+      label: t('common.form'),
+      value: (s) => s.form.title,
+      flex: 2,
+      hideable: false,
+    },
+    {
+      key: 'period',
+      label: t('reports.filter_period'),
+      value: (s) => s.period?.label,
+      sortValue: (s) => s.period?.id,
+    },
+    {
+      key: 'district',
+      label: t('reports.district_zone'),
+      value: (s) => s.district ?? s.zone,
+    },
+    {
+      key: 'ref',
+      label: t('reports.ref'),
+      value: (s) => s.reference_no,
+    },
+    {
+      key: 'status',
+      label: t('reports.filter_status'),
+      value: (s) => s.display_status,
+      render: (s) => <StatusBadge status={s.display_status} />,
+    },
+    {
+      key: 'pastors',
+      label: t('reports.pastors'),
+      value: (s) => pastorsLine(s) ?? '',
+    },
+  ];
 }
 
 const styles = StyleSheet.create({
@@ -203,15 +194,7 @@ const styles = StyleSheet.create({
   chipOn: { backgroundColor: Colors.navy, borderColor: Colors.navy },
   chipText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.inkSoft },
   chipTextOn: { color: Colors.white },
-  card: { marginBottom: 10, padding: 14 },
-  cardRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  cardTitle: { fontWeight: '700', color: Colors.ink, fontSize: FontSize.base },
-  cardSub: { fontSize: FontSize.xs, color: Colors.inkSoft, marginTop: 2 },
-  pastors: { fontSize: FontSize.xs, color: Colors.teal, marginTop: 8 },
-  tr: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(0,51,101,0.08)' },
-  th: { flex: 1, fontSize: FontSize.xs, fontWeight: '800', color: Colors.navy },
-  td: { flex: 1, fontSize: FontSize.sm, color: Colors.ink },
   pager: { flexDirection: 'row', justifyContent: 'center', gap: 24, marginVertical: 14 },
-  pagerText: { fontWeight: '700', color: Colors.navy },
+  pagerText: { fontWeight: '700' },
   pagerOff: { opacity: 0.35 },
 });

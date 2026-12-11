@@ -1,0 +1,286 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+
+import { Colors, FontSize, Fonts, Radius, Spacing } from '../constants/theme';
+import { useTheme } from '../lib/theme';
+import { GlassCard } from './GlassCard';
+
+const WIDE = 900;
+
+export type DataColumn<Row> = {
+  key: string;
+  label: string;
+  /** Rendered cell (badges, buttons). Falls back to `value(row)` as text. */
+  render?: (row: Row) => ReactNode;
+  /** Display/CSV value for this cell. */
+  value?: (row: Row) => string | number | null | undefined;
+  /** Sort key when different from the display value (e.g. sort a period by id). */
+  sortValue?: (row: Row) => string | number | null | undefined;
+  /** Column can be hidden via the column chooser (default true). */
+  hideable?: boolean;
+  flex?: number;
+};
+
+type Props<Row> = {
+  columns: DataColumn<Row>[];
+  rows: Row[];
+  rowKey: (row: Row) => string | number;
+  onRowPress?: (row: Row) => void;
+  /** Column key sorted on first render; user taps a header to re-sort (tap again reverses). */
+  defaultSortKey?: string;
+  defaultSortDesc?: boolean;
+  /** Columns hidden until the user enables them in the chooser. */
+  defaultHidden?: string[];
+  /** When set, shows an "Export CSV" chip that downloads/shares the visible columns. */
+  exportName?: string;
+};
+
+/**
+ * Responsive data table (spec 7.7): a sortable table on wide screens, stacked
+ * cards on phones. Includes a column chooser and CSV export of the rows the
+ * caller passed in (server-side exports stay separate).
+ */
+export function DataTable<Row>({
+  columns,
+  rows,
+  rowKey,
+  onRowPress,
+  defaultSortKey,
+  defaultSortDesc = false,
+  defaultHidden,
+  exportName,
+}: Props<Row>) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE;
+
+  const [sortKey, setSortKey] = useState<string | null>(defaultSortKey ?? null);
+  const [sortDesc, setSortDesc] = useState(defaultSortDesc);
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(defaultHidden));
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const visible = columns.filter((c) => !hidden.has(c.key));
+
+  const sorted = useMemo(() => {
+    const col = columns.find((c) => c.key === sortKey);
+    if (!col) return rows;
+    const get = col.sortValue ?? col.value;
+    if (!get) return rows;
+    const copy = [...rows];
+    copy.sort((a, b) => {
+      const av = get(a) ?? '';
+      const bv = get(b) ?? '';
+      const cmp = typeof av === 'number' && typeof bv === 'number' ? av - bv : String(av).localeCompare(String(bv));
+      return sortDesc ? -cmp : cmp;
+    });
+    return copy;
+  }, [columns, rows, sortKey, sortDesc]);
+
+  const pressHeader = (key: string) => {
+    if (sortKey === key) setSortDesc((d) => !d);
+    else {
+      setSortKey(key);
+      setSortDesc(false);
+    }
+  };
+
+  const cellText = (col: DataColumn<Row>, row: Row): string => {
+    const v = col.value?.(row);
+    return v === null || v === undefined || v === '' ? '—' : String(v);
+  };
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+      const lines = [
+        visible.map((c) => esc(c.label)).join(','),
+        ...sorted.map((r) => visible.map((c) => esc(cellText(c, r))).join(',')),
+      ];
+      await shareText(`${exportName}.csv`, lines.join('\n'));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const arrow = sortDesc ? ' ↓' : ' ↑';
+
+  return (
+    <View>
+      {(exportName || columns.some((c) => c.hideable !== false)) && (
+        <View style={styles.toolbar}>
+          {exportName ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={exporting}
+              onPress={() => void exportCsv()}
+              style={[styles.toolChip, { borderColor: theme.glassBorder, backgroundColor: theme.surface }, exporting && styles.dim]}
+            >
+              <Text style={[styles.toolText, { color: theme.text }]}>{t('common.export_csv')}</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: chooserOpen }}
+            onPress={() => setChooserOpen((o) => !o)}
+            style={[styles.toolChip, { borderColor: theme.glassBorder, backgroundColor: theme.surface }]}
+          >
+            <Text style={[styles.toolText, { color: theme.text }]}>{t('common.columns')}</Text>
+          </Pressable>
+        </View>
+      )}
+      {chooserOpen ? (
+        <GlassCard style={styles.chooser}>
+          {columns.map((c) => {
+            const on = !hidden.has(c.key);
+            const locked = c.hideable === false;
+            return (
+              <Pressable
+                key={c.key}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on, disabled: locked }}
+                disabled={locked}
+                onPress={() =>
+                  setHidden((h) => {
+                    const next = new Set(h);
+                    if (next.has(c.key)) next.delete(c.key);
+                    else next.add(c.key);
+                    return next;
+                  })
+                }
+                style={styles.chooserRow}
+              >
+                <Text style={[styles.chooserMark, { color: on ? Colors.success : theme.textSoft }]}>{on ? '✓' : '○'}</Text>
+                <Text style={[styles.chooserLabel, { color: theme.text }, locked && styles.dim]}>{c.label}</Text>
+              </Pressable>
+            );
+          })}
+        </GlassCard>
+      ) : null}
+
+      {wide ? (
+        <GlassCard>
+          <View accessibilityRole="header" style={styles.tr}>
+            {visible.map((c) => (
+              <Pressable
+                key={c.key}
+                accessibilityRole="button"
+                accessibilityLabel={c.label}
+                accessibilityState={{ selected: sortKey === c.key }}
+                onPress={() => pressHeader(c.key)}
+                style={{ flex: c.flex ?? 1 }}
+              >
+                <Text style={[styles.th, { color: theme.accent }]} numberOfLines={1}>
+                  {c.label}
+                  {sortKey === c.key ? arrow : ''}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          {sorted.map((r) => (
+            <Pressable
+              key={rowKey(r)}
+              accessibilityRole={onRowPress ? 'button' : undefined}
+              onPress={onRowPress ? () => onRowPress(r) : undefined}
+            >
+              <View style={[styles.tr, { borderBottomColor: theme.glassBorder }]}>
+                {visible.map((c) => (
+                  <View key={c.key} style={{ flex: c.flex ?? 1 }}>
+                    {c.render ? (
+                      c.render(r)
+                    ) : (
+                      <Text style={[styles.td, { color: theme.text }]} numberOfLines={1}>
+                        {cellText(c, r)}
+                      </Text>
+                    )}
+                  </View>
+                ))}
+              </View>
+            </Pressable>
+          ))}
+        </GlassCard>
+      ) : (
+        sorted.map((r) => (
+          <Pressable
+            key={rowKey(r)}
+            accessibilityRole={onRowPress ? 'button' : undefined}
+            onPress={onRowPress ? () => onRowPress(r) : undefined}
+          >
+            <GlassCard style={styles.card}>
+              {visible.map((c, i) =>
+                i === 0 ? (
+                  <View key={c.key} style={styles.cardTitleRow}>
+                    <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={1}>
+                      {cellText(c, r)}
+                    </Text>
+                  </View>
+                ) : (
+                  <View key={c.key} style={styles.cardLine}>
+                    <Text style={[styles.cardLabel, { color: theme.textSoft }]}>{c.label}</Text>
+                    {c.render ? (
+                      c.render(r)
+                    ) : (
+                      <Text style={[styles.cardValue, { color: theme.text }]} numberOfLines={2}>
+                        {cellText(c, r)}
+                      </Text>
+                    )}
+                  </View>
+                ),
+              )}
+            </GlassCard>
+          </Pressable>
+        ))
+      )}
+    </View>
+  );
+}
+
+/** Saves text and hands it to the OS: blob download on web, share sheet on native. */
+async function shareText(filename: string, contents: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    const blob = new Blob([contents], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return;
+  }
+  const FileSystem = await import('expo-file-system/legacy');
+  const Sharing = await import('expo-sharing');
+  const target = `${FileSystem.cacheDirectory}${filename}`;
+  await FileSystem.writeAsStringAsync(target, contents);
+  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(target, { mimeType: 'text/csv' });
+}
+
+const styles = StyleSheet.create({
+  toolbar: { flexDirection: 'row', gap: 8, justifyContent: 'flex-end', marginBottom: Spacing(2) },
+  toolChip: {
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: Radius.pill,
+    borderWidth: 1,
+    justifyContent: 'center',
+  },
+  toolText: { fontSize: FontSize.xs, fontFamily: Fonts.bodyBold },
+  chooser: { marginBottom: Spacing(2), padding: 12 },
+  chooserRow: { flexDirection: 'row', alignItems: 'center', minHeight: 36, gap: 10 },
+  chooserMark: { fontSize: FontSize.base, fontFamily: Fonts.bodyBold, width: 18 },
+  chooserLabel: { fontSize: FontSize.sm, fontFamily: Fonts.body },
+  tr: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(0,51,101,0.08)' },
+  th: { fontSize: FontSize.xs, fontFamily: Fonts.headingExtra },
+  td: { fontSize: FontSize.sm, fontFamily: Fonts.body },
+  card: { marginBottom: Spacing(2), padding: 14 },
+  cardTitleRow: { marginBottom: 4 },
+  cardTitle: { fontSize: FontSize.base, fontFamily: Fonts.bodyBold },
+  cardLine: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
+  cardLabel: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, width: 90 },
+  cardValue: { fontSize: FontSize.sm, fontFamily: Fonts.body, flex: 1 },
+  dim: { opacity: 0.45 },
+});
