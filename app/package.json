@@ -54,7 +54,8 @@
     "lint": "expo lint",
     "test": "vitest run",
     "e2e": "playwright test",
-    "e2e:server": "set E2E_API_BASE_URL=http://127.0.0.1:8001/api/v1 && expo start --port 8082 "
+    "e2e:server": "set E2E_API_BASE_URL=http://127.0.0.1:8001/api/v1 && expo start --port 8082 --clear",
+    "e2e:export": "set E2E_API_BASE_URL=http://127.0.0.1:8001/api/v1 && expo export --platform web --clear"
   },
   "private": true
 }

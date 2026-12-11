@@ -9,6 +9,18 @@ import { clearToken, getToken } from './storage';
  * the same network reaches `php artisan serve --host 0.0.0.0`.
  */
 function resolveBaseUrl(): string {
+  // Dev-mode escape hatch (web only): a stale Metro bundle once shipped a baked
+  // test API port to real users. `cuc_api_base` in localStorage wins over every
+  // baked-in value so recovery is a one-line console command, not a rebuild.
+  if (__DEV__ && Platform.OS === 'web') {
+    try {
+      const override = window.localStorage.getItem('cuc_api_base');
+      if (override) return override.replace(/\/$/, '');
+    } catch {
+      // localStorage can be unavailable (private mode, sandboxed iframe)
+    }
+  }
+
   const configured = (Constants.expoConfig?.extra as { apiBaseUrl?: string } | undefined)?.apiBaseUrl;
   if (configured) return configured.replace(/\/$/, '');
 
