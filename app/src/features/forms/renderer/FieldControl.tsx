@@ -1,6 +1,8 @@
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, Radius } from '../../../constants/theme';
+import { Colors, FontSize, Fonts, Radius } from '../../../constants/theme';
+import { useTheme } from '../../../lib/theme';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { label, type FieldDef } from '../types';
 
@@ -20,14 +22,12 @@ const NUMERIC = new Set(['integer', 'decimal', 'percent', 'currency']);
 
 /** One control per field type (spec 9.2). Neumorphic inset input, 1px border, error style. */
 export function FieldControl({ field, value, onChange, onToggleNa, na, locked, readOnly, error, compact }: ControlProps) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const type = field.type ?? 'text';
   const disabled = readOnly || locked || na === true;
   const isCalculated = Boolean(field.calc) || type === 'auto' || field.read_only === true;
   const showValue = value === null || value === undefined || value === '' ? '' : String(value);
-
-  if (field.na && onToggleNa) {
-    // N/A pill sits beside the control for fields that allow "not applicable"
-  }
 
   if (type === 'yes_no' || type === 'declaration') {
     const strVal = value === true || value === 'yes' || value === 'true' ? 'yes' : value === false || value === 'no' || value === 'false' ? 'no' : null;
@@ -35,8 +35,8 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
       <View style={styles.wrap}>
         <SegmentedControl
           options={[
-            { value: 'yes', label: type === 'declaration' ? 'I certify' : 'Yes' },
-            { value: 'no', label: 'No' },
+            { value: 'yes', label: type === 'declaration' ? t('forms.certify') : t('common.yes') },
+            { value: 'no', label: t('common.no') },
           ]}
           value={strVal}
           disabled={disabled}
@@ -53,8 +53,8 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
     // value is the attachment id; show state here.
     return (
       <View style={styles.wrap}>
-        <Text style={styles.attachHint}>
-          {showValue ? 'Photo attached' : 'Attach a photo from the Preview screen'}
+        <Text style={[styles.attachHint, { color: theme.textSoft }]}>
+          {showValue ? t('forms.photo_attached') : t('forms.attach_hint')}
         </Text>
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </View>
@@ -76,11 +76,11 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
     return (
       <View style={styles.wrap}>
         <View style={[styles.input, styles.readonly, compact && styles.compact]}>
-          <Text style={styles.readonlyText}>
+          <Text style={[styles.readonlyText, { color: theme.text }]}>
             {showValue === '' ? '—' : formatDisplay(type, showValue)}
           </Text>
         </View>
-        {locked ? <Text style={styles.lockHint}>Carried forward</Text> : null}
+        {locked ? <Text style={[styles.lockHint, { color: theme.textSoft }]}>{t('forms.carried_forward')}</Text> : null}
       </View>
     );
   }
@@ -95,9 +95,11 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
           keyboardType={NUMERIC.has(type) ? 'decimal-pad' : 'default'}
           multiline={type === 'long_text'}
           placeholder={type === 'date' ? 'YYYY-MM-DD' : ''}
-          placeholderTextColor={Colors.inkSoft}
+          placeholderTextColor={theme.textSoft}
+          accessibilityLabel={label(field.label) || field.key}
           style={[
             styles.input,
+            { backgroundColor: theme.inputBg, color: theme.text },
             compact && styles.compact,
             type === 'long_text' && styles.longText,
             error ? styles.inputError : null,
@@ -106,7 +108,7 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
         />
         {naPill(field, na, onToggleNa)}
       </View>
-      {locked ? <Text style={styles.lockHint}>Read only</Text> : null}
+      {locked ? <Text style={[styles.lockHint, { color: theme.textSoft }]}>{t('forms.read_only')}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
@@ -148,22 +150,21 @@ const styles = StyleSheet.create({
     minHeight: 44,
     flex: 1,
     borderRadius: Radius.control,
-    backgroundColor: Colors.neuBase,
     borderWidth: 1,
     borderColor: 'rgba(0, 51, 101, 0.18)',
     paddingHorizontal: 12,
     fontSize: FontSize.sm,
-    color: Colors.ink,
+    fontFamily: Fonts.body,
   },
   compact: { minHeight: 40, paddingHorizontal: 8 },
   longText: { minHeight: 88, textAlignVertical: 'top', paddingTop: 10 },
   inputError: { borderColor: Colors.danger },
   disabled: { opacity: 0.6 },
   readonly: { justifyContent: 'center', backgroundColor: 'rgba(0,51,101,0.04)' },
-  readonlyText: { color: Colors.ink, fontSize: FontSize.sm, fontWeight: '600' },
-  error: { color: Colors.danger, fontSize: FontSize.xs, marginTop: 2 },
-  attachHint: { color: Colors.inkSoft, fontSize: FontSize.xs, fontStyle: 'italic', paddingVertical: 8 },
-  lockHint: { color: Colors.inkSoft, fontSize: FontSize.xs, marginTop: 2, fontStyle: 'italic' },
+  readonlyText: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
+  error: { color: Colors.danger, fontSize: FontSize.xs, marginTop: 2, fontFamily: Fonts.body },
+  attachHint: { fontSize: FontSize.xs, fontStyle: 'italic', paddingVertical: 8, fontFamily: Fonts.body },
+  lockHint: { fontSize: FontSize.xs, marginTop: 2, fontStyle: 'italic', fontFamily: Fonts.body },
   naPill: {
     minHeight: 36,
     paddingHorizontal: 12,
@@ -174,6 +175,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   naPillActive: { backgroundColor: Colors.teal, borderColor: Colors.teal },
-  naText: { color: Colors.inkSoft, fontSize: FontSize.xs, fontWeight: '700' },
+  naText: { color: Colors.inkSoft, fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
   naTextActive: { color: Colors.white },
 });

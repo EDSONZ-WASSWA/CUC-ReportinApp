@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize } from '../../../constants/theme';
 import { useAdminAnnouncements, useAdminMutation, useOrgDirectory } from '../../../features/admin/api';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
 import { NeuButton } from '../../../ui/NeuButton';
 import { Screen } from '../../../ui/Screen';
@@ -13,15 +15,17 @@ import { SkeletonBlock } from '../../../ui/states';
 
 export default function AdminComms() {
   const { can } = useAuth();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const tabs = [
-    { value: 'announcements', label: 'Announcements', show: can('announcements.send') },
-    { value: 'reminders', label: 'Reminders', show: can('reminders.send') },
-  ].filter((t) => t.show);
+    { value: 'announcements', label: t('nav.announcements'), show: can('announcements.send') },
+    { value: 'reminders', label: t('admin.reminders'), show: can('reminders.send') },
+  ].filter((tb) => tb.show);
   const [tab, setTab] = useState(tabs[0]?.value ?? 'announcements');
 
   return (
     <Screen>
-      <Text style={styles.title}>Communications</Text>
+      <Text style={[styles.title, { color: theme.text }]}>{t('admin.comms_title')}</Text>
       <SegmentedControl options={tabs} value={tab} onChange={setTab} />
       <View style={{ height: 12 }} />
       {tab === 'announcements' ? <AnnouncementsTab /> : null}
@@ -31,6 +35,8 @@ export default function AdminComms() {
 }
 
 function AnnouncementsTab() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const { data, isLoading } = useAdminAnnouncements();
   const zones = useOrgDirectory().data ?? [];
   const [form, setForm] = useState({ title: '', body: '', audience: 'all' });
@@ -43,30 +49,32 @@ function AnnouncementsTab() {
   const audience = form.audience === 'all' ? {} : form.audience === 'pastors'
     ? { roles: ['district_pastor', 'associate_pastor'] } : { zone_ids: zoneIds };
 
+  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
+
   return (
     <>
       <GlassCard style={styles.card}>
-        <TextInput value={form.title} onChangeText={(v) => setForm((f) => ({ ...f, title: v }))} placeholder="Title" placeholderTextColor={Colors.inkSoft} style={styles.input} />
-        <TextInput value={form.body} onChangeText={(v) => setForm((f) => ({ ...f, body: v }))} placeholder="Body" placeholderTextColor={Colors.inkSoft} style={[styles.input, { minHeight: 80 }]} multiline />
+        <TextInput value={form.title} onChangeText={(v) => setForm((f) => ({ ...f, title: v }))} placeholder={t('admin.announcement_title')} placeholderTextColor={theme.textSoft} style={inputStyle} accessibilityLabel={t('admin.announcement_title')} />
+        <TextInput value={form.body} onChangeText={(v) => setForm((f) => ({ ...f, body: v }))} placeholder={t('admin.announcement_body')} placeholderTextColor={theme.textSoft} style={[inputStyle, { minHeight: 80 }]} multiline accessibilityLabel={t('admin.announcement_body')} />
         <SegmentedControl
-          options={[{ value: 'all', label: 'Everyone' }, { value: 'pastors', label: 'Pastors' }, { value: 'zones', label: 'Zones' }]}
+          options={[{ value: 'all', label: t('admin.audience_all') }, { value: 'pastors', label: t('admin.audience_pastors') }, { value: 'zones', label: t('admin.audience_zones') }]}
           value={form.audience}
           onChange={(v) => setForm((f) => ({ ...f, audience: v }))}
         />
         {form.audience === 'zones' ? (
           <View style={[styles.chips, { marginTop: 8 }]}>
             {zones.map((z) => (
-              <Pressable key={z.id} onPress={() => setZoneIds((c) => (c.includes(z.id) ? c.filter((x) => x !== z.id) : [...c, z.id]))} style={[styles.chip, zoneIds.includes(z.id) && styles.chipOn]} accessibilityRole="button">
-                <Text style={[styles.chipText, zoneIds.includes(z.id) && styles.chipTextOn]}>{z.name}</Text>
+              <Pressable key={z.id} onPress={() => setZoneIds((c) => (c.includes(z.id) ? c.filter((x) => x !== z.id) : [...c, z.id]))} style={[styles.chip, { borderColor: theme.glassBorder }, zoneIds.includes(z.id) && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: zoneIds.includes(z.id) }}>
+                <Text style={[styles.chipText, { color: theme.textSoft }, zoneIds.includes(z.id) && styles.chipTextOn]}>{z.name}</Text>
               </Pressable>
             ))}
           </View>
         ) : null}
         <View style={{ height: 10 }} />
-        <NeuButton title="Publish" disabled={!form.title || !form.body} onPress={() => {
+        <NeuButton title={t('common.publish')} disabled={!form.title || !form.body} onPress={() => {
           setErr(null);
           create.mutateAsync({ title: form.title, body: form.body, audience, publish: true })
-            .then(() => { setForm({ title: '', body: '', audience: 'all' }); setMsg('Published.'); })
+            .then(() => { setForm({ title: '', body: '', audience: 'all' }); setMsg(t('admin.published_done')); })
             .catch((e) => setErr(e.message));
         }} />
         {msg ? <Text style={styles.ok}>{msg}</Text> : null}
@@ -77,11 +85,13 @@ function AnnouncementsTab() {
       {(data ?? []).map((a) => (
         <GlassCard key={a.id} style={styles.row}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{a.title}</Text>
-            <Text style={styles.meta}>{a.published_at ? `published ${a.published_at.slice(0, 10)}` : 'draft'} · {a.reads_count} read</Text>
+            <Text style={[styles.name, { color: theme.text }]}>{a.title}</Text>
+            <Text style={[styles.meta, { color: theme.textSoft }]}>
+              {a.published_at ? t('admin.published_on', { date: a.published_at.slice(0, 10) }) : t('status.draft').toLowerCase()} · {t('admin.reads', { count: a.reads_count })}
+            </Text>
           </View>
           {!a.published_at ? (
-            <Pressable onPress={() => publish.mutateAsync(a.id).catch((e) => setErr(e.message))} accessibilityRole="button"><Text style={styles.ok}>Publish</Text></Pressable>
+            <Pressable onPress={() => publish.mutateAsync(a.id).catch((e) => setErr(e.message))} accessibilityRole="button"><Text style={styles.ok}>{t('common.publish')}</Text></Pressable>
           ) : null}
         </GlassCard>
       ))}
@@ -90,21 +100,25 @@ function AnnouncementsTab() {
 }
 
 function RemindersTab() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [formKey, setFormKey] = useState('district_monthly');
   const [periodId, setPeriodId] = useState('');
   const send = useAdminMutation((b: { form_key: string; period_id: number }) => api<{ recipients: number }>('admin/reminders', { method: 'POST', body: b }), []);
   const [result, setResult] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
+
   return (
     <GlassCard style={styles.card}>
-      <Text style={styles.section}>Remind unsubmitted districts</Text>
-      <TextInput value={formKey} onChangeText={setFormKey} placeholder="Form key" placeholderTextColor={Colors.inkSoft} style={styles.input} autoCapitalize="none" />
-      <TextInput value={periodId} onChangeText={setPeriodId} placeholder="Period id" placeholderTextColor={Colors.inkSoft} style={styles.input} keyboardType="number-pad" />
-      <NeuButton title="Send reminders" disabled={!formKey || !periodId || send.isPending} onPress={() => {
+      <Text style={[styles.section, { color: theme.text }]}>{t('admin.remind_unsubmitted')}</Text>
+      <TextInput value={formKey} onChangeText={setFormKey} placeholder={t('admin.form_key')} placeholderTextColor={theme.textSoft} style={inputStyle} autoCapitalize="none" accessibilityLabel={t('admin.form_key')} />
+      <TextInput value={periodId} onChangeText={setPeriodId} placeholder={t('admin.period_id')} placeholderTextColor={theme.textSoft} style={inputStyle} keyboardType="number-pad" accessibilityLabel={t('admin.period_id')} />
+      <NeuButton title={t('admin.send_reminders')} disabled={!formKey || !periodId || send.isPending} onPress={() => {
         setErr(null);
         send.mutateAsync({ form_key: formKey, period_id: Number(periodId) })
-          .then((r) => setResult(`${r.recipients} reminder${r.recipients === 1 ? '' : 's'} sent (already-reminded districts are skipped today).`))
+          .then((r) => setResult(t('admin.reminders_sent', { count: r.recipients })))
           .catch((e) => setErr(e.message));
       }} />
       {result ? <Text style={styles.ok}>{result}</Text> : null}
@@ -114,21 +128,21 @@ function RemindersTab() {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.navy, marginBottom: 10 },
-  section: { fontWeight: '800', color: Colors.navy, marginBottom: 8 },
+  title: { fontSize: FontSize.xl, fontWeight: '800', marginBottom: 10 },
+  section: { fontWeight: '800', marginBottom: 8 },
   card: { padding: 14, marginBottom: 12 },
   input: {
-    borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)', borderRadius: 12, paddingHorizontal: 12,
-    paddingVertical: 10, color: Colors.ink, backgroundColor: 'rgba(255,255,255,0.7)', marginBottom: 8,
+    borderWidth: 1, borderRadius: 12, paddingHorizontal: 12,
+    paddingVertical: 10, marginBottom: 8,
   },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, minHeight: 32 },
+  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, minHeight: 32 },
   chipOn: { backgroundColor: Colors.navy },
-  chipText: { color: Colors.inkSoft, fontSize: FontSize.xs, fontWeight: '600' },
+  chipText: { fontSize: FontSize.xs, fontWeight: '600' },
   chipTextOn: { color: Colors.white },
   row: { marginBottom: 8, flexDirection: 'row', alignItems: 'center' },
-  name: { fontWeight: '700', color: Colors.navy },
-  meta: { color: Colors.inkSoft, fontSize: FontSize.sm, marginTop: 2 },
+  name: { fontWeight: '700' },
+  meta: { fontSize: FontSize.sm, marginTop: 2 },
   ok: { color: Colors.teal, fontWeight: '700', marginTop: 8 },
   error: { color: Colors.danger, marginTop: 8 },
 });

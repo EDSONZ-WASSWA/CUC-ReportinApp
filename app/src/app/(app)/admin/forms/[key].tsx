@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize } from '../../../../constants/theme';
 import { useDesignActions, useDesignForm, useTestFormula, type Issue } from '../../../../features/builder/api';
@@ -11,6 +12,7 @@ import { recalculate } from '../../../../features/forms/calc';
 import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
 import { label, type FieldDef, type FormDefinition, type SectionDef } from '../../../../features/forms/types';
 import { ApiError } from '../../../../lib/api';
+import { useTheme } from '../../../../lib/theme';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { Modal } from '../../../../ui/Modal';
 import { NeuButton } from '../../../../ui/NeuButton';
@@ -32,14 +34,15 @@ const FIELD_TYPES = ['integer', 'decimal', 'percent', 'currency', 'text', 'long_
 
 /** Form builder editor — edits the draft definition, saves, publishes. */
 export default function DesignEditor() {
+  const { t } = useTranslation();
   const { key } = useLocalSearchParams<{ key: string }>();
   const detail = useDesignForm(key ?? null);
 
   if (detail.isLoading) return <Screen><SkeletonBlock lines={5} /></Screen>;
-  if (detail.isError || !detail.data) return <Screen><ErrorState message="Could not load the form" onRetry={() => detail.refetch()} /></Screen>;
+  if (detail.isError || !detail.data) return <Screen><ErrorState message={t('admin.load_form_failed')} onRetry={() => detail.refetch()} /></Screen>;
 
   const source = detail.data.draft?.definition ?? detail.data.published?.definition ?? null;
-  if (!source) return <Screen><EmptyState title="Nothing to edit" hint="This form has no published or draft version." /></Screen>;
+  if (!source) return <Screen><EmptyState title={t('admin.nothing_to_edit')} hint={t('admin.nothing_to_edit_hint')} /></Screen>;
 
   // Keying by draft version/updated_at resets local edits when the server returns
   // a new draft (after save/publish/discard) without an effect.
@@ -54,6 +57,8 @@ export default function DesignEditor() {
 }
 
 function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNullable<ReturnType<typeof useDesignForm>['data']>; initial: FormDefinition }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const actions = useDesignActions(formKey);
   const testFormula = useTestFormula();
 
@@ -83,12 +88,12 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
     try {
       await actions.saveDraft.mutateAsync(definition);
       setDirty(false);
-      setNotice('Draft saved.');
+      setNotice(t('admin.draft_saved'));
     } catch (e) {
       if (e instanceof ApiError && e.status === 422 && e.fields) {
         setIssues(Object.entries(e.fields).map(([path, msgs]) => ({ path, message: msgs.join('; ') })));
       }
-      setNotice(e instanceof Error ? e.message : 'Save failed');
+      setNotice(e instanceof Error ? e.message : t('admin.save_failed'));
     }
   };
 
@@ -97,9 +102,9 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
     try {
       const res = await actions.publish.mutateAsync();
       setDirty(false);
-      setNotice(`Published v${res.version}${res.applies_to ? ` — applies from ${res.applies_to.label}` : ''}.`);
+      setNotice(t('admin.published_version', { v: res.version, extra: res.applies_to ? ` — ${t('admin.applies_from', { label: res.applies_to.label })}` : '' }));
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : 'Publish failed');
+      setNotice(e instanceof Error ? e.message : t('admin.publish_failed'));
     }
   };
 
@@ -107,7 +112,7 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
     setConfirm(null);
     await actions.discardDraft.mutateAsync();
     setDirty(false);
-    setNotice('Draft discarded.');
+    setNotice(t('admin.draft_discarded'));
   };
 
   const section = definition.sections?.[sectionIndex];
@@ -118,26 +123,26 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
     <Screen>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{label(definition.title)}</Text>
-          <Text style={styles.hint}>
-            {definition.key} · {detail.draft_version ? `draft v${detail.draft_version}` : 'no draft'}
-            {detail.published_version ? ` · published v${detail.published_version}` : ''}
-            {dirty ? ' · unsaved changes' : ''}
+          <Text style={[styles.title, { color: theme.text }]}>{label(definition.title)}</Text>
+          <Text style={[styles.hint, { color: theme.textSoft }]}>
+            {definition.key} · {detail.draft_version ? t('admin.draft_v', { v: detail.draft_version }) : t('admin.no_draft')}
+            {detail.published_version ? ` · ${t('admin.published_v', { v: detail.published_version })}` : ''}
+            {dirty ? ` · ${t('admin.unsaved_changes')}` : ''}
           </Text>
         </View>
       </View>
 
       <View style={styles.actions}>
-        <NeuButton title="Save draft" onPress={save} loading={actions.saveDraft.isPending} disabled={!dirty} />
-        <NeuButton title="Publish" variant="secondary" onPress={() => setConfirm('publish')} disabled={dirty || !detail.draft_version && !detail.draft} />
+        <NeuButton title={t('admin.save_draft')} onPress={save} loading={actions.saveDraft.isPending} disabled={!dirty} />
+        <NeuButton title={t('common.publish')} variant="secondary" onPress={() => setConfirm('publish')} disabled={dirty || !detail.draft_version && !detail.draft} />
         {detail.draft_version || detail.draft ? (
-          <NeuButton title="Discard" variant="danger" onPress={() => setConfirm('discard')} />
+          <NeuButton title={t('common.discard')} variant="danger" onPress={() => setConfirm('discard')} />
         ) : null}
       </View>
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
       {issues.length ? (
         <GlassCard style={styles.issueCard}>
-          <Text style={styles.issueTitle}>Definition problems</Text>
+          <Text style={styles.issueTitle}>{t('admin.definition_problems')}</Text>
           {issues.map((i, n) => (
             <Text key={n} style={styles.issue}>
               {i.path ? `${describeIssuePath(i.path, definition)}: ` : ''}{i.message}
@@ -148,10 +153,10 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
 
       <SegmentedControl
         options={[
-          { value: 'sections', label: 'Sections' },
-          { value: 'checks', label: 'Checks' },
-          { value: 'settings', label: 'Settings' },
-          { value: 'preview', label: 'Preview' },
+          { value: 'sections', label: t('admin.tab_sections') },
+          { value: 'checks', label: t('admin.tab_checks') },
+          { value: 'settings', label: t('admin.settings') },
+          { value: 'preview', label: t('common.preview') },
           { value: 'json', label: 'JSON' },
         ]}
         value={tab}
@@ -170,6 +175,7 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
               <Pressable
                 style={styles.chip}
                 accessibilityRole="button"
+                accessibilityLabel={t('common.add')}
                 onPress={() =>
                   update((d) => {
                     const k = uniqueKey(suggestKey(`section_${(d.sections?.length ?? 0) + 1}`), taken);
@@ -178,7 +184,7 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
                   })
                 }
               >
-                <Text style={styles.chipText}>+ Add</Text>
+                <Text style={styles.chipText}>+ {t('common.add')}</Text>
               </Pressable>
             </ScrollView>
           </View>
@@ -186,23 +192,23 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
           {section ? (
             <GlassCard style={styles.card}>
               <View style={styles.row}>
-                <NeuInput label="Section key" value={section.key} onChangeText={(v) => update((d) => { d.sections![sectionIndex].key = v; })} />
-                <NeuInput label="Title (EN)" value={label(section.title)} onChangeText={(v) => update((d) => { d.sections![sectionIndex].title = { ...(d.sections![sectionIndex].title as object), en: v }; })} />
-                <NeuInput label="Title (LG)" value={(section.title as { lg?: string })?.lg ?? ''} onChangeText={(v) => update((d) => { d.sections![sectionIndex].title = { ...(d.sections![sectionIndex].title as object), lg: v }; })} />
+                <NeuInput label={t('admin.section_key')} value={section.key} onChangeText={(v) => update((d) => { d.sections![sectionIndex].key = v; })} />
+                <NeuInput label={t('admin.title_en')} value={label(section.title)} onChangeText={(v) => update((d) => { d.sections![sectionIndex].title = { ...(d.sections![sectionIndex].title as object), en: v }; })} />
+                <NeuInput label={t('admin.title_lg')} value={(section.title as { lg?: string })?.lg ?? ''} onChangeText={(v) => update((d) => { d.sections![sectionIndex].title = { ...(d.sections![sectionIndex].title as object), lg: v }; })} />
               </View>
-              <Text style={styles.fieldLabel}>Layout</Text>
-              <SegmentedControl options={LAYOUTS.map((l) => ({ value: l, label: l }))} value={section.layout} onChange={(l) => update((d) => { d.sections![sectionIndex].layout = l as SectionDef['layout']; })} />
+              <Text style={[styles.fieldLabel, { color: theme.textSoft }]}>{t('admin.layout')}</Text>
+              <SegmentedControl options={LAYOUTS.map((l) => ({ value: l, label: t(`layouts.${l}`, l) }))} value={section.layout} onChange={(l) => update((d) => { d.sections![sectionIndex].layout = l as SectionDef['layout']; })} />
               <View style={styles.rowButtons}>
-                <NeuButton title="Move up" variant="secondary" disabled={sectionIndex === 0} onPress={() => update((d) => { const s = d.sections!; [s[sectionIndex - 1], s[sectionIndex]] = [s[sectionIndex], s[sectionIndex - 1]]; setSectionIndex(sectionIndex - 1); })} />
-                <NeuButton title="Move down" variant="secondary" disabled={sectionIndex >= (definition.sections?.length ?? 1) - 1} onPress={() => update((d) => { const s = d.sections!; [s[sectionIndex], s[sectionIndex + 1]] = [s[sectionIndex + 1], s[sectionIndex]]; setSectionIndex(sectionIndex + 1); })} />
-                <NeuButton title="Remove section" variant="danger" onPress={() => update((d) => { d.sections!.splice(sectionIndex, 1); setSectionIndex(Math.max(0, sectionIndex - 1)); })} />
+                <NeuButton title={t('admin.move_up')} variant="secondary" disabled={sectionIndex === 0} onPress={() => update((d) => { const s = d.sections!; [s[sectionIndex - 1], s[sectionIndex]] = [s[sectionIndex], s[sectionIndex - 1]]; setSectionIndex(sectionIndex - 1); })} />
+                <NeuButton title={t('admin.move_down')} variant="secondary" disabled={sectionIndex >= (definition.sections?.length ?? 1) - 1} onPress={() => update((d) => { const s = d.sections!; [s[sectionIndex], s[sectionIndex + 1]] = [s[sectionIndex + 1], s[sectionIndex]]; setSectionIndex(sectionIndex + 1); })} />
+                <NeuButton title={t('admin.remove_section')} variant="danger" onPress={() => update((d) => { d.sections!.splice(sectionIndex, 1); setSectionIndex(Math.max(0, sectionIndex - 1)); })} />
               </View>
             </GlassCard>
           ) : null}
 
           {section && container !== 'columns' ? (
             <ElementList
-              title={`${container} in ${section.key}`}
+              title={t('admin.elements_in', { container, section: section.key })}
               elements={elements}
               taken={taken}
               labelOf={labelOf}
@@ -212,7 +218,7 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
           ) : null}
           {section && container === 'columns' ? (
             <ElementList
-              title={`columns in ${section.key}`}
+              title={t('admin.elements_in', { container: 'columns', section: section.key })}
               elements={(section.columns as FieldDef[] | undefined) ?? []}
               taken={taken}
               labelOf={labelOf}
@@ -225,52 +231,52 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
 
       {tab === 'checks' && (
         <GlassCard style={styles.card}>
-          <Text style={styles.subtitle}>Form checks (error blocks submission; warning needs acknowledgement)</Text>
+          <Text style={[styles.subtitle, { color: theme.text }]}>{t('admin.checks_subtitle')}</Text>
           {((definition.checks ?? []) as Check[]).map((c, i) => (
             <View key={i} style={styles.checkRow}>
               <NeuInput label="ID" value={c.id ?? ''} onChangeText={(v) => update((d) => { ((d.checks ?? []) as Check[])[i].id = v; })} />
               <SegmentedControl
-                options={[{ value: 'error', label: 'error' }, { value: 'warning', label: 'warning' }]}
+                options={[{ value: 'error', label: t('admin.severity_error') }, { value: 'warning', label: t('admin.severity_warning') }]}
                 value={c.severity ?? 'error'}
                 onChange={(v) => update((d) => { ((d.checks ?? []) as Check[])[i].severity = v; })}
               />
-              <NeuInput label="Expression" value={c.expr ?? ''} onChangeText={(v) => update((d) => { ((d.checks ?? []) as Check[])[i].expr = v; })} />
+              <NeuInput label={t('admin.expression')} value={c.expr ?? ''} onChangeText={(v) => update((d) => { ((d.checks ?? []) as Check[])[i].expr = v; })} />
               {c.expr ? <FormulaHelp expr={c.expr} labelOf={labelOf} onTest={(expr) => testFormula.mutateAsync({ expr })} /> : null}
-              <NeuInput label="Message (EN)" value={c.message?.en ?? ''} onChangeText={(v) => update((d) => { ((d.checks ?? []) as Check[])[i].message = { ...((d.checks as Check[])[i].message), en: v }; })} />
-              <NeuInput label="Message (LG)" value={c.message?.lg ?? ''} onChangeText={(v) => update((d) => { ((d.checks ?? []) as Check[])[i].message = { ...((d.checks as Check[])[i].message), lg: v }; })} />
-              <NeuButton title="Remove check" variant="danger" onPress={() => update((d) => { (d.checks as Check[]).splice(i, 1); })} />
+              <NeuInput label={t('admin.message_en')} value={c.message?.en ?? ''} onChangeText={(v) => update((d) => { ((d.checks ?? []) as Check[])[i].message = { ...((d.checks as Check[])[i].message), en: v }; })} />
+              <NeuInput label={t('admin.message_lg')} value={c.message?.lg ?? ''} onChangeText={(v) => update((d) => { ((d.checks ?? []) as Check[])[i].message = { ...((d.checks as Check[])[i].message), lg: v }; })} />
+              <NeuButton title={t('admin.remove_check')} variant="danger" onPress={() => update((d) => { (d.checks as Check[]).splice(i, 1); })} />
             </View>
           ))}
-          <NeuButton title="Add check" variant="secondary" onPress={() => update((d) => { (d.checks as Check[]).push({ id: `check_${(d.checks?.length ?? 0) + 1}`, severity: 'error', expr: '', message: { en: '' } }); })} />
+          <NeuButton title={t('admin.add_check')} variant="secondary" onPress={() => update((d) => { (d.checks as Check[]).push({ id: `check_${(d.checks?.length ?? 0) + 1}`, severity: 'error', expr: '', message: { en: '' } }); })} />
         </GlassCard>
       )}
 
       {tab === 'settings' && (
         <GlassCard style={styles.card}>
-          <NeuInput label="Title (EN)" value={label(definition.title)} onChangeText={(v) => update((d) => { d.title = { ...(d.title as object), en: v }; })} />
-          <NeuInput label="Title (LG)" value={(definition.title as { lg?: string })?.lg ?? ''} onChangeText={(v) => update((d) => { d.title = { ...(d.title as object), lg: v }; })} />
-          <Text style={styles.fieldLabel}>Cycle</Text>
+          <NeuInput label={t('admin.title_en')} value={label(definition.title)} onChangeText={(v) => update((d) => { d.title = { ...(d.title as object), en: v }; })} />
+          <NeuInput label={t('admin.title_lg')} value={(definition.title as { lg?: string })?.lg ?? ''} onChangeText={(v) => update((d) => { d.title = { ...(d.title as object), lg: v }; })} />
+          <Text style={[styles.fieldLabel, { color: theme.textSoft }]}>{t('admin.cycle')}</Text>
           <SegmentedControl
-            options={[{ value: 'monthly', label: 'Monthly' }, { value: 'quarterly', label: 'Quarterly' }, { value: 'biannual', label: 'Biannual' }]}
+            options={[{ value: 'monthly', label: t('admin.cycle_monthly') }, { value: 'quarterly', label: t('admin.cycle_quarterly') }, { value: 'biannual', label: t('admin.cycle_biannual') }]}
             value={definition.cycle ?? 'quarterly'}
             onChange={(v) => update((d) => { d.cycle = v; })}
           />
-          <Text style={styles.fieldLabel}>Subject level</Text>
+          <Text style={[styles.fieldLabel, { color: theme.textSoft }]}>{t('admin.subject_level')}</Text>
           <SegmentedControl
-            options={[{ value: 'district', label: 'District' }, { value: 'zone', label: 'Zone' }]}
+            options={[{ value: 'district', label: t('common.district') }, { value: 'zone', label: t('common.zone') }]}
             value={definition.subject_level ?? 'district'}
             onChange={(v) => update((d) => { d.subject_level = v; })}
           />
           <NeuInput
-            label="Due offset (days after period end — overrides the global rule)"
+            label={t('admin.due_offset_label')}
             keyboardType="number-pad"
             value={String((definition as Record<string, { offset_days?: number }>).due_rule?.offset_days ?? '')}
             onChangeText={(v) => update((d) => { (d as Record<string, unknown>).due_rule = v.trim() === '' ? null : { offset_days: Number(v) }; })}
           />
-          <NeuInput label="Owner department (key)" value={definition.owner_department ?? ''} onChangeText={(v) => update((d) => { d.owner_department = v.trim() || null; })} />
-          <Text style={styles.fieldLabel}>Scope switch (per church / whole district)</Text>
+          <NeuInput label={t('admin.owner_department')} value={definition.owner_department ?? ''} onChangeText={(v) => update((d) => { d.owner_department = v.trim() || null; })} />
+          <Text style={[styles.fieldLabel, { color: theme.textSoft }]}>{t('admin.scope_switch_label')}</Text>
           <SegmentedControl
-            options={[{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }]}
+            options={[{ value: 'off', label: t('common.off') }, { value: 'on', label: t('common.on') }]}
             value={(definition as Record<string, unknown>).scope_switch ? 'on' : 'off'}
             onChange={(v) => update((d) => { (d as Record<string, unknown>).scope_switch = v === 'on' ? true : null; })}
           />
@@ -283,22 +289,22 @@ function Editor({ formKey, detail, initial }: { formKey: string; detail: NonNull
 
       {tab === 'json' && (
         <GlassCard style={styles.card}>
-          <Text style={styles.json}>{JSON.stringify(definition, null, 2)}</Text>
+          <Text style={[styles.json, { color: theme.text }]}>{JSON.stringify(definition, null, 2)}</Text>
         </GlassCard>
       )}
 
-      <Modal visible={confirm === 'publish'} onClose={() => setConfirm(null)} title="Publish draft">
-        <Text style={styles.hint}>
-          Publishing makes this version current for periods that have not opened yet
-          {detail.applies_to ? ` — starting ${detail.applies_to.label}` : ''}.
-          Reports already drafted or submitted keep the version they were created with.
+      <Modal visible={confirm === 'publish'} onClose={() => setConfirm(null)} title={t('admin.publish_draft')}>
+        <Text style={[styles.hint, { color: theme.textSoft }]}>
+          {t('admin.publish_explainer')}
+          {detail.applies_to ? ` — ${t('admin.starting', { label: detail.applies_to.label })}` : ''}
+          {' '}{t('admin.publish_explainer2')}
         </Text>
-        {dirty ? <Text style={styles.issue}>Save the draft first.</Text> : null}
-        <NeuButton title="Publish" onPress={publish} disabled={dirty} loading={actions.publish.isPending} />
+        {dirty ? <Text style={styles.issue}>{t('admin.save_draft_first')}</Text> : null}
+        <NeuButton title={t('common.publish')} onPress={publish} disabled={dirty} loading={actions.publish.isPending} />
       </Modal>
-      <Modal visible={confirm === 'discard'} onClose={() => setConfirm(null)} title="Discard draft">
-        <Text style={styles.hint}>Discard the unpublished draft? The published version is untouched.</Text>
-        <NeuButton title="Discard draft" variant="danger" onPress={discard} loading={actions.discardDraft.isPending} />
+      <Modal visible={confirm === 'discard'} onClose={() => setConfirm(null)} title={t('admin.discard_draft')}>
+        <Text style={[styles.hint, { color: theme.textSoft }]}>{t('admin.discard_explainer')}</Text>
+        <NeuButton title={t('admin.discard_draft')} variant="danger" onPress={discard} loading={actions.discardDraft.isPending} />
       </Modal>
     </Screen>
   );
@@ -315,15 +321,17 @@ function PreviewPane({ definition }: { definition: FormDefinition }) {
 
 /** Plain-language summary + server test button under a formula input. */
 function FormulaHelp({ expr, labelOf, onTest }: { expr: string; labelOf: (k: string) => string | undefined; onTest: (expr: string) => Promise<unknown> }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [result, setResult] = useState<string | null>(null);
   const summary = summarizeFormula(expr, labelOf);
   return (
     <View>
-      {summary.error ? <Text style={styles.issue}>Parse: {summary.error}</Text> : <Text style={styles.hint}>≈ {summary.text}</Text>}
+      {summary.error ? <Text style={styles.issue}>{t('admin.parse_error', { error: summary.error })}</Text> : <Text style={[styles.hint, { color: theme.textSoft }]}>≈ {summary.text}</Text>}
       <Pressable accessibilityRole="button" onPress={() => { setResult(null); void onTest(expr).then((r) => setResult(JSON.stringify((r as { value: unknown }).value ?? (r as { error: string }).error))); }}>
-        <Text style={styles.testLink}>Test on server</Text>
+        <Text style={styles.testLink}>{t('admin.test_on_server')}</Text>
       </Pressable>
-      {result ? <Text style={styles.hint}>Server result: {result}</Text> : null}
+      {result ? <Text style={[styles.hint, { color: theme.textSoft }]}>{t('admin.server_result', { result })}</Text> : null}
     </View>
   );
 }
@@ -344,18 +352,20 @@ function ElementList({
   onChange: (next: FieldDef[]) => void;
   onTest: (expr: string) => Promise<unknown>;
 }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const patch = (i: number, p: Partial<FieldDef>) => onChange(elements.map((el, j) => (j === i ? { ...el, ...p } : el)));
   const move = (i: number, dir: -1 | 1) => {
     const next = [...elements];
-    const t = i + dir;
-    if (t < 0 || t >= next.length) return;
-    [next[i], next[t]] = [next[t], next[i]];
+    const target = i + dir;
+    if (target < 0 || target >= next.length) return;
+    [next[i], next[target]] = [next[target], next[i]];
     onChange(next);
   };
 
   return (
     <GlassCard style={styles.card}>
-      <Text style={styles.subtitle}>{title}</Text>
+      <Text style={[styles.subtitle, { color: theme.text }]}>{title}</Text>
       {elements.map((el, i) => {
         const dupe = el.key ? [...taken].filter((k) => k === el.key).length > 1 : false;
         return (
@@ -363,41 +373,41 @@ function ElementList({
             <View style={styles.row}>
               <View style={{ flex: 1 }}>
                 <NeuInput
-                  label="Key"
+                  label={t('admin.element_key')}
                   value={el.key}
-                  error={dupe ? 'Duplicate key' : undefined}
+                  error={dupe ? t('admin.duplicate_key') : undefined}
                   onChangeText={(v) => patch(i, { key: v })}
                   autoCapitalize="none"
                 />
               </View>
               <View style={styles.elButtons}>
-                <Pressable accessibilityRole="button" onPress={() => move(i, -1)}><Text style={styles.move}>↑</Text></Pressable>
-                <Pressable accessibilityRole="button" onPress={() => move(i, 1)}><Text style={styles.move}>↓</Text></Pressable>
-                <Pressable accessibilityRole="button" onPress={() => onChange(elements.filter((_, j) => j !== i))}><Text style={styles.remove}>✕</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('admin.move_up')} onPress={() => move(i, -1)}><Text style={styles.move}>↑</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('admin.move_down')} onPress={() => move(i, 1)}><Text style={styles.move}>↓</Text></Pressable>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('common.remove')} onPress={() => onChange(elements.filter((_, j) => j !== i))}><Text style={styles.remove}>✕</Text></Pressable>
               </View>
             </View>
-            <NeuInput label="Label (EN)" value={label(el.label)} onChangeText={(v) => patch(i, { label: { ...(el.label as object), en: v } })} />
-            <NeuInput label="Label (LG)" value={(el.label as { lg?: string })?.lg ?? ''} onChangeText={(v) => patch(i, { label: { ...(el.label as object), lg: v } })} />
-            <Text style={styles.fieldLabel}>Type</Text>
-            <SegmentedControl options={FIELD_TYPES.map((t) => ({ value: t, label: t }))} value={el.type ?? 'integer'} onChange={(v) => patch(i, { type: v as FieldDef['type'] })} />
+            <NeuInput label={t('admin.label_en')} value={label(el.label)} onChangeText={(v) => patch(i, { label: { ...(el.label as object), en: v } })} />
+            <NeuInput label={t('admin.label_lg')} value={(el.label as { lg?: string })?.lg ?? ''} onChangeText={(v) => patch(i, { label: { ...(el.label as object), lg: v } })} />
+            <Text style={[styles.fieldLabel, { color: theme.textSoft }]}>{t('admin.element_type')}</Text>
+            <SegmentedControl options={FIELD_TYPES.map((ft) => ({ value: ft, label: t(`field_types.${ft}`, ft) }))} value={el.type ?? 'integer'} onChange={(v) => patch(i, { type: v as FieldDef['type'] })} />
             <View style={styles.row}>
-              <NeuInput label="Min" keyboardType="number-pad" value={el.min === undefined ? '' : String(el.min)} onChangeText={(v) => patch(i, { min: v === '' ? undefined : Number(v) })} />
-              <NeuInput label="Max" keyboardType="number-pad" value={el.max === undefined ? '' : String(el.max)} onChangeText={(v) => patch(i, { max: v === '' ? undefined : Number(v) })} />
+              <NeuInput label={t('common.min')} keyboardType="number-pad" value={el.min === undefined ? '' : String(el.min)} onChangeText={(v) => patch(i, { min: v === '' ? undefined : Number(v) })} />
+              <NeuInput label={t('common.max')} keyboardType="number-pad" value={el.max === undefined ? '' : String(el.max)} onChangeText={(v) => patch(i, { max: v === '' ? undefined : Number(v) })} />
             </View>
             <View style={styles.toggles}>
-              <Toggle label="Required" value={!!el.required} onChange={(v) => patch(i, { required: v })} />
-              <Toggle label="N/A allowed" value={!!el.na} onChange={(v) => patch(i, { na: v })} />
-              <Toggle label="Zero allowed" value={el.zero !== 'not_allowed'} onChange={(v) => patch(i, { zero: v ? 'allowed' : 'not_allowed' })} />
-              <Toggle label="Carry forward" value={!!el.carry_forward} onChange={(v) => patch(i, { carry_forward: v })} />
-              <Toggle label="Read only" value={!!el.read_only} onChange={(v) => patch(i, { read_only: v })} />
+              <Toggle label={t('common.required')} value={!!el.required} onChange={(v) => patch(i, { required: v })} />
+              <Toggle label={t('forms.na_allowed')} value={!!el.na} onChange={(v) => patch(i, { na: v })} />
+              <Toggle label={t('admin.zero_allowed')} value={el.zero !== 'not_allowed'} onChange={(v) => patch(i, { zero: v ? 'allowed' : 'not_allowed' })} />
+              <Toggle label={t('admin.carry_forward')} value={!!el.carry_forward} onChange={(v) => patch(i, { carry_forward: v })} />
+              <Toggle label={t('forms.read_only')} value={!!el.read_only} onChange={(v) => patch(i, { read_only: v })} />
             </View>
-            <NeuInput label="Formula (calc)" value={el.calc ?? ''} autoCapitalize="none" onChangeText={(v) => patch(i, { calc: v || undefined })} />
+            <NeuInput label={t('admin.formula_calc')} value={el.calc ?? ''} autoCapitalize="none" onChangeText={(v) => patch(i, { calc: v || undefined })} />
             {el.calc ? <FormulaHelp expr={el.calc} labelOf={labelOf} onTest={onTest} /> : null}
           </View>
         );
       })}
       <NeuButton
-        title="Add element"
+        title={t('admin.add_element')}
         variant="secondary"
         onPress={() => {
           const k = uniqueKey(suggestKey(`field_${elements.length + 1}`), taken);
@@ -409,25 +419,26 @@ function ElementList({
 }
 
 function Toggle({ label: text, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+  const { theme } = useTheme();
   return (
-    <Pressable accessibilityRole="button" onPress={() => onChange(!value)} style={styles.toggle}>
+    <Pressable accessibilityRole="button" accessibilityState={{ checked: value }} onPress={() => onChange(!value)} style={styles.toggle}>
       <View style={[styles.box, value && styles.boxOn]}>{value ? <Text style={styles.tick}>✓</Text> : null}</View>
-      <Text style={styles.toggleText}>{text}</Text>
+      <Text style={[styles.toggleText, { color: theme.text }]}>{text}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', marginBottom: 8 },
-  title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.navy },
-  hint: { fontSize: FontSize.sm, color: Colors.inkSoft, marginTop: 2, marginBottom: 8 },
+  title: { fontSize: FontSize.lg, fontWeight: '800' },
+  hint: { fontSize: FontSize.sm, marginTop: 2, marginBottom: 8 },
   notice: { color: Colors.navy, marginVertical: 6 },
   actions: { flexDirection: 'row', gap: 8, marginBottom: 8, flexWrap: 'wrap' },
   card: { marginTop: 12 },
   issueCard: { marginVertical: 8, borderColor: Colors.danger, borderWidth: 1 },
   issueTitle: { fontWeight: '700', color: Colors.danger, marginBottom: 4 },
   issue: { color: Colors.danger, fontSize: FontSize.sm, marginVertical: 2 },
-  subtitle: { fontWeight: '700', color: Colors.navy, marginBottom: 8 },
+  subtitle: { fontWeight: '700', marginBottom: 8 },
   sectionPicker: { marginTop: 12 },
   chip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.7)', marginRight: 6, borderWidth: 1, borderColor: Colors.mist },
   chipActive: { backgroundColor: Colors.teal, borderColor: Colors.teal },
@@ -435,7 +446,7 @@ const styles = StyleSheet.create({
   chipTextActive: { color: '#fff', fontWeight: '700' },
   row: { flexDirection: 'row', gap: 8 },
   rowButtons: { flexDirection: 'row', gap: 8, marginTop: 10, flexWrap: 'wrap' },
-  fieldLabel: { fontSize: FontSize.sm, color: Colors.inkSoft, marginTop: 10, marginBottom: 4 },
+  fieldLabel: { fontSize: FontSize.sm, marginTop: 10, marginBottom: 4 },
   element: { borderTopWidth: 1, borderTopColor: Colors.mist, paddingTop: 10, marginTop: 10 },
   elButtons: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   move: { fontSize: 18, color: Colors.teal, padding: 4 },
@@ -445,8 +456,8 @@ const styles = StyleSheet.create({
   box: { width: 20, height: 20, borderRadius: 5, borderWidth: 1, borderColor: Colors.mist, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: Colors.teal, borderColor: Colors.teal },
   tick: { color: '#fff', fontSize: 12, fontWeight: '700' },
-  toggleText: { fontSize: FontSize.sm, color: Colors.navy },
+  toggleText: { fontSize: FontSize.sm },
   checkRow: { borderTopWidth: 1, borderTopColor: Colors.mist, paddingTop: 8, marginTop: 8 },
   testLink: { color: Colors.teal, fontSize: FontSize.sm, marginTop: 4 },
-  json: { fontFamily: 'monospace', fontSize: 11, color: Colors.navy },
+  json: { fontFamily: 'monospace', fontSize: 11 },
 });

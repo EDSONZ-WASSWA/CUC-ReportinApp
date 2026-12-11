@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Radius } from '../../../constants/theme';
 import { useFormsList, useSubmissions, type ReportFilters } from '../../../features/reports/api';
@@ -8,6 +9,7 @@ import { downloadExport } from '../../../features/reports/download';
 import type { Submission } from '../../../features/forms/types';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Screen } from '../../../ui/Screen';
 import { StatusBadge } from '../../../ui/StatusBadge';
@@ -18,6 +20,8 @@ export default function ReportsScreen() {
   const { width } = useWindowDimensions();
   const wide = width >= 900;
   const { can } = useAuth();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [exportError, setExportError] = useState<string | null>(null);
   const [filters, setFilters] = useState<ReportFilters>({});
   const [page, setPage] = useState(1);
@@ -29,23 +33,23 @@ export default function ReportsScreen() {
 
   return (
     <Screen>
-      <Text style={styles.title}>Reports</Text>
+      <Text style={[styles.title, { color: theme.text }]}>{t('reports.title')}</Text>
 
       <View style={styles.filters}>
-        <FilterInput placeholder="Year" value={filters.year?.toString() ?? ''}
-          onChange={(t) => set({ year: t ? Number(t) : undefined })} />
-        <FilterInput placeholder="Status" value={filters.status ?? ''}
-          onChange={(t) => set({ status: t || undefined })} />
-        <FilterInput placeholder="District id" value={filters.district?.toString() ?? ''}
-          onChange={(t) => set({ district: t ? Number(t) : undefined })} />
-        <FilterInput placeholder="Zone id" value={filters.zone?.toString() ?? ''}
-          onChange={(t) => set({ zone: t ? Number(t) : undefined })} />
+        <FilterInput placeholder={t('reports.year')} value={filters.year?.toString() ?? ''}
+          onChange={(v) => set({ year: v ? Number(v) : undefined })} theme={theme} />
+        <FilterInput placeholder={t('reports.filter_status')} value={filters.status ?? ''}
+          onChange={(v) => set({ status: v || undefined })} theme={theme} />
+        <FilterInput placeholder={t('reports.district_id')} value={filters.district?.toString() ?? ''}
+          onChange={(v) => set({ district: v ? Number(v) : undefined })} theme={theme} />
+        <FilterInput placeholder={t('reports.zone_id')} value={filters.zone?.toString() ?? ''}
+          onChange={(v) => set({ zone: v ? Number(v) : undefined })} theme={theme} />
         <Pressable
           accessibilityRole="button"
           onPress={() => set({ late: filters.late ? undefined : true })}
           style={[styles.chip, filters.late && styles.chipOn]}
         >
-          <Text style={[styles.chipText, filters.late && styles.chipTextOn]}>Late only</Text>
+          <Text style={[styles.chipText, filters.late && styles.chipTextOn]}>{t('reports.late_only')}</Text>
         </Pressable>
         {can('reports.export') ? (
           <Pressable
@@ -61,7 +65,7 @@ export default function ReportsScreen() {
             }}
             style={[styles.chip, styles.chipOn]}
           >
-            <Text style={[styles.chipText, styles.chipTextOn]}>Export Excel</Text>
+            <Text style={[styles.chipText, styles.chipTextOn]}>{t('reports.export_excel')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -89,7 +93,7 @@ export default function ReportsScreen() {
         <ErrorState message={error.message} onRetry={() => void refetch()} />
       ) : null}
       {!isLoading && !error && items.length === 0 ? (
-        <EmptyState title="No reports found" hint="Adjust the filters or check your data scope." />
+        <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} />
       ) : null}
 
       {wide ? <ReportTable items={items} /> : items.map((s) => <ReportCard key={s.id} item={s} />)}
@@ -97,11 +101,11 @@ export default function ReportsScreen() {
       {data && data.meta.last_page > 1 ? (
         <View style={styles.pager}>
           <Pressable disabled={page <= 1} onPress={() => setPage((p) => p - 1)} accessibilityRole="button">
-            <Text style={[styles.pagerText, page <= 1 && styles.pagerOff]}>‹ Prev</Text>
+            <Text style={[styles.pagerText, page <= 1 && styles.pagerOff]}>{t('reports.prev')}</Text>
           </Pressable>
           <Text style={styles.pagerText}>{data.meta.current_page} / {data.meta.last_page}</Text>
           <Pressable disabled={page >= data.meta.last_page} onPress={() => setPage((p) => p + 1)} accessibilityRole="button">
-            <Text style={[styles.pagerText, page >= data.meta.last_page && styles.pagerOff]}>Next ›</Text>
+            <Text style={[styles.pagerText, page >= data.meta.last_page && styles.pagerOff]}>{t('reports.next')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -109,14 +113,14 @@ export default function ReportsScreen() {
   );
 }
 
-function FilterInput({ placeholder, value, onChange }: { placeholder: string; value: string; onChange: (t: string) => void }) {
+function FilterInput({ placeholder, value, onChange, theme }: { placeholder: string; value: string; onChange: (t: string) => void; theme: import('../../../constants/theme').Theme }) {
   return (
     <TextInput
       value={value}
       onChangeText={onChange}
       placeholder={placeholder}
-      placeholderTextColor={Colors.inkSoft}
-      style={styles.filterInput}
+      placeholderTextColor={theme.textSoft}
+      style={[styles.filterInput, { backgroundColor: theme.inputBg, color: theme.text }]}
     />
   );
 }
@@ -127,13 +131,14 @@ function pastorsLine(item: Submission): string | null {
 }
 
 function ReportCard({ item }: { item: Submission }) {
+  const { theme } = useTheme();
   return (
     <Pressable onPress={() => router.push(`/(app)/reports/${item.id}` as never)} accessibilityRole="button">
       <GlassCard style={styles.card}>
         <View style={styles.cardRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.cardTitle}>{item.form.title}</Text>
-            <Text style={styles.cardSub}>
+            <Text style={[styles.cardTitle, { color: theme.text }]}>{item.form.title}</Text>
+            <Text style={[styles.cardSub, { color: theme.textSoft }]}>
               {item.period?.label} · {item.district ?? item.zone ?? ''} · {item.reference_no ?? 'draft'}
             </Text>
           </View>
@@ -146,6 +151,8 @@ function ReportCard({ item }: { item: Submission }) {
 }
 
 function ReportTable({ items }: { items: Submission[] }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [sortKey, setSortKey] = useState<'period' | 'district' | 'status'>('period');
   const sorted = [...items].sort((a, b) => {
     if (sortKey === 'district') return (a.district ?? '').localeCompare(b.district ?? '');
@@ -153,26 +160,26 @@ function ReportTable({ items }: { items: Submission[] }) {
     return (b.period?.id ?? 0) - (a.period?.id ?? 0);
   });
   const head = (key: typeof sortKey, text: string) => (
-    <Pressable onPress={() => setSortKey(key)} accessibilityRole="button">
+    <Pressable onPress={() => setSortKey(key)} accessibilityRole="button" accessibilityLabel={text}>
       <Text style={styles.th}>{text}{sortKey === key ? ' ↓' : ''}</Text>
     </Pressable>
   );
   return (
     <GlassCard>
       <View style={styles.tr}>
-        <Text style={[styles.th, { flex: 2 }]}>Form</Text>
-        {head('period', 'Period')}
-        {head('district', 'District/Zone')}
-        <Text style={styles.th}>Ref</Text>
-        {head('status', 'Status')}
+        <Text style={[styles.th, { flex: 2 }]}>{t('common.form')}</Text>
+        {head('period', t('reports.filter_period'))}
+        {head('district', t('reports.district_zone'))}
+        <Text style={styles.th}>{t('reports.ref')}</Text>
+        {head('status', t('reports.filter_status'))}
       </View>
       {sorted.map((s) => (
         <Pressable key={s.id} onPress={() => router.push(`/(app)/reports/${s.id}` as never)} accessibilityRole="button">
           <View style={styles.tr}>
-            <Text style={[styles.td, { flex: 2 }]} numberOfLines={1}>{s.form.title}</Text>
-            <Text style={styles.td}>{s.period?.label}</Text>
-            <Text style={styles.td}>{s.district ?? s.zone ?? '—'}</Text>
-            <Text style={styles.td}>{s.reference_no ?? '—'}</Text>
+            <Text style={[styles.td, { flex: 2, color: theme.text }]} numberOfLines={1}>{s.form.title}</Text>
+            <Text style={[styles.td, { color: theme.text }]}>{s.period?.label}</Text>
+            <Text style={[styles.td, { color: theme.text }]}>{s.district ?? s.zone ?? '—'}</Text>
+            <Text style={[styles.td, { color: theme.text }]}>{s.reference_no ?? '—'}</Text>
             <View style={styles.td}><StatusBadge status={s.display_status} /></View>
           </View>
         </Pressable>

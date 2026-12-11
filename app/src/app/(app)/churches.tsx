@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, Radius } from '../../constants/theme';
+import { Colors, FontSize, Fonts, Radius } from '../../constants/theme';
 import { useOrgDirectory } from '../../features/admin/api';
 import { useChurches, useSaveChurch, type Church } from '../../features/churches/api';
 import { ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
@@ -16,6 +18,8 @@ import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/s
 /** Church register — list/add/edit for the user's district (officers pick a district). */
 export default function ChurchesScreen() {
   const { can, user } = useAuth();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const canPickDistrict = can('users.update');
   const [districtId, setDistrictId] = useState<number | undefined>(undefined);
   const { data, isLoading, error, refetch } = useChurches(districtId);
@@ -55,13 +59,13 @@ export default function ChurchesScreen() {
   return (
     <Screen>
       <View style={styles.header}>
-        <Text style={styles.title}>Church register</Text>
-        <NeuButton title="Add church" onPress={() => openEditor('new')} />
+        <Text style={[styles.title, { color: theme.text }]}>{t('churches_page.title')}</Text>
+        <NeuButton title={t('churches_page.add')} onPress={() => openEditor('new')} />
       </View>
       {canPickDistrict ? (
         <DistrictPicker districtId={districtId} onChange={setDistrictId} />
       ) : (
-        <Text style={styles.hint}>{user?.postings?.[0]?.district.name ?? ''}</Text>
+        <Text style={[styles.hint, { color: theme.textSoft }]}>{user?.postings?.[0]?.district.name ?? ''}</Text>
       )}
 
       {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
@@ -70,34 +74,36 @@ export default function ChurchesScreen() {
         <ErrorState message={error.message} onRetry={() => void refetch()} />
       ) : null}
       {!isLoading && !error && (data ?? []).length === 0 ? (
-        <EmptyState title="No churches yet" hint="Add the congregations of your district so per-church report sections can fill in." />
+        <EmptyState title={t('churches_page.empty')} hint={t('churches_page.empty_hint')} />
       ) : null}
 
       {(data ?? []).map((c) => (
         <Pressable key={c.id} onPress={() => openEditor(c)} accessibilityRole="button">
           <GlassCard style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{c.name}</Text>
-              <Text style={styles.meta}>{c.type}{c.district ? ` · ${c.district}` : ''}</Text>
+              <Text style={[styles.name, { color: theme.text }]}>{c.name}</Text>
+              <Text style={[styles.meta, { color: theme.textSoft }]}>{c.type}{c.district ? ` · ${c.district}` : ''}</Text>
             </View>
-            <Text style={[styles.state, !c.active && styles.inactive]}>{c.active ? 'Active' : 'Inactive'}</Text>
+            <Text style={[styles.state, { color: theme.textSoft }, c.active && styles.stateActive]}>
+              {c.active ? t('churches_page.active') : t('churches_page.inactive')}
+            </Text>
           </GlassCard>
         </Pressable>
       ))}
 
-      <Modal visible={editing !== null} title={editing === 'new' ? 'Add church' : 'Edit church'} onClose={() => setEditing(null)}>
+      <Modal visible={editing !== null} title={editing === 'new' ? t('churches_page.add') : t('churches_page.edit')} onClose={() => setEditing(null)}>
         <TextInput
           value={name}
           onChangeText={setName}
-          placeholder="Church name"
-          placeholderTextColor={Colors.inkSoft}
-          style={styles.input}
+          placeholder={t('churches_page.church_name')}
+          placeholderTextColor={theme.textSoft}
+          style={[styles.input, { backgroundColor: theme.inputBg, color: theme.text }]}
         />
         <SegmentedControl
           options={[
-            { value: 'organised', label: 'Organised' },
-            { value: 'company', label: 'Company' },
-            { value: 'branch', label: 'Branch' },
+            { value: 'organised', label: t('churches_page.organised') },
+            { value: 'company', label: t('churches_page.company') },
+            { value: 'branch', label: t('churches_page.branch') },
           ]}
           value={type}
           onChange={setType}
@@ -105,15 +111,15 @@ export default function ChurchesScreen() {
         <View style={{ height: 10 }} />
         <SegmentedControl
           options={[
-            { value: 'yes', label: 'Active' },
-            { value: 'no', label: 'Inactive' },
+            { value: 'yes', label: t('churches_page.active') },
+            { value: 'no', label: t('churches_page.inactive') },
           ]}
           value={active ? 'yes' : 'no'}
           onChange={(v) => setActive(v === 'yes')}
         />
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
         <View style={{ height: 14 }} />
-        <NeuButton title={save.isPending ? 'Saving…' : 'Save'} disabled={name.trim() === '' || save.isPending} onPress={submit} />
+        <NeuButton title={save.isPending ? t('churches_page.saving') : t('common.save')} disabled={name.trim() === '' || save.isPending} onPress={submit} />
       </Modal>
     </Screen>
   );
@@ -121,6 +127,8 @@ export default function ChurchesScreen() {
 
 /** Zone → district picker for officers correcting another district's register. */
 function DistrictPicker({ districtId, onChange }: { districtId: number | undefined; onChange: (id: number | undefined) => void }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const zones = useOrgDirectory().data ?? [];
   const [zoneId, setZoneId] = useState<number | undefined>(undefined);
   const districts = zones.find((z) => z.id === zoneId)?.districts ?? [];
@@ -143,7 +151,7 @@ function DistrictPicker({ districtId, onChange }: { districtId: number | undefin
           ))}
         </View>
       ) : null}
-      {!districtId ? <Text style={styles.hint}>Pick a zone then a district (blank = your district).</Text> : null}
+      {!districtId ? <Text style={[styles.hint, { color: theme.textSoft }]}>{t('churches_page.pick_hint')}</Text> : null}
     </View>
   );
 }
@@ -155,20 +163,20 @@ const styles = StyleSheet.create({
   chipText: { color: Colors.inkSoft, fontSize: FontSize.xs, fontWeight: '600' },
   chipTextOn: { color: Colors.white },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.navy },
-  hint: { fontSize: FontSize.sm, color: Colors.inkSoft, marginBottom: 12 },
+  title: { fontSize: FontSize.xl, fontFamily: Fonts.headingExtra },
+  hint: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 12 },
   districtInput: {
     minHeight: 44, borderRadius: Radius.control, borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)',
-    backgroundColor: Colors.neuBase, paddingHorizontal: 12, fontSize: FontSize.sm, color: Colors.ink, marginBottom: 12,
+    paddingHorizontal: 12, fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 12,
   },
   row: { flexDirection: 'row', alignItems: 'center', marginBottom: 10, padding: 14 },
-  name: { fontWeight: '700', color: Colors.ink, fontSize: FontSize.base },
-  meta: { fontSize: FontSize.xs, color: Colors.inkSoft, marginTop: 2 },
-  state: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.success },
-  inactive: { color: Colors.inkSoft },
+  name: { fontFamily: Fonts.bodySemi, fontSize: FontSize.base },
+  meta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
+  state: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
+  stateActive: { color: Colors.success },
   input: {
     minHeight: 44, borderRadius: Radius.control, borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)',
-    backgroundColor: Colors.neuBase, paddingHorizontal: 12, fontSize: FontSize.sm, color: Colors.ink, marginBottom: 10,
+    paddingHorizontal: 12, fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 10,
   },
   formError: { color: Colors.danger, fontSize: FontSize.sm, marginTop: 8 },
 });

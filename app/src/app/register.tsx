@@ -1,9 +1,11 @@
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, LightTheme, Radius } from '../constants/theme';
+import { Colors, FontSize, Radius } from '../constants/theme';
 import { api, ApiError } from '../lib/api';
+import { useTheme } from '../lib/theme';
 import { GlassCard } from '../ui/GlassCard';
 import { NeuButton } from '../ui/NeuButton';
 import { NeuInput } from '../ui/NeuInput';
@@ -13,12 +15,9 @@ type District = { id: number; name: string };
 type Zone = { id: number; code: string; name: string; type: string; districts: District[] };
 type Directory = { conferences: { id: number; name: string; zones: Zone[] }[] };
 
-const POSITIONS = [
-  { key: 'district_pastor', label: 'District Pastor', hint: 'Leads the district. Only one per district.' },
-  { key: 'associate', label: 'Associate Pastor', hint: 'Assists the district pastor.' },
-] as const;
-
 export default function Register() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [zones, setZones] = useState<Zone[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -34,15 +33,20 @@ export default function Register() {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
+  const POSITIONS = [
+    { key: 'district_pastor', label: t('auth.position_district_pastor'), hint: t('auth.position_pastor_hint') },
+    { key: 'associate', label: t('auth.position_associate'), hint: t('auth.position_associate_hint') },
+  ] as const;
+
   useEffect(() => {
     api<Directory>('directory/registration', { auth: false })
       .then((data) => {
         const first = data.conferences[0];
         setZones(first?.zones ?? []);
-        if (!first) setLoadError('No conference is open for registration yet.');
+        if (!first) setLoadError(t('auth.no_conference_open'));
       })
-      .catch((e) => setLoadError(e instanceof ApiError ? e.message : 'Could not load the district list.'));
-  }, []);
+      .catch((e) => setLoadError(e instanceof ApiError ? e.message : t('auth.load_districts_failed')));
+  }, [t]);
 
   const selectedZone = zones.find((z) => z.id === zoneId) ?? null;
   const valid =
@@ -78,7 +82,7 @@ export default function Register() {
       if (e instanceof ApiError) {
         setError(e.message);
         if (e.fields) setFieldErrors(e.fields);
-      } else setError('Registration failed. Please try again.');
+      } else setError(t('auth.register_failed'));
     } finally {
       setBusy(false);
     }
@@ -87,25 +91,25 @@ export default function Register() {
   return (
     <Screen>
       <View style={styles.page}>
-        <Text style={styles.heading}>Register as a pastor</Text>
-        <Text style={styles.sub}>
-          Your account is reviewed by a conference officer before you can use the app.
+        <Text style={[styles.heading, { color: theme.text }]}>{t('auth.register_title')}</Text>
+        <Text style={[styles.sub, { color: theme.textSoft }]}>
+          {t('auth.register_sub')}
         </Text>
 
         <GlassCard>
           {loadError ? <Text style={styles.errorBanner}>{loadError}</Text> : null}
           {error ? <Text style={styles.errorBanner}>{error}</Text> : null}
 
-          <NeuInput label="Full name" value={name} onChangeText={setName} error={fieldErrors.name?.[0]} />
+          <NeuInput label={t('common.full_name')} value={name} onChangeText={setName} error={fieldErrors.name?.[0]} />
           <NeuInput
-            label="Phone (e.g. 0772 123 456)"
+            label={t('auth.phone_label')}
             keyboardType="phone-pad"
             value={phone}
             onChangeText={setPhone}
             error={fieldErrors.phone?.[0]}
           />
           <NeuInput
-            label="Email"
+            label={t('common.email')}
             autoCapitalize="none"
             keyboardType="email-address"
             value={email}
@@ -113,35 +117,35 @@ export default function Register() {
             error={fieldErrors.email?.[0]}
           />
           <NeuInput
-            label="Password (8+ characters, letters and numbers)"
+            label={t('auth.password_label')}
             secureTextEntry
             value={password}
             onChangeText={setPassword}
             error={fieldErrors.password?.[0]}
           />
           <NeuInput
-            label="Confirm password"
+            label={t('auth.confirm_password')}
             secureTextEntry
             value={confirm}
             onChangeText={setConfirm}
-            error={confirm && password !== confirm ? 'Passwords do not match.' : undefined}
+            error={confirm && password !== confirm ? t('auth.passwords_mismatch') : undefined}
           />
 
-          <Text style={styles.sectionLabel}>Your position</Text>
+          <Text style={[styles.sectionLabel, { color: theme.textSoft }]}>{t('auth.your_position')}</Text>
           {POSITIONS.map((p) => (
             <Pressable
               key={p.key}
               onPress={() => setPosition(p.key)}
-              style={[styles.choice, position === p.key && styles.choiceActive]}
+              style={[styles.choice, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }, position === p.key && styles.choiceActive]}
               accessibilityRole="radio"
               accessibilityState={{ selected: position === p.key }}
             >
-              <Text style={[styles.choiceTitle, position === p.key && styles.choiceTitleActive]}>{p.label}</Text>
-              <Text style={styles.choiceHint}>{p.hint}</Text>
+              <Text style={[styles.choiceTitle, { color: theme.text }, position === p.key && styles.choiceTitleActive]}>{p.label}</Text>
+              <Text style={[styles.choiceHint, { color: theme.textSoft }]}>{p.hint}</Text>
             </Pressable>
           ))}
 
-          <Text style={styles.sectionLabel}>Zone / station</Text>
+          <Text style={[styles.sectionLabel, { color: theme.textSoft }]}>{t('auth.zone_station')}</Text>
           <View style={styles.zoneRow}>
             {zones.map((z) => (
               <Pressable
@@ -150,26 +154,28 @@ export default function Register() {
                   setZoneId(z.id);
                   setDistrictId(null);
                 }}
-                style={[styles.chip, zoneId === z.id && styles.chipActive]}
+                style={[styles.chip, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }, zoneId === z.id && styles.chipActive]}
                 accessibilityRole="button"
+                accessibilityState={{ selected: zoneId === z.id }}
               >
-                <Text style={[styles.chipText, zoneId === z.id && styles.chipTextActive]}>{z.name}</Text>
+                <Text style={[styles.chipText, { color: theme.text }, zoneId === z.id && styles.chipTextActive]}>{z.name}</Text>
               </Pressable>
             ))}
           </View>
 
           {selectedZone ? (
             <>
-              <Text style={styles.sectionLabel}>District in {selectedZone.name}</Text>
+              <Text style={[styles.sectionLabel, { color: theme.textSoft }]}>{t('auth.district_in', { zone: selectedZone.name })}</Text>
               <View style={styles.districtList}>
                 {selectedZone.districts.map((d) => (
                   <Pressable
                     key={d.id}
                     onPress={() => setDistrictId(d.id)}
-                    style={[styles.districtRow, districtId === d.id && styles.districtRowActive]}
+                    style={[styles.districtRow, { borderColor: theme.glassBorder }, districtId === d.id && styles.districtRowActive]}
                     accessibilityRole="button"
+                    accessibilityState={{ selected: districtId === d.id }}
                   >
-                    <Text style={[styles.districtName, districtId === d.id && styles.choiceTitleActive]}>{d.name}</Text>
+                    <Text style={[styles.districtName, { color: theme.text }, districtId === d.id && styles.choiceTitleActive]}>{d.name}</Text>
                   </Pressable>
                 ))}
               </View>
@@ -179,14 +185,14 @@ export default function Register() {
 
           <Pressable onPress={() => setAccepted(!accepted)} style={styles.policyRow} accessibilityRole="checkbox" accessibilityState={{ checked: accepted }}>
             <View style={[styles.checkbox, accepted && styles.checkboxOn]}>{accepted ? <Text style={styles.tick}>✓</Text> : null}</View>
-            <Text style={styles.policyText}>
-              I accept that my data is used for the Conference&apos;s reporting work, as described in the data policy.
+            <Text style={[styles.policyText, { color: theme.text }]}>
+              {t('auth.policy_accept')}
             </Text>
           </Pressable>
 
-          <NeuButton title="Submit registration" onPress={submit} loading={busy} disabled={!valid} />
+          <NeuButton title={t('auth.submit_registration')} onPress={submit} loading={busy} disabled={!valid} />
           <Pressable onPress={() => router.back()} style={styles.backRow} accessibilityRole="button">
-            <Text style={styles.backLink}>Back to sign in</Text>
+            <Text style={styles.backLink}>{t('auth.back_to_signin')}</Text>
           </Pressable>
         </GlassCard>
       </View>
@@ -196,20 +202,18 @@ export default function Register() {
 
 const styles = StyleSheet.create({
   page: { width: '100%', maxWidth: 560, alignSelf: 'center' },
-  heading: { fontSize: FontSize.xl, fontWeight: '700', color: Colors.navy, marginBottom: 4 },
-  sub: { fontSize: FontSize.sm, color: LightTheme.textSoft, marginBottom: 16 },
-  sectionLabel: { fontSize: FontSize.sm, fontWeight: '700', color: LightTheme.textSoft, marginTop: 10, marginBottom: 6 },
+  heading: { fontSize: FontSize.xl, fontWeight: '700', marginBottom: 4 },
+  sub: { fontSize: FontSize.sm, marginBottom: 16 },
+  sectionLabel: { fontSize: FontSize.sm, fontWeight: '700', marginTop: 10, marginBottom: 6 },
   zoneRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
     borderRadius: Radius.pill,
-    backgroundColor: Colors.neuBase,
     paddingVertical: 8,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: 'rgba(0,51,101,0.18)',
   },
   chipActive: { backgroundColor: Colors.navy, borderColor: Colors.navy },
-  chipText: { color: LightTheme.text, fontSize: FontSize.sm, fontWeight: '600' },
+  chipText: { fontSize: FontSize.sm, fontWeight: '600' },
   chipTextActive: { color: Colors.white },
   districtList: { maxHeight: 220 },
   districtRow: {
@@ -217,24 +221,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: Radius.control,
     borderWidth: 1,
-    borderColor: 'rgba(0,51,101,0.12)',
     marginBottom: 6,
-    backgroundColor: 'rgba(255,255,255,0.4)',
   },
   districtRowActive: { borderColor: Colors.navy, backgroundColor: 'rgba(0,51,101,0.08)' },
-  districtName: { fontSize: FontSize.base, color: LightTheme.text },
+  districtName: { fontSize: FontSize.base },
   choice: {
     borderRadius: Radius.control,
     borderWidth: 1,
-    borderColor: 'rgba(0,51,101,0.15)',
-    backgroundColor: Colors.neuBase,
     padding: 12,
     marginBottom: 8,
   },
   choiceActive: { borderColor: Colors.navy, backgroundColor: 'rgba(0,51,101,0.08)' },
-  choiceTitle: { fontWeight: '700', color: LightTheme.text, fontSize: FontSize.base },
+  choiceTitle: { fontWeight: '700', fontSize: FontSize.base },
   choiceTitleActive: { color: Colors.navy },
-  choiceHint: { fontSize: FontSize.xs, color: LightTheme.textSoft, marginTop: 2 },
+  choiceHint: { fontSize: FontSize.xs, marginTop: 2 },
   policyRow: { flexDirection: 'row', alignItems: 'flex-start', marginVertical: 14, gap: 10 },
   checkbox: {
     width: 24,
@@ -248,7 +248,7 @@ const styles = StyleSheet.create({
   },
   checkboxOn: { backgroundColor: Colors.navy },
   tick: { color: Colors.white, fontWeight: '800' },
-  policyText: { flex: 1, fontSize: FontSize.sm, color: LightTheme.text },
+  policyText: { flex: 1, fontSize: FontSize.sm },
   errorBanner: {
     color: Colors.danger,
     backgroundColor: 'rgba(179, 38, 30, 0.08)',

@@ -1,14 +1,16 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, Radius } from '../../../constants/theme';
+import { Colors, FontSize, Fonts, Radius } from '../../../constants/theme';
 import { useRevisions, useSubmission, useWorkflowAction } from '../../../features/forms/api';
 import { FormRenderer } from '../../../features/forms/renderer/FormRenderer';
 import { label } from '../../../features/forms/types';
 import { downloadExport } from '../../../features/reports/download';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Modal } from '../../../ui/Modal';
 import { NeuButton } from '../../../ui/NeuButton';
@@ -21,6 +23,8 @@ export default function ReportDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const numId = Number(id);
   const { can } = useAuth();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const { data: submission, isLoading, error, refetch } = useSubmission(numId);
   const { data: revisions } = useRevisions(numId);
   const action = useWorkflowAction;
@@ -72,18 +76,18 @@ export default function ReportDetailScreen() {
     <Screen>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{label(submission.form.title)}</Text>
-          <Text style={styles.sub}>
+          <Text style={[styles.title, { color: theme.text }]}>{label(submission.form.title)}</Text>
+          <Text style={[styles.sub, { color: theme.textSoft }]}>
             {submission.period?.label} · {submission.district ?? submission.zone ?? ''} · {submission.reference_no ?? 'draft'}
           </Text>
-          {submission.received_at ? <Text style={styles.sub}>Received {submission.received_at}</Text> : null}
+          {submission.received_at ? <Text style={[styles.sub, { color: theme.textSoft }]}>{t('reports.received', { date: submission.received_at })}</Text> : null}
         </View>
         <StatusBadge status={submission.display_status} />
       </View>
 
       {submission.pastors?.length ? (
         <GlassCard style={{ marginBottom: 12 }}>
-          <Text style={styles.actionsTitle}>District pastors</Text>
+          <Text style={styles.actionsTitle}>{t('reports.pastors')}</Text>
           {submission.pastors.map((p, i) => (
             <Text key={i} style={styles.pastorLine}>
               {p.name}{p.phone ? ` · ${p.phone}` : ''}{p.email ? ` · ${p.email}` : ''}
@@ -96,17 +100,17 @@ export default function ReportDetailScreen() {
 
       {(canReturn || canReceived || canReopen || canExport) ? (
         <View style={styles.actions}>
-          {canReturn ? <NeuButton title="Send back" variant="secondary" onPress={() => setReturnOpen(true)} /> : null}
+          {canReturn ? <NeuButton title={t('reports.send_back')} variant="secondary" onPress={() => setReturnOpen(true)} /> : null}
           {canReceived ? (
             <NeuButton
-              title="Mark received"
+              title={t('reports.mark_received')}
               variant="secondary"
               onPress={() => run(doReceived, { id: numId })}
             />
           ) : null}
-          {canReopen ? <NeuButton title="Reopen" variant="secondary" onPress={() => setReopenOpen(true)} /> : null}
-          {canExport ? <NeuButton title="Export PDF" variant="secondary" onPress={() => void exportFile('pdf')} /> : null}
-          {canExport ? <NeuButton title="Export Excel" variant="secondary" onPress={() => void exportFile('xlsx')} /> : null}
+          {canReopen ? <NeuButton title={t('reports.reopen')} variant="secondary" onPress={() => setReopenOpen(true)} /> : null}
+          {canExport ? <NeuButton title={t('reports.download_pdf')} variant="secondary" onPress={() => void exportFile('pdf')} /> : null}
+          {canExport ? <NeuButton title={t('reports.download_xlsx')} variant="secondary" onPress={() => void exportFile('xlsx')} /> : null}
         </View>
       ) : null}
 
@@ -116,11 +120,11 @@ export default function ReportDetailScreen() {
 
       {(revisions ?? []).length > 0 ? (
         <GlassCard style={{ marginTop: 14 }}>
-          <Text style={styles.actionsTitle}>History</Text>
+          <Text style={styles.actionsTitle}>{t('reports.history')}</Text>
           {revisions!.map((r, i) => (
-            <View key={i} style={styles.revRow}>
+            <View key={i} style={[styles.revRow, { borderBottomColor: theme.glassBorder }]}>
               <Text style={styles.revAction}>{r.action}</Text>
-              <Text style={styles.revMeta}>
+              <Text style={[styles.revMeta, { color: theme.textSoft }]}>
                 {r.actor?.name ?? 'system'} · {r.created_at}{r.note ? ` — ${r.note}` : ''}
               </Text>
             </View>
@@ -128,26 +132,26 @@ export default function ReportDetailScreen() {
         </GlassCard>
       ) : null}
 
-      <Modal visible={returnOpen} title="Send back for correction" onClose={() => setReturnOpen(false)}>
+      <Modal visible={returnOpen} title={t('reports.send_back_title')} onClose={() => setReturnOpen(false)}>
         <TextInput
           value={note}
           onChangeText={setNote}
-          placeholder="Note to the author (required)"
-          placeholderTextColor={Colors.inkSoft}
+          placeholder={t('reports.note_placeholder')}
+          placeholderTextColor={theme.textSoft}
           multiline
-          style={styles.noteInput}
+          style={[styles.noteInput, { backgroundColor: theme.inputBg, color: theme.text }]}
         />
         <NeuButton
-          title="Send back"
+          title={t('reports.send_back')}
           disabled={note.trim() === '' || doReturn.isPending}
           onPress={() => run(doReturn, { id: numId, note }, () => setReturnOpen(false))}
         />
       </Modal>
 
-      <Modal visible={reopenOpen} title="Reopen submission" onClose={() => setReopenOpen(false)}>
-        <Text style={styles.confirmText}>This returns the report to draft status. Continue?</Text>
+      <Modal visible={reopenOpen} title={t('reports.reopen_title')} onClose={() => setReopenOpen(false)}>
+        <Text style={[styles.confirmText, { color: theme.text }]}>{t('reports.reopen_confirm')}</Text>
         <NeuButton
-          title="Reopen"
+          title={t('reports.reopen')}
           onPress={() => run(doReopen, { id: numId }, () => setReopenOpen(false))}
         />
       </Modal>
@@ -157,25 +161,24 @@ export default function ReportDetailScreen() {
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 12 },
-  title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.navy },
-  sub: { fontSize: FontSize.xs, color: Colors.inkSoft, marginTop: 2 },
-  pastorLine: { fontSize: FontSize.sm, color: Colors.teal, marginTop: 4 },
+  title: { fontSize: FontSize.lg, fontFamily: Fonts.headingExtra },
+  sub: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
+  pastorLine: { fontSize: FontSize.sm, color: Colors.teal, fontFamily: Fonts.body, marginTop: 4 },
   actions: { flexDirection: 'row', gap: 10, marginBottom: 12, flexWrap: 'wrap' },
-  actionsTitle: { fontWeight: '800', color: Colors.navy, marginBottom: 8, fontSize: FontSize.base },
-  revRow: { flexDirection: 'row', gap: 10, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: 'rgba(0,51,101,0.08)' },
-  revAction: { width: 90, fontWeight: '700', color: Colors.teal, fontSize: FontSize.xs, textTransform: 'uppercase' },
-  revMeta: { flex: 1, fontSize: FontSize.xs, color: Colors.inkSoft },
+  actionsTitle: { fontFamily: Fonts.heading, color: Colors.navy, marginBottom: 8, fontSize: FontSize.base },
+  revRow: { flexDirection: 'row', gap: 10, paddingVertical: 6, borderBottomWidth: 1 },
+  revAction: { width: 90, fontFamily: Fonts.bodySemi, color: Colors.teal, fontSize: FontSize.xs, textTransform: 'uppercase' },
+  revMeta: { flex: 1, fontSize: FontSize.xs, fontFamily: Fonts.body },
   noteInput: {
     minHeight: 88,
     borderRadius: Radius.control,
     borderWidth: 1,
     borderColor: 'rgba(0,51,101,0.18)',
-    backgroundColor: Colors.neuBase,
     padding: 10,
     fontSize: FontSize.sm,
-    color: Colors.ink,
+    fontFamily: Fonts.body,
     textAlignVertical: 'top',
     marginBottom: 12,
   },
-  confirmText: { fontSize: FontSize.sm, color: Colors.ink, marginBottom: 12 },
+  confirmText: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 12 },
 });

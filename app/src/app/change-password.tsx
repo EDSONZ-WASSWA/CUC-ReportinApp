@@ -1,16 +1,22 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize } from '../constants/theme';
+import { Colors, FontSize, Fonts } from '../constants/theme';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useTheme } from '../lib/theme';
+import { GlassCard } from '../ui/GlassCard';
 import { NeuButton } from '../ui/NeuButton';
+import { NeuInput } from '../ui/NeuInput';
 import { Screen } from '../ui/Screen';
 
 /** Forced after a password reset (must_change_password) — the API 403s everything else until done. */
 export default function ChangePasswordScreen() {
-  const { user, refresh } = useAuth();
+  const { refresh } = useAuth();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -25,7 +31,7 @@ export default function ChangePasswordScreen() {
       await refresh();
       router.replace('/(app)/dashboard');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not change password');
+      setError(e instanceof Error ? e.message : t('common.error_generic'));
     } finally {
       setBusy(false);
     }
@@ -33,23 +39,26 @@ export default function ChangePasswordScreen() {
 
   return (
     <Screen>
-      <Text style={styles.title}>Set a new password</Text>
-      <Text style={styles.hint}>Hi {user?.name ?? ''} — the office issued a temporary password. Choose your own to continue.</Text>
-      <TextInput value={current} onChangeText={setCurrent} placeholder="Temporary / current password" placeholderTextColor={Colors.inkSoft} style={styles.input} secureTextEntry />
-      <TextInput value={next} onChangeText={setNext} placeholder="New password" placeholderTextColor={Colors.inkSoft} style={styles.input} secureTextEntry />
-      <TextInput value={confirm} onChangeText={setConfirm} placeholder="Repeat new password" placeholderTextColor={Colors.inkSoft} style={styles.input} secureTextEntry />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      <NeuButton title={busy ? 'Saving…' : 'Save and continue'} disabled={busy || !current || !next || next !== confirm} onPress={() => void submit()} />
+      <GlassCard style={styles.card}>
+        <Text style={[styles.title, { color: theme.text }]}>{t('auth.change_password_title')}</Text>
+        <Text style={[styles.hint, { color: theme.textSoft }]}>{t('auth.change_password_body')}</Text>
+        <NeuInput label={t('common.current_password')} secureTextEntry value={current} onChangeText={setCurrent} />
+        <NeuInput label={t('common.new_password')} secureTextEntry value={next} onChangeText={setNext} />
+        <NeuInput label={t('common.confirm_password')} secureTextEntry value={confirm} onChangeText={setConfirm} />
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+        <NeuButton
+          title={busy ? t('common.loading') : t('auth.change_password_submit')}
+          disabled={busy || !current || !next || next !== confirm}
+          onPress={() => void submit()}
+        />
+      </GlassCard>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.navy, marginBottom: 8 },
-  hint: { color: Colors.inkSoft, marginBottom: 16 },
-  input: {
-    borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)', borderRadius: 12, paddingHorizontal: 12,
-    paddingVertical: 12, color: Colors.ink, backgroundColor: 'rgba(255,255,255,0.8)', marginBottom: 10,
-  },
-  error: { color: Colors.danger, marginBottom: 8 },
+  card: { width: '100%', maxWidth: 460, alignSelf: 'center', marginTop: 24 },
+  title: { fontSize: FontSize.xl, fontFamily: Fonts.heading, marginBottom: 8 },
+  hint: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 16, lineHeight: 20 },
+  error: { color: Colors.danger, marginBottom: 8, fontFamily: Fonts.body },
 });

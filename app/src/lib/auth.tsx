@@ -11,6 +11,9 @@ export type User = {
   phone: string;
   status: 'pending' | 'approved' | 'rejected' | 'deactivated';
   must_change_password: boolean;
+  language: 'en' | 'lg';
+  theme: 'light' | 'dark' | 'system';
+  lite_look: boolean;
   conference: { id: number; name: string; slug: string } | null;
   roles: string[];
   permissions: string[];

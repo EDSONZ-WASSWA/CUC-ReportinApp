@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Colors, FontSize, Radius } from '../constants/theme';
+import { Colors, FontSize, Fonts, Radius } from '../constants/theme';
+import { useTheme } from '../lib/theme';
 
 export type Option = { value: string; label: string };
 
@@ -16,6 +17,7 @@ export function SegmentedControl({
   onChange: (value: string) => void;
   disabled?: boolean;
 }) {
+  const { theme } = useTheme();
   return (
     <View style={styles.row}>
       {options.map((option) => {
@@ -24,11 +26,12 @@ export function SegmentedControl({
           <Pressable
             key={option.value}
             accessibilityRole="button"
+            accessibilityState={{ selected: active, disabled: !!disabled }}
             disabled={disabled}
             onPress={() => onChange(option.value)}
-            style={[styles.pill, active && styles.pillActive, disabled && styles.dim]}
+            style={[styles.pill, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }, active && styles.pillActive, disabled && styles.dim]}
           >
-            <Text style={[styles.text, active && styles.textActive]}>{option.label}</Text>
+            <Text style={[styles.text, { color: theme.text }, active && styles.textActive]}>{option.label}</Text>
           </Pressable>
         );
       })}
@@ -43,13 +46,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: Radius.pill,
     borderWidth: 1,
-    borderColor: 'rgba(0,51,101,0.2)',
-    backgroundColor: Colors.neuBase,
     alignItems: 'center',
     justifyContent: 'center',
   },
   pillActive: { backgroundColor: Colors.navy, borderColor: Colors.navy },
-  text: { color: Colors.ink, fontWeight: '600', fontSize: FontSize.sm },
+  text: { fontFamily: Fonts.bodySemi, fontSize: FontSize.sm },
   textActive: { color: Colors.white },
   dim: { opacity: 0.5 },
 });

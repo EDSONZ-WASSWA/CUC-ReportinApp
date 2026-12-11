@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize } from '../../constants/theme';
+import { Colors, FontSize, Fonts } from '../../constants/theme';
 import { downloadExport } from '../../features/reports/download';
 import { api, ApiError } from '../../lib/api';
+import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { NeuButton } from '../../ui/NeuButton';
 import { Screen } from '../../ui/Screen';
@@ -19,6 +21,8 @@ type Backup = {
 
 /** Backups — list, run now, download (perm backups.manage; menu hides it otherwise). */
 export default function BackupsScreen() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const qc = useQueryClient();
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['backups'],
@@ -39,18 +43,18 @@ export default function BackupsScreen() {
 
   return (
     <Screen>
-      <Text style={styles.title}>Backups</Text>
+      <Text style={[styles.title, { color: theme.text }]}>{t('backups.title')}</Text>
 
       {stale && !isLoading ? (
         <GlassCard style={styles.warn}>
           <Text style={styles.warnText}>
-            {backups.length === 0 ? 'No backup has ever been taken.' : 'The newest backup is older than 7 days.'}
+            {backups.length === 0 ? t('backups.none_ever') : t('backups.stale')}
           </Text>
         </GlassCard>
       ) : null}
 
       <View style={styles.actions}>
-        <NeuButton title={run.isPending ? 'Backing up…' : 'Back up now'} disabled={run.isPending} onPress={() => run.mutate()} />
+        <NeuButton title={run.isPending ? t('backups.backing_up') : t('backups.take_backup')} disabled={run.isPending} onPress={() => run.mutate()} />
       </View>
       {run.isError ? <ErrorState message={run.error.message} /> : null}
 
@@ -60,20 +64,20 @@ export default function BackupsScreen() {
         <ErrorState message={error.message} onRetry={() => void refetch()} />
       ) : null}
       {!isLoading && !error && backups.length === 0 ? (
-        <EmptyState title="No backups yet" hint="Use “Back up now” or wait for the weekly schedule." />
+        <EmptyState title={t('backups.empty')} hint={t('backups.empty_hint')} />
       ) : null}
 
       {backups.map((b) => (
         <GlassCard key={b.id} style={styles.row}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>{b.path.split('/').pop()}</Text>
-            <Text style={styles.meta}>
+            <Text style={[styles.name, { color: theme.text }]}>{b.path.split('/').pop()}</Text>
+            <Text style={[styles.meta, { color: theme.textSoft }]}>
               {b.created_at?.slice(0, 16).replace('T', ' ') ?? ''} · {(b.size / 1024 / 1024).toFixed(2)} MB
-              {b.downloaded_at ? ` · downloaded ${b.downloaded_at.slice(0, 10)}` : ''}
+              {b.downloaded_at ? ` · ${t('backups.downloaded', { date: b.downloaded_at.slice(0, 10) })}` : ''}
             </Text>
           </View>
           <NeuButton
-            title="Download"
+            title={t('backups.download')}
             variant="secondary"
             onPress={() => void downloadExport(`backups/${b.id}/download`, b.path.split('/').pop() ?? 'backup.sql.gz')}
           />
@@ -84,11 +88,11 @@ export default function BackupsScreen() {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.navy, marginBottom: 12 },
+  title: { fontSize: FontSize.lg, fontFamily: Fonts.headingExtra, marginBottom: 12 },
   warn: { borderColor: 'rgba(178,106,0,0.5)', marginBottom: 12 },
-  warnText: { color: Colors.warning, fontWeight: '700' },
+  warnText: { color: Colors.warning, fontFamily: Fonts.bodySemi },
   actions: { flexDirection: 'row', gap: 10, marginBottom: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-  name: { fontWeight: '700', color: Colors.ink, fontSize: FontSize.sm },
-  meta: { fontSize: FontSize.xs, color: Colors.inkSoft, marginTop: 2 },
+  name: { fontFamily: Fonts.bodySemi, fontSize: FontSize.sm },
+  meta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
 });

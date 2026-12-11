@@ -1,6 +1,7 @@
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
-import { Colors, FontSize, LightTheme, Radius, Spacing } from '../constants/theme';
+import { Colors, FontSize, Fonts, Radius, Spacing } from '../constants/theme';
+import { useTheme } from '../lib/theme';
 
 type Props = TextInputProps & {
   label: string;
@@ -9,12 +10,13 @@ type Props = TextInputProps & {
 
 /** Inset neumorphic input (spec 7.4) with visible border, label and error text. */
 export function NeuInput({ label, error, ...inputProps }: Props) {
+  const { theme } = useTheme();
   return (
     <View style={styles.wrap}>
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: theme.textSoft }]}>{label}</Text>
       <TextInput
-        placeholderTextColor={Colors.inkSoft}
-        style={[styles.input, error ? styles.inputError : null]}
+        placeholderTextColor={theme.textSoft}
+        style={[styles.input, { backgroundColor: theme.inputBg, color: theme.text }, error ? styles.inputError : null]}
         {...inputProps}
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -26,20 +28,18 @@ const styles = StyleSheet.create({
   wrap: { marginBottom: Spacing(3) },
   label: {
     fontSize: FontSize.sm,
-    fontWeight: '600',
-    color: LightTheme.textSoft,
+    fontFamily: Fonts.bodySemi,
     marginBottom: 6,
   },
   input: {
     minHeight: 48,
     borderRadius: Radius.control,
-    backgroundColor: Colors.neuBase,
     borderWidth: 1,
     borderColor: 'rgba(0, 51, 101, 0.18)',
     paddingHorizontal: 16,
     fontSize: FontSize.base,
-    color: LightTheme.text,
+    fontFamily: Fonts.body,
   },
   inputError: { borderColor: Colors.danger },
-  error: { color: Colors.danger, fontSize: FontSize.xs, marginTop: 4 },
+  error: { color: Colors.danger, fontSize: FontSize.xs, marginTop: 4, fontFamily: Fonts.body },
 });

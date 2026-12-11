@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Radius } from '../../../../constants/theme';
 import { usePreview, useSubmission, useSubmit } from '../../../../features/forms/api';
@@ -8,6 +9,7 @@ import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
 import { pickAndUploadAttachment } from '../../../../features/forms/upload';
 import { label, type Violation } from '../../../../features/forms/types';
 import { ApiError } from '../../../../lib/api';
+import { useTheme } from '../../../../lib/theme';
 import { isOnline } from '../../../../offline/net';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
@@ -20,6 +22,8 @@ import { ErrorState, SkeletonBlock } from '../../../../ui/states';
  */
 export default function PreviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const numId = Number(id);
   const { data: submission } = useSubmission(numId);
   const preview = usePreview();
@@ -47,7 +51,7 @@ export default function PreviewScreen() {
     setSubmitError(null);
     void isOnline().then((online) => {
       if (!online) {
-        setSubmitError('You are offline — submitting requires a connection. Your draft is saved on this device.');
+        setSubmitError(t('fill.offline_submit_blocked'));
         return;
       }
       submit.mutate(
@@ -60,7 +64,7 @@ export default function PreviewScreen() {
           onSuccess: (d) => setSubmitted(d.submission.reference_no ?? `#${d.submission.id}`),
           onError: (e) => setSubmitError(
             e instanceof ApiError && e.code === 'already_submitted'
-              ? 'This report was already submitted by another pastor.'
+              ? t('fill.already_submitted')
               : e.message,
           ),
         },
@@ -70,15 +74,15 @@ export default function PreviewScreen() {
 
   return (
     <Screen>
-      <Text style={styles.title}>Preview — {label(submission.form.title)}</Text>
-      <Text style={styles.sub}>{submission.period?.label} · {submission.district ?? submission.zone ?? ''}</Text>
+      <Text style={[styles.title, { color: theme.text }]}>{t('fill.preview_title', { title: label(submission.form.title) })}</Text>
+      <Text style={[styles.sub, { color: theme.textSoft }]}>{submission.period?.label} · {submission.district ?? submission.zone ?? ''}</Text>
 
       {submitted ? (
         <GlassCard style={{ marginTop: 16 }}>
-          <Text style={styles.successTitle}>Submitted</Text>
-          <Text style={styles.sub}>Reference number</Text>
-          <Text style={styles.refNo}>{submitted}</Text>
-          <NeuButton title="Back to My Forms" onPress={() => router.replace('/(app)/forms' as never)} />
+          <Text style={styles.successTitle}>{t('fill.submitted_title')}</Text>
+          <Text style={[styles.sub, { color: theme.textSoft }]}>{t('fill.reference_number')}</Text>
+          <Text style={[styles.refNo, { color: theme.text }]}>{submitted}</Text>
+          <NeuButton title={t('fill.back_to_my_forms')} onPress={() => router.replace('/(app)/forms' as never)} />
         </GlassCard>
       ) : preview.isError ? (
         <ErrorState message={preview.error.message} />
@@ -97,18 +101,18 @@ export default function PreviewScreen() {
 
           {missing.size > 0 ? (
             <GlassCard style={styles.errorCard}>
-              <Text style={styles.errorTitle}>Incomplete</Text>
-              <Text style={styles.errorText}>
-                {missing.size} required field{missing.size === 1 ? '' : 's'} still blank — go back and fill them.
+              <Text style={styles.errorTitle}>{t('fill.incomplete')}</Text>
+              <Text style={[styles.errorText, { color: theme.text }]}>
+                {t('fill.missing_count', { count: missing.size })}
               </Text>
-              <NeuButton title="Back to form" variant="secondary" onPress={() => router.back()} />
+              <NeuButton title={t('fill.back_to_form')} variant="secondary" onPress={() => router.back()} />
             </GlassCard>
           ) : null}
 
           {errors.length > 0 ? (
             <GlassCard style={styles.errorCard}>
-              <Text style={styles.errorTitle}>Errors — must fix before submitting</Text>
-              {errors.map((v, i) => <Text key={i} style={styles.errorText}>• {v.message}</Text>)}
+              <Text style={styles.errorTitle}>{t('fill.errors_title')}</Text>
+              {errors.map((v, i) => <Text key={i} style={[styles.errorText, { color: theme.text }]}>• {v.message}</Text>)}
             </GlassCard>
           ) : null}
 
@@ -120,21 +124,23 @@ export default function PreviewScreen() {
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: !!ack[key] }}
+                  accessibilityLabel={t('fill.checked_this')}
                   onPress={() => setAck((a) => ({ ...a, [key]: !a[key] }))}
                   style={styles.checkRow}
                 >
-                  <View style={[styles.checkbox, ack[key] && styles.checkboxOn]}>
+                  <View style={[styles.checkbox, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }, ack[key] && styles.checkboxOn]}>
                     {ack[key] ? <Text style={styles.checkmark}>✓</Text> : null}
                   </View>
-                  <Text style={styles.checkLabel}>I have checked this</Text>
+                  <Text style={[styles.checkLabel, { color: theme.text }]}>{t('fill.checked_this')}</Text>
                 </Pressable>
                 {ack[key] ? (
                   <TextInput
                     value={notes[key] ?? ''}
-                    onChangeText={(t) => setNotes((n) => ({ ...n, [key]: t }))}
-                    placeholder="Optional note"
-                    placeholderTextColor={Colors.inkSoft}
-                    style={styles.note}
+                    onChangeText={(v) => setNotes((n) => ({ ...n, [key]: v }))}
+                    placeholder={t('fill.optional_note')}
+                    placeholderTextColor={theme.textSoft}
+                    style={[styles.note, { borderColor: theme.glassBorder, backgroundColor: theme.inputBg, color: theme.text }]}
+                    accessibilityLabel={t('fill.optional_note')}
                   />
                 ) : null}
               </GlassCard>
@@ -143,28 +149,28 @@ export default function PreviewScreen() {
 
           {(submission.status === 'draft' || submission.status === 'returned') ? (
             <GlassCard style={{ marginTop: 12 }}>
-              <Text style={styles.attachTitle}>Stamped page (optional)</Text>
+              <Text style={[styles.attachTitle, { color: theme.text }]}>{t('fill.stamped_page')}</Text>
               {(submission.attachments ?? []).map((a) => (
-                <Text key={a.id} style={styles.attachLine}>
-                  • {a.field_key} — {a.mime === 'application/pdf' ? 'PDF' : 'photo'}, {Math.round(a.size / 1024)} KB
+                <Text key={a.id} style={[styles.attachLine, { color: theme.textSoft }]}>
+                  • {a.field_key} — {a.mime === 'application/pdf' ? 'PDF' : t('fill.photo')}, {Math.round(a.size / 1024)} KB
                 </Text>
               ))}
               <NeuButton
-                title={attaching ? 'Uploading…' : 'Attach photo of stamped page'}
+                title={attaching ? t('common.uploading') : t('fill.attach_stamped')}
                 variant="secondary"
                 disabled={attaching}
                 onPress={() => {
                   setSubmitError(null);
                   void isOnline().then((online) => {
                     if (!online) {
-                      setSubmitError('Attachments upload online only — reconnect and try again.');
+                      setSubmitError(t('fill.attach_offline'));
                       return;
                     }
                     setAttaching(true);
                     pickAndUploadAttachment(numId, 'stamped_page')
                       .catch((e) => {
                         if (!(e instanceof ApiError && e.code === 'cancelled')) {
-                          setSubmitError(e instanceof Error ? e.message : 'Upload failed');
+                          setSubmitError(e instanceof Error ? e.message : t('fill.upload_failed'));
                         }
                       })
                       .finally(() => setAttaching(false));
@@ -177,9 +183,9 @@ export default function PreviewScreen() {
           {submitError ? <ErrorState message={submitError} /> : null}
 
           <View style={styles.actions}>
-            <NeuButton title="Back to form" variant="secondary" onPress={() => router.back()} />
+            <NeuButton title={t('fill.back_to_form')} variant="secondary" onPress={() => router.back()} />
             <NeuButton
-              title={submit.isPending ? 'Submitting…' : 'Submit report'}
+              title={submit.isPending ? t('common.submitting') : t('fill.submit_report')}
               disabled={!canSubmit}
               onPress={doSubmit}
             />
@@ -195,41 +201,36 @@ function warningKey(v: Violation): string {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.navy },
-  sub: { fontSize: FontSize.xs, color: Colors.inkSoft, marginTop: 2 },
+  title: { fontSize: FontSize.lg, fontWeight: '800' },
+  sub: { fontSize: FontSize.xs, marginTop: 2 },
   errorCard: { borderColor: 'rgba(178,59,59,0.5)', marginTop: 12 },
   errorTitle: { fontWeight: '800', color: Colors.danger, marginBottom: 6 },
-  errorText: { color: Colors.ink, fontSize: FontSize.sm, marginBottom: 4 },
+  errorText: { fontSize: FontSize.sm, marginBottom: 4 },
   warnCard: { borderColor: 'rgba(178,106,0,0.5)', marginTop: 12 },
   warnTitle: { fontWeight: '700', color: Colors.warning, marginBottom: 8, fontSize: FontSize.sm },
-  attachTitle: { fontWeight: '800', color: Colors.navy, marginBottom: 8, fontSize: FontSize.base },
-  attachLine: { fontSize: FontSize.xs, color: Colors.inkSoft, marginBottom: 4 },
+  attachTitle: { fontWeight: '800', marginBottom: 8, fontSize: FontSize.base },
+  attachLine: { fontSize: FontSize.xs, marginBottom: 4 },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   checkbox: {
     width: 26,
     height: 26,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: 'rgba(0,51,101,0.3)',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.white,
   },
   checkboxOn: { backgroundColor: Colors.teal, borderColor: Colors.teal },
   checkmark: { color: Colors.white, fontWeight: '800' },
-  checkLabel: { fontSize: FontSize.sm, color: Colors.ink, fontWeight: '600' },
+  checkLabel: { fontSize: FontSize.sm, fontWeight: '600' },
   note: {
     marginTop: 6,
     minHeight: 44,
     borderRadius: Radius.control,
     borderWidth: 1,
-    borderColor: 'rgba(0,51,101,0.18)',
-    backgroundColor: Colors.neuBase,
     paddingHorizontal: 12,
     fontSize: FontSize.sm,
-    color: Colors.ink,
   },
   actions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 18, marginBottom: 30 },
   successTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.success, marginBottom: 8 },
-  refNo: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.navy, marginVertical: 10 },
+  refNo: { fontSize: FontSize.xl, fontWeight: '800', marginVertical: 10 },
 });

@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 
-import { Colors, FontSize, Radius } from '../constants/theme';
+import { Colors, FontSize, Fonts, Radius } from '../constants/theme';
+import { useTheme } from '../lib/theme';
 
 type Props = {
   title: string;
@@ -12,7 +13,7 @@ type Props = {
 
 /** Neumorphic control (spec 7.4): raised soft shadows, navy primary. Touch target >= 44pt. */
 export function NeuButton({ title, onPress, variant = 'primary', disabled, loading }: Props) {
-  const pressedStyle = variant === 'primary' ? styles.primaryPressed : styles.softPressed;
+  const { theme } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -21,16 +22,23 @@ export function NeuButton({ title, onPress, variant = 'primary', disabled, loadi
       style={({ pressed }) => [
         styles.base,
         variant === 'primary' && styles.primary,
-        variant === 'secondary' && styles.soft,
+        variant === 'secondary' && [styles.soft, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }],
         variant === 'danger' && styles.danger,
-        (pressed || loading) && pressedStyle,
+        (pressed || loading) && (variant === 'primary' ? styles.primaryPressed : styles.softPressed),
         (disabled || loading) && styles.disabled,
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={variant === 'secondary' ? Colors.navy : Colors.white} />
+        <ActivityIndicator color={variant === 'secondary' ? theme.text : Colors.white} />
       ) : (
-        <Text style={[styles.label, variant === 'secondary' ? styles.labelDark : styles.labelLight]}>{title}</Text>
+        <Text
+          style={[
+            styles.label,
+            variant === 'secondary' ? { color: theme.text } : styles.labelLight,
+          ]}
+        >
+          {title}
+        </Text>
       )}
     </Pressable>
   );
@@ -55,19 +63,16 @@ const styles = StyleSheet.create({
   },
   primaryPressed: { opacity: 0.85, transform: [{ scale: 0.985 }] },
   soft: {
-    backgroundColor: Colors.neuBase,
-    shadowColor: '#003365',
+    shadowColor: Colors.navy,
     shadowOpacity: 0.18,
     shadowRadius: 14,
     shadowOffset: { width: 6, height: 6 },
     elevation: 3,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
   },
   softPressed: { opacity: 0.8, transform: [{ scale: 0.985 }] },
   danger: { backgroundColor: Colors.danger },
   disabled: { opacity: 0.55 },
-  label: { fontSize: FontSize.base, fontWeight: '600' },
+  label: { fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
   labelLight: { color: Colors.white },
-  labelDark: { color: Colors.navy },
 });

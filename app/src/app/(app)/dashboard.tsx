@@ -1,13 +1,17 @@
 import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, LightTheme } from '../../constants/theme';
+import { Colors, FontSize, Fonts } from '../../constants/theme';
 import { useDashboard } from '../../features/dashboards/api';
 import { useChurches } from '../../features/churches/api';
 import { api, ApiError } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { useTheme } from '../../lib/theme';
+import { ChartCard } from '../../ui/ChartCard';
 import { GlassCard } from '../../ui/GlassCard';
+import { KpiCard } from '../../ui/KpiCard';
 import { NeuButton } from '../../ui/NeuButton';
 import { ProgressBar } from '../../ui/ProgressBar';
 import { Screen } from '../../ui/Screen';
@@ -16,6 +20,8 @@ import { ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
 /** Home dashboard — role-shaped from GET dashboard (spec 7.8). */
 export default function Dashboard() {
   const { user, can } = useAuth();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const { data, isLoading, error, refetch } = useDashboard();
   const canBackup = can('backups.manage');
   const { data: backup } = useQuery({
@@ -33,12 +39,16 @@ export default function Dashboard() {
   const noChurches = isPastor && (churches ?? []).length === 0;
 
   const posting = user?.postings?.[0];
+  const trend = data?.membership_trend ?? [];
+  const trendValues = trend.map((p) => p.value);
 
   return (
     <Screen>
-      <Text style={styles.greeting}>Welcome, {user?.name}</Text>
-      <Text style={styles.sub}>
-        {posting ? `${posting.position === 'district_pastor' ? 'District Pastor' : 'Associate Pastor'} — ${posting.district.name}, ${posting.zone.name}` : user?.conference?.name}
+      <Text style={[styles.greeting, { color: theme.text }]}>{t('dashboard.welcome', { name: user?.name })}</Text>
+      <Text style={[styles.sub, { color: theme.textSoft }]}>
+        {posting
+          ? `${posting.position === 'district_pastor' ? t('auth.position_district_pastor') : t('auth.position_associate')} — ${posting.district.name}, ${posting.zone.name}`
+          : user?.conference?.name}
       </Text>
 
       {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
@@ -49,54 +59,69 @@ export default function Dashboard() {
 
       {backup?.stale ? (
         <GlassCard style={styles.setup}>
-          <Text style={styles.setupTitle}>Database backup is overdue</Text>
-          <Text style={styles.setupBody}>
-            {backup.empty ? 'No backup has ever been taken.' : 'The newest backup is older than 7 days.'}
+          <Text style={styles.setupTitle}>{t('dashboard.backup_overdue_title')}</Text>
+          <Text style={[styles.setupBody, { color: theme.textSoft }]}>
+            {backup.empty ? t('dashboard.backup_overdue_empty') : t('dashboard.backup_overdue_stale')}
           </Text>
-          <NeuButton title="Open Backups" onPress={() => router.push('/(app)/backups' as never)} />
+          <NeuButton title={t('dashboard.open_backups')} onPress={() => router.push('/(app)/backups' as never)} />
         </GlassCard>
       ) : null}
 
       {noChurches ? (
         <GlassCard style={styles.setup}>
-          <Text style={styles.setupTitle}>Set up your district</Text>
-          <Text style={styles.setupBody}>
-            No churches are registered for your district yet. Per-church report sections need the church register — add them first.
-          </Text>
-          <NeuButton title="Add churches" onPress={() => router.push('/(app)/churches' as never)} />
+          <Text style={styles.setupTitle}>{t('dashboard.setup_district_title')}</Text>
+          <Text style={[styles.setupBody, { color: theme.textSoft }]}>{t('dashboard.setup_district_body')}</Text>
+          <NeuButton title={t('dashboard.add_churches')} onPress={() => router.push('/(app)/churches' as never)} />
         </GlassCard>
       ) : null}
 
       {(data?.kpis ?? []).length > 0 ? (
         <View style={styles.kpiRow}>
           {data!.kpis.map((k) => (
-            <GlassCard key={k.key} style={styles.kpi}>
-              <Text style={styles.kpiLabel}>{k.label}</Text>
-              <Text style={styles.kpiValue}>
-                {k.value == null ? '—' : Number(k.value).toLocaleString()}{k.unit ? ` ${k.unit}` : ''}
-              </Text>
-              {k.previous != null && k.value != null ? (
-                <Text style={[styles.kpiTrend, Number(k.value) >= Number(k.previous) ? styles.trendUp : styles.trendDown]}>
-                  {Number(k.value) >= Number(k.previous) ? '▲' : '▼'} was {Number(k.previous).toLocaleString()}
-                </Text>
-              ) : null}
-            </GlassCard>
+            <KpiCard
+              key={k.key}
+              label={k.label}
+              value={k.value}
+              unit={k.unit}
+              previous={k.previous}
+              spark={k.key === 'membership' ? trendValues : undefined}
+            />
           ))}
         </View>
       ) : null}
 
+      {trend.length > 1 ? (
+        <ChartCard
+          title={t('dashboard.trend_title')}
+          kind="line"
+          data={trend.map((p) => ({ label: p.label, value: p.value }))}
+        />
+      ) : null}
+
+      {data?.role_view === 'department' && (data.period_summaries ?? []).length > 0 ? (
+        <ChartCard
+          title={t('dashboard.departmental_title')}
+          kind="stacked"
+          labels={data!.period_summaries.map((p) => p.form_title)}
+          series={[
+            { name: t('dashboard.submitted'), data: data!.period_summaries.map((p) => p.submitted) },
+            { name: t('dashboard.expected'), data: data!.period_summaries.map((p) => Math.max(0, p.expected - p.submitted)) },
+          ]}
+        />
+      ) : null}
+
       {(data?.period_summaries ?? []).length > 0 ? (
         <GlassCard style={{ marginTop: 4 }}>
-          <Text style={styles.cardHeading}>This period</Text>
+          <Text style={[styles.cardHeading, { color: theme.text }]}>{t('dashboard.period_summary_title')}</Text>
           {data!.period_summaries.map((p, i) => (
             <View key={i} style={styles.summary}>
               <View style={styles.summaryHead}>
-                <Text style={styles.summaryTitle} numberOfLines={1}>{p.form_title} — {p.period_label}</Text>
-                <Text style={styles.summaryCount}>{p.submitted}/{p.expected}</Text>
+                <Text style={[styles.summaryTitle, { color: theme.text }]} numberOfLines={1}>{p.form_title} — {p.period_label}</Text>
+                <Text style={[styles.summaryCount, { color: theme.text }]}>{p.submitted}/{p.expected}</Text>
               </View>
               <ProgressBar pct={p.expected > 0 ? (p.submitted / p.expected) * 100 : 0} />
-              <Text style={styles.summaryMeta}>
-                Due {p.due_on} · {p.late} late · {p.overdue} overdue
+              <Text style={[styles.summaryMeta, { color: theme.textSoft }]}>
+                {t('dashboard.due_on', { date: p.due_on })} · {p.late} {t('dashboard.late').toLowerCase()} · {p.overdue} {t('dashboard.overdue').toLowerCase()}
               </Text>
             </View>
           ))}
@@ -104,12 +129,21 @@ export default function Dashboard() {
       ) : null}
 
       {(data?.districts ?? []).length > 0 ? (
+        <ChartCard
+          title={t('dashboard.compliance_title')}
+          kind="bar"
+          data={data!.districts!.map((d) => ({ label: d.name, value: d.submitted }))}
+        />
+      ) : null}
+
+      {(data?.districts ?? []).length > 0 ? (
         <GlassCard style={{ marginTop: 4 }}>
-          <Text style={styles.cardHeading}>Districts</Text>
           {data!.districts!.map((d) => (
-            <View key={d.id} style={styles.districtRow}>
-              <Text style={styles.districtName} numberOfLines={1}>{d.name}</Text>
-              <Text style={styles.districtMeta}>{d.submitted}/{d.expected} · {d.overdue} overdue</Text>
+            <View key={d.id} style={[styles.districtRow, { borderBottomColor: theme.glassBorder }]}>
+              <Text style={[styles.districtName, { color: theme.text }]} numberOfLines={1}>{d.name}</Text>
+              <Text style={[styles.districtMeta, { color: theme.textSoft }]}>
+                {d.submitted}/{d.expected} · {d.overdue} {t('dashboard.overdue').toLowerCase()}
+              </Text>
             </View>
           ))}
         </GlassCard>
@@ -117,11 +151,11 @@ export default function Dashboard() {
 
       {(data?.peers ?? []).length > 0 ? (
         <GlassCard style={{ marginTop: 4 }}>
-          <Text style={styles.cardHeading}>Neighbouring districts</Text>
+          <Text style={[styles.cardHeading, { color: theme.text }]}>{t('dashboard.peers_title')}</Text>
           {data!.peers!.map((p, i) => (
-            <View key={i} style={styles.districtRow}>
-              <Text style={styles.districtName}>{p.district}</Text>
-              <Text style={styles.districtMeta}>{Number(p.membership).toLocaleString()} members</Text>
+            <View key={i} style={[styles.districtRow, { borderBottomColor: theme.glassBorder }]}>
+              <Text style={[styles.districtName, { color: theme.text }]}>{p.district}</Text>
+              <Text style={[styles.districtMeta, { color: theme.textSoft }]}>{Number(p.membership).toLocaleString()}</Text>
             </View>
           ))}
         </GlassCard>
@@ -131,25 +165,19 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
-  greeting: { fontSize: FontSize.xl, fontWeight: '700', color: Colors.navy },
-  sub: { fontSize: FontSize.sm, color: LightTheme.textSoft, marginTop: 2, marginBottom: 16 },
+  greeting: { fontSize: FontSize.xl, fontFamily: Fonts.heading },
+  sub: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 2, marginBottom: 16 },
   setup: { borderColor: 'rgba(0,148,148,0.5)', marginBottom: 14 },
-  setupTitle: { fontWeight: '800', color: Colors.teal, marginBottom: 4 },
-  setupBody: { fontSize: FontSize.sm, color: LightTheme.textSoft, marginBottom: 10, lineHeight: 20 },
+  setupTitle: { fontFamily: Fonts.heading, color: Colors.teal, marginBottom: 4 },
+  setupBody: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 10, lineHeight: 20 },
   kpiRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginBottom: 14 },
-  kpi: { flex: 1, minWidth: 160, padding: 14 },
-  kpiLabel: { fontSize: FontSize.xs, color: LightTheme.textSoft, fontWeight: '600', textTransform: 'uppercase' },
-  kpiValue: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.navy, marginTop: 4 },
-  kpiTrend: { fontSize: FontSize.xs, marginTop: 4, fontWeight: '700' },
-  trendUp: { color: Colors.success },
-  trendDown: { color: Colors.danger },
-  cardHeading: { fontSize: FontSize.base, fontWeight: '700', color: LightTheme.text, marginBottom: 10 },
+  cardHeading: { fontSize: FontSize.base, fontFamily: Fonts.heading, marginBottom: 10 },
   summary: { marginBottom: 14 },
   summaryHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  summaryTitle: { flex: 1, fontSize: FontSize.sm, fontWeight: '700', color: Colors.ink },
-  summaryCount: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.navy },
-  summaryMeta: { fontSize: FontSize.xs, color: Colors.inkSoft, marginTop: 4 },
-  districtRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: 'rgba(0,51,101,0.08)' },
-  districtName: { flex: 1, fontSize: FontSize.sm, fontWeight: '600', color: Colors.ink },
-  districtMeta: { fontSize: FontSize.sm, color: Colors.inkSoft },
+  summaryTitle: { flex: 1, fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
+  summaryCount: { fontSize: FontSize.sm, fontFamily: Fonts.heading },
+  summaryMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 4 },
+  districtRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1 },
+  districtName: { flex: 1, fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
+  districtMeta: { fontSize: FontSize.sm, fontFamily: Fonts.body },
 });

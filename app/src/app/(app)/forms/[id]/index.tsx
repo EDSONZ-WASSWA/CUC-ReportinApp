@@ -1,8 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize } from '../../../../constants/theme';
+import { useTheme } from '../../../../lib/theme';
 import { pollSubmission, useDraft, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
 import { recalculate } from '../../../../features/forms/calc';
 import { diffPaths, readPath, removePath, writePath } from '../../../../features/forms/paths';
@@ -27,6 +29,8 @@ type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
  */
 export default function FillScreen() {
   const params = useLocalSearchParams<{ id: string; form?: string; period?: string }>();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const isNew = params.id === 'new';
   const id = isNew ? null : Number(params.id);
   const { width } = useWindowDimensions();
@@ -263,7 +267,7 @@ export default function FillScreen() {
     return (
       <Screen>
         {draft.isError ? (
-          <ErrorState message={draft.error instanceof Error ? draft.error.message : 'Could not start the report.'} />
+          <ErrorState message={draft.error instanceof Error ? draft.error.message : t('fill.start_failed')} />
         ) : (
           <SkeletonBlock height={200} />
         )}
@@ -291,9 +295,9 @@ export default function FillScreen() {
     <Screen>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{label(submission.form.title)}</Text>
-          <Text style={styles.sub}>
-            {submission.period?.label} · {submission.district ?? submission.zone ?? ''} · Due {submission.period?.due_on}
+          <Text style={[styles.title, { color: theme.text }]}>{label(submission.form.title)}</Text>
+          <Text style={[styles.sub, { color: theme.textSoft }]}>
+            {submission.period?.label} · {submission.district ?? submission.zone ?? ''} · {t('common.due', { date: submission.period?.due_on })}
           </Text>
         </View>
         <StatusBadge status={submission.display_status} />
@@ -301,8 +305,8 @@ export default function FillScreen() {
 
       {submission.status === 'returned' ? (
         <GlassCard style={styles.returnBanner}>
-          <Text style={styles.returnTitle}>Sent back for correction</Text>
-          {sendBackNote ? <Text style={styles.returnNote}>{sendBackNote}</Text> : null}
+          <Text style={styles.returnTitle}>{t('fill.sent_back')}</Text>
+          {sendBackNote ? <Text style={[styles.returnNote, { color: theme.text }]}>{sendBackNote}</Text> : null}
         </GlassCard>
       ) : null}
 
@@ -335,21 +339,21 @@ export default function FillScreen() {
       {!wide ? (
         <View style={styles.stepNav}>
           <NeuButton
-            title="Back"
+            title={t('common.back')}
             variant="secondary"
             disabled={sectionIdx === 0}
             onPress={() => setSectionIdx((i) => Math.max(0, i - 1))}
           />
           {sectionIdx < sections.length - 1 ? (
-            <NeuButton title="Next section" onPress={() => setSectionIdx((i) => i + 1)} />
+            <NeuButton title={t('fill.next_section')} onPress={() => setSectionIdx((i) => i + 1)} />
           ) : (
-            <NeuButton title="Preview & submit" onPress={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }} />
+            <NeuButton title={t('fill.preview_submit')} onPress={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }} />
           )}
         </View>
       ) : (
         <View style={styles.stepNav}>
           <View />
-          <NeuButton title="Preview & submit" onPress={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }} />
+          <NeuButton title={t('fill.preview_submit')} onPress={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }} />
         </View>
       )}
     </Screen>
@@ -359,6 +363,8 @@ export default function FillScreen() {
 function Stepper({
   sections, current, onSelect, answers,
 }: { sections: SectionDef[]; current: number; onSelect: (i: number) => void; answers: Answers }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   return (
     <View style={styles.stepper}>
       {sections.map((s, i) => {
@@ -367,10 +373,12 @@ function Stepper({
           <Pressable
             key={s.key}
             accessibilityRole="button"
+            accessibilityLabel={t('fill.section_n', { n: i + 1 })}
+            accessibilityState={{ selected: i === current }}
             onPress={() => onSelect(i)}
-            style={[styles.step, i === current && styles.stepActive]}
+            style={[styles.step, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }, i === current && styles.stepActive]}
           >
-            <Text style={[styles.stepText, i === current && styles.stepTextActive]} numberOfLines={1}>
+            <Text style={[styles.stepText, { color: theme.textSoft }, i === current && styles.stepTextActive]} numberOfLines={1}>
               {i + 1}
             </Text>
             {p.done === p.total && p.total > 0 ? <Text style={styles.stepDone}>✓</Text> : null}
@@ -384,45 +392,46 @@ function Stepper({
 function SyncIndicator({ state, savedAt, pending, updatedBy, onRetry }: {
   state: SyncState; savedAt: Date | null; pending: number; updatedBy: string | null; onRetry: () => void;
 }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   if (state === 'idle' && !savedAt && !updatedBy) return null;
   const time = savedAt?.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const text = [styles.syncText, { color: theme.textSoft }];
   return (
     <View style={styles.sync}>
-      {state === 'saving' ? <Text style={styles.syncText}>Saving…</Text> : null}
-      {state === 'saved' ? <Text style={styles.syncText}>Saved {time}</Text> : null}
-      {state === 'offline' ? <Text style={[styles.syncText, { color: Colors.warning }]}>Offline — {pending} changes waiting</Text> : null}
+      {state === 'saving' ? <Text style={text}>{t('fill.saving')}</Text> : null}
+      {state === 'saved' ? <Text style={text}>{t('fill.saved_at', { time })}</Text> : null}
+      {state === 'offline' ? <Text style={[styles.syncText, { color: Colors.warning }]}>{t('fill.offline_pending', { count: pending })}</Text> : null}
       {state === 'failed' ? (
         <Pressable onPress={onRetry} accessibilityRole="button">
-          <Text style={[styles.syncText, { color: Colors.danger }]}>Not saved — tap to retry</Text>
+          <Text style={[styles.syncText, { color: Colors.danger }]}>{t('fill.not_saved_retry')}</Text>
         </Pressable>
       ) : null}
-      {updatedBy ? <Text style={styles.syncText}>Updated by {updatedBy}</Text> : null}
+      {updatedBy ? <Text style={text}>{t('fill.updated_by', { name: updatedBy })}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 12, gap: 12 },
-  title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.navy },
-  sub: { fontSize: FontSize.xs, color: Colors.inkSoft, marginTop: 2 },
+  title: { fontSize: FontSize.lg, fontWeight: '800' },
+  sub: { fontSize: FontSize.xs, marginTop: 2 },
   returnBanner: { borderColor: 'rgba(178,106,0,0.5)', marginBottom: 10 },
   returnTitle: { fontWeight: '800', color: Colors.warning, marginBottom: 4 },
-  returnNote: { color: Colors.ink, fontSize: FontSize.sm },
+  returnNote: { fontSize: FontSize.sm },
   sync: { minHeight: 22, alignItems: 'flex-end' },
-  syncText: { fontSize: FontSize.xs, color: Colors.inkSoft, fontStyle: 'italic' },
+  syncText: { fontSize: FontSize.xs, fontStyle: 'italic' },
   stepper: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   step: {
     width: 40,
     height: 40,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: 'rgba(0,51,101,0.2)',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.white,
   },
   stepActive: { backgroundColor: Colors.navy, borderColor: Colors.navy },
-  stepText: { fontWeight: '700', color: Colors.inkSoft, fontSize: FontSize.sm },
+  stepText: { fontWeight: '700', fontSize: FontSize.sm },
   stepTextActive: { color: Colors.white },
   stepDone: { position: 'absolute', top: -4, right: -2, fontSize: 10, color: Colors.success, fontWeight: '800' },
   stepNav: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 14, marginBottom: 30 },

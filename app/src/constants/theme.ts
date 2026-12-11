@@ -19,6 +19,22 @@ export const Radius = { card: 24, control: 16, pill: 999 };
 
 export const FontSize = { xs: 12, sm: 14, base: 16, lg: 20, xl: 24, xxl: 32, hero: 44 };
 
+/**
+ * Bundled type families (spec 7.1): Plus Jakarta Sans for headings, Inter for
+ * body text. Loaded locally via expo-font in src/app/_layout.tsx — the @expo-
+ * google-fonts packages ship .ttf files in the bundle, so nothing is fetched
+ * at runtime.
+ */
+export const Fonts = {
+  heading: 'PlusJakartaSans_700Bold',
+  headingSemi: 'PlusJakartaSans_600SemiBold',
+  headingExtra: 'PlusJakartaSans_800ExtraBold',
+  body: 'Inter_400Regular',
+  bodyMedium: 'Inter_500Medium',
+  bodySemi: 'Inter_600SemiBold',
+  bodyBold: 'Inter_700Bold',
+};
+
 export const Spacing = (n: number) => n * 4;
 
 export type Theme = {

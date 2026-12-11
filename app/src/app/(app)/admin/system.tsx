@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize } from '../../../constants/theme';
 import { useAuditLogs, type CsvPreviewRow } from '../../../features/admin/api';
 import { pickFileWeb, postFile } from '../../../features/admin/upload';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Modal } from '../../../ui/Modal';
 import { NeuButton } from '../../../ui/NeuButton';
@@ -14,20 +16,21 @@ import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { SkeletonBlock } from '../../../ui/states';
 import { useQuery } from '@tanstack/react-query';
 
-const TABS = [
-  { value: 'audit', label: 'Audit log', perm: 'audit.view' },
-  { value: 'import', label: 'Church import', perm: 'settings.manage' },
-  { value: 'support', label: 'Support & purge', perm: 'data.purge' },
-];
-
 export default function AdminSystem() {
   const { can } = useAuth();
-  const tabs = TABS.filter((t) => can(t.perm) || (t.value === 'support' && can('settings.manage')));
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const TABS = [
+    { value: 'audit', label: t('admin.audit_log'), perm: 'audit.view' },
+    { value: 'import', label: t('admin.church_import'), perm: 'settings.manage' },
+    { value: 'support', label: t('admin.support_purge'), perm: 'data.purge' },
+  ];
+  const tabs = TABS.filter((tb) => can(tb.perm) || (tb.value === 'support' && can('settings.manage')));
   const [tab, setTab] = useState(tabs[0]?.value ?? 'audit');
 
   return (
     <Screen>
-      <Text style={styles.title}>System</Text>
+      <Text style={[styles.title, { color: theme.text }]}>{t('admin.system_title')}</Text>
       <SegmentedControl options={tabs} value={tab} onChange={setTab} />
       <View style={{ height: 12 }} />
       {tab === 'audit' ? <AuditTab /> : null}
@@ -38,30 +41,41 @@ export default function AdminSystem() {
 }
 
 function AuditTab() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [action, setAction] = useState('');
   const [page, setPage] = useState(1);
   const { data, isLoading } = useAuditLogs({ action: action || undefined, page });
 
   return (
     <>
-      <TextInput value={action} onChangeText={(v) => { setAction(v); setPage(1); }} placeholder="Filter action prefix (e.g. user.)" placeholderTextColor={Colors.inkSoft} style={styles.input} />
+      <TextInput
+        value={action}
+        onChangeText={(v) => { setAction(v); setPage(1); }}
+        placeholder={t('admin.audit_filter_placeholder')}
+        placeholderTextColor={theme.textSoft}
+        style={[styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }]}
+        accessibilityLabel={t('admin.audit_filter_placeholder')}
+      />
       {isLoading ? <SkeletonBlock lines={5} /> : null}
       {(data?.data ?? []).map((l) => (
         <GlassCard key={l.id} style={styles.row}>
-          <Text style={styles.name}>{l.action}</Text>
-          <Text style={styles.meta}>{l.user?.name ?? 'system'}{l.subject_type ? ` · ${l.subject_type}#${l.subject_id}` : ''} · {l.created_at}</Text>
+          <Text style={[styles.name, { color: theme.text }]}>{l.action}</Text>
+          <Text style={[styles.meta, { color: theme.textSoft }]}>{l.user?.name ?? t('admin.system_actor')}{l.subject_type ? ` · ${l.subject_type}#${l.subject_id}` : ''} · {l.created_at}</Text>
         </GlassCard>
       ))}
       <View style={styles.btnRow}>
-        <NeuButton title="Prev" disabled={page <= 1} onPress={() => setPage((p) => p - 1)} />
-        <Text style={styles.meta}>Page {page} / {data?.meta?.last_page ?? 1}</Text>
-        <NeuButton title="Next" disabled={page >= (data?.meta?.last_page ?? 1)} onPress={() => setPage((p) => p + 1)} />
+        <NeuButton title={t('common.prev')} disabled={page <= 1} onPress={() => setPage((p) => p - 1)} />
+        <Text style={[styles.meta, { color: theme.textSoft }]}>{t('common.page_x_of_y', { page, total: data?.meta?.last_page ?? 1 })}</Text>
+        <NeuButton title={t('common.next')} disabled={page >= (data?.meta?.last_page ?? 1)} onPress={() => setPage((p) => p + 1)} />
       </View>
     </>
   );
 }
 
 function ImportTab() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [rows, setRows] = useState<CsvPreviewRow[] | null>(null);
   const [stats, setStats] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -79,7 +93,7 @@ function ImportTab() {
       const res = await postFile<{ rows: CsvPreviewRow[] }>('admin/churches/import', 'file', f, { dry_run: '1' });
       setRows(res.rows);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Preview failed');
+      setErr(e instanceof Error ? e.message : t('admin.preview_failed'));
     } finally {
       setBusy(false);
     }
@@ -90,11 +104,11 @@ function ImportTab() {
     setBusy(true);
     try {
       const res = await postFile<{ stats: { created: number; updated: number; skipped: number } }>('admin/churches/import', 'file', file, { dry_run: '0' });
-      setStats(`Created ${res.stats.created}, updated ${res.stats.updated}, skipped ${res.stats.skipped}.`);
+      setStats(t('admin.import_stats', res.stats));
       setRows(null);
       setFile(null);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Import failed');
+      setErr(e instanceof Error ? e.message : t('admin.import_failed'));
     } finally {
       setBusy(false);
     }
@@ -102,18 +116,18 @@ function ImportTab() {
 
   return (
     <GlassCard style={styles.card}>
-      <Text style={styles.section}>Church CSV import</Text>
-      <Text style={styles.meta}>Columns: zone_code, district, church_name, type[, active]. Existing church names in a district are updated, never duplicated.</Text>
+      <Text style={[styles.section, { color: theme.text }]}>{t('admin.church_import')}</Text>
+      <Text style={[styles.meta, { color: theme.textSoft }]}>{t('admin.import_columns_hint')}</Text>
       <View style={styles.btnRow}>
-        <NeuButton title={busy ? 'Checking…' : 'Choose CSV & preview'} onPress={() => void pick()} disabled={busy || Platform.OS !== 'web'} />
-        {rows ? <NeuButton title={`Commit ${rows.filter((r) => r.ok).length} valid rows`} onPress={() => void commit()} disabled={busy} /> : null}
+        <NeuButton title={busy ? t('admin.checking') : t('admin.choose_csv')} onPress={() => void pick()} disabled={busy || Platform.OS !== 'web'} />
+        {rows ? <NeuButton title={t('admin.commit_rows', { count: rows.filter((r) => r.ok).length })} onPress={() => void commit()} disabled={busy} /> : null}
       </View>
-      {Platform.OS !== 'web' ? <Text style={styles.meta}>CSV upload is available on the web build.</Text> : null}
+      {Platform.OS !== 'web' ? <Text style={[styles.meta, { color: theme.textSoft }]}>{t('admin.csv_web_only')}</Text> : null}
       {stats ? <Text style={styles.ok}>{stats}</Text> : null}
       {err ? <Text style={styles.error}>{err}</Text> : null}
       {(rows ?? []).map((r) => (
         <View key={r.line} style={styles.csvRow}>
-          <Text style={[styles.meta, { flex: 3 }]}>{r.line}. {r.church_name} {r.district ? `(${r.district})` : ''}</Text>
+          <Text style={[styles.meta, { flex: 3, color: theme.textSoft }]}>{r.line}. {r.church_name} {r.district ? `(${r.district})` : ''}</Text>
           <Text style={[styles.meta, { flex: 2 }, r.ok ? styles.ok : styles.error]}>
             {r.ok ? r.action : r.errors.join('; ')}
           </Text>
@@ -125,6 +139,8 @@ function ImportTab() {
 
 function SupportTab() {
   const { can } = useAuth();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const { data } = useQuery({
     queryKey: ['support-access'],
     queryFn: () => api<{ support_access: { active: boolean; until: string | null } }>('admin/support-access'),
@@ -136,28 +152,32 @@ function SupportTab() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
+
   return (
     <>
       {can('settings.manage') ? (
         <GlassCard style={styles.card}>
-          <Text style={styles.section}>Platform-owner support access</Text>
-          <Text style={styles.meta}>{data?.active ? `Open until ${data.until}` : 'Closed — the platform owner sees no report data.'}</Text>
-          <TextInput value={until} onChangeText={setUntil} placeholder="Open until (YYYY-MM-DD), blank closes" placeholderTextColor={Colors.inkSoft} style={styles.input} />
-          <NeuButton title="Update" onPress={() => {
+          <Text style={[styles.section, { color: theme.text }]}>{t('admin.support_access')}</Text>
+          <Text style={[styles.meta, { color: theme.textSoft }]}>
+            {data?.active ? t('admin.support_open_until', { date: data.until }) : t('admin.support_closed')}
+          </Text>
+          <TextInput value={until} onChangeText={setUntil} placeholder={t('admin.support_until_placeholder')} placeholderTextColor={theme.textSoft} style={inputStyle} accessibilityLabel={t('admin.support_until_placeholder')} />
+          <NeuButton title={t('common.update')} onPress={() => {
             setErr(null);
             api('admin/support-access', { method: 'PUT', body: { until: until || null } })
-              .then(() => setMsg('Support access updated.')).catch((e) => setErr(e.message));
+              .then(() => setMsg(t('admin.support_updated'))).catch((e) => setErr(e.message));
           }} />
         </GlassCard>
       ) : null}
       {can('data.purge') ? (
         <GlassCard style={styles.card}>
-          <Text style={styles.section}>Permanent purge</Text>
-          <Text style={styles.meta}>Permanently deletes a soft-deleted record. Type PERMANENTLY DELETE to confirm — the action is audited.</Text>
+          <Text style={[styles.section, { color: theme.text }]}>{t('admin.purge_title')}</Text>
+          <Text style={[styles.meta, { color: theme.textSoft }]}>{t('admin.purge_hint')}</Text>
           <View style={styles.btnRow}>
-            {(['users', 'submissions', 'churches'] as const).map((t) => (
-              <Pressable key={t} onPress={() => setPurge({ type: t, id: '' })} style={styles.chip} accessibilityRole="button">
-                <Text style={styles.chipText}>{t}</Text>
+            {(['users', 'submissions', 'churches'] as const).map((type) => (
+              <Pressable key={type} onPress={() => setPurge({ type, id: '' })} style={[styles.chip, { borderColor: theme.glassBorder }]} accessibilityRole="button">
+                <Text style={[styles.chipText, { color: theme.textSoft }]}>{t(`admin.purge_${type}`)}</Text>
               </Pressable>
             ))}
           </View>
@@ -165,13 +185,13 @@ function SupportTab() {
       ) : null}
       {msg ? <Text style={styles.ok}>{msg}</Text> : null}
       {err ? <Text style={styles.error}>{err}</Text> : null}
-      <Modal visible={purge !== null} title={`Purge ${purge?.type}`} onClose={() => { setPurge(null); setConfirm(''); }}>
-        <TextInput value={purge?.id ?? ''} onChangeText={(v) => setPurge((p) => p && { ...p, id: v })} placeholder="Record id (soft-deleted)" placeholderTextColor={Colors.inkSoft} style={styles.input} keyboardType="number-pad" />
-        <TextInput value={confirm} onChangeText={setConfirm} placeholder='Type "PERMANENTLY DELETE"' placeholderTextColor={Colors.inkSoft} style={styles.input} autoCapitalize="characters" />
-        <NeuButton title="Purge forever" disabled={confirm !== 'PERMANENTLY DELETE' || !purge?.id} onPress={() => {
+      <Modal visible={purge !== null} title={t('admin.purge_modal_title', { type: purge?.type })} onClose={() => { setPurge(null); setConfirm(''); }}>
+        <TextInput value={purge?.id ?? ''} onChangeText={(v) => setPurge((p) => p && { ...p, id: v })} placeholder={t('admin.purge_id_placeholder')} placeholderTextColor={theme.textSoft} style={inputStyle} keyboardType="number-pad" />
+        <TextInput value={confirm} onChangeText={setConfirm} placeholder={t('admin.purge_confirm_placeholder')} placeholderTextColor={theme.textSoft} style={inputStyle} autoCapitalize="characters" />
+        <NeuButton title={t('admin.purge_forever')} disabled={confirm !== 'PERMANENTLY DELETE' || !purge?.id} onPress={() => {
           setErr(null);
           api('admin/purge', { method: 'POST', body: { type: purge!.type, id: Number(purge!.id), confirm } })
-            .then(() => { setMsg('Purged.'); setPurge(null); setConfirm(''); })
+            .then(() => { setMsg(t('admin.purged')); setPurge(null); setConfirm(''); })
             .catch((e) => setErr(e.message));
         }} />
       </Modal>
@@ -180,20 +200,20 @@ function SupportTab() {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.navy, marginBottom: 10 },
-  section: { fontWeight: '800', color: Colors.navy, marginBottom: 6 },
+  title: { fontSize: FontSize.xl, fontWeight: '800', marginBottom: 10 },
+  section: { fontWeight: '800', marginBottom: 6 },
   card: { padding: 14, marginBottom: 12 },
   input: {
-    borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)', borderRadius: 12, paddingHorizontal: 12,
-    paddingVertical: 10, color: Colors.ink, backgroundColor: 'rgba(255,255,255,0.7)', marginBottom: 8,
+    borderWidth: 1, borderRadius: 12, paddingHorizontal: 12,
+    paddingVertical: 10, marginBottom: 8,
   },
   row: { marginBottom: 8 },
   csvRow: { flexDirection: 'row', gap: 8, paddingVertical: 4 },
-  name: { fontWeight: '700', color: Colors.navy },
-  meta: { color: Colors.inkSoft, fontSize: FontSize.sm },
+  name: { fontWeight: '700' },
+  meta: { fontSize: FontSize.sm },
   btnRow: { flexDirection: 'row', gap: 12, marginTop: 10, alignItems: 'center' },
-  chip: { borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
-  chipText: { color: Colors.inkSoft, fontSize: FontSize.xs, fontWeight: '600' },
+  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  chipText: { fontSize: FontSize.xs, fontWeight: '600' },
   ok: { color: Colors.teal, fontWeight: '700', marginTop: 8 },
   error: { color: Colors.danger, marginTop: 8 },
 });

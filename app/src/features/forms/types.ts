@@ -1,3 +1,5 @@
+import i18n from '../../i18n';
+
 /** Definition + submission shapes shared across the form renderer (mirror of api/app/Forms). */
 
 export type Label = { en?: string; lg?: string } | string;
@@ -134,8 +136,15 @@ export type PreviewResult = {
   violations: Violation[];
 };
 
+/**
+ * Localised form labels (spec: `label.lg` fallback `en`). The current app
+ * language comes from i18next; labels without a Luganda translation keep
+ * their English text.
+ */
 export function label(text: Label | undefined | null): string {
   if (text == null) return '';
   if (typeof text === 'string') return text;
-  return text.en ?? '';
+  const lang = i18n.language;
+  if (lang === 'lg' && text.lg) return text.lg;
+  return text.en ?? text.lg ?? '';
 }

@@ -1,20 +1,29 @@
 import { Link, Redirect, router, Slot, usePathname } from 'expo-router';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, LightTheme, Radius } from '../../constants/theme';
+import { Colors, FontSize, Fonts, Radius } from '../../constants/theme';
 import { useAuth } from '../../lib/auth';
+import { useTheme } from '../../lib/theme';
 import { listenForPushTaps } from '../../lib/push';
 import { useEffect } from 'react';
 import { NotificationBell } from '../../features/notifications/NotificationBell';
+import { SearchBox } from '../../features/search/SearchBox';
 import { useMyForms } from '../../features/forms/api';
+import { Avatar } from '../../ui/Avatar';
+import { BrandLogo } from '../../ui/BrandLogo';
+import { LanguageToggle } from '../../ui/LanguageToggle';
+import { ThemeToggle } from '../../ui/ThemeToggle';
 
 const WIDE = 900;
 
-type NavItem = { href: string; label: string; show: boolean };
+type NavItem = { href: string; labelKey: string; show: boolean };
 
 /** Signed-in shell: glass sidebar on wide screens, bottom tab bar + FAB on phones (spec 7.8). */
 export default function AppLayout() {
   const { user, loading, can } = useAuth();
+  const { t } = useTranslation();
+  const { theme, resolved } = useTheme();
   const pathname = usePathname();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
@@ -36,16 +45,16 @@ export default function AppLayout() {
   const canFill = can('reports.fill.district') || can('reports.fill.zone') || user.roles.includes('delegated_user');
   const adminPerms = ['users.update', 'users.reset_password', 'departments.create', 'delegations.manage', 'currencies.manage', 'settings.manage', 'targets.manage', 'announcements.send', 'reminders.send', 'audit.view', 'data.purge'];
   const items: NavItem[] = [
-    { href: '/(app)/dashboard', label: 'Home', show: true },
-    { href: '/(app)/forms', label: 'My Forms', show: canFill },
-    { href: '/(app)/reports', label: 'Reports', show: true },
-    { href: '/(app)/churches', label: 'Churches', show: can('reports.fill.district') || can('users.update') },
-    { href: '/(app)/approvals', label: 'Approvals', show: can('users.approve') },
-    { href: '/(app)/announcements', label: 'Announcements', show: true },
-    { href: '/(app)/admin', label: 'Admin', show: adminPerms.some((p) => can(p)) },
-    { href: '/(app)/backups', label: 'Backups', show: can('backups.manage') },
-    { href: '/(app)/notifications', label: 'Notifications', show: true },
-    { href: '/(app)/profile', label: 'Profile', show: true },
+    { href: '/(app)/dashboard', labelKey: 'nav.home', show: true },
+    { href: '/(app)/forms', labelKey: 'nav.my_forms', show: canFill },
+    { href: '/(app)/reports', labelKey: 'nav.reports', show: true },
+    { href: '/(app)/churches', labelKey: 'nav.churches', show: can('reports.fill.district') || can('users.update') },
+    { href: '/(app)/approvals', labelKey: 'nav.approvals', show: can('users.approve') },
+    { href: '/(app)/announcements', labelKey: 'nav.announcements', show: true },
+    { href: '/(app)/admin', labelKey: 'nav.admin', show: adminPerms.some((p) => can(p)) },
+    { href: '/(app)/backups', labelKey: 'nav.backups', show: can('backups.manage') },
+    { href: '/(app)/notifications', labelKey: 'nav.notifications', show: true },
+    { href: '/(app)/profile', labelKey: 'nav.profile', show: true },
   ];
 
   // Phone tabs: Home, My Forms or Reports, Notifications, Profile.
@@ -61,18 +70,22 @@ export default function AppLayout() {
   };
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: theme.background }]}>
       {wide ? (
-        <View style={styles.sidebar}>
+        <View style={[styles.sidebar, { backgroundColor: theme.glassFill, borderRightColor: theme.glassBorder }]}>
           <View style={styles.brandRow}>
-            <View style={styles.logoMark}><Text style={styles.logoText}>SDA</Text></View>
-            <Text style={styles.brand}>CUC Reporting</Text>
+            <BrandLogo size={36} />
+            <Text style={[styles.brand, { color: theme.text }]}>{t('common.app_name')}</Text>
           </View>
           <View style={styles.sideNav}>
             {items.filter((i) => i.show).map((i) => (
               <Link key={i.href} href={i.href as never} asChild>
-                <Pressable style={StyleSheet.flatten([styles.sideItem, isActive(i.href) && styles.sideItemActive])} accessibilityRole="button">
-                  <Text style={[styles.sideText, isActive(i.href) && styles.sideTextActive]}>{i.label}</Text>
+                <Pressable
+                  style={StyleSheet.flatten([styles.sideItem, isActive(i.href) && styles.sideItemActive])}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isActive(i.href) }}
+                >
+                  <Text style={[styles.sideText, { color: theme.textSoft }, isActive(i.href) && styles.sideTextActive]}>{t(i.labelKey)}</Text>
                 </Pressable>
               </Link>
             ))}
@@ -81,10 +94,23 @@ export default function AppLayout() {
       ) : null}
 
       <View style={styles.main}>
-        <View style={styles.topBar}>
-          {!wide ? <Text style={styles.brandSmall}>CUC Reporting</Text> : null}
+        <View style={[styles.topBar, { backgroundColor: theme.glassFill, borderBottomColor: theme.glassBorder }]}>
+          {!wide ? (
+            <View style={styles.brandRow}>
+              <BrandLogo size={28} />
+              <Text style={[styles.brandSmall, { color: theme.text }]}>{t('common.app_name')}</Text>
+            </View>
+          ) : null}
+          {wide ? <SearchBox /> : null}
           <View style={{ flex: 1 }} />
+          <LanguageToggle />
+          <ThemeToggle />
           <NotificationBell />
+          <Link href={'/(app)/profile' as never} asChild>
+            <Pressable accessibilityRole="button" accessibilityLabel={t('nav.profile')} style={styles.avatarWrap}>
+              <Avatar name={user.name} size={34} />
+            </Pressable>
+          </Link>
         </View>
         <View style={styles.body}>
           <Slot />
@@ -94,6 +120,7 @@ export default function AppLayout() {
       {!wide && urgent ? (
         <Pressable
           accessibilityRole="button"
+          accessibilityLabel={t('common.continue')}
           style={styles.fab}
           onPress={() => router.push(
             (urgent.submission_id
@@ -106,11 +133,11 @@ export default function AppLayout() {
       ) : null}
 
       {!wide ? (
-        <View style={styles.tabBar}>
+        <View style={[styles.tabBar, { borderTopColor: resolved === 'dark' ? theme.glassBorder : 'rgba(0,51,101,0.1)', backgroundColor: theme.glassFill }]}>
           {tabs.map((i) => (
             <Link key={i.href} href={i.href as never} asChild>
-              <Pressable style={styles.tabItem} accessibilityRole="button">
-                <Text style={[styles.tabText, isActive(i.href) && styles.tabTextActive]}>{i.label}</Text>
+              <Pressable style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: isActive(i.href) }}>
+                <Text style={[styles.tabText, { color: theme.textSoft }, isActive(i.href) && styles.tabTextActive]}>{t(i.labelKey)}</Text>
               </Pressable>
             </Link>
           ))}
@@ -121,23 +148,19 @@ export default function AppLayout() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, flexDirection: 'row', backgroundColor: '#eef0fa' },
+  root: { flex: 1, flexDirection: 'row' },
   sidebar: {
     width: 240,
     paddingTop: 20,
     paddingHorizontal: 12,
-    backgroundColor: LightTheme.glassFill,
     borderRightWidth: 1,
-    borderRightColor: LightTheme.glassBorder,
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 24, paddingHorizontal: 8 },
-  logoMark: { width: 36, height: 36, borderRadius: 18, backgroundColor: Colors.navy, alignItems: 'center', justifyContent: 'center' },
-  logoText: { color: Colors.white, fontWeight: '800', fontSize: 12 },
-  brand: { fontWeight: '800', color: Colors.navy, fontSize: FontSize.base },
+  brand: { fontFamily: Fonts.headingExtra, color: Colors.navy, fontSize: FontSize.base },
   sideNav: { gap: 4 },
   sideItem: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: Radius.control },
   sideItemActive: { backgroundColor: Colors.navy },
-  sideText: { color: LightTheme.textSoft, fontWeight: '600', fontSize: FontSize.sm },
+  sideText: { fontFamily: Fonts.bodySemi, fontSize: FontSize.sm },
   sideTextActive: { color: Colors.white },
   main: { flex: 1 },
   topBar: {
@@ -145,21 +168,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 10,
-    backgroundColor: 'rgba(255,255,255,0.75)',
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.6)',
   },
-  brandSmall: { fontWeight: '700', color: Colors.navy, fontSize: FontSize.base },
+  brandSmall: { fontFamily: Fonts.heading, color: Colors.navy, fontSize: FontSize.base },
+  avatarWrap: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1 },
   tabBar: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(0,51,101,0.1)',
-    backgroundColor: 'rgba(255,255,255,0.9)',
   },
   tabItem: { flex: 1, minHeight: 52, alignItems: 'center', justifyContent: 'center' },
-  tabText: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.inkSoft },
-  tabTextActive: { color: Colors.navy, fontWeight: '800' },
+  tabText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
+  tabTextActive: { color: Colors.navy, fontFamily: Fonts.bodyBold },
   fab: {
     position: 'absolute',
     right: 20,
@@ -170,11 +190,11 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.teal,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#003365',
+    shadowColor: Colors.navy,
     shadowOpacity: 0.3,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
-  fabText: { color: Colors.white, fontSize: 20, fontWeight: '800' },
+  fabText: { color: Colors.white, fontSize: 20, fontFamily: Fonts.bodyBold },
 });

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, LightTheme, Radius } from '../../constants/theme';
+import { Colors, FontSize, Fonts, Radius } from '../../constants/theme';
 import { api, ApiError } from '../../lib/api';
+import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { Screen } from '../../ui/Screen';
 
@@ -19,6 +21,8 @@ type PendingRegistration = {
 };
 
 export default function Approvals() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [rows, setRows] = useState<PendingRegistration[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -29,9 +33,9 @@ export default function Approvals() {
       const data = await api<{ data: PendingRegistration[] }>('registrations');
       setRows(data.data);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Could not load pending registrations.');
+      setError(e instanceof ApiError ? e.message : t('approvals.load_failed'));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- async load populates state
@@ -48,7 +52,7 @@ export default function Approvals() {
       }
       setRows((current) => current.filter((r) => r.id !== id));
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : 'Action failed.';
+      const message = e instanceof ApiError ? e.message : t('approvals.action_failed');
       if (typeof Alert !== 'undefined' && Alert.alert) Alert.alert('Registration', message);
       setError(message);
       await load();
@@ -60,26 +64,26 @@ export default function Approvals() {
   return (
     <Screen>
       <View style={styles.page}>
-        <Text style={styles.heading}>Pending registrations</Text>
+        <Text style={[styles.heading, { color: theme.text }]}>{t('approvals.heading')}</Text>
         {error ? <Text style={styles.errorBanner}>{error}</Text> : null}
         {rows.length === 0 && !error ? (
           <GlassCard>
-            <Text style={styles.empty}>Nobody is waiting for approval right now.</Text>
+            <Text style={[styles.empty, { color: theme.textSoft }]}>{t('approvals.empty')}</Text>
           </GlassCard>
         ) : null}
         {rows.map((r) => (
           <GlassCard key={r.id} style={styles.card}>
             <View style={styles.rowTop}>
-              <Text style={styles.name}>{r.name}</Text>
-              {r.conflict ? <Text style={styles.conflictBadge}>District already has a pastor</Text> : null}
+              <Text style={[styles.name, { color: theme.text }]}>{r.name}</Text>
+              {r.conflict ? <Text style={styles.conflictBadge}>{t('approvals.conflict')}</Text> : null}
             </View>
-            <Text style={styles.detail}>
-              {r.position === 'district_pastor' ? 'District Pastor' : 'Associate Pastor'} — {r.district} ({r.zone})
+            <Text style={[styles.detail, { color: theme.text }]}>
+              {r.position === 'district_pastor' ? t('auth.position_district_pastor') : t('auth.position_associate')} — {r.district} ({r.zone})
             </Text>
-            <Text style={styles.detail}>
+            <Text style={[styles.detail, { color: theme.text }]}>
               {r.email} · {r.phone}
             </Text>
-            {r.requested_at ? <Text style={styles.detailSoft}>Requested {new Date(r.requested_at).toLocaleDateString()}</Text> : null}
+            {r.requested_at ? <Text style={[styles.detailSoft, { color: theme.textSoft }]}>{t('approvals.requested', { date: new Date(r.requested_at).toLocaleDateString() })}</Text> : null}
             <View style={styles.actions}>
               <Pressable
                 accessibilityRole="button"
@@ -87,7 +91,7 @@ export default function Approvals() {
                 onPress={() => decide(r.id, 'approve')}
                 style={[styles.actionButton, styles.approveButton]}
               >
-                <Text style={styles.actionTextLight}>Approve</Text>
+                <Text style={styles.actionTextLight}>{t('approvals.approve')}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
@@ -95,7 +99,7 @@ export default function Approvals() {
                 onPress={() => decide(r.id, 'reject')}
                 style={[styles.actionButton, styles.rejectButton]}
               >
-                <Text style={styles.actionTextLight}>Reject</Text>
+                <Text style={styles.actionTextLight}>{t('approvals.reject')}</Text>
               </Pressable>
             </View>
           </GlassCard>
@@ -107,10 +111,10 @@ export default function Approvals() {
 
 const styles = StyleSheet.create({
   page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
-  heading: { fontSize: FontSize.xl, fontWeight: '700', color: Colors.navy, marginBottom: 16 },
+  heading: { fontSize: FontSize.xl, fontFamily: Fonts.heading, marginBottom: 16 },
   card: { marginBottom: 14 },
   rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  name: { fontSize: FontSize.base, fontWeight: '700', color: LightTheme.text },
+  name: { fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
   conflictBadge: {
     fontSize: FontSize.xs,
     fontWeight: '700',
@@ -121,8 +125,8 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     overflow: 'hidden',
   },
-  detail: { fontSize: FontSize.sm, color: LightTheme.text, marginTop: 4 },
-  detailSoft: { fontSize: FontSize.xs, color: LightTheme.textSoft, marginTop: 4 },
+  detail: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 4 },
+  detailSoft: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 4 },
   actions: { flexDirection: 'row', gap: 10, marginTop: 12 },
   actionButton: {
     borderRadius: Radius.control,
@@ -133,8 +137,8 @@ const styles = StyleSheet.create({
   },
   approveButton: { backgroundColor: Colors.success },
   rejectButton: { backgroundColor: Colors.danger },
-  actionTextLight: { color: Colors.white, fontWeight: '700', fontSize: FontSize.sm },
-  empty: { color: LightTheme.textSoft, fontSize: FontSize.base, textAlign: 'center' },
+  actionTextLight: { color: Colors.white, fontFamily: Fonts.bodySemi, fontSize: FontSize.sm },
+  empty: { fontSize: FontSize.base, fontFamily: Fonts.body, textAlign: 'center' },
   errorBanner: {
     color: Colors.danger,
     backgroundColor: 'rgba(179, 38, 30, 0.08)',

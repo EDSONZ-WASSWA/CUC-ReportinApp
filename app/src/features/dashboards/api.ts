@@ -11,6 +11,7 @@ export type Dashboard = {
   kpis: { key: string; label: string; value: number | null; previous: number | null; unit: string | null }[];
   districts?: { id: number; name: string; submitted: number; expected: number; overdue: number }[];
   peers?: { district: string; membership: number }[];
+  membership_trend?: { period_id: number; label: string; value: number }[];
 };
 
 export function useDashboard() {

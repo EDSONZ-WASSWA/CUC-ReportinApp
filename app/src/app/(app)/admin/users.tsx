@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize } from '../../../constants/theme';
 import { useAdminUser, useAdminUsers, useDepartments, useOrgDirectory, useUserAction } from '../../../features/admin/api';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Modal } from '../../../ui/Modal';
 import { NeuButton } from '../../../ui/NeuButton';
@@ -20,6 +22,8 @@ const ROLES = [
 /** Users admin: list/search/filter, detail with postings history + account actions. */
 export default function AdminUsers() {
   const { can } = useAuth();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const { data, isLoading, error, refetch } = useAdminUsers({ search, status: status || undefined });
@@ -30,12 +34,24 @@ export default function AdminUsers() {
   return (
     <Screen>
       <View style={styles.header}>
-        <Text style={styles.title}>Users</Text>
-        {can('users.update') ? <NeuButton title="New account" onPress={() => setCreating(true)} /> : null}
+        <Text style={[styles.title, { color: theme.text }]}>{t('admin.users_title')}</Text>
+        {can('users.update') ? <NeuButton title={t('admin.new_account')} onPress={() => setCreating(true)} /> : null}
       </View>
-      <TextInput value={search} onChangeText={setSearch} placeholder="Search name / email / phone" placeholderTextColor={Colors.inkSoft} style={styles.input} />
+      <TextInput
+        value={search}
+        onChangeText={setSearch}
+        placeholder={t('admin.search_users_placeholder')}
+        placeholderTextColor={theme.textSoft}
+        style={[styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }]}
+        accessibilityLabel={t('admin.search_users_placeholder')}
+      />
       <SegmentedControl
-        options={[{ value: '', label: 'All' }, { value: 'approved', label: 'Active' }, { value: 'pending', label: 'Pending' }, { value: 'deactivated', label: 'Retired' }]}
+        options={[
+          { value: '', label: t('common.all') },
+          { value: 'approved', label: t('common.active') },
+          { value: 'pending', label: t('common.pending') },
+          { value: 'deactivated', label: t('common.retired') },
+        ]}
         value={status}
         onChange={setStatus}
       />
@@ -44,29 +60,31 @@ export default function AdminUsers() {
       {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
       {isLoading ? <SkeletonBlock lines={5} /> : null}
       {error && !(error instanceof ApiError && error.status === 0) ? <ErrorState message={error.message} onRetry={() => void refetch()} /> : null}
-      {!isLoading && !error && (data?.data ?? []).length === 0 ? <EmptyState title="No users match" /> : null}
+      {!isLoading && !error && (data?.data ?? []).length === 0 ? <EmptyState title={t('admin.no_users_match')} /> : null}
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
       {(data?.data ?? []).map((u) => (
         <Pressable key={u.id} onPress={() => setSelected(u.id)} accessibilityRole="button">
           <GlassCard style={styles.row}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.name}>{u.name}</Text>
-              <Text style={styles.meta}>{u.roles.join(', ') || '—'}{u.district ? ` · ${u.district}` : ''}</Text>
+              <Text style={[styles.name, { color: theme.text }]}>{u.name}</Text>
+              <Text style={[styles.meta, { color: theme.textSoft }]}>{u.roles.join(', ') || '—'}{u.district ? ` · ${u.district}` : ''}</Text>
             </View>
-            <Text style={[styles.state, u.status !== 'approved' && styles.inactive]}>{u.status}</Text>
+            <Text style={[styles.state, u.status !== 'approved' && styles.inactive]}>{t(`status.${u.status}`, u.status)}</Text>
           </GlassCard>
         </Pressable>
       ))}
 
       <UserDetail id={selected} onClose={() => setSelected(null)} onNotice={setNotice} />
-      <CreateAccount visible={creating} onClose={() => setCreating(false)} onCreated={(pw) => { setCreating(false); setNotice(`Account created — temporary password: ${pw}`); }} />
+      <CreateAccount visible={creating} onClose={() => setCreating(false)} onCreated={(pw) => { setCreating(false); setNotice(t('admin.account_created_pw', { pw })); }} />
     </Screen>
   );
 }
 
 function UserDetail({ id, onClose, onNotice }: { id: number | null; onClose: () => void; onNotice: (m: string) => void }) {
   const { can } = useAuth();
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const { data: user } = useAdminUser(id);
   const zones = useOrgDirectory().data ?? [];
   const actions = useUserAction();
@@ -80,60 +98,62 @@ function UserDetail({ id, onClose, onNotice }: { id: number | null; onClose: () 
   const districts = zones.flatMap((z) => z.districts);
   const run = (p: Promise<unknown>, msg: string) => {
     setErr(null);
-    p.then(() => onNotice(msg)).catch((e) => setErr(e instanceof Error ? e.message : 'Failed'));
+    p.then(() => onNotice(msg)).catch((e) => setErr(e instanceof Error ? e.message : t('common.failed')));
   };
 
+  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
+
   return (
-    <Modal visible={id !== null} title={user?.name ?? 'User'} onClose={onClose}>
+    <Modal visible={id !== null} title={user?.name ?? t('admin.user')} onClose={onClose}>
       {user ? (
         <>
-          <Text style={styles.meta}>{user.email}{user.phone ? ` · ${user.phone}` : ''}</Text>
-          <Text style={styles.meta}>Roles: {user.roles.join(', ') || '—'}</Text>
-          {user.departments?.length ? <Text style={styles.meta}>Departments: {user.departments.map((d) => d.name).join(', ')}</Text> : null}
-          <Text style={styles.section}>Postings</Text>
+          <Text style={[styles.meta, { color: theme.textSoft }]}>{user.email}{user.phone ? ` · ${user.phone}` : ''}</Text>
+          <Text style={[styles.meta, { color: theme.textSoft }]}>{t('admin.roles_line', { roles: user.roles.join(', ') || '—' })}</Text>
+          {user.departments?.length ? <Text style={[styles.meta, { color: theme.textSoft }]}>{t('admin.departments_line', { list: user.departments.map((d) => d.name).join(', ') })}</Text> : null}
+          <Text style={[styles.section, { color: theme.text }]}>{t('admin.postings')}</Text>
           {(user.postings ?? []).map((p) => (
-            <Text key={p.id} style={styles.meta}>
-              {p.district ?? '—'} · {p.position} · {p.status} {p.starts_on ? `(${p.starts_on}${p.ends_on ? ` → ${p.ends_on}` : ''})` : ''}
+            <Text key={p.id} style={[styles.meta, { color: theme.textSoft }]}>
+              {p.district ?? '—'} · {p.position} · {t(`status.${p.status}`, p.status)} {p.starts_on ? `(${p.starts_on}${p.ends_on ? ` → ${p.ends_on}` : ''})` : ''}
             </Text>
           ))}
           {editing ? (
             <>
-              <TextInput value={name} onChangeText={setName} placeholder="Name" placeholderTextColor={Colors.inkSoft} style={styles.input} />
-              <TextInput value={email} onChangeText={setEmail} placeholder="Email" placeholderTextColor={Colors.inkSoft} style={styles.input} autoCapitalize="none" />
-              <NeuButton title="Save details" onPress={() => run(actions.update.mutateAsync({ id: user.id, name, email }), 'Saved.')} />
+              <TextInput value={name} onChangeText={setName} placeholder={t('common.name')} placeholderTextColor={theme.textSoft} style={inputStyle} accessibilityLabel={t('common.name')} />
+              <TextInput value={email} onChangeText={setEmail} placeholder={t('common.email')} placeholderTextColor={theme.textSoft} style={inputStyle} autoCapitalize="none" accessibilityLabel={t('common.email')} />
+              <NeuButton title={t('admin.save_details')} onPress={() => run(actions.update.mutateAsync({ id: user.id, name, email }), t('common.saved'))} />
             </>
           ) : null}
           {can('users.update') ? (
             <>
-              <Text style={styles.section}>Change posting</Text>
+              <Text style={[styles.section, { color: theme.text }]}>{t('admin.change_posting')}</Text>
               <SegmentedControl
-                options={[{ value: 'district_pastor', label: 'District pastor' }, { value: 'associate_pastor', label: 'Associate' }]}
+                options={[{ value: 'district_pastor', label: t('auth.position_district_pastor') }, { value: 'associate_pastor', label: t('auth.position_associate') }]}
                 value={position}
                 onChange={setPosition}
               />
               <View style={{ height: 8 }} />
               <View style={styles.pickRow}>
                 {districts.slice(0, 40).map((d) => (
-                  <Pressable key={d.id} onPress={() => setDistrictId(d.id)} style={[styles.chip, districtId === d.id && styles.chipOn]} accessibilityRole="button">
-                    <Text style={[styles.chipText, districtId === d.id && styles.chipTextOn]}>{d.name}</Text>
+                  <Pressable key={d.id} onPress={() => setDistrictId(d.id)} style={[styles.chip, { borderColor: theme.glassBorder }, districtId === d.id && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: districtId === d.id }}>
+                    <Text style={[styles.chipText, { color: theme.textSoft }, districtId === d.id && styles.chipTextOn]}>{d.name}</Text>
                   </Pressable>
                 ))}
               </View>
               <View style={styles.btnRow}>
-                <NeuButton title="Move posting" disabled={!districtId} onPress={() => run(actions.posting.mutateAsync({ id: user.id, district_id: districtId!, position }), 'Posting moved.')} />
-                <NeuButton title="Edit details" onPress={() => { setEditing(true); setName(user.name); setEmail(user.email); }} />
+                <NeuButton title={t('admin.move_posting')} disabled={!districtId} onPress={() => run(actions.posting.mutateAsync({ id: user.id, district_id: districtId!, position }), t('admin.posting_moved'))} />
+                <NeuButton title={t('admin.edit_details')} onPress={() => { setEditing(true); setName(user.name); setEmail(user.email); }} />
               </View>
               <View style={styles.btnRow}>
                 {user.status === 'approved'
-                  ? <NeuButton title="Deactivate (retire)" onPress={() => run(actions.act.mutateAsync({ id: user.id, action: 'deactivate' }), 'Deactivated; tokens revoked.')} />
-                  : <NeuButton title="Reactivate" onPress={() => run(actions.act.mutateAsync({ id: user.id, action: 'reactivate' }), 'Reactivated.')} />}
+                  ? <NeuButton title={t('admin.deactivate')} onPress={() => run(actions.act.mutateAsync({ id: user.id, action: 'deactivate' }), t('admin.deactivated_done'))} />
+                  : <NeuButton title={t('admin.reactivate')} onPress={() => run(actions.act.mutateAsync({ id: user.id, action: 'reactivate' }), t('admin.reactivated_done'))} />}
               </View>
             </>
           ) : null}
           {can('users.reset_password') ? (
             <View style={styles.btnRow}>
-              <NeuButton title="Reset password" onPress={() =>
-                run(actions.resetPassword.mutateAsync(user.id).then((r) => onNotice(`Temporary password for ${user.name}: ${r.temporary_password}`) as unknown as void), '')} />
+              <NeuButton title={t('admin.reset_password')} onPress={() =>
+                run(actions.resetPassword.mutateAsync(user.id).then((r) => onNotice(t('admin.temp_password_for', { name: user.name, pw: r.temporary_password })) as unknown as void), '')} />
             </View>
           ) : null}
           {err ? <Text style={styles.error}>{err}</Text> : null}
@@ -146,6 +166,8 @@ function UserDetail({ id, onClose, onNotice }: { id: number | null; onClose: () 
 }
 
 function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onClose: () => void; onCreated: (pw: string) => void }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
   const actions = useUserAction();
   const zones = useOrgDirectory().data ?? [];
   const { data: departments } = useDepartments();
@@ -165,26 +187,30 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
     }).then((r) => onCreated(r.temporary_password)).catch((e) => setErr(e.message));
   };
 
+  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
+  const chip = (on: boolean) => [styles.chip, { borderColor: theme.glassBorder }, on && styles.chipOn];
+  const chipText = (on: boolean) => [styles.chipText, { color: theme.textSoft }, on && styles.chipTextOn];
+
   return (
-    <Modal visible={visible} title="Create account" onClose={onClose}>
-      <TextInput value={form.name} onChangeText={(v) => set('name', v)} placeholder="Full name" placeholderTextColor={Colors.inkSoft} style={styles.input} />
-      <TextInput value={form.email} onChangeText={(v) => set('email', v)} placeholder="Email" placeholderTextColor={Colors.inkSoft} style={styles.input} autoCapitalize="none" />
-      <TextInput value={form.phone} onChangeText={(v) => set('phone', v)} placeholder="Phone" placeholderTextColor={Colors.inkSoft} style={styles.input} />
-      <Text style={styles.section}>Role</Text>
+    <Modal visible={visible} title={t('admin.create_account')} onClose={onClose}>
+      <TextInput value={form.name} onChangeText={(v) => set('name', v)} placeholder={t('common.full_name')} placeholderTextColor={theme.textSoft} style={inputStyle} accessibilityLabel={t('common.full_name')} />
+      <TextInput value={form.email} onChangeText={(v) => set('email', v)} placeholder={t('common.email')} placeholderTextColor={theme.textSoft} style={inputStyle} autoCapitalize="none" accessibilityLabel={t('common.email')} />
+      <TextInput value={form.phone} onChangeText={(v) => set('phone', v)} placeholder={t('common.phone')} placeholderTextColor={theme.textSoft} style={inputStyle} accessibilityLabel={t('common.phone')} />
+      <Text style={[styles.section, { color: theme.text }]}>{t('common.role')}</Text>
       <View style={styles.pickRow}>
         {ROLES.map((r) => (
-          <Pressable key={r} onPress={() => set('role', r)} style={[styles.chip, form.role === r && styles.chipOn]} accessibilityRole="button">
-            <Text style={[styles.chipText, form.role === r && styles.chipTextOn]}>{r.replace(/_/g, ' ')}</Text>
+          <Pressable key={r} onPress={() => set('role', r)} style={chip(form.role === r)} accessibilityRole="button" accessibilityState={{ selected: form.role === r }}>
+            <Text style={chipText(form.role === r)}>{t(`roles.${r}`, r.replace(/_/g, ' '))}</Text>
           </Pressable>
         ))}
       </View>
       {form.role === 'departmental_director' ? (
         <>
-          <Text style={styles.section}>Department</Text>
+          <Text style={[styles.section, { color: theme.text }]}>{t('common.department')}</Text>
           <View style={styles.pickRow}>
             {(departments ?? []).map((d) => (
-              <Pressable key={d.id} onPress={() => set('department_id', d.id)} style={[styles.chip, form.department_id === d.id && styles.chipOn]} accessibilityRole="button">
-                <Text style={[styles.chipText, form.department_id === d.id && styles.chipTextOn]}>{d.name}</Text>
+              <Pressable key={d.id} onPress={() => set('department_id', d.id)} style={chip(form.department_id === d.id)} accessibilityRole="button" accessibilityState={{ selected: form.department_id === d.id }}>
+                <Text style={chipText(form.department_id === d.id)}>{d.name}</Text>
               </Pressable>
             ))}
           </View>
@@ -192,11 +218,11 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
       ) : null}
       {['district_pastor', 'associate_pastor'].includes(form.role) ? (
         <>
-          <Text style={styles.section}>District</Text>
+          <Text style={[styles.section, { color: theme.text }]}>{t('common.district')}</Text>
           <View style={styles.pickRow}>
             {districts.map((d) => (
-              <Pressable key={d.id} onPress={() => set('district_id', d.id)} style={[styles.chip, form.district_id === d.id && styles.chipOn]} accessibilityRole="button">
-                <Text style={[styles.chipText, form.district_id === d.id && styles.chipTextOn]}>{d.name}</Text>
+              <Pressable key={d.id} onPress={() => set('district_id', d.id)} style={chip(form.district_id === d.id)} accessibilityRole="button" accessibilityState={{ selected: form.district_id === d.id }}>
+                <Text style={chipText(form.district_id === d.id)}>{d.name}</Text>
               </Pressable>
             ))}
           </View>
@@ -204,11 +230,11 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
       ) : null}
       {form.role === 'zone_leader' ? (
         <>
-          <Text style={styles.section}>Zone</Text>
+          <Text style={[styles.section, { color: theme.text }]}>{t('common.zone')}</Text>
           <View style={styles.pickRow}>
             {zones.map((z) => (
-              <Pressable key={z.id} onPress={() => set('zone_id', z.id)} style={[styles.chip, form.zone_id === z.id && styles.chipOn]} accessibilityRole="button">
-                <Text style={[styles.chipText, form.zone_id === z.id && styles.chipTextOn]}>{z.name}</Text>
+              <Pressable key={z.id} onPress={() => set('zone_id', z.id)} style={chip(form.zone_id === z.id)} accessibilityRole="button" accessibilityState={{ selected: form.zone_id === z.id }}>
+                <Text style={chipText(form.zone_id === z.id)}>{z.name}</Text>
               </Pressable>
             ))}
           </View>
@@ -216,28 +242,28 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
       ) : null}
       {err ? <Text style={styles.error}>{err}</Text> : null}
       <View style={{ height: 12 }} />
-      <NeuButton title={actions.create.isPending ? 'Creating…' : 'Create'} disabled={!form.name || !form.email || actions.create.isPending} onPress={submit} />
+      <NeuButton title={actions.create.isPending ? t('common.creating') : t('common.create')} disabled={!form.name || !form.email || actions.create.isPending} onPress={submit} />
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.navy },
+  title: { fontSize: FontSize.xl, fontWeight: '800' },
   input: {
-    borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)', borderRadius: 12, paddingHorizontal: 12,
-    paddingVertical: 10, color: Colors.ink, marginBottom: 8, backgroundColor: 'rgba(255,255,255,0.7)',
+    borderWidth: 1, borderRadius: 12, paddingHorizontal: 12,
+    paddingVertical: 10, marginBottom: 8,
   },
   row: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-  name: { fontWeight: '700', color: Colors.navy },
-  meta: { color: Colors.inkSoft, fontSize: FontSize.sm, marginTop: 2 },
+  name: { fontWeight: '700' },
+  meta: { fontSize: FontSize.sm, marginTop: 2 },
   state: { color: Colors.teal, fontWeight: '700', fontSize: FontSize.sm },
   inactive: { color: Colors.danger },
-  section: { fontWeight: '800', color: Colors.navy, marginTop: 14, marginBottom: 6 },
+  section: { fontWeight: '800', marginTop: 14, marginBottom: 6 },
   pickRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, minHeight: 32 },
+  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, minHeight: 32 },
   chipOn: { backgroundColor: Colors.navy },
-  chipText: { color: Colors.inkSoft, fontSize: FontSize.xs, fontWeight: '600' },
+  chipText: { fontSize: FontSize.xs, fontWeight: '600' },
   chipTextOn: { color: Colors.white },
   btnRow: { flexDirection: 'row', gap: 10, marginTop: 12 },
   error: { color: Colors.danger, marginTop: 8 },

@@ -281,7 +281,7 @@ test.describe('core flow', () => {
         completeness?: { missing?: string[] };
         violations?: { severity: string }[];
       };
-      if ((pv.completeness?.missing?.length ?? 1) === 0 && !(pv.violations ?? []).some((v) => v.severity === 'error')) {
+      if ((pv.completeness?.missing?.length ?? 1) === 0 && !(pv.violations ?? []).some((v) => v.severity === 'error') && cand.submission_id != null) {
         subId = cand.submission_id;
         break;
       }
