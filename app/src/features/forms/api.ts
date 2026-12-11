@@ -30,6 +30,9 @@ export function useSubmission(id: number | null) {
   return useQuery({
     queryKey: ['submission', id],
     enabled: id != null,
+    // Status changes externally (an officer returns a report, a co-editor's
+    // merge lands) — never serve a cached copy on mount.
+    staleTime: 0,
     queryFn: async () => {
       try {
         const d = await api<{ submission: Submission }>(`submissions/${id}`);
@@ -136,6 +139,8 @@ export function useRevisions(id: number | null) {
   return useQuery({
     queryKey: ['revisions', id],
     enabled: id != null,
+    // Revision list changes externally (return/receive/reopen) — refetch on mount.
+    staleTime: 0,
     queryFn: () =>
       api<{ data: { version: number; action: string; actor: { id: number; name: string } | null; note: string | null; created_at: string }[] }>(
         `submissions/${id}/revisions`,
