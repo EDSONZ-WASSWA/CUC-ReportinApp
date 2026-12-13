@@ -119,6 +119,25 @@ export default function AppLayout() {
           {!online ? <View style={styles.offlineWrap}><OfflineBanner /></View> : null}
           <Slot />
         </View>
+        {!wide ? (
+          <View style={[styles.tabBar, { borderTopColor: resolved === 'dark' ? theme.glassBorder : 'rgba(0,51,101,0.1)', backgroundColor: theme.glassFill }]}>
+            {tabs.map((i) => (
+              <Link key={i.href} href={i.href as never} asChild>
+                <Pressable style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: isActive(i.href) }}>
+                  <Text
+                    style={[
+                      styles.tabText,
+                      { color: theme.textSoft },
+                      isActive(i.href) && { color: theme.accent, fontFamily: Fonts.bodyBold },
+                    ]}
+                  >
+                    {t(i.labelKey)}
+                  </Text>
+                </Pressable>
+              </Link>
+            ))}
+          </View>
+        ) : null}
       </View>
 
       {!wide && urgent ? (
@@ -134,26 +153,6 @@ export default function AppLayout() {
         >
           <Text style={styles.fabText}>▶</Text>
         </Pressable>
-      ) : null}
-
-      {!wide ? (
-        <View style={[styles.tabBar, { borderTopColor: resolved === 'dark' ? theme.glassBorder : 'rgba(0,51,101,0.1)', backgroundColor: theme.glassFill }]}>
-          {tabs.map((i) => (
-            <Link key={i.href} href={i.href as never} asChild>
-              <Pressable style={styles.tabItem} accessibilityRole="button" accessibilityState={{ selected: isActive(i.href) }}>
-                <Text
-                  style={[
-                    styles.tabText,
-                    { color: theme.textSoft },
-                    isActive(i.href) && { color: theme.accent, fontFamily: Fonts.bodyBold },
-                  ]}
-                >
-                  {t(i.labelKey)}
-                </Text>
-              </Pressable>
-            </Link>
-          ))}
-        </View>
       ) : null}
     </View>
   );

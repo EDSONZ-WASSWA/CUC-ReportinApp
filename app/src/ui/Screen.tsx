@@ -48,7 +48,8 @@ export function Screen({ children, scroll = true, style }: { children: ReactNode
   const driftY = drift.interpolate({ inputRange: [0, 1], outputRange: [0, -14] });
 
   const orbs = lite ? null : (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+    // overflow hidden keeps the off-canvas orbs from widening the page on web.
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.orbClip]}>
       <Animated.View
         style={[
           styles.orb,
@@ -90,6 +91,7 @@ export function Screen({ children, scroll = true, style }: { children: ReactNode
 const styles = StyleSheet.create({
   gradient: { flex: 1 },
   content: { flexGrow: 1, padding: 20 },
+  orbClip: { overflow: 'hidden' },
   orb: {
     position: 'absolute',
     borderRadius: 999,

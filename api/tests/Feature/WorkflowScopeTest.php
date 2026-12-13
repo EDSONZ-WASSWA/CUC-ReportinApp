@@ -610,3 +610,122 @@ test('grouped submissions nest department → zone → church for officers, zone
     expect(collect($deptDist['submissions'])->pluck('id')->all())->toContain($other->id)
         ->and(collect($deptDist['submissions'])->pluck('id')->all())->not->toContain($own->id);
 });
+
+test('dashboard: officer sees status/tithe/membership by zone, trend, spark; zone & period filters work', function () {
+    $d1 = $this->district('Makerere');
+    $d2 = $this->district('Masaka');
+    $conf = $d1->conference_id;
+    [$c1] = app(CurrentConference::class)->within($conf, fn () => [
+        Church::query()->create(['district_id' => $d1->id, 'name' => 'Alpha Church', 'type' => 'organised']),
+    ]);
+    [$c2] = app(CurrentConference::class)->within($conf, fn () => [
+        Church::query()->create(['district_id' => $d2->id, 'name' => 'Gamma Church', 'type' => 'organised']),
+    ]);
+    $p1 = $this->makeUser('district_pastor', $d1);
+    $p2 = $this->makeUser('district_pastor', $d2);
+    $period = wflowPeriod();
+
+    // Earlier quarters so the trend/spark series span six periods.
+    app(CurrentConference::class)->within($conf, function () use ($period, $conf) {
+        $y = $period->year;
+        $n = $period->number;
+        for ($i = 0; $i < 5; $i++) {
+            $n--;
+            if ($n === 0) {
+                $n = 4;
+                $y--;
+            }
+            $start = \Carbon\CarbonImmutable::create($y, ($n - 1) * 3 + 1, 1);
+            $end = $start->addMonths(2)->endOfMonth();
+            Period::withoutGlobalScope('conference')->firstOrCreate(
+                ['conference_id' => $conf, 'cycle' => 'quarterly', 'year' => $y, 'number' => $n],
+                ['starts_on' => $start->toDateString(), 'ends_on' => $end->toDateString(),
+                 'due_on' => $end->addDays(5)->toDateString(), 'label' => "Q{$n} {$y}"]);
+        }
+    });
+
+    // d1 submits secretary_stats_q on time.
+    $form = Form::withoutGlobalScope('conference')->where('key', 'secretary_stats_q')->firstOrFail();
+    $row = fn (int $beginning) => [
+        '3a' => 40, '3b' => 38, '3c' => $beginning,
+        '4a' => 8, '4b' => 3, '4c' => 2, '4d' => 2,
+        '5a' => 2, '5b' => 1, '5c' => 1, '5d' => 0, '5e' => 1,
+        '16a' => 41, '16b' => 42,
+    ];
+    $h1 = be($p1);
+    $id = $this->postJson("/api/v1/forms/{$form->key}/periods/{$period->id}/draft", [], $h1)->json('submission.id');
+    $this->putJson("/api/v1/submissions/{$id}", ['answers' => [
+        'stats' => ['church_'.$c1->id => $row(100)],
+        'decl' => ['declaration' => true],
+    ]], $h1)->assertOk();
+    $this->postJson("/api/v1/submissions/{$id}/submit", [], $h1)->assertOk();
+
+    // d2 submits church_tithe_q.
+    $titheForm = Form::withoutGlobalScope('conference')->where('key', 'church_tithe_q')->firstOrFail();
+    $h2 = be($p2);
+    $id2 = $this->postJson("/api/v1/forms/{$titheForm->key}/periods/{$period->id}/draft", [], $h2)->json('submission.id');
+    $this->putJson("/api/v1/submissions/{$id2}", ['answers' => [
+        'tithe' => ['church_'.$c2->id => [
+            'm1_received' => 1000000, 'm1_remitted' => 800000,
+            'm2_received' => 1000000, 'm2_remitted' => 800000,
+            'm3_received' => 1000000, 'm3_remitted' => 800000,
+            'remarks' => 'e2e',
+        ]],
+        'decl' => ['declaration' => true],
+    ]], $h2)->assertOk();
+    $this->postJson("/api/v1/submissions/{$id2}/submit", [], $h2)->assertOk();
+
+    $officer = $this->makeUser('executive_secretary');
+    $res = $this->getJson('/api/v1/dashboard', be($officer))->assertOk();
+
+    $status = $res->json('submission_status');
+    $expectedDistricts = District::query()->where('status', 'active')->count();
+    expect($status['expected'])->toBe($expectedDistricts)
+        ->and($status['on_time'])->toBeGreaterThanOrEqual(1)
+        ->and($status['missing'])->toBe($status['expected'] - $status['on_time'] - $status['late'])
+        ->and(collect($status['by_zone'])->sum('expected'))->toBe($status['expected'])
+        ->and($status['form_key'])->toBe('secretary_stats_q');
+
+    $titheRow = collect($res->json('tithe_by_zone'))->firstWhere('zone_id', $d2->zone_id);
+    expect($titheRow)->not->toBeNull()
+        ->and((float) $titheRow['received'])->toBe(3000000.0)
+        ->and((float) $titheRow['remitted'])->toBe(2400000.0);
+
+    $shares = collect($res->json('membership_by_zone'))->pluck('share_pct');
+    expect(abs($shares->sum() - 100))->toBeLessThan(1.0);
+    $makerereZone = collect($res->json('membership_by_zone'))->firstWhere('zone_id', $d1->zone_id);
+    expect((float) $makerereZone['membership'])->toBe(110.0); // 100 + 40 - 3c... stats.6 = 110
+
+    $trend = $res->json('trend');
+    expect($trend)->toHaveCount(6)
+        ->and($trend[0])->toHaveKeys(['period_id', 'label', 'membership', 'baptisms']);
+    expect(collect($trend)->sum('membership'))->toEqual(110.0);
+
+    foreach ($res->json('kpis') as $kpi) {
+        expect($kpi['spark'])->toHaveCount(6);
+    }
+    expect($res->json('context.periods'))->not->toBeEmpty()
+        ->and($res->json('context.zones'))->not->toBeEmpty()
+        ->and($res->json('context.period.id'))->toBe($period->id);
+
+    // ?zone narrows the conference scope.
+    $zoned = $this->getJson('/api/v1/dashboard?zone='.$d1->zone_id, be($officer))->assertOk();
+    $zoneExpected = District::query()->where('zone_id', $d1->zone_id)->where('status', 'active')->count();
+    expect($zoned->json('submission_status.expected'))->toBe($zoneExpected)
+        ->and($zoned->json('context.zone.id'))->toBe($d1->zone_id)
+        ->and(collect($zoned->json('membership_by_zone'))->pluck('zone_id')->all())->toBe([$d1->zone_id]);
+
+    // Pastor: no submission_status; peers carry baptisms.
+    $mine = $this->getJson('/api/v1/dashboard', be($p1))->assertOk();
+    expect($mine->json('submission_status'))->toBeNull();
+    $peers = $mine->json('peers');
+    if (count($peers) > 0) {
+        expect($peers[0])->toHaveKey('baptisms');
+    }
+
+    // ?period with a monthly period → 422.
+    $monthly = wflowPeriod('monthly');
+    $this->getJson('/api/v1/dashboard?period='.$monthly->id, be($officer))->assertStatus(422);
+    // ?period with the quarterly period → fine.
+    $this->getJson('/api/v1/dashboard?period='.$period->id, be($officer))->assertOk();
+});

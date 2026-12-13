@@ -4,19 +4,38 @@ import { api } from '../../lib/api';
 
 export type Dashboard = {
   role_view: 'district' | 'zone' | 'conference' | 'department' | 'delegated';
+  context?: {
+    period: { id: number; label: string } | null;
+    zone: { id: number; code: string; name: string } | null;
+    periods: { id: number; label: string }[];
+    zones: { id: number; code: string; name: string }[];
+  };
   period_summaries: {
     form_key: string; form_title: string; period_label: string; due_on: string;
     expected: number; submitted: number; late: number; overdue: number;
   }[];
-  kpis: { key: string; label: string; value: number | null; previous: number | null; unit: string | null }[];
+  kpis: { key: string; label: string; value: number | null; previous: number | null; unit: string | null; spark?: number[] }[];
   districts?: { id: number; name: string; submitted: number; expected: number; overdue: number }[];
-  peers?: { district: string; membership: number }[];
+  peers?: { district: string; membership: number; baptisms?: number }[];
   membership_trend?: { period_id: number; label: string; value: number }[];
+  trend?: { period_id: number; label: string; membership: number; baptisms: number }[];
+  submission_status?: {
+    form_key: string; form_title: string; period_label: string; due_on: string;
+    expected: number; on_time: number; late: number; missing: number;
+    by_zone: { zone_id: number; code: string; name: string; expected: number; on_time: number; late: number; missing: number }[];
+    spark?: number[];
+  };
+  tithe_by_zone?: { zone_id: number; code: string; name: string; received: number; remitted: number }[];
+  membership_by_zone?: { zone_id: number; code: string; name: string; membership: number; share_pct: number }[];
 };
 
-export function useDashboard() {
+export function useDashboard(params?: { period?: number; zone?: number }) {
+  const qs = new URLSearchParams();
+  if (params?.period) qs.set('period', String(params.period));
+  if (params?.zone) qs.set('zone', String(params.zone));
+  const path = qs.size ? `dashboard?${qs.toString()}` : 'dashboard';
   return useQuery({
-    queryKey: ['dashboard'],
-    queryFn: () => api<Dashboard>('dashboard'),
+    queryKey: ['dashboard', params?.period ?? null, params?.zone ?? null],
+    queryFn: () => api<Dashboard>(path),
   });
 }

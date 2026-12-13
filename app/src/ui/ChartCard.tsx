@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Circle, G, Path, Polyline, Rect, Svg, Text as SvgText } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
@@ -12,18 +12,35 @@ export type ChartSeries = { name: string; color?: string; data: number[] };
 
 type Props = {
   title: string;
-  kind: 'bar' | 'line' | 'donut' | 'stacked' | 'ring';
-  /** Single-series charts (bar/line/donut/ring). */
+  kind: 'bar' | 'line' | 'donut' | 'stacked' | 'ring' | 'grouped' | 'pie';
+  /** Single-series charts (bar/line/donut/ring/pie). */
   data?: ChartDatum[];
-  /** Stacked bars: one value array per series, shared `labels`. */
+  /** Multi-series charts (stacked/grouped/multi-line): one array per series, shared `labels`. */
   series?: ChartSeries[];
   labels?: string[];
   /** ring only: 0–100 progress. */
   progress?: number;
+  /** donut only: text drawn in the ring's centre. */
+  centerLabel?: string;
+  centerSub?: string;
+  /** Secondary line under the title. */
+  subtitle?: string;
+  /** Content rendered under the chart (still inside this card). */
+  footer?: ReactNode;
   height?: number;
 };
 
 const W = 300;
+
+/** SVG arc sector path for the filled pie kind. */
+function pieSlice(cx: number, cy: number, r: number, a0: number, a1: number): string {
+  const x0 = cx + r * Math.cos(a0);
+  const y0 = cy + r * Math.sin(a0);
+  const x1 = cx + r * Math.cos(a1);
+  const y1 = cy + r * Math.sin(a1);
+  const large = a1 - a0 > Math.PI ? 1 : 0;
+  return `M ${cx} ${cy} L ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} Z`;
+}
 
 function seriesColor(i: number): string {
   return Colors.chartPalette[i % Colors.chartPalette.length];
@@ -35,14 +52,19 @@ function seriesColor(i: number): string {
  * chart ships a data-table alternative so screen readers and colour-blind
  * users get the same figures (7.9).
  */
-export function ChartCard({ title, kind, data = [], series = [], labels = [], progress, height = 180 }: Props) {
+export function ChartCard({ title, kind, data = [], series = [], labels = [], progress, centerLabel, centerSub, subtitle, footer, height = 180 }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [table, setTable] = useState(false);
+  // Flow charts (bar/line/grouped/stacked) draw against the card's real measured
+  // width so they fill it at any viewport; square kinds keep the W×height viewBox.
+  const [cw, setCw] = useState(W);
+  const FW = Math.max(120, cw - 8);
   const palette = (i: number, d?: ChartDatum) => d?.color ?? seriesColor(i);
+  const multiSeries = series.length > 0 && ['stacked', 'grouped', 'line'].includes(kind);
 
   const rows: { label: string; values: number[] }[] =
-    kind === 'stacked'
+    multiSeries
       ? labels.map((label, i) => ({ label, values: series.map((s) => s.data[i] ?? 0) }))
       : data.map((d) => ({ label: d.label, values: [d.value] }));
 
@@ -51,11 +73,11 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
     switch (kind) {
       case 'bar':
         return (
-          <Svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`} accessibilityElementsHidden>
+          <Svg width="100%" height={height} viewBox={`0 0 ${FW} ${height}`}>
             {data.map((d, i) => {
               const n = data.length;
-              const bw = Math.min(44, (W - 20) / Math.max(1, n) - 10);
-              const x = 10 + i * ((W - 20) / Math.max(1, n)) + 5;
+              const bw = Math.min(44, (FW - 20) / Math.max(1, n) - 10);
+              const x = 10 + i * ((FW - 20) / Math.max(1, n)) + 5;
               const bh = Math.max(2, (d.value / max) * (height - 42));
               return (
                 <G key={`${d.label}-${i}`}>
@@ -71,18 +93,69 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
           </Svg>
         );
       case 'line': {
-        const pts = data
-          .map((d, i) => `${10 + (i / Math.max(1, data.length - 1)) * (W - 20)},${height - 30 - (d.value / max) * (height - 56)}`)
-          .join(' ');
+        const toPts = (vals: number[]) =>
+          vals
+            .map((v, i) => `${10 + (i / Math.max(1, vals.length - 1)) * (FW - 20)},${height - 30 - (v / max) * (height - 56)}`)
+            .join(' ');
+        if (series.length > 0) {
+          // multi-series: first solid with an area fill, the rest dashed — with legend
+          const area = (vals: number[]) => {
+            const pts = toPts(vals);
+            const last = 10 + ((vals.length - 1) / Math.max(1, vals.length - 1)) * (FW - 20);
+            return `M 10 ${height - 30} L ${pts.replace(/ /g, ' L ')} L ${last} ${height - 30} Z`;
+          };
+          return (
+            <View>
+              <Svg width="100%" height={height} viewBox={`0 0 ${FW} ${height}`}>
+                {series.map((s, si) => (
+                  <G key={`${s.name}-${si}`}>
+                    {si === 0 ? <Path d={area(s.data)} fill={s.color ?? seriesColor(0)} opacity={0.15} /> : null}
+                    <Polyline
+                      points={toPts(s.data)}
+                      fill="none"
+                      stroke={s.color ?? seriesColor(si)}
+                      strokeWidth={2.5}
+                      strokeLinecap="round"
+                      strokeDasharray={si === 0 ? undefined : '6 4'}
+                    />
+                  </G>
+                ))}
+                {labels.map((label, i) => (
+                  <SvgText
+                    key={`${label}-${i}`}
+                    x={10 + (i / Math.max(1, labels.length - 1)) * (FW - 20)}
+                    y={height - 8}
+                    fontSize={10}
+                    fill={theme.textSoft}
+                    textAnchor="middle"
+                  >
+                    {label.length > 8 ? `${label.slice(0, 7)}…` : label}
+                  </SvgText>
+                ))}
+              </Svg>
+              <View style={styles.legendBottom}>
+                {series.map((s, i) => (
+                  <View key={`${s.name}-${i}`} style={styles.legendRow}>
+                    <View style={[styles.swatch, { backgroundColor: s.color ?? seriesColor(i) }]} />
+                    <Text style={[styles.legendText, { color: theme.text }]}>{s.name}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          );
+        }
+        const pts = toPts(data.map((d) => d.value));
+        const lastX = 10 + ((data.length - 1) / Math.max(1, data.length - 1)) * (FW - 20);
         return (
-          <Svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`} accessibilityElementsHidden>
-            {/* glow under the line (7.5) */}
+          <Svg width="100%" height={height} viewBox={`0 0 ${FW} ${height}`}>
+            {/* soft area fill under the line (7.5) */}
+            <Path d={`M 10 ${height - 30} L ${pts.replace(/ /g, ' L ')} L ${lastX} ${height - 30} Z`} fill={palette(0)} opacity={0.15} />
             <Polyline points={pts} fill="none" stroke={palette(0)} strokeWidth={8} opacity={0.15} strokeLinecap="round" />
             <Polyline points={pts} fill="none" stroke={palette(0)} strokeWidth={2.5} strokeLinecap="round" />
             {data.map((d, i) => (
               <SvgText
                 key={`${d.label}-${i}`}
-                x={10 + (i / Math.max(1, data.length - 1)) * (W - 20)}
+                x={10 + (i / Math.max(1, data.length - 1)) * (FW - 20)}
                 y={height - 8}
                 fontSize={10}
                 fill={theme.textSoft}
@@ -103,9 +176,9 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
         let offset = 0;
         return (
           <View style={styles.donutWrap}>
-            <Svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`} accessibilityElementsHidden>
-              {/* ground shadow under the ring (7.5) */}
-              <Circle cx={cx} cy={cy + r * 0.92} r={r * 0.7} fill={Colors.navy} opacity={0.06} />
+            <Svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`}>
+              {/* ground shadow under the ring (7.5) — skipped when a centre label fills the hole */}
+              {centerLabel ? null : <Circle cx={cx} cy={cy + r * 0.92} r={r * 0.7} fill={Colors.navy} opacity={0.06} />}
               <Circle cx={cx} cy={cy} r={r} fill="none" stroke={theme.inputBg} strokeWidth={22} />
               {data.map((d, i) => {
                 const len = (d.value / total) * circ;
@@ -126,12 +199,24 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                 offset += len;
                 return el;
               })}
+              {centerLabel ? (
+                <SvgText x={cx} y={cy - 2} fontSize={18} fontFamily={Fonts.heading} fill={theme.text} textAnchor="middle">
+                  {centerLabel}
+                </SvgText>
+              ) : null}
+              {centerSub ? (
+                <SvgText x={cx} y={cy + 16} fontSize={11} fill={theme.textSoft} textAnchor="middle">
+                  {centerSub}
+                </SvgText>
+              ) : null}
             </Svg>
             <View style={styles.legend}>
               {data.map((d, i) => (
                 <View key={`${d.label}-${i}`} style={styles.legendRow}>
                   <View style={[styles.swatch, { backgroundColor: palette(i, d) }]} />
-                  <Text style={[styles.legendText, { color: theme.text }]}>{d.label}</Text>
+                  <Text style={[styles.legendText, { color: theme.text }]} numberOfLines={1}>
+                    {d.label} · {d.value.toLocaleString()}
+                  </Text>
                 </View>
               ))}
             </View>
@@ -143,10 +228,10 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
         const totals = labels.map((_, i) => series.reduce((s, sr) => s + (sr.data[i] ?? 0), 0));
         const stackMax = Math.max(1, ...totals);
         return (
-          <Svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`} accessibilityElementsHidden>
+          <Svg width="100%" height={height} viewBox={`0 0 ${FW} ${height}`}>
             {labels.map((label, i) => {
-              const bw = Math.min(44, (W - 20) / Math.max(1, n) - 10);
-              const x = 10 + i * ((W - 20) / Math.max(1, n)) + 5;
+              const bw = Math.min(44, (FW - 20) / Math.max(1, n) - 10);
+              const x = 10 + i * ((FW - 20) / Math.max(1, n)) + 5;
               let y = height - 26;
               return (
                 <G key={`${label}-${i}`}>
@@ -164,6 +249,70 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
           </Svg>
         );
       }
+      case 'grouped': {
+        const n = labels.length;
+        const sCount = Math.max(1, series.length);
+        return (
+          <View>
+            <Svg width="100%" height={height} viewBox={`0 0 ${FW} ${height}`}>
+              {labels.map((label, i) => {
+                const groupW = (FW - 20) / Math.max(1, n);
+                const bw = Math.min(20, (groupW - 8) / sCount - 2);
+                const gx = 10 + i * groupW + Math.max(0, (groupW - sCount * (bw + 2)) / 2);
+                return (
+                  <G key={`${label}-${i}`}>
+                    {series.map((s, si) => {
+                      const bh = Math.max(2, ((s.data[i] ?? 0) / max) * (height - 42));
+                      const x = gx + si * (bw + 2);
+                      return <Rect key={`${s.name}-${si}`} x={x} y={height - 26 - bh} width={bw} height={bh} rx={3} fill={s.color ?? seriesColor(si)} />;
+                    })}
+                    <SvgText x={10 + i * groupW + groupW / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
+                      {label.length > 8 ? `${label.slice(0, 7)}…` : label}
+                    </SvgText>
+                  </G>
+                );
+              })}
+            </Svg>
+            <View style={styles.legendBottom}>
+              {series.map((s, i) => (
+                <View key={`${s.name}-${i}`} style={styles.legendRow}>
+                  <View style={[styles.swatch, { backgroundColor: s.color ?? seriesColor(i) }]} />
+                  <Text style={[styles.legendText, { color: theme.text }]}>{s.name}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        );
+      }
+      case 'pie': {
+        const total = Math.max(1, data.reduce((s, d) => s + d.value, 0));
+        const r = Math.min(height, W) / 2 - 14;
+        const cx = W / 2;
+        const cy = height / 2;
+        let angle = -Math.PI / 2;
+        return (
+          <View style={styles.donutWrap}>
+            <Svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`}>
+              {data.map((d, i) => {
+                const a0 = angle;
+                const a1 = angle + (d.value / total) * Math.PI * 2;
+                angle = a1;
+                return <Path key={`${d.label}-${i}`} d={pieSlice(cx, cy, r, a0, a1)} fill={palette(i, d)} stroke={theme.inputBg} strokeWidth={1} />;
+              })}
+            </Svg>
+            <View style={styles.legend}>
+              {data.map((d, i) => (
+                <View key={`${d.label}-${i}`} style={styles.legendRow}>
+                  <View style={[styles.swatch, { backgroundColor: palette(i, d) }]} />
+                  <Text style={[styles.legendText, { color: theme.text }]}>
+                    {d.label} · {Math.round((d.value / total) * 1000) / 10}%
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        );
+      }
       case 'ring': {
         const pct = Math.max(0, Math.min(100, progress ?? data[0]?.value ?? 0));
         const r = Math.min(height, W) / 2 - 14;
@@ -171,7 +320,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
         const cy = height / 2;
         const circ = 2 * Math.PI * r;
         return (
-          <Svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`} accessibilityElementsHidden>
+          <Svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`}>
             <Circle cx={cx} cy={cy} r={r} fill="none" stroke={theme.inputBg} strokeWidth={18} />
             <Circle
               cx={cx}
@@ -198,22 +347,27 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
   return (
     <GlassCard style={styles.card}>
       <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
+        <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>{title}</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${title}: ${t('common.data_table')}`}
           onPress={() => setTable((v) => !v)}
           style={[styles.tableBtn, { borderColor: theme.glassBorder }]}
         >
-          <Text style={[styles.tableBtnText, { color: theme.textSoft }]}>{table ? '▾' : '▸'} {t('common.data_table')}</Text>
+          <Text style={[styles.tableBtnText, { color: theme.textSoft }]} numberOfLines={1}>{table ? '▾' : '▸'} {t('common.data_table')}</Text>
         </Pressable>
       </View>
-      <View accessibilityLabel={`${title} — ${rows.map((r) => `${r.label} ${r.values.join('/')}`).join(', ')}`}>
+      {subtitle ? <Text style={[styles.subtitle, { color: theme.textSoft }]} numberOfLines={1}>{subtitle}</Text> : null}
+      <View
+        accessibilityLabel={`${title} — ${rows.map((r) => `${r.label} ${r.values.join('/')}`).join(', ')}`}
+        onLayout={(e) => setCw(Math.round(e.nativeEvent.layout.width))}
+      >
         {chart()}
       </View>
+      {footer}
       {table ? (
         <View style={[styles.tableWrap, { borderColor: theme.glassBorder }]}>
-          {kind === 'stacked' ? (
+          {multiSeries ? (
             <View style={styles.tHead}>
               <Text style={[styles.tCell, styles.tHeadText, { color: theme.textSoft }]}>{t('common.period')}</Text>
               {series.map((s, i) => (
@@ -239,10 +393,12 @@ const styles = StyleSheet.create({
   card: { marginBottom: 12 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   title: { fontSize: FontSize.lg, fontFamily: Fonts.heading, flex: 1 },
-  tableBtn: { minHeight: 32, paddingHorizontal: 10, borderRadius: Radius.pill, borderWidth: 1, justifyContent: 'center' },
+  tableBtn: { minHeight: 32, paddingHorizontal: 10, borderRadius: Radius.pill, borderWidth: 1, justifyContent: 'center', flexShrink: 0 },
+  subtitle: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: -4, marginBottom: 6 },
   tableBtnText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
   donutWrap: { flexDirection: 'row', alignItems: 'center' },
-  legend: { flexShrink: 1, marginLeft: 8, gap: 4 },
+  legend: { flexShrink: 1, minWidth: 110, marginLeft: 8, gap: 4 },
+  legendBottom: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
   legendRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   swatch: { width: 10, height: 10, borderRadius: 3 },
   legendText: { fontSize: FontSize.xs, fontFamily: Fonts.body },

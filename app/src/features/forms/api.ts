@@ -6,9 +6,10 @@ import { getToken } from '../../lib/storage';
 import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
 import type { MyFormItem, PreviewResult, Submission } from './types';
 
-export function useMyForms() {
+export function useMyForms(enabled = true) {
   return useQuery({
     queryKey: ['my-forms'],
+    enabled,
     queryFn: async () => {
       try {
         const d = await api<{ data: MyFormItem[] }>('my/forms');

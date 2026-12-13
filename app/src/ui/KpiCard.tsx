@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Animated, Platform, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
 import Svg, { Polyline } from 'react-native-svg';
 
@@ -15,6 +15,10 @@ type Props = {
   previous?: number | null;
   /** Mini series for the sparkline. */
   spark?: number[];
+  /** Delta line rendered instead of "was N" — e.g. "▲ 2.1% on Q3". */
+  delta?: string | null;
+  /** Extra content under the footer row (e.g. a ProgressBar). */
+  footer?: ReactNode;
 };
 
 /**
@@ -22,10 +26,11 @@ type Props = {
  * ≤8° pointer tilt with a moving gloss on web. All motion is transform/opacity
  * and stops under reduce-motion.
  */
-export function KpiCard({ label, value, unit, previous, spark }: Props) {
+export function KpiCard({ label, value, unit, previous, spark, delta, footer }: Props) {
   const { theme, resolved } = useTheme();
   const reduceMotion = useReducedMotion();
-  const numeric = typeof value === 'number' ? value : value == null ? null : Number(value);
+  const parsed = typeof value === 'number' ? value : value == null ? null : Number(value);
+  const numeric = parsed != null && Number.isFinite(parsed) ? parsed : null;
   const [display, setDisplay] = useState(numeric ?? 0);
   const [tiltX] = useState(() => new Animated.Value(0));
   const [tiltY] = useState(() => new Animated.Value(0));
@@ -82,16 +87,18 @@ export function KpiCard({ label, value, unit, previous, spark }: Props) {
 
   return (
     // RN Web maps onMouseMove/onMouseLeave to pointer handlers; RN types don't know them.
-    <View {...({ onMouseMove: onMove, onMouseLeave: onLeave } as Record<string, unknown>)}>
+    <View style={styles.wrap} {...({ onMouseMove: onMove, onMouseLeave: onLeave } as Record<string, unknown>)}>
       <Animated.View style={Platform.OS === 'web' ? { transform: [{ perspective: 800 }, { rotateX }, { rotateY }] } : undefined}>
         <GlassCard style={styles.card}>
           <Text style={[styles.label, { color: theme.textSoft }]}>{label}</Text>
           <Text style={[styles.value, { color: theme.text }]}>
-            {numeric == null ? '—' : display.toLocaleString()}
+            {numeric == null ? (value ?? '—') : display.toLocaleString()}
             {unit ? <Text style={styles.unit}> {unit}</Text> : null}
           </Text>
           <View style={styles.footer}>
-            {previous != null && numeric != null ? (
+            {delta ? (
+              <Text style={[styles.trend, { color: up ? Colors.success : Colors.danger }]}>{delta}</Text>
+            ) : previous != null && numeric != null ? (
               <Text style={[styles.trend, { color: up ? Colors.success : Colors.danger }]}>
                 {up ? '▲' : '▼'} was {Number(previous).toLocaleString()}
               </Text>
@@ -104,6 +111,7 @@ export function KpiCard({ label, value, unit, previous, spark }: Props) {
               </Svg>
             ) : null}
           </View>
+          {footer}
         </GlassCard>
       </Animated.View>
     </View>
@@ -111,7 +119,9 @@ export function KpiCard({ label, value, unit, previous, spark }: Props) {
 }
 
 const styles = StyleSheet.create({
-  card: { minWidth: 160, flexGrow: 1, flexBasis: 160 },
+  // The outer tilt wrapper carries the flex sizing so every card in a row is equal width.
+  wrap: { flexGrow: 1, flexBasis: 170, minWidth: 150 },
+  card: { flex: 1 },
   label: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, marginBottom: 4 },
   value: { fontSize: FontSize.xl, fontFamily: Fonts.heading },
   unit: { fontSize: FontSize.sm, fontFamily: Fonts.body },

@@ -98,7 +98,12 @@ class AuthController extends Controller
     {
         app(PermissionRegistrar::class)->setPermissionsTeamId($user->conference_id ?? 0);
         $user->unsetRelation('roles')->unsetRelation('permissions');
-        $postings = $user->postings()->where('status', 'active')->with('district.zone')->get();
+        // Tenant scope is unset on the unauthenticated login request, so wrap the
+        // query in the user's own conference or postings come back empty there.
+        $postings = app(\App\Support\CurrentConference::class)->within(
+            $user->conference_id,
+            fn () => $user->postings()->where('status', 'active')->with('district.zone')->get(),
+        );
 
         return [
             'id' => $user->id,
