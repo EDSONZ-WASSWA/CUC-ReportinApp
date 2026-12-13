@@ -468,7 +468,8 @@
     "zero_allowed": "Zero allowed",
     "carry_forward": "Carry forward",
     "formula_calc": "Formula (calc)",
-    "add_element": "Add element"
+    "add_element": "Add element",
+    "password_hint": "Ekyuma (olaga n'okukozesa — sirikawamu singiraze)"
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",

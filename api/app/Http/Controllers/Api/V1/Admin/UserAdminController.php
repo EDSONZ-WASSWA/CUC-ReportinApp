@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\ZoneLeader;
 use App\Services\AuditLogger;
 use App\Support\Access;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -76,10 +77,11 @@ class UserAdminController extends Controller
             'position' => ['nullable', 'string', 'in:district_pastor,associate_pastor'],
             'zone_id' => ['nullable', 'integer', 'exists:zones,id'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
+            'password' => ['nullable', 'string', Password::min(8)->letters()->numbers()],
         ]);
 
         $conferenceId = $request->user()->conference_id;
-        $temporary = 'Tmp-'.Str::random(10).'1';
+        $temporary = $input['password'] ?? ('Tmp-'.Str::random(10).'1');
 
         $user = DB::transaction(function () use ($input, $conferenceId, $temporary, $request) {
             $user = User::create([

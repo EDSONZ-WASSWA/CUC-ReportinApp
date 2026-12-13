@@ -171,7 +171,7 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
   const actions = useUserAction();
   const zones = useOrgDirectory().data ?? [];
   const { data: departments } = useDepartments();
-  const [form, setForm] = useState({ name: '', email: '', phone: '', role: 'departmental_director', department_id: 0, district_id: 0, zone_id: 0, position: 'district_pastor' });
+  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', role: 'departmental_director', department_id: 0, district_id: 0, zone_id: 0, position: 'district_pastor' });
   const [err, setErr] = useState<string | null>(null);
   const set = (k: string, v: string | number) => setForm((f) => ({ ...f, [k]: v }));
   const districts = zones.flatMap((z) => z.districts);
@@ -184,6 +184,7 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
       district_id: form.district_id || undefined,
       zone_id: form.zone_id || undefined,
       position: form.position,
+      password: form.password || undefined,
     }).then((r) => onCreated(r.temporary_password)).catch((e) => setErr(e.message));
   };
 
@@ -196,6 +197,7 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
       <TextInput value={form.name} onChangeText={(v) => set('name', v)} placeholder={t('common.full_name')} placeholderTextColor={theme.textSoft} style={inputStyle} accessibilityLabel={t('common.full_name')} />
       <TextInput value={form.email} onChangeText={(v) => set('email', v)} placeholder={t('common.email')} placeholderTextColor={theme.textSoft} style={inputStyle} autoCapitalize="none" accessibilityLabel={t('common.email')} />
       <TextInput value={form.phone} onChangeText={(v) => set('phone', v)} placeholder={t('common.phone')} placeholderTextColor={theme.textSoft} style={inputStyle} accessibilityLabel={t('common.phone')} />
+      <TextInput value={form.password} onChangeText={(v) => set('password', v)} placeholder={t('admin.password_hint')} placeholderTextColor={theme.textSoft} style={inputStyle} autoCapitalize="none" secureTextEntry accessibilityLabel={t('admin.password_hint')} />
       <Text style={[styles.section, { color: theme.text }]}>{t('common.role')}</Text>
       <View style={styles.pickRow}>
         {ROLES.map((r) => (

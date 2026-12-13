@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\Access;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 use function Pest\Laravel\deleteJson;
 use function Pest\Laravel\getJson;
@@ -44,6 +45,26 @@ it('creates a departmental account with a temporary password shown once', functi
         ->and($user->hasRole('departmental_director'))->toBeTrue()
         ->and($res->json('temporary_password'))->toBeString()
         ->and(DB::table('department_users')->where('user_id', $user->id)->exists())->toBeTrue();
+});
+
+it('lets the admin choose the initial password for a new officer account', function () {
+    $res = postJson('/api/v1/admin/users', [
+        'name' => 'Exec Secretary', 'email' => 'execsec@example.test',
+        'role' => 'executive_secretary', 'password' => 'Chosen-Passw0rd',
+    ], $this->tokenHeaders($this->admin))->assertCreated();
+
+    $user = User::where('email', 'execsec@example.test')->firstOrFail();
+    expect($user->must_change_password)->toBeTrue()
+        ->and($user->hasRole('executive_secretary'))->toBeTrue()
+        ->and(Hash::check('Chosen-Passw0rd', $user->password))->toBeTrue()
+        ->and($res->json('temporary_password'))->toBe('Chosen-Passw0rd');
+});
+
+it('rejects a weak admin-chosen password', function () {
+    postJson('/api/v1/admin/users', [
+        'name' => 'Weak Pass', 'email' => 'weak@example.test',
+        'role' => 'executive_treasurer', 'password' => 'short',
+    ], $this->tokenHeaders($this->admin))->assertUnprocessable();
 });
 
 it('changes a posting keeping history and enforces the one-pastor rule', function () {
