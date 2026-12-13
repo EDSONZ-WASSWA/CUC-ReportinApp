@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\DepartmentUser;
 use App\Models\Form;
 use App\Models\Period;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +19,8 @@ class FormController extends Controller
             ->whereNotNull('current_version_id')
             ->orderBy('key')
             ->get();
+        // Departments the caller belongs to: their forms are flagged `owned` (Reports defaults).
+        $ownedDepartments = DepartmentUser::query()->where('user_id', $request->user()->id)->pluck('department_id');
 
         return response()->json(['data' => $forms->map(fn (Form $f) => [
             'key' => $f->key,
@@ -25,19 +28,24 @@ class FormController extends Controller
             'cycle' => $f->cycle,
             'subject_level' => $f->subject_level,
             'department' => $f->department?->name,
+            'owned' => $f->department_id !== null && $ownedDepartments->contains($f->department_id),
         ])->values()]);
     }
 
     /** The current published definition plus recent periods of its cycle. */
-    public function show(Form $form): JsonResponse
+    public function show(Request $request, Form $form): JsonResponse
     {
         $version = $form->currentVersion;
         abort_if(! $version, 404);
 
+        // ?started=1 (Reports filters): the last periods that have begun, so a monthly
+        // cycle generated far ahead still offers the months people report on.
+        $started = $request->boolean('started');
         $periods = Period::query()
             ->where('cycle', $form->cycle)
+            ->when($started, fn ($q) => $q->where('starts_on', '<=', now()->toDateString()))
             ->orderByDesc('year')->orderByDesc('number')
-            ->limit(8)
+            ->limit($started ? 16 : 8)
             ->get();
 
         return response()->json([

@@ -1,170 +1,274 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, Radius } from '../../../constants/theme';
-import { useFormsList, useGroupedSubmissions, useSubmissions, type ReportFilters } from '../../../features/reports/api';
+import { Fonts, FontSize, Spacing } from '../../../constants/theme';
+import { useOrgDirectory } from '../../../features/admin/api';
+import {
+  filterParams,
+  useFormPeriods,
+  useGroupedSubmissions,
+  usePublishedForms,
+  useSubmissions,
+  type FormPeriod,
+  type PublishedForm,
+  type ReportFilters,
+} from '../../../features/reports/api';
 import { downloadExport } from '../../../features/reports/download';
 import { GroupedReports } from '../../../features/reports/GroupedReports';
+import { ReportChip } from '../../../features/reports/ReportChip';
 import type { Submission } from '../../../features/forms/types';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useTheme } from '../../../lib/theme';
 import { DataTable, type DataColumn } from '../../../ui/DataTable';
+import { GlassCard } from '../../../ui/GlassCard';
+import { NeuSelect } from '../../../ui/NeuSelect';
 import { Screen } from '../../../ui/Screen';
 import { StatusBadge } from '../../../ui/StatusBadge';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
 
-/** Reports / My Data — scoped submission list with filters (spec 7.8). */
+type ReportView = 'zone' | 'department' | 'list';
+
+/** The officers' default report: the statistics every district files. */
+const OFFICER_DEFAULT_FORM = 'secretary_stats_q';
+
+/**
+ * Statuses that only exist against a roster. Outside roster mode on_time/late
+ * become submitted + is_late, and "missing" cannot be asked of the list.
+ */
+function toListFilters(filters: ReportFilters): ReportFilters {
+  switch (filters.status) {
+    case 'on_time':
+      return { ...filters, status: 'submitted', late: false };
+    case 'late':
+      return { ...filters, status: 'submitted', late: true };
+    case 'missing':
+      return { ...filters, status: undefined };
+    default:
+      return filters;
+  }
+}
+
+/** Short period name for the period dropdown: Q4, H1, Mar… (year has its own dropdown). */
+function periodShort(cycle: string | undefined, period: FormPeriod): string {
+  if (cycle === 'quarterly') return `Q${period.number}`;
+  if (cycle === 'biannual') return `H${period.number}`;
+  if (cycle === 'monthly') return new Date(period.year, period.number - 1, 1).toLocaleDateString('en-GB', { month: 'short' });
+  return period.label;
+}
+
+function periodLabelKey(cycle: string | undefined): string {
+  if (cycle === 'quarterly') return 'reports.filter_quarter';
+  if (cycle === 'monthly') return 'reports.filter_month';
+  if (cycle === 'biannual') return 'reports.filter_half';
+  return 'reports.filter_period';
+}
+
+/**
+ * Reports inbox (spec 7.8, mockup Reports.dc.html). Officers and departmentals
+ * get the zone › district accordion — a full roster with missing districts once
+ * a district-level form and a period are chosen — plus the flat list; everyone
+ * else keeps the flat list.
+ */
 export default function ReportsScreen() {
   const { can } = useAuth();
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const isOfficer = can('reports.view.all');
+  const canGroup = isOfficer || can('reports.view.owned_forms');
+  const [view, setView] = useState<ReportView>(canGroup ? 'zone' : 'list');
   const [exportError, setExportError] = useState<string | null>(null);
-  const [filters, setFilters] = useState<ReportFilters>({});
   const [page, setPage] = useState(1);
-  const canGroup = can('reports.view.all') || can('reports.view.owned_forms');
-  const [view, setView] = useState<'grouped' | 'list'>(canGroup ? 'grouped' : 'list');
-  const { data: forms } = useFormsList();
-  const grouped = useGroupedSubmissions(filters, canGroup && view === 'grouped');
-  const list = useSubmissions(filters, page, !canGroup || view === 'list');
-  const data = view === 'grouped' ? undefined : list.data;
-  const isLoading = view === 'grouped' ? grouped.isLoading : list.isLoading;
-  const error = view === 'grouped' ? grouped.error : list.error;
-  const refetch = view === 'grouped' ? grouped.refetch : list.refetch;
+  const [crumbs, setCrumbs] = useState<string[]>([]);
 
-  const set = (patch: ReportFilters) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); };
-  const items = data?.data ?? [];
-  const groups = view === 'grouped' ? grouped.data?.groups ?? [] : [];
-  const isEmpty = view === 'grouped' ? (grouped.data?.total ?? 0) === 0 : items.length === 0;
+  const forms = usePublishedForms();
+  const zones = useOrgDirectory();
+
+  // Null until the user first touches a filter: until then the defaults apply
+  // (officers: statistics report; departmentals: their first form — both at
+  // the latest period that has begun). Derived, so they apply exactly once.
+  const [chosen, setChosen] = useState<ReportFilters | null>(null);
+  const defaultForm = useMemo(() => {
+    if (!canGroup || !forms.data) return undefined;
+    const preferred = isOfficer ? forms.data.find((f) => f.key === OFFICER_DEFAULT_FORM) : forms.data.find((f) => f.owned);
+    return preferred?.key;
+  }, [canGroup, isOfficer, forms.data]);
+  const formKey = chosen ? chosen.form : defaultForm;
+  const periods = useFormPeriods(formKey);
+  const latest = periods.data?.[0];
+  const filters: ReportFilters = chosen ?? (defaultForm ? { form: defaultForm, year: latest?.year, period: latest?.id } : {});
+  const ready = chosen !== null || (!forms.isPending && (!defaultForm || !periods.isPending));
+
+  const selectedForm: PublishedForm | undefined = forms.data?.find((f) => f.key === filters.form);
+  const rosterMode = view !== 'list' && !!filters.form && !!filters.period && selectedForm?.subject_level === 'district';
+  const queryFilters = rosterMode ? filters : toListFilters(filters);
+
+  const grouped = useGroupedSubmissions(queryFilters, ready && canGroup && view !== 'list', view === 'department' ? 'department' : 'zone');
+  const list = useSubmissions(queryFilters, page, ready && (!canGroup || view === 'list'));
+  const isGrouped = view !== 'list';
+  const active = isGrouped ? grouped : list;
+  const isLoading = !ready || active.isLoading;
+  const error = active.error;
+
+  const set = (patch: ReportFilters) => {
+    setChosen({ ...filters, ...patch });
+    setPage(1);
+  };
+  const onPathChange = useCallback((labels: string[]) => setCrumbs(labels), []);
+
+  const items = list.data?.data ?? [];
+  const groups = isGrouped ? grouped.data?.groups ?? [] : [];
+  const roster = isGrouped ? grouped.data?.roster ?? null : null;
+  const isEmpty = isGrouped ? groups.length === 0 : items.length === 0;
+
+  const years = useMemo(() => {
+    const fromPeriods = [...new Set((periods.data ?? []).map((p) => p.year))];
+    if (fromPeriods.length) return fromPeriods;
+    const now = new Date().getFullYear();
+    return [now, now - 1, now - 2, now - 3];
+  }, [periods.data]);
+  const periodOptions = (periods.data ?? []).filter((p) => !filters.year || p.year === filters.year);
+
+  const statusOptions = [
+    { value: '', label: t('reports.status_all') },
+    { value: 'submitted', label: t('reports.status_submitted') },
+    { value: 'on_time', label: t('reports.status_on_time') },
+    { value: 'late', label: t('reports.status_late') },
+    ...(isGrouped ? [{ value: 'missing', label: t('reports.status_missing') }] : []),
+    { value: 'returned', label: t('reports.status_returned') },
+    { value: 'draft', label: t('reports.status_draft') },
+  ];
+
+  const exportExcel = () => {
+    setExportError(null);
+    const qs = filterParams(toListFilters(filters)).toString();
+    void downloadExport(`submissions/export.xlsx${qs ? `?${qs}` : ''}`, 'reports.xlsx')
+      .catch((e: unknown) => setExportError(e instanceof Error ? e.message : String(e)));
+  };
+
+  const subtitle = [t('reports.all_zones'), ...(isGrouped ? crumbs : [])].join(' › ');
+  const summary = roster
+    ? t('reports.summary_roster', { submitted: roster.submitted, expected: roster.expected, late: roster.late, missing: roster.missing })
+    : isGrouped
+      ? grouped.data ? t('reports.summary_total', { count: grouped.data.total }) : ''
+      : list.data ? t('reports.summary_total', { count: list.data.meta.total }) : '';
 
   return (
     <Screen>
-      <Text style={[styles.title, { color: theme.text }]}>{t('reports.title')}</Text>
+      <View style={styles.page}>
+        <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">{t('reports.title')}</Text>
+        <Text style={[styles.subtitle, { color: theme.textSoft }]}>{subtitle}</Text>
 
-      <View style={styles.filters}>
-        <FilterInput placeholder={t('reports.year')} value={filters.year?.toString() ?? ''}
-          onChange={(v) => set({ year: v ? Number(v) : undefined })} theme={theme} />
-        <FilterInput placeholder={t('reports.filter_status')} value={filters.status ?? ''}
-          onChange={(v) => set({ status: v || undefined })} theme={theme} />
-        <FilterInput placeholder={t('reports.district_id')} value={filters.district?.toString() ?? ''}
-          onChange={(v) => set({ district: v ? Number(v) : undefined })} theme={theme} />
-        <FilterInput placeholder={t('reports.zone_id')} value={filters.zone?.toString() ?? ''}
-          onChange={(v) => set({ zone: v ? Number(v) : undefined })} theme={theme} />
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => set({ late: filters.late ? undefined : true })}
-          style={[styles.chip, filters.late && styles.chipOn]}
-        >
-          <Text style={[styles.chipText, filters.late && styles.chipTextOn]}>{t('reports.late_only')}</Text>
-        </Pressable>
-        {can('reports.export') ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => {
-              setExportError(null);
-              const qs = Object.entries(filters)
-                .filter(([, v]) => v !== undefined && v !== '')
-                .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
-                .join('&');
-              void downloadExport(`submissions/export.xlsx${qs ? `?${qs}` : ''}`, 'reports.xlsx')
-                .catch((e) => setExportError(e instanceof Error ? e.message : 'Export failed'));
+        <GlassCard style={styles.filterBar}>
+          <NeuSelect
+            style={styles.select}
+            label={t('reports.filter_form')}
+            value={filters.form ?? ''}
+            options={[{ value: '', label: t('common.all') }, ...(forms.data ?? []).map((f) => ({ value: f.key, label: f.name }))]}
+            onChange={(v) => set({ form: v || undefined, period: undefined })}
+          />
+          <NeuSelect
+            style={styles.select}
+            label={t('reports.filter_year')}
+            value={filters.year ? String(filters.year) : ''}
+            options={[{ value: '', label: t('common.all') }, ...years.map((y) => ({ value: String(y), label: String(y) }))]}
+            onChange={(v) => {
+              const year = v ? Number(v) : undefined;
+              const period = periods.data?.find((p) => p.id === filters.period);
+              set({ year, period: year && period && period.year !== year ? undefined : filters.period });
             }}
-            style={[styles.chip, styles.chipOn]}
-          >
-            <Text style={[styles.chipText, styles.chipTextOn]}>{t('reports.export_excel')}</Text>
-          </Pressable>
+          />
+          <NeuSelect
+            style={styles.select}
+            label={t(periodLabelKey(selectedForm?.cycle))}
+            value={filters.period ? String(filters.period) : ''}
+            disabled={!filters.form}
+            options={[
+              { value: '', label: t('common.all') },
+              ...periodOptions.map((p) => ({ value: String(p.id), label: filters.year ? periodShort(selectedForm?.cycle, p) : p.label })),
+            ]}
+            onChange={(v) => {
+              const period = periods.data?.find((p) => String(p.id) === v);
+              set({ period: period?.id, year: period?.year ?? filters.year });
+            }}
+          />
+          <NeuSelect
+            style={styles.select}
+            label={t('reports.filter_status')}
+            value={filters.status ?? ''}
+            options={statusOptions}
+            onChange={(v) => set({ status: v || undefined })}
+          />
+          <NeuSelect
+            style={styles.select}
+            label={t('reports.filter_zone')}
+            value={filters.zone ? String(filters.zone) : ''}
+            options={[{ value: '', label: t('reports.all_zones') }, ...(zones.data ?? []).map((z) => ({ value: String(z.id), label: z.name }))]}
+            onChange={(v) => set({ zone: v ? Number(v) : undefined })}
+          />
+          <View style={styles.chips}>
+            <ReportChip label={t('reports.late_only')} selected={!!filters.late} onPress={() => set({ late: filters.late ? undefined : true })} />
+            {can('reports.export') ? <ReportChip label={t('reports.export_excel')} primary onPress={exportExcel} /> : null}
+          </View>
+        </GlassCard>
+        {exportError ? <ErrorState message={exportError} /> : null}
+
+        <View style={styles.groupRow}>
+          {canGroup ? (
+            <>
+              <Text style={[styles.small, { color: theme.textSoft }]}>{t('reports.group_by')}</Text>
+              <ReportChip label={t('reports.group_zone')} selected={view === 'zone'} onPress={() => setView('zone')} />
+              {isOfficer ? (
+                <ReportChip label={t('reports.group_department')} selected={view === 'department'} onPress={() => setView('department')} />
+              ) : null}
+              <ReportChip label={t('reports.view_list')} selected={view === 'list'} onPress={() => setView('list')} />
+            </>
+          ) : null}
+          {summary ? <Text style={[styles.small, styles.summary, { color: theme.textSoft }]}>{summary}</Text> : null}
+        </View>
+        {filters.status === 'missing' && !rosterMode ? (
+          <Text style={[styles.small, styles.hint, { color: theme.textSoft }]}>{t('reports.missing_needs_grouped')}</Text>
+        ) : null}
+
+        {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
+        {isLoading ? <SkeletonBlock lines={5} /> : null}
+        {error && !(error instanceof ApiError && error.status === 0) ? (
+          <ErrorState message={error.message} onRetry={() => void active.refetch()} />
+        ) : null}
+        {!isLoading && !error && isEmpty ? <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} /> : null}
+
+        {!isLoading && !error && isGrouped && groups.length > 0 ? (
+          <GroupedReports key={view} groups={groups} periodId={rosterMode ? filters.period : undefined} onPathChange={onPathChange} />
+        ) : null}
+
+        {!isLoading && !error && !isGrouped && items.length > 0 ? (
+          <DataTable
+            columns={reportColumns(t)}
+            rows={items}
+            rowKey={(s) => s.id}
+            onRowPress={(s) => router.push(`/(app)/reports/${s.id}` as never)}
+            defaultSortKey="period"
+            defaultSortDesc
+            defaultHidden={['pastors']}
+            exportName={can('reports.export') ? 'reports' : undefined}
+          />
+        ) : null}
+
+        {!isGrouped && list.data && list.data.meta.last_page > 1 ? (
+          <View style={styles.pager}>
+            <Pressable disabled={page <= 1} onPress={() => setPage((p) => p - 1)} accessibilityRole="button">
+              <Text style={[styles.pagerText, { color: theme.accent }, page <= 1 && styles.pagerOff]}>{t('reports.prev')}</Text>
+            </Pressable>
+            <Text style={[styles.pagerText, { color: theme.accent }]}>{list.data.meta.current_page} / {list.data.meta.last_page}</Text>
+            <Pressable disabled={page >= list.data.meta.last_page} onPress={() => setPage((p) => p + 1)} accessibilityRole="button">
+              <Text style={[styles.pagerText, { color: theme.accent }, page >= list.data.meta.last_page && styles.pagerOff]}>{t('reports.next')}</Text>
+            </Pressable>
+          </View>
         ) : null}
       </View>
-      {exportError ? <ErrorState message={exportError} /> : null}
-      {(forms ?? []).length > 0 ? (
-        <View style={styles.filters}>
-          {(forms ?? []).map((f) => (
-            <Pressable
-              key={f.key}
-              accessibilityRole="button"
-              onPress={() => set({ form: filters.form === f.key ? undefined : f.key })}
-              style={[styles.chip, filters.form === f.key && styles.chipOn]}
-            >
-              <Text style={[styles.chipText, filters.form === f.key && styles.chipTextOn]} numberOfLines={1}>
-                {f.key}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-      ) : null}
-      {canGroup ? (
-        <View style={styles.filters}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: view === 'grouped' }}
-            onPress={() => setView('grouped')}
-            style={[styles.chip, view === 'grouped' && styles.chipOn]}
-          >
-            <Text style={[styles.chipText, view === 'grouped' && styles.chipTextOn]}>{t('reports.view_grouped')}</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: view === 'list' }}
-            onPress={() => setView('list')}
-            style={[styles.chip, view === 'list' && styles.chipOn]}
-          >
-            <Text style={[styles.chipText, view === 'list' && styles.chipTextOn]}>{t('reports.view_list')}</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
-      {isLoading ? <SkeletonBlock lines={5} /> : null}
-      {error && !(error instanceof ApiError && error.status === 0) ? (
-        <ErrorState message={error.message} onRetry={() => void refetch()} />
-      ) : null}
-      {!isLoading && !error && isEmpty ? (
-        <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} />
-      ) : null}
-
-      {!isLoading && !error && view === 'grouped' && groups.length > 0 ? (
-        <GroupedReports groups={groups} />
-      ) : null}
-
-      {!isLoading && !error && view === 'list' && items.length > 0 ? (
-        <DataTable
-          columns={reportColumns(t)}
-          rows={items}
-          rowKey={(s) => s.id}
-          onRowPress={(s) => router.push(`/(app)/reports/${s.id}` as never)}
-          defaultSortKey="period"
-          defaultSortDesc
-          defaultHidden={['pastors']}
-          exportName={can('reports.export') ? 'reports' : undefined}
-        />
-      ) : null}
-
-      {view === 'list' && data && data.meta.last_page > 1 ? (
-        <View style={styles.pager}>
-          <Pressable disabled={page <= 1} onPress={() => setPage((p) => p - 1)} accessibilityRole="button">
-            <Text style={[styles.pagerText, { color: theme.accent }, page <= 1 && styles.pagerOff]}>{t('reports.prev')}</Text>
-          </Pressable>
-          <Text style={[styles.pagerText, { color: theme.accent }]}>{data.meta.current_page} / {data.meta.last_page}</Text>
-          <Pressable disabled={page >= data.meta.last_page} onPress={() => setPage((p) => p + 1)} accessibilityRole="button">
-            <Text style={[styles.pagerText, { color: theme.accent }, page >= data.meta.last_page && styles.pagerOff]}>{t('reports.next')}</Text>
-          </Pressable>
-        </View>
-      ) : null}
     </Screen>
-  );
-}
-
-function FilterInput({ placeholder, value, onChange, theme }: { placeholder: string; value: string; onChange: (t: string) => void; theme: import('../../../constants/theme').Theme }) {
-  return (
-    <TextInput
-      value={value}
-      onChangeText={onChange}
-      placeholder={placeholder}
-      placeholderTextColor={theme.textSoft}
-      style={[styles.filterInput, { backgroundColor: theme.inputBg, color: theme.text }]}
-    />
   );
 }
 
@@ -214,20 +318,16 @@ function reportColumns(t: (key: string) => string): DataColumn<Submission>[] {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.navy, marginBottom: 12 },
-  filters: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', marginBottom: 10 },
-  filterInput: {
-    minHeight: 40, minWidth: 110, flexGrow: 1,
-    borderRadius: Radius.control, borderWidth: 1, borderColor: 'rgba(0,51,101,0.18)',
-    backgroundColor: Colors.neuBase, paddingHorizontal: 10, fontSize: FontSize.sm, color: Colors.ink,
-  },
-  chip: {
-    minHeight: 36, paddingHorizontal: 12, borderRadius: Radius.pill,
-    borderWidth: 1, borderColor: 'rgba(0,51,101,0.2)', justifyContent: 'center', backgroundColor: Colors.white,
-  },
-  chipOn: { backgroundColor: Colors.navy, borderColor: Colors.navy },
-  chipText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.inkSoft },
-  chipTextOn: { color: Colors.white },
+  page: { width: '100%', maxWidth: 1360, alignSelf: 'center' },
+  title: { fontSize: FontSize.xxl, fontFamily: Fonts.headingExtra },
+  subtitle: { fontSize: 13, fontFamily: Fonts.body, marginTop: 6, marginBottom: 18 },
+  filterBar: { paddingVertical: 16, paddingHorizontal: 20, flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' },
+  select: { flex: 1, minWidth: 150, marginBottom: 0 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  groupRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginVertical: 16 },
+  small: { fontSize: 13, fontFamily: Fonts.body },
+  summary: { marginLeft: 'auto' },
+  hint: { marginBottom: Spacing(3) },
   pager: { flexDirection: 'row', justifyContent: 'center', gap: 24, marginVertical: 14 },
   pagerText: { fontWeight: '700' },
   pagerOff: { opacity: 0.35 },

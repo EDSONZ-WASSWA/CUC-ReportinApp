@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\AppException;
 use App\Http\Controllers\Controller;
 use App\Models\DepartmentUser;
+use App\Models\District;
 use App\Models\DraftFieldEdit;
 use App\Models\Form;
 use App\Models\Period;
@@ -17,6 +18,8 @@ use App\Services\SubmissionService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 class SubmissionController extends Controller
 {
@@ -152,6 +155,9 @@ class SubmissionController extends Controller
         return response()->json(['data' => $data]);
     }
 
+    /** Status filter values that only exist on the roster (a district can be "missing"). */
+    private const ROSTER_STATUSES = ['missing', 'on_time', 'late'];
+
     /** The submissions this user may view, filtered and paginated (build prompt section 11.2). */
     public function index(Request $request): JsonResponse
     {
@@ -161,15 +167,17 @@ class SubmissionController extends Controller
             'year' => ['nullable', 'integer'],
             'zone' => ['nullable', 'integer'],
             'district' => ['nullable', 'integer'],
-            'status' => ['nullable', 'string', 'in:draft,submitted,returned'],
+            'status' => ['nullable', 'string', 'in:draft,submitted,returned,'.implode(',', self::ROSTER_STATUSES)],
             'late' => ['nullable', 'boolean'],
             'grouped' => ['nullable', 'boolean'],
+            'group' => ['nullable', 'string', 'in:zone,department'],
         ]);
 
         $filters = $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late']);
         if ($request->boolean('grouped')) {
             return $this->grouped($request, $filters);
         }
+        $this->rejectRosterStatus($filters);
 
         $query = ReportScope::filteredSubmissionsQuery($request->user(), $filters);
 
@@ -192,25 +200,40 @@ class SubmissionController extends Controller
     }
 
     /**
-     * The scoped submissions as a tree instead of pages: officers group by owning
-     * department → zone → church; everyone else groups by zone → church. Zone-level
-     * reports (no district) hang directly off their zone node. Grouping mirrors who
-     * receives the reports — departmentals never see a department level because
-     * their scope already is one.
+     * The scoped submissions as a tree instead of pages. `group=zone` (default) nests
+     * zone → district; `group=department` (reports.view.all only) nests owning
+     * department → zone → district. Departmentals always get zone-first because their
+     * scope already is one department. Zone-level reports hang directly off their zone.
+     *
+     * Roster mode: with a district-level `form` and a `period`, every active district
+     * the user is expected to see appears — with no submission as a `missing` node —
+     * and zone nodes carry expected/submitted/on_time/late/missing counts.
      *
      * @param array{form?: string, period?: int, year?: int, zone?: int, district?: int, status?: string, late?: bool} $filters
      */
     private function grouped(Request $request, array $filters): JsonResponse
     {
         $user = $request->user();
-        $submissions = ReportScope::filteredSubmissionsQuery($user, $filters)->limit(5000)->get();
+        $byDepartment = $user->hasPermissionTo('reports.view.all') && $request->query('group') === 'department';
+        $roster = $this->rosterContext($user, $filters);
+        if ($roster === null) {
+            $this->rejectRosterStatus($filters);
+        }
+
+        // Roster mode filters status/late per district node, after the zone counts are taken.
+        $queryFilters = $roster === null ? $filters : array_diff_key($filters, ['status' => 1, 'late' => 1]);
+        $submissions = ReportScope::filteredSubmissionsQuery($user, $queryFilters)->limit(5000)->get();
 
         $seeContacts = $user->hasPermissionTo('reports.view.all')
             || $user->hasPermissionTo('reports.view.owned_forms');
+
+        if ($roster !== null) {
+            return $this->rosterTree($user, $roster, $submissions, $filters, $byDepartment, $seeContacts);
+        }
+
         $pastors = $seeContacts
             ? $this->districtPastors($submissions->pluck('district_id')->filter()->unique()->all())
             : collect();
-        $byDepartment = $user->hasPermissionTo('reports.view.all');
 
         $groups = [];
         foreach ($submissions as $s) {
@@ -220,7 +243,7 @@ class SubmissionController extends Controller
                 $specs[] = ['key' => 'dept:'.($dept?->id ?? 0), 'label' => $dept?->name, 'sort' => $dept?->sort ?? 9999];
             }
             $zone = $s->zone ?? $s->district?->zone;
-            $specs[] = ['key' => 'zone:'.($zone?->id ?? 0), 'label' => $zone?->name, 'sort' => $zone?->sort ?? 9999];
+            $specs[] = ['key' => 'zone:'.($zone?->id ?? 0), 'label' => $zone?->name, 'sort' => $zone?->sort ?? 9999, 'code' => $zone?->code];
             if ($s->district_id) {
                 $specs[] = ['key' => 'district:'.$s->district_id, 'label' => $s->district?->name, 'sort' => 0];
             }
@@ -236,7 +259,8 @@ class SubmissionController extends Controller
                     }
                 }
                 if ($pos === null) {
-                    $level[] = ['key' => $spec['key'], 'label' => $spec['label'], 'sort' => $spec['sort'], 'count' => 0, 'children' => [], 'submissions' => []];
+                    $level[] = $this->node($spec['key'], $spec['label'], $spec['sort'])
+                        + (array_key_exists('code', $spec) ? ['code' => $spec['code']] : []);
                     $pos = count($level) - 1;
                 }
                 $level[$pos]['count']++;
@@ -249,19 +273,186 @@ class SubmissionController extends Controller
             unset($level);
         }
 
-        $sortNodes = function (array $nodes) use (&$sortNodes): array {
-            usort($nodes, fn (array $a, array $b) => [$a['sort'], $a['label'] ?? ''] <=> [$b['sort'], $b['label'] ?? '']);
-            foreach ($nodes as &$node) {
-                $node['children'] = $sortNodes($node['children']);
+        return response()->json([
+            'groups' => $this->sortNodes($groups),
+            'total' => $submissions->count(),
+            'roster' => null,
+        ]);
+    }
+
+    /**
+     * Roster mode is on when a district-level form and a period are both chosen and the
+     * user can view that form somewhere.
+     *
+     * @return array{form: Form, period: Period, districts: Builder}|null
+     */
+    private function rosterContext(User $user, array $filters): ?array
+    {
+        if (empty($filters['form']) || empty($filters['period'])) {
+            return null;
+        }
+        $form = Form::query()->where('key', $filters['form'])->first();
+        $period = Period::query()->find((int) $filters['period']);
+        if (! $form || ! $period || $form->subject_level !== 'district') {
+            return null;
+        }
+        $districts = ReportScope::rosterDistrictsQuery($user, $form);
+        if ($districts === null) {
+            return null;
+        }
+        $districts
+            ->when(! empty($filters['zone']), fn (Builder $q) => $q->where('zone_id', (int) $filters['zone']))
+            ->when(! empty($filters['district']), fn (Builder $q) => $q->whereKey((int) $filters['district']));
+
+        return ['form' => $form, 'period' => $period, 'districts' => $districts];
+    }
+
+    /** missing/on_time/late only make sense against a roster; elsewhere they are a client error. */
+    private function rejectRosterStatus(array $filters): void
+    {
+        if (in_array($filters['status'] ?? null, self::ROSTER_STATUSES, true)) {
+            throw ValidationException::withMessages([
+                'status' => 'This status filter needs a district-level form and a period (grouped view).',
+            ]);
+        }
+    }
+
+    /**
+     * Zone → district tree over the roster: one node per expected district (missing ones
+     * included) plus any district that submitted while outside the roster (e.g. since
+     * deactivated — shown, but not counted against its zone).
+     *
+     * @param array{form: Form, period: Period, districts: Builder} $roster
+     */
+    private function rosterTree(User $user, array $roster, Collection $submissions, array $filters, bool $byDepartment, bool $seeContacts): JsonResponse
+    {
+        $form = $roster['form'];
+        $dueOn = $form->dueOn($roster['period'])->toDateString();
+        $rosterDistricts = $roster['districts']->with('zone')->get()->keyBy('id');
+        $byDistrict = $submissions->whereNotNull('district_id')->groupBy('district_id');
+        $extraIds = $byDistrict->keys()->map(fn ($id) => (int) $id)->diff($rosterDistricts->keys());
+        $districts = $extraIds->isEmpty() ? $rosterDistricts : $rosterDistricts->union(
+            District::query()->with('zone')->whereIn('id', $extraIds)->get()->keyBy('id')
+        );
+
+        // Zone leaders see their pastors too: the roster is about chasing missing reports.
+        $withPastors = $seeContacts || $user->hasPermissionTo('reports.view.zone');
+        $pastors = $withPastors ? $this->districtPastors($districts->keys()->all()) : collect();
+
+        $zones = [];
+        foreach ($districts as $district) {
+            $zone = $district->zone;
+            $zoneKey = 'zone:'.($zone?->id ?? 0);
+            $zones[$zoneKey] ??= $this->node($zoneKey, $zone?->name, $zone?->sort ?? 9999) + [
+                'code' => $zone?->code,
+                'expected' => 0, 'submitted' => 0, 'on_time' => 0, 'late' => 0, 'missing' => 0,
+            ];
+
+            $subs = $byDistrict->get($district->id, collect());
+            $primary = $subs->sortByDesc(fn (Submission $s) => match ($s->status) {
+                'submitted' => 2, 'returned' => 1, default => 0,
+            })->first();
+            $status = $primary === null ? 'missing' : self::rosterStatus($primary);
+
+            if ($rosterDistricts->has($district->id)) {
+                $zones[$zoneKey]['expected']++;
+                if ($status === 'on_time' || $status === 'late') {
+                    $zones[$zoneKey][$status]++;
+                }
             }
 
-            return $nodes;
-        };
+            $zones[$zoneKey]['children'][] = [
+                ...$this->node('district:'.$district->id, $district->name, 0),
+                'count' => $subs->count(),
+                'missing' => $primary === null,
+                'status' => $status,
+                'due_on' => $dueOn,
+                'pastors' => $pastors->get($district->id, collect())->map(fn ($p) => [
+                    'name' => $p['name'], 'phone' => $p['phone'], 'email' => $p['email'],
+                ])->values()->all(),
+                'reference' => $primary?->reference_no,
+                'submitted_at' => $primary?->submitted_at?->toIso8601String(),
+                'submission_id' => $primary?->id,
+                'submissions' => $subs->map(fn (Submission $s) => $this->present($s, false, $seeContacts, $pastors))->values()->all(),
+            ];
+        }
 
-        return response()->json([
-            'groups' => $sortNodes($groups),
-            'total' => $submissions->count(),
-        ]);
+        // Counts describe the whole zone; the status/late filters only trim the rows shown.
+        $keep = self::rosterStatusFilter($filters);
+        $summary = ['form' => $form->key, 'period_id' => $roster['period']->id, 'due_on' => $dueOn,
+            'expected' => 0, 'submitted' => 0, 'on_time' => 0, 'late' => 0, 'missing' => 0];
+        $total = 0;
+        foreach ($zones as $key => &$zoneNode) {
+            $zoneNode['submitted'] = $zoneNode['on_time'] + $zoneNode['late'];
+            $zoneNode['missing'] = $zoneNode['expected'] - $zoneNode['submitted'];
+            foreach (['expected', 'submitted', 'on_time', 'late', 'missing'] as $k) {
+                $summary[$k] += $zoneNode[$k];
+            }
+            $zoneNode['children'] = array_values(array_filter($zoneNode['children'], fn (array $d) => $keep($d['status'])));
+            $zoneNode['count'] = array_sum(array_column($zoneNode['children'], 'count'));
+            $total += $zoneNode['count'];
+            if ($zoneNode['children'] === []) {
+                unset($zones[$key]);
+            }
+        }
+        unset($zoneNode);
+
+        $groups = $this->sortNodes(array_values($zones));
+        if ($byDepartment && $groups !== []) {
+            $dept = $form->department;
+            $groups = [[
+                ...$this->node('dept:'.($dept?->id ?? 0), $dept?->name, $dept?->sort ?? 9999),
+                'count' => $total,
+                'children' => $groups,
+            ]];
+        }
+
+        return response()->json(['groups' => $groups, 'total' => $total, 'roster' => $summary]);
+    }
+
+    /** A district's roster state; lateness is exactly the list's (is_late, set on submit). */
+    private static function rosterStatus(Submission $s): string
+    {
+        return match ($s->status) {
+            'submitted' => $s->is_late ? 'late' : 'on_time',
+            'returned' => 'returned',
+            default => 'draft',
+        };
+    }
+
+    /** The status/late filters as a predicate over roster node statuses. */
+    private static function rosterStatusFilter(array $filters): \Closure
+    {
+        $status = $filters['status'] ?? null;
+        $late = array_key_exists('late', $filters) && $filters['late'] !== null
+            ? filter_var($filters['late'], FILTER_VALIDATE_BOOLEAN) : null;
+
+        return function (string $node) use ($status, $late): bool {
+            $statusOk = match ($status) {
+                null, '' => true,
+                'submitted' => $node === 'on_time' || $node === 'late',
+                default => $node === $status,
+            };
+            $lateOk = $late === null || ($late ? $node === 'late' : $node !== 'late');
+
+            return $statusOk && $lateOk;
+        };
+    }
+
+    /** @return array<string, mixed> */
+    private function node(string $key, ?string $label, int $sort): array
+    {
+        return ['key' => $key, 'label' => $label, 'sort' => $sort, 'count' => 0, 'children' => [], 'submissions' => []];
+    }
+
+    private function sortNodes(array $nodes): array
+    {
+        usort($nodes, fn (array $a, array $b) => [$a['sort'], $a['label'] ?? ''] <=> [$b['sort'], $b['label'] ?? '']);
+        foreach ($nodes as &$node) {
+            $node['children'] = $this->sortNodes($node['children']);
+        }
+
+        return $nodes;
     }
 
     /** The caller's own submissions, newest first — the My Forms / My Data list. */
@@ -315,7 +506,7 @@ class SubmissionController extends Controller
     }
 
     /** One grouped query for the pastors of every district on the page. */
-    private function districtPastors(array $districtIds): \Illuminate\Support\Collection
+    private function districtPastors(array $districtIds): Collection
     {
         if ($districtIds === []) {
             return collect();
@@ -336,7 +527,7 @@ class SubmissionController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function present(Submission $s, bool $withAnswers = false, bool $withContacts = false, ?\Illuminate\Support\Collection $pastors = null): array
+    private function present(Submission $s, bool $withAnswers = false, bool $withContacts = false, ?Collection $pastors = null): array
     {
         $out = [
             'id' => $s->id,

@@ -576,7 +576,7 @@ test('a form with no owning department notifies only report viewers', function (
         ->and($has($deptMember))->toBeFalse();
 });
 
-test('grouped submissions nest department → zone → church for officers, zone → church for departmentals', function () {
+test('grouped submissions nest department → zone → district for officers (group=department), zone → district for departmentals', function () {
     $makerere = $this->district('Makerere');
     $masaka = $this->district('Masaka');
     $pastor = $this->makeUser('district_pastor', $makerere);
@@ -591,7 +591,7 @@ test('grouped submissions nest department → zone → church for officers, zone
 
     Auth::forgetGuards();
 
-    $officerGroups = collect($this->getJson('/api/v1/submissions?grouped=1', be($officer))
+    $officerGroups = collect($this->getJson('/api/v1/submissions?grouped=1&group=department', be($officer))
         ->assertOk()->json('groups'));
     $deptNode = $officerGroups->firstWhere('key', 'dept:'.$deptId);
     expect($deptNode)->not->toBeNull();
@@ -728,4 +728,195 @@ test('dashboard: officer sees status/tithe/membership by zone, trend, spark; zon
     $this->getJson('/api/v1/dashboard?period='.$monthly->id, be($officer))->assertStatus(422);
     // ?period with the quarterly period → fine.
     $this->getJson('/api/v1/dashboard?period='.$period->id, be($officer))->assertOk();
+});
+
+test('grouped: group=zone is the default for officers; group=department only for view.all', function () {
+    $masaka = $this->district('Masaka');
+    $pastor = $this->makeUser('district_pastor', $masaka);
+    submittedSabbath($masaka, $pastor);
+    $officer = $this->makeUser('president');
+    $dept = $this->makeUser('departmental_director');
+    makeDepartmental($dept, 'personal_ministry_amr_men');
+
+    $default = collect($this->getJson('/api/v1/submissions?grouped=1', be($officer))->assertOk()->json('groups'));
+    $zoneFirst = collect($this->getJson('/api/v1/submissions?grouped=1&group=zone', be($officer))->assertOk()->json('groups'));
+    $deptFirst = collect($this->getJson('/api/v1/submissions?grouped=1&group=department', be($officer))->assertOk()->json('groups'));
+    expect($default->every(fn ($g) => str_starts_with($g['key'], 'zone:')))->toBeTrue()
+        ->and($zoneFirst->pluck('key')->all())->toBe($default->pluck('key')->all())
+        ->and($deptFirst->every(fn ($g) => str_starts_with($g['key'], 'dept:')))->toBeTrue();
+    $zone = $default->firstWhere('key', 'zone:'.$masaka->zone_id);
+    expect($zone['code'])->not->toBeNull()
+        ->and(collect($zone['children'])->pluck('key'))->toContain('district:'.$masaka->id);
+
+    // Departmentals stay zone-first even when they ask for departments.
+    $deptGroups = collect($this->getJson('/api/v1/submissions?grouped=1&group=department', be($dept))->assertOk()->json('groups'));
+    expect($deptGroups->isNotEmpty())->toBeTrue()
+        ->and($deptGroups->every(fn ($g) => str_starts_with($g['key'], 'zone:')))->toBeTrue();
+});
+
+test('grouped roster: form + period lists every active district, missing ones included, with zone counts', function () {
+    $makerere = $this->district('Makerere');
+    $masaka = $this->district('Masaka');
+    $pastor = $this->makeUser('district_pastor', $makerere);
+    $submitted = submittedSabbath($makerere, $pastor);
+    $this->makeUser('district_pastor', $masaka, 'district_pastor', ['name' => 'Pastor Masaka', 'phone' => '+256700111222']);
+    $officer = $this->makeUser('president');
+    $period = wflowPeriod();
+    $form = Form::withoutGlobalScope('conference')->where('key', 'sabbath_school_q')->firstOrFail();
+    $url = "/api/v1/submissions?grouped=1&form=sabbath_school_q&period={$period->id}";
+
+    $res = $this->getJson($url, be($officer))->assertOk();
+    $groups = collect($res->json('groups'));
+    expect($groups->every(fn ($g) => str_starts_with($g['key'], 'zone:')))->toBeTrue();
+
+    $districtNodes = $groups->flatMap(fn ($z) => $z['children']);
+    $activeCount = District::withoutGlobalScope('conference')->where('conference_id', $makerere->conference_id)->where('status', 'active')->count();
+    expect($districtNodes)->toHaveCount($activeCount)
+        ->and($groups->sum('expected'))->toBe($activeCount)
+        ->and($res->json('roster.expected'))->toBe($activeCount);
+
+    $zone = $groups->firstWhere('key', 'zone:'.$makerere->zone_id);
+    $expectedInZone = District::withoutGlobalScope('conference')->where('zone_id', $makerere->zone_id)->where('status', 'active')->count();
+    expect($zone['expected'])->toBe($expectedInZone)
+        ->and($zone['submitted'])->toBe($zone['on_time'] + $zone['late'])
+        ->and($zone['submitted'])->toBeGreaterThanOrEqual(1)
+        ->and($zone['missing'])->toBe($zone['expected'] - $zone['submitted']);
+
+    $own = $districtNodes->firstWhere('key', 'district:'.$makerere->id);
+    expect($own['missing'])->toBeFalse()
+        ->and($own['status'])->toBe($submitted->is_late ? 'late' : 'on_time')
+        ->and($own['submission_id'])->toBe($submitted->id)
+        ->and($own['reference'])->toBe($submitted->reference_no)
+        ->and($own['submitted_at'])->not->toBeNull()
+        ->and($own['submissions'][0]['id'])->toBe($submitted->id);
+
+    $missing = $districtNodes->firstWhere('key', 'district:'.$masaka->id);
+    expect($missing['missing'])->toBeTrue()
+        ->and($missing['status'])->toBe('missing')
+        ->and($missing['submissions'])->toBe([])
+        ->and($missing['due_on'])->toBe($form->dueOn($period)->toDateString())
+        ->and(collect($missing['pastors'])->firstWhere('name', 'Pastor Masaka')['phone'])->toBe('+256700111222');
+
+    // Department grouping wraps the roster under the form's department.
+    $byDept = collect($this->getJson($url.'&group=department', be($officer))->assertOk()->json('groups'));
+    expect($byDept)->toHaveCount(1)
+        ->and($byDept[0]['key'])->toBe('dept:'.$form->department_id)
+        ->and(collect($byDept[0]['children'])->sum('expected'))->toBe($activeCount);
+
+    // A zone leader's roster is their zone only.
+    $leader = $this->makeUser('zone_leader');
+    makeZoneLeader($leader, $makerere);
+    $leaderGroups = collect($this->getJson($url, be($leader))->assertOk()->json('groups'));
+    expect($leaderGroups->pluck('key')->all())->toBe(['zone:'.$makerere->zone_id]);
+
+    // Zone-level forms and form-without-period stay submissions-only.
+    $plain = $this->getJson('/api/v1/submissions?grouped=1&form=sabbath_school_q', be($officer))->assertOk();
+    expect($plain->json('roster'))->toBeNull()
+        ->and(collect($plain->json('groups'))->flatMap(fn ($z) => $z['children'])->pluck('key'))->not->toContain('district:'.$masaka->id);
+});
+
+test('grouped roster: virtual status filters trim districts; outside roster mode they are 422', function () {
+    $makerere = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $makerere);
+    $submitted = submittedSabbath($makerere, $pastor);
+    $officer = $this->makeUser('president');
+    $period = wflowPeriod();
+    $url = "/api/v1/submissions?grouped=1&form=sabbath_school_q&period={$period->id}";
+
+    $missing = collect($this->getJson($url.'&status=missing', be($officer))->assertOk()->json('groups'))
+        ->flatMap(fn ($z) => $z['children']);
+    expect($missing->isNotEmpty())->toBeTrue()
+        ->and($missing->every(fn ($d) => $d['missing'] === true && $d['status'] === 'missing'))->toBeTrue()
+        ->and($missing->pluck('key'))->not->toContain('district:'.$makerere->id);
+
+    $status = $submitted->is_late ? 'late' : 'on_time';
+    $matching = collect($this->getJson($url.'&status='.$status, be($officer))->assertOk()->json('groups'))
+        ->flatMap(fn ($z) => $z['children']);
+    expect($matching->pluck('key')->all())->toBe(['district:'.$makerere->id]);
+
+    // Counts still describe the whole zone after filtering.
+    $zone = collect($this->getJson($url.'&status=missing', be($officer))->json('groups'))->firstWhere('key', 'zone:'.$makerere->zone_id);
+    if ($zone) {
+        expect($zone['submitted'])->toBeGreaterThanOrEqual(1);
+    }
+
+    $this->getJson('/api/v1/submissions?grouped=1&status=missing', be($officer))->assertStatus(422);
+    $this->getJson('/api/v1/submissions?status=late&form=sabbath_school_q&period='.$period->id, be($officer))->assertStatus(422);
+    $this->getJson('/api/v1/submissions?grouped=1&status=submitted', be($officer))->assertOk();
+});
+
+test('church figures: per-church stats + tithe from metrics, zeros for silent churches, totals, scope', function () {
+    $district = $this->district('Makerere');
+    $other = $this->district('Masaka');
+    $conf = $district->conference_id;
+    [$alpha, $beta] = app(CurrentConference::class)->within($conf, fn () => [
+        Church::query()->create(['district_id' => $district->id, 'name' => 'Alpha Church', 'type' => 'organised']),
+        Church::query()->create(['district_id' => $district->id, 'name' => 'Beta Church', 'type' => 'company']),
+    ]);
+    $pastor = $this->makeUser('district_pastor', $district);
+    $period = wflowPeriod();
+    $row = fn (int $beginning, int $baptisms, int $sabbath) => [
+        '3a' => 40, '3b' => 38, '3c' => $beginning,
+        '4a' => $baptisms, '4b' => 0, '4c' => 0, '4d' => 0,
+        '5a' => 0, '5b' => 0, '5c' => 0, '5d' => 0, '5e' => 0,
+        '16a' => 41, '16b' => $sabbath,
+    ];
+    $headers = be($pastor);
+    $statsId = $this->postJson("/api/v1/forms/secretary_stats_q/periods/{$period->id}/draft", [], $headers)->json('submission.id');
+    $this->putJson("/api/v1/submissions/{$statsId}", ['answers' => [
+        'stats' => ['church_'.$alpha->id => $row(100, 5, 80), 'church_'.$beta->id => $row(50, 2, 30)],
+        'decl' => ['declaration' => true],
+    ]], $headers)->assertOk();
+    $this->postJson("/api/v1/submissions/{$statsId}/submit", [], $headers)->assertOk();
+
+    $titheId = $this->postJson("/api/v1/forms/church_tithe_q/periods/{$period->id}/draft", [], $headers)->json('submission.id');
+    $this->putJson("/api/v1/submissions/{$titheId}", ['answers' => [
+        'tithe' => ['church_'.$alpha->id => [
+            'm1_received' => 1000000, 'm1_remitted' => 900000,
+            'm2_received' => 1000000, 'm2_remitted' => 900000,
+            'm3_received' => 1000000, 'm3_remitted' => 900000,
+            'remarks' => 'ok',
+        ], 'church_'.$beta->id => [
+            'm1_received' => 0, 'm1_remitted' => 0, 'm2_received' => 0, 'm2_remitted' => 0,
+            'm3_received' => 0, 'm3_remitted' => 0, 'remarks' => 'none',
+        ]],
+        'decl' => ['declaration' => true],
+    ]], $headers)->assertOk();
+    $this->postJson("/api/v1/submissions/{$titheId}/submit", [], $headers)->assertOk();
+
+    // Registered after both reports: listed with zeros.
+    $gamma = app(CurrentConference::class)->within($conf, fn () => Church::query()->create(
+        ['district_id' => $district->id, 'name' => 'Gamma Church', 'type' => 'branch']));
+
+    $officer = $this->makeUser('executive_secretary');
+    $url = "/api/v1/reports/church-figures?district_id={$district->id}&period_id={$period->id}";
+    $res = $this->getJson($url, be($officer))->assertOk();
+    $rows = collect($res->json('data'))->keyBy('church_id');
+
+    $stats6 = fn (int $id) => (int) \App\Models\Metric::withoutGlobalScope('conference')
+        ->where('submission_id', $statsId)->where('field_key', 'stats.6')->where('church_id', $id)->value('value_num');
+    expect($rows[$alpha->id])->toMatchArray([
+        'name' => 'Alpha Church', 'type' => 'organised', 'members' => $stats6($alpha->id),
+        'baptisms' => 5, 'seventh_sabbath' => 80, 'tithe_received' => 3000000, 'tithe_remitted' => 2700000,
+    ]);
+    expect($rows[$beta->id])->toMatchArray([
+        'type' => 'company', 'members' => $stats6($beta->id), 'baptisms' => 2, 'seventh_sabbath' => 30,
+        'tithe_received' => 0, 'tithe_remitted' => 0,
+    ]);
+    expect($rows[$gamma->id])->toMatchArray([
+        'type' => 'branch', 'members' => 0, 'baptisms' => 0, 'seventh_sabbath' => 0, 'tithe_received' => 0, 'tithe_remitted' => 0,
+    ]);
+    expect($res->json('totals'))->toMatchArray([
+        'members' => $stats6($alpha->id) + $stats6($beta->id), 'baptisms' => 7, 'seventh_sabbath' => 110,
+        'tithe_received' => 3000000, 'tithe_remitted' => 2700000,
+    ]);
+
+    // The district's own pastor may look; a pastor elsewhere may not.
+    $this->getJson($url, be($pastor))->assertOk();
+    $outsider = $this->makeUser('district_pastor', $other);
+    $this->getJson($url, be($outsider))->assertForbidden();
+    // A missing district (no stats report) still opens for officers, not for outsiders.
+    $missingUrl = "/api/v1/reports/church-figures?district_id={$other->id}&period_id={$period->id}";
+    $this->getJson($missingUrl, be($officer))->assertOk();
+    $this->getJson($missingUrl, be($pastor))->assertForbidden();
 });

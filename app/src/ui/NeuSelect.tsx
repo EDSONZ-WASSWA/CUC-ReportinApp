@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Colors, FontSize, Fonts, Radius, Spacing } from '../constants/theme';
 import { useTheme } from '../lib/theme';
@@ -13,15 +14,18 @@ type Props = {
   placeholder?: string;
   error?: string;
   disabled?: boolean;
+  /** Outer container style (e.g. flex sizing inside a filter bar). */
+  style?: StyleProp<ViewStyle>;
 };
 
 /** Inset dropdown (spec 7.4) — a field-looking control opening a glass option sheet. */
-export function NeuSelect({ label, value, options, onChange, placeholder = '—', error, disabled }: Props) {
+export function NeuSelect({ label, value, options, onChange, placeholder = '—', error, disabled, style }: Props) {
   const { theme } = useTheme();
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const selected = options.find((o) => o.value === value);
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, style]}>
       <Text style={[styles.label, { color: theme.textSoft }]}>{label}</Text>
       <Pressable
         accessibilityRole="button"
@@ -30,13 +34,24 @@ export function NeuSelect({ label, value, options, onChange, placeholder = '—'
         onPress={() => setOpen(true)}
         style={[styles.field, { backgroundColor: theme.inputBg }, error ? styles.fieldError : null, disabled && styles.dim]}
       >
-        <Text style={[styles.value, { color: selected ? theme.text : theme.textSoft }]}>{selected?.label ?? placeholder}</Text>
+        <Text style={[styles.value, { color: selected ? theme.text : theme.textSoft }]} numberOfLines={1}>{selected?.label ?? placeholder}</Text>
         <Text style={[styles.chevron, { color: theme.textSoft }]}>▾</Text>
       </Pressable>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
-          <View style={[styles.sheet, { backgroundColor: theme.surface, borderColor: theme.glassBorder }]}>
+        {/* The backdrop click-catcher is a sibling behind the sheet, never its parent:
+            option Pressables inside it rendered invalid <button>-in-<button> on web. */}
+        <View style={styles.backdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel={t('common.close')}
+          />
+          <View
+            style={[styles.sheet, { backgroundColor: theme.surface, borderColor: theme.glassBorder }]}
+            onStartShouldSetResponder={() => true}
+          >
             <ScrollView style={styles.optionList} keyboardShouldPersistTaps="handled">
               {options.map((option) => {
                 const active = option.value === value;
@@ -56,7 +71,7 @@ export function NeuSelect({ label, value, options, onChange, placeholder = '—'
               })}
             </ScrollView>
           </View>
-        </Pressable>
+        </View>
       </Modal>
     </View>
   );
@@ -87,6 +102,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     maxHeight: '60%',
     padding: 12,
+    zIndex: 1,
+    elevation: 4,
   },
   optionList: { flexGrow: 0 },
   option: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 16, borderRadius: Radius.control },

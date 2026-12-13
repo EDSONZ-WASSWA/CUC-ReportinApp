@@ -95,6 +95,59 @@ final class ReportScope
     }
 
     /**
+     * The active districts this user is expected to see a district-level form for — the
+     * roster behind the "missing" rows of the grouped Reports view. Mirrors the viewing
+     * branches of submissionsQuery for one form. Null when the user cannot view the form.
+     */
+    public static function rosterDistrictsQuery(User $user, Form $form): ?Builder
+    {
+        $base = District::query()->where('status', 'active');
+        if ($user->hasPermissionTo('reports.view.all')) {
+            return $base;
+        }
+
+        $wholeConference = false;
+        $zoneIds = collect();
+        $districtIds = collect();
+
+        if ($user->hasPermissionTo('reports.view.owned_forms')) {
+            $departmentIds = DepartmentUser::query()->where('user_id', $user->id)->pluck('department_id');
+            if ($departmentIds->isNotEmpty()
+                && ($departmentIds->contains($form->department_id) || $form->key === 'district_monthly')) {
+                $wholeConference = true;
+            }
+        }
+        if ($user->hasPermissionTo('reports.view.zone')) {
+            $zoneIds = $zoneIds->merge($user->zoneLeaderships()->whereNull('ends_on')->pluck('zone_id'));
+        }
+        if ($user->hasPermissionTo('reports.view.district')) {
+            $districtIds = $districtIds->merge($user->postings()->where('status', 'active')->pluck('district_id'));
+        }
+        foreach (self::activeDelegations($user) as $delegation) {
+            if ($delegation->form_id && (int) $delegation->form_id !== (int) $form->id) {
+                continue;
+            }
+            match ($delegation->scope_type) {
+                'conference' => $wholeConference = true,
+                'zone' => $zoneIds->push($delegation->scope_id),
+                'district' => $districtIds->push($delegation->scope_id),
+                default => null,
+            };
+        }
+
+        if ($wholeConference) {
+            return $base;
+        }
+        if ($zoneIds->isEmpty() && $districtIds->isEmpty()) {
+            return null;
+        }
+
+        return $base->where(fn (Builder $q) => $q
+            ->whereIn('zone_id', $zoneIds->unique()->values())
+            ->orWhereIn('id', $districtIds->unique()->values()));
+    }
+
+    /**
      * May this user enter data for this form at all? District pastors and associates fill
      * district-level forms for their posted district; zone leaders fill zone-level forms for
      * their zone; delegates fill whatever their live delegation covers.

@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\AttachmentController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\ChurchController;
+use App\Http\Controllers\Api\V1\ChurchFiguresController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\DirectoryController;
@@ -41,6 +42,7 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::get('forms/{form:key}', [FormController::class, 'show']);
         Route::post('forms/{form:key}/periods/{period}/draft', [SubmissionController::class, 'draft']);
         Route::get('submissions', [SubmissionController::class, 'index']);
+        Route::get('reports/church-figures', [ChurchFiguresController::class, 'index']);
         Route::get('submissions/mine', [SubmissionController::class, 'mine']);
         Route::get('submissions/{submission}', [SubmissionController::class, 'show'])->whereNumber('submission');
         Route::get('submissions/{submission}/revisions', [SubmissionController::class, 'revisions'])->whereNumber('submission');
