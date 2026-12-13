@@ -9,54 +9,74 @@ import { useTheme } from '../../lib/theme';
 import { StatusBadge } from '../../ui/StatusBadge';
 import type { ReportGroup } from './api';
 
+type Row =
+  | { kind: 'group'; key: string; label: string | null; count: number; depth: number; hasContent: boolean }
+  | { kind: 'submission'; submission: Submission; depth: number };
+
 /**
  * Collapsible report tree: officers get department → zone → church, departmentals
- * get zone → church (the API decides the depth). Top-level groups start open.
+ * get zone → church (the API decides the depth). Rendered as a flat row list —
+ * never Pressable-inside-Pressable, which is invalid <button> nesting on web.
+ * Top-level groups start open.
  */
 export function GroupedReports({ groups }: { groups: ReportGroup[] }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState<Set<string>>(() => new Set(groups.map((g) => g.key)));
+
+  const rows: Row[] = [];
+  const walk = (node: ReportGroup, depth: number) => {
+    const isOpen = open.has(node.key);
+    rows.push({
+      kind: 'group',
+      key: node.key,
+      label: node.label ?? (node.key.startsWith('dept:') ? t('reports.conference_office') : '—'),
+      count: node.count,
+      depth,
+      hasContent: node.children.length > 0 || node.submissions.length > 0,
+    });
+    if (!isOpen) return;
+    for (const child of node.children) walk(child, depth + 1);
+    for (const s of node.submissions) rows.push({ kind: 'submission', submission: s, depth: depth + 1 });
+  };
+  groups.forEach((g) => walk(g, 0));
+
+  const toggle = (key: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+
   return (
     <View style={styles.root}>
-      {groups.map((g) => (
-        <GroupNode key={g.key} node={g} depth={0} />
-      ))}
+      {rows.map((row) =>
+        row.kind === 'group' ? (
+          <GroupHeaderRow key={row.key} row={row} isOpen={open.has(row.key)} onToggle={() => toggle(row.key)} />
+        ) : (
+          <SubmissionRow key={row.submission.id} submission={row.submission} depth={row.depth} />
+        ),
+      )}
     </View>
   );
 }
 
-function GroupNode({ node, depth }: { node: ReportGroup; depth: number }) {
-  const { t } = useTranslation();
+function GroupHeaderRow({ row, isOpen, onToggle }: { row: Extract<Row, { kind: 'group' }>; isOpen: boolean; onToggle: () => void }) {
   const { theme } = useTheme();
-  const [open, setOpen] = useState(depth === 0);
-  const hasContent = node.children.length > 0 || node.submissions.length > 0;
-  const label = node.label ?? (node.key.startsWith('dept:') ? t('reports.conference_office') : '—');
-
   return (
-    <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => hasContent && setOpen((o) => !o)}
-        style={[styles.groupHeader, { borderColor: theme.glassBorder, paddingLeft: Spacing(3) + depth * 14 }]}
-      >
-        <Text style={[styles.chevron, { color: theme.textSoft }]}>{open ? '▾' : '▸'}</Text>
-        <Text style={[styles.groupLabel, { color: theme.text }]} numberOfLines={1}>
-          {label}
-        </Text>
-        <View style={[styles.countBadge, { backgroundColor: theme.inputBg }]}>
-          <Text style={[styles.countText, { color: theme.textSoft }]}>{node.count}</Text>
-        </View>
-      </Pressable>
-      {open ? (
-        <View>
-          {node.children.map((child) => (
-            <GroupNode key={child.key} node={child} depth={depth + 1} />
-          ))}
-          {node.submissions.map((s) => (
-            <SubmissionRow key={s.id} submission={s} depth={depth + 1} />
-          ))}
-        </View>
-      ) : null}
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: isOpen }}
+      onPress={row.hasContent ? onToggle : undefined}
+      style={[styles.groupHeader, { borderColor: theme.glassBorder, paddingLeft: Spacing(3) + row.depth * 14 }]}
+    >
+      <Text style={[styles.chevron, { color: theme.textSoft }]}>{isOpen ? '▾' : '▸'}</Text>
+      <Text style={[styles.groupLabel, { color: theme.text }]} numberOfLines={1}>
+        {row.label}
+      </Text>
+      <View style={[styles.countBadge, { backgroundColor: theme.inputBg }]}>
+        <Text style={[styles.countText, { color: theme.textSoft }]}>{row.count}</Text>
+      </View>
+    </Pressable>
   );
 }
 
