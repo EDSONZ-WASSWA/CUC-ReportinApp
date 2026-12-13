@@ -77,9 +77,14 @@ final class PaperData
         if ($path && is_file($path)) {
             return $path;
         }
-        $placeholder = resource_path('brand/sda-logo.placeholder.png');
+        foreach (['sda-logo.png', 'sda-logo.placeholder.png'] as $name) {
+            $candidate = resource_path('brand/'.$name);
+            if (is_file($candidate)) {
+                return $candidate;
+            }
+        }
 
-        return is_file($placeholder) ? $placeholder : null;
+        return null;
     }
 
     /** @return array<string, mixed> one rendered section: title + list of {caption, columns, rows} tables */

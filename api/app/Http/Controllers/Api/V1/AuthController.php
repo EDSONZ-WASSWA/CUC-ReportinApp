@@ -12,6 +12,7 @@ use App\Support\Rules\PasswordRule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -109,7 +110,12 @@ class AuthController extends Controller
             'theme' => $user->theme,
             'lite_look' => $user->lite_look,
             'must_change_password' => $user->must_change_password,
-            'conference' => $user->conference ? ['id' => $user->conference->id, 'name' => $user->conference->name, 'slug' => $user->conference->slug] : null,
+            'conference' => $user->conference ? [
+                'id' => $user->conference->id,
+                'name' => $user->conference->name,
+                'slug' => $user->conference->slug,
+                'logo_url' => $user->conference->logo_path ? url(Storage::url($user->conference->logo_path)) : null,
+            ] : null,
             'roles' => $user->getRoleNames()->values(),
             'permissions' => $user->effectivePermissions(),
             'postings' => $postings->map(fn ($p) => [

@@ -77,7 +77,7 @@ export default function AppLayout() {
       {wide ? (
         <View style={[styles.sidebar, { backgroundColor: theme.glassFill, borderRightColor: theme.glassBorder }]}>
           <View style={styles.brandRow}>
-            <BrandLogo size={36} />
+            <BrandLogo size={36} uri={user?.conference?.logo_url} />
             <Text style={[styles.brand, { color: theme.text }]}>{t('common.app_name')}</Text>
           </View>
           <View style={styles.sideNav}>
@@ -100,7 +100,7 @@ export default function AppLayout() {
         <View style={[styles.topBar, { backgroundColor: theme.glassFill, borderBottomColor: theme.glassBorder }]}>
           {!wide ? (
             <View style={styles.brandRow}>
-              <BrandLogo size={28} />
+              <BrandLogo size={28} uri={user?.conference?.logo_url} />
               <Text style={[styles.brandSmall, { color: theme.text }]}>{t('common.app_name')}</Text>
             </View>
           ) : null}

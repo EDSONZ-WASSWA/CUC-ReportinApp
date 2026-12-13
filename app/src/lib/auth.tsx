@@ -14,7 +14,7 @@ export type User = {
   language: 'en' | 'lg';
   theme: 'light' | 'dark' | 'system';
   lite_look: boolean;
-  conference: { id: number; name: string; slug: string } | null;
+  conference: { id: number; name: string; slug: string; logo_url?: string | null } | null;
   roles: string[];
   permissions: string[];
   postings: { position: string; district: { id: number; name: string }; zone: { id: number; name: string } }[];

@@ -80,7 +80,9 @@ final class AssembledWomens
             'submitted_by' => null,
             'submitted_at' => null,
             'received_at' => null,
-            'logo' => is_file(resource_path('brand/sda-logo.placeholder.png')) ? resource_path('brand/sda-logo.placeholder.png') : null,
+            'logo' => collect(['sda-logo.png', 'sda-logo.placeholder.png'])
+                ->map(fn ($n) => resource_path('brand/'.$n))
+                ->first(fn ($p) => is_file($p)),
             'orientation' => 'landscape',
             'sections' => [[
                 'key' => 'assembled',
