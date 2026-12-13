@@ -225,7 +225,10 @@
     "reopen": "Reopen",
     "reopen_title": "Reopen submission",
     "reopen_confirm": "This returns the report to draft status. Continue?",
-    "history": "History"
+    "history": "History",
+    "view_grouped": "Wagenderamu",
+    "view_list": "Lisit",
+    "conference_office": "Ofiisi ya Konferensi"
   },
   "notifications": {
     "title": "Notifications",

@@ -4,8 +4,9 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Radius } from '../../../constants/theme';
-import { useFormsList, useSubmissions, type ReportFilters } from '../../../features/reports/api';
+import { useFormsList, useGroupedSubmissions, useSubmissions, type ReportFilters } from '../../../features/reports/api';
 import { downloadExport } from '../../../features/reports/download';
+import { GroupedReports } from '../../../features/reports/GroupedReports';
 import type { Submission } from '../../../features/forms/types';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
@@ -23,11 +24,20 @@ export default function ReportsScreen() {
   const [exportError, setExportError] = useState<string | null>(null);
   const [filters, setFilters] = useState<ReportFilters>({});
   const [page, setPage] = useState(1);
+  const canGroup = can('reports.view.all') || can('reports.view.owned_forms');
+  const [view, setView] = useState<'grouped' | 'list'>(canGroup ? 'grouped' : 'list');
   const { data: forms } = useFormsList();
-  const { data, isLoading, error, refetch } = useSubmissions(filters, page);
+  const grouped = useGroupedSubmissions(filters, canGroup && view === 'grouped');
+  const list = useSubmissions(filters, page, !canGroup || view === 'list');
+  const data = view === 'grouped' ? undefined : list.data;
+  const isLoading = view === 'grouped' ? grouped.isLoading : list.isLoading;
+  const error = view === 'grouped' ? grouped.error : list.error;
+  const refetch = view === 'grouped' ? grouped.refetch : list.refetch;
 
   const set = (patch: ReportFilters) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); };
   const items = data?.data ?? [];
+  const groups = view === 'grouped' ? grouped.data?.groups ?? [] : [];
+  const isEmpty = view === 'grouped' ? (grouped.data?.total ?? 0) === 0 : items.length === 0;
 
   return (
     <Screen>
@@ -84,17 +94,41 @@ export default function ReportsScreen() {
           ))}
         </View>
       ) : null}
+      {canGroup ? (
+        <View style={styles.filters}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: view === 'grouped' }}
+            onPress={() => setView('grouped')}
+            style={[styles.chip, view === 'grouped' && styles.chipOn]}
+          >
+            <Text style={[styles.chipText, view === 'grouped' && styles.chipTextOn]}>{t('reports.view_grouped')}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: view === 'list' }}
+            onPress={() => setView('list')}
+            style={[styles.chip, view === 'list' && styles.chipOn]}
+          >
+            <Text style={[styles.chipText, view === 'list' && styles.chipTextOn]}>{t('reports.view_list')}</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
       {isLoading ? <SkeletonBlock lines={5} /> : null}
       {error && !(error instanceof ApiError && error.status === 0) ? (
         <ErrorState message={error.message} onRetry={() => void refetch()} />
       ) : null}
-      {!isLoading && !error && items.length === 0 ? (
+      {!isLoading && !error && isEmpty ? (
         <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} />
       ) : null}
 
-      {!isLoading && !error && items.length > 0 ? (
+      {!isLoading && !error && view === 'grouped' && groups.length > 0 ? (
+        <GroupedReports groups={groups} />
+      ) : null}
+
+      {!isLoading && !error && view === 'list' && items.length > 0 ? (
         <DataTable
           columns={reportColumns(t)}
           rows={items}
@@ -107,7 +141,7 @@ export default function ReportsScreen() {
         />
       ) : null}
 
-      {data && data.meta.last_page > 1 ? (
+      {view === 'list' && data && data.meta.last_page > 1 ? (
         <View style={styles.pager}>
           <Pressable disabled={page <= 1} onPress={() => setPage((p) => p - 1)} accessibilityRole="button">
             <Text style={[styles.pagerText, { color: theme.accent }, page <= 1 && styles.pagerOff]}>{t('reports.prev')}</Text>

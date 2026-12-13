@@ -519,3 +519,94 @@ test('a changed_path absent from the payload removes the node (repeating row del
     expect($answers['media'][1] ?? null)->toBeNull()
         ->and($answers['media'][0]['organisation'] ?? null)->toBe('Main Church');
 });
+
+test('submit notifies the owning department and report viewers, not fellow reporters', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $fellow = $this->makeUser('associate_pastor', $district, 'associate_pastor');
+    $deptMember = $this->makeUser('departmental_director');
+    makeDepartmental($deptMember, 'personal_ministry_amr_men'); // owns sabbath_school_q
+    $otherDept = $this->makeUser('departmental_director');
+    makeDepartmental($otherDept, 'health_ministries');
+    $officer = $this->makeUser('executive_secretary');
+    $assistant = $this->makeUser('officer_assistant');
+
+    submittedSabbath($district, $pastor);
+
+    $has = fn (User $u) => AppNotification::query()
+        ->where('user_id', $u->id)->where('type', 'report_submitted')->exists();
+    expect($has($deptMember))->toBeTrue()
+        ->and($has($officer))->toBeTrue()
+        ->and($has($assistant))->toBeTrue()
+        ->and($has($otherDept))->toBeFalse()
+        ->and($has($fellow))->toBeFalse()
+        ->and($has($pastor))->toBeFalse();
+});
+
+test('a form with no owning department notifies only report viewers', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $deptMember = $this->makeUser('departmental_director');
+    makeDepartmental($deptMember, 'personal_ministry_amr_men');
+    $officer = $this->makeUser('executive_secretary');
+    [$church] = app(CurrentConference::class)->within($district->conference_id, fn () => [
+        Church::query()->create(['district_id' => $district->id, 'name' => 'Alpha Church', 'type' => 'organised']),
+    ]);
+    $row = [
+        '3a' => 40, '3b' => 38, '3c' => 100,
+        '4a' => 8, '4b' => 3, '4c' => 2, '4d' => 2,
+        '5a' => 2, '5b' => 1, '5c' => 1, '5d' => 0, '5e' => 1,
+        '16a' => 41, '16b' => 42,
+    ];
+
+    // secretary_stats_q has no owner_department: the secretary's report goes to viewers only.
+    app(CurrentConference::class)->within($district->conference_id, function () use ($pastor, $row, $church) {
+        $form = Form::query()->where('key', 'secretary_stats_q')->firstOrFail();
+        $submission = SubmissionService::draft($pastor, $form, wflowPeriod());
+        SubmissionService::saveDraft($submission, [
+            'stats' => ['church_'.$church->id => $row],
+            'decl' => ['declaration' => true],
+        ]);
+        SubmissionService::submit($submission->refresh(), $pastor);
+    });
+
+    $has = fn (User $u) => AppNotification::query()
+        ->where('user_id', $u->id)->where('type', 'report_submitted')->exists();
+    expect($has($officer))->toBeTrue()
+        ->and($has($deptMember))->toBeFalse();
+});
+
+test('grouped submissions nest department → zone → church for officers, zone → church for departmentals', function () {
+    $makerere = $this->district('Makerere');
+    $masaka = $this->district('Masaka');
+    $pastor = $this->makeUser('district_pastor', $makerere);
+    $own = submittedSabbath($makerere, $pastor);
+    $otherPastor = $this->makeUser('district_pastor', $masaka);
+    $other = submittedSabbath($masaka, $otherPastor);
+    $dept = $this->makeUser('departmental_director');
+    makeDepartmental($dept, 'personal_ministry_amr_men');
+    $officer = $this->makeUser('president');
+    $deptId = Department::withoutGlobalScope('conference')
+        ->where('key', 'personal_ministry_amr_men')->value('id');
+
+    Auth::forgetGuards();
+
+    $officerGroups = collect($this->getJson('/api/v1/submissions?grouped=1', be($officer))
+        ->assertOk()->json('groups'));
+    $deptNode = $officerGroups->firstWhere('key', 'dept:'.$deptId);
+    expect($deptNode)->not->toBeNull();
+    $zoneNode = collect($deptNode['children'])->firstWhere('key', 'zone:'.$masaka->zone_id);
+    expect($zoneNode)->not->toBeNull();
+    $distNode = collect($zoneNode['children'])->firstWhere('key', 'district:'.$masaka->id);
+    expect(collect($distNode['submissions'])->pluck('id')->all())->toContain($other->id);
+    // Payload carries the ids the tree was built from.
+    expect($distNode['submissions'][0])->toHaveKeys(['district_id', 'zone_id', 'department']);
+
+    $deptGroups = collect($this->getJson('/api/v1/submissions?grouped=1', be($dept))
+        ->assertOk()->json('groups'));
+    expect($deptGroups->every(fn ($g) => str_starts_with($g['key'], 'zone:')))->toBeTrue();
+    $deptZone = $deptGroups->firstWhere('key', 'zone:'.$masaka->zone_id);
+    $deptDist = collect($deptZone['children'])->firstWhere('key', 'district:'.$masaka->id);
+    expect(collect($deptDist['submissions'])->pluck('id')->all())->toContain($other->id)
+        ->and(collect($deptDist['submissions'])->pluck('id')->all())->not->toContain($own->id);
+});

@@ -163,12 +163,15 @@ class SubmissionController extends Controller
             'district' => ['nullable', 'integer'],
             'status' => ['nullable', 'string', 'in:draft,submitted,returned'],
             'late' => ['nullable', 'boolean'],
+            'grouped' => ['nullable', 'boolean'],
         ]);
 
-        $query = ReportScope::filteredSubmissionsQuery(
-            $request->user(),
-            $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late']),
-        );
+        $filters = $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late']);
+        if ($request->boolean('grouped')) {
+            return $this->grouped($request, $filters);
+        }
+
+        $query = ReportScope::filteredSubmissionsQuery($request->user(), $filters);
 
         $page = $query->paginate(25);
         $seeContacts = $request->user()->hasPermissionTo('reports.view.all')
@@ -188,12 +191,85 @@ class SubmissionController extends Controller
         ]);
     }
 
+    /**
+     * The scoped submissions as a tree instead of pages: officers group by owning
+     * department → zone → church; everyone else groups by zone → church. Zone-level
+     * reports (no district) hang directly off their zone node. Grouping mirrors who
+     * receives the reports — departmentals never see a department level because
+     * their scope already is one.
+     *
+     * @param array{form?: string, period?: int, year?: int, zone?: int, district?: int, status?: string, late?: bool} $filters
+     */
+    private function grouped(Request $request, array $filters): JsonResponse
+    {
+        $user = $request->user();
+        $submissions = ReportScope::filteredSubmissionsQuery($user, $filters)->limit(5000)->get();
+
+        $seeContacts = $user->hasPermissionTo('reports.view.all')
+            || $user->hasPermissionTo('reports.view.owned_forms');
+        $pastors = $seeContacts
+            ? $this->districtPastors($submissions->pluck('district_id')->filter()->unique()->all())
+            : collect();
+        $byDepartment = $user->hasPermissionTo('reports.view.all');
+
+        $groups = [];
+        foreach ($submissions as $s) {
+            $specs = [];
+            if ($byDepartment) {
+                $dept = $s->form->department;
+                $specs[] = ['key' => 'dept:'.($dept?->id ?? 0), 'label' => $dept?->name, 'sort' => $dept?->sort ?? 9999];
+            }
+            $zone = $s->zone ?? $s->district?->zone;
+            $specs[] = ['key' => 'zone:'.($zone?->id ?? 0), 'label' => $zone?->name, 'sort' => $zone?->sort ?? 9999];
+            if ($s->district_id) {
+                $specs[] = ['key' => 'district:'.$s->district_id, 'label' => $s->district?->name, 'sort' => 0];
+            }
+
+            $item = $this->present($s, false, $seeContacts, $pastors);
+            $level = &$groups;
+            foreach ($specs as $i => $spec) {
+                $pos = null;
+                foreach ($level as $j => $node) {
+                    if ($node['key'] === $spec['key']) {
+                        $pos = $j;
+                        break;
+                    }
+                }
+                if ($pos === null) {
+                    $level[] = ['key' => $spec['key'], 'label' => $spec['label'], 'sort' => $spec['sort'], 'count' => 0, 'children' => [], 'submissions' => []];
+                    $pos = count($level) - 1;
+                }
+                $level[$pos]['count']++;
+                if ($i === count($specs) - 1) {
+                    $level[$pos]['submissions'][] = $item;
+                    break;
+                }
+                $level = &$level[$pos]['children'];
+            }
+            unset($level);
+        }
+
+        $sortNodes = function (array $nodes) use (&$sortNodes): array {
+            usort($nodes, fn (array $a, array $b) => [$a['sort'], $a['label'] ?? ''] <=> [$b['sort'], $b['label'] ?? '']);
+            foreach ($nodes as &$node) {
+                $node['children'] = $sortNodes($node['children']);
+            }
+
+            return $nodes;
+        };
+
+        return response()->json([
+            'groups' => $sortNodes($groups),
+            'total' => $submissions->count(),
+        ]);
+    }
+
     /** The caller's own submissions, newest first — the My Forms / My Data list. */
     public function mine(Request $request): JsonResponse
     {
         $subject = $request->user()->postings()->where('status', 'active')->first();
         $query = Submission::query()
-            ->with(['form', 'period'])
+            ->with(['form.department', 'period'])
             ->orderByDesc('updated_at')
             ->limit(100);
         if ($subject) {
@@ -274,7 +350,13 @@ class SubmissionController extends Controller
                 'due_on' => $s->form->dueOn($s->period)->toDateString(),
             ] : null,
             'district' => $s->district?->name,
+            'district_id' => $s->district_id,
+            'zone_id' => $s->zone_id,
             'zone' => $s->district?->zone?->name ?? $s->zone?->name,
+            'department' => $s->form->department ? [
+                'id' => $s->form->department->id,
+                'name' => $s->form->department->name,
+            ] : null,
             'status' => $s->status,
             'display_status' => ReportScope::displayStatus($s),
             'completeness_pct' => (float) $s->completeness_pct,

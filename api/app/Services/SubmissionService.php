@@ -10,6 +10,7 @@ use App\Forms\Definition;
 use App\Forms\MetricsFlattener;
 use App\Models\Church;
 use App\Models\Correction;
+use App\Models\DepartmentUser;
 use App\Models\DraftFieldEdit;
 use App\Models\Form;
 use App\Models\FormVersion;
@@ -607,10 +608,48 @@ final class SubmissionService
             return;
         }
 
-        $others = self::subjectReporters($submission)->reject(fn (User $u) => $u->id === $user->id);
-        NotificationService::notify($others, $submission->conference_id, 'report_submitted', $replace, [
+        $reviewers = self::submissionReviewers($submission)->reject(fn (User $u) => $u->id === $user->id);
+        NotificationService::notify($reviewers, $submission->conference_id, 'report_submitted', $replace, [
             'submission_id' => $submission->id,
         ]);
+    }
+
+    /**
+     * Who "receives" a submitted report: the members of the department that owns the
+     * form plus every approved user who can view all reports (officers, admin,
+     * assistants). Forms with no owning department — the secretary's reports — go to
+     * the viewers only. Fellow reporters are not notified.
+     */
+    private static function submissionReviewers(Submission $submission): \Illuminate\Support\Collection
+    {
+        $departmentMembers = $submission->form->department_id
+            ? User::query()
+                ->where('users.status', 'approved')
+                ->where('users.conference_id', $submission->conference_id)
+                ->whereIn('users.id', DepartmentUser::withoutGlobalScope('conference')
+                    ->where('conference_id', $submission->conference_id)
+                    ->where('department_id', $submission->form->department_id)
+                    ->select('user_id'))
+                ->get()
+            : collect();
+
+        // Spatie teams key on conference_id; the team id is only set inside an HTTP
+        // request, so pin it for the duration of the permission lookups.
+        $registrar = app(\Spatie\Permission\PermissionRegistrar::class);
+        $previousTeam = $registrar->getPermissionsTeamId();
+        $registrar->setPermissionsTeamId($submission->conference_id);
+        try {
+            $viewers = User::query()
+                ->where('users.status', 'approved')
+                ->where('users.conference_id', $submission->conference_id)
+                ->permission('reports.view.all')
+                ->get()
+                ->filter(fn (User $u) => $u->hasPermissionTo('reports.view.all'));
+        } finally {
+            $registrar->setPermissionsTeamId($previousTeam);
+        }
+
+        return $departmentMembers->merge($viewers)->unique('id')->values();
     }
 
     /** Users who report for this subject: active district postings, or the zone's leaders. */

@@ -96,7 +96,10 @@ export type Submission = {
   form_key: string;
   period: { id: number; label: string; due_on: string } | null;
   district: string | null;
+  district_id: number | null;
+  zone_id: number | null;
   zone: string | null;
+  department: { id: number; name: string } | null;
   status: 'draft' | 'submitted' | 'returned';
   display_status: DisplayStatus;
   is_late: boolean;

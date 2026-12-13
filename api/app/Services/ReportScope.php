@@ -195,7 +195,7 @@ final class ReportScope
     public static function filteredSubmissionsQuery(User $user, array $filters): Builder
     {
         return self::submissionsQuery($user)
-            ->with(['form', 'period', 'district.zone'])
+            ->with(['form.department', 'period', 'district.zone', 'zone'])
             ->when(! empty($filters['form']), fn (Builder $q) => $q->whereHas('form', fn (Builder $f) => $f->where('key', $filters['form'])))
             ->when(! empty($filters['period']), fn (Builder $q) => $q->where('period_id', (int) $filters['period']))
             ->when(! empty($filters['year']), fn (Builder $q) => $q->whereHas('period', fn (Builder $p) => $p->where('year', (int) $filters['year'])))
