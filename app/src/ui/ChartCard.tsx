@@ -58,7 +58,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
               const x = 10 + i * ((W - 20) / Math.max(1, n)) + 5;
               const bh = Math.max(2, (d.value / max) * (height - 42));
               return (
-                <G key={d.label}>
+                <G key={`${d.label}-${i}`}>
                   <Rect x={x} y={height - 26 - bh} width={bw} height={bh} rx={4} fill={palette(i, d)} />
                   {/* side face gives the bar its soft extrusion (7.5) */}
                   <Path d={`M ${x + bw} ${height - 26 - bh} l 5 -5 v ${bh} l -5 5 z`} fill={palette(i, d)} opacity={0.55} />
@@ -81,7 +81,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             <Polyline points={pts} fill="none" stroke={palette(0)} strokeWidth={2.5} strokeLinecap="round" />
             {data.map((d, i) => (
               <SvgText
-                key={d.label}
+                key={`${d.label}-${i}`}
                 x={10 + (i / Math.max(1, data.length - 1)) * (W - 20)}
                 y={height - 8}
                 fontSize={10}
@@ -111,7 +111,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                 const len = (d.value / total) * circ;
                 const el = (
                   <Circle
-                    key={d.label}
+                    key={`${d.label}-${i}`}
                     cx={cx}
                     cy={cy}
                     r={r}
@@ -129,7 +129,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             </Svg>
             <View style={styles.legend}>
               {data.map((d, i) => (
-                <View key={d.label} style={styles.legendRow}>
+                <View key={`${d.label}-${i}`} style={styles.legendRow}>
                   <View style={[styles.swatch, { backgroundColor: palette(i, d) }]} />
                   <Text style={[styles.legendText, { color: theme.text }]}>{d.label}</Text>
                 </View>
@@ -149,11 +149,11 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
               const x = 10 + i * ((W - 20) / Math.max(1, n)) + 5;
               let y = height - 26;
               return (
-                <G key={label}>
+                <G key={`${label}-${i}`}>
                   {series.map((s, si) => {
                     const bh = Math.max(0, ((s.data[i] ?? 0) / stackMax) * (height - 42));
                     y -= bh;
-                    return <Rect key={s.name} x={x} y={y} width={bw} height={bh} fill={s.color ?? seriesColor(si)} />;
+                    return <Rect key={`${s.name}-${si}`} x={x} y={y} width={bw} height={bh} fill={s.color ?? seriesColor(si)} />;
                   })}
                   <SvgText x={x + bw / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
                     {label.length > 8 ? `${label.slice(0, 7)}…` : label}
@@ -217,12 +217,12 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             <View style={styles.tHead}>
               <Text style={[styles.tCell, styles.tHeadText, { color: theme.textSoft }]}>{t('common.period')}</Text>
               {series.map((s, i) => (
-                <Text key={s.name} style={[styles.tCell, styles.tHeadText, { color: s.color ?? seriesColor(i) }]}>{s.name}</Text>
+                <Text key={`${s.name}-${i}`} style={[styles.tCell, styles.tHeadText, { color: s.color ?? seriesColor(i) }]}>{s.name}</Text>
               ))}
             </View>
           ) : null}
-          {rows.map((row) => (
-            <View key={row.label} style={styles.tRow}>
+          {rows.map((row, ri) => (
+            <View key={`${row.label}-${ri}`} style={styles.tRow}>
               <Text style={[styles.tCell, { color: theme.text }]}>{row.label}</Text>
               {row.values.map((v, i) => (
                 <Text key={i} style={[styles.tCell, { color: theme.text }]}>{v.toLocaleString()}</Text>
