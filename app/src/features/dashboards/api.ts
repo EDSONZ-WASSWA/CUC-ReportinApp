@@ -23,10 +23,13 @@ export type Dashboard = {
     form_key: string; form_title: string; period_label: string; due_on: string;
     expected: number; on_time: number; late: number; missing: number;
     by_zone: { zone_id: number; code: string; name: string; expected: number; on_time: number; late: number; missing: number }[];
+    by_form?: { form_key: string; form_title: string; expected: number; on_time: number; late: number; missing: number }[];
     spark?: number[];
   };
   tithe_by_zone?: { zone_id: number; code: string; name: string; received: number; remitted: number }[];
   membership_by_zone?: { zone_id: number; code: string; name: string; membership: number; share_pct: number }[];
+  tithe_by_church?: { church_id: number; name: string; received: number; remitted: number }[];
+  membership_by_church?: { church_id: number; name: string; membership: number }[];
 };
 
 export function useDashboard(params?: { period?: number; zone?: number }) {

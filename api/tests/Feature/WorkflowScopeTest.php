@@ -715,9 +715,10 @@ test('dashboard: officer sees status/tithe/membership by zone, trend, spark; zon
         ->and($zoned->json('context.zone.id'))->toBe($d1->zone_id)
         ->and(collect($zoned->json('membership_by_zone'))->pluck('zone_id')->all())->toBe([$d1->zone_id]);
 
-    // Pastor: no submission_status; peers carry baptisms.
+    // Pastor: their own multi-form submission_status (scoped to the district); peers carry baptisms.
     $mine = $this->getJson('/api/v1/dashboard', be($p1))->assertOk();
-    expect($mine->json('submission_status'))->toBeNull();
+    expect($mine->json('submission_status.expected'))->toBeGreaterThan(0)
+        ->and($mine->json('submission_status.by_zone'))->toBe([]);
     $peers = $mine->json('peers');
     if (count($peers) > 0) {
         expect($peers[0])->toHaveKey('baptisms');
@@ -919,4 +920,161 @@ test('church figures: per-church stats + tithe from metrics, zeros for silent ch
     $missingUrl = "/api/v1/reports/church-figures?district_id={$other->id}&period_id={$period->id}";
     $this->getJson($missingUrl, be($officer))->assertOk();
     $this->getJson($missingUrl, be($pastor))->assertForbidden();
+});
+
+test('dashboard: department view is wide, scoped to owned forms; zone filter applies', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $period = wflowPeriod();
+
+    // Makerere submits the dept-4-owned sabbath_school_q AND the unowned secretary_stats_q.
+    submittedSabbath($district, $pastor, $period);
+    $statsForm = Form::withoutGlobalScope('conference')->where('key', 'secretary_stats_q')->firstOrFail();
+    $h = be($pastor);
+    $church = app(CurrentConference::class)->within($district->conference_id, fn () => Church::query()->create([
+        'district_id' => $district->id, 'name' => 'Scope Church', 'type' => 'organised',
+    ]));
+    $id = $this->postJson("/api/v1/forms/{$statsForm->key}/periods/{$period->id}/draft", [], $h)->json('submission.id');
+    $this->putJson("/api/v1/submissions/{$id}", ['answers' => [
+        'stats' => ['church_'.$church->id => [
+            '3a' => 1, '3b' => 1, '3c' => 2,
+            '4a' => 0, '4b' => 0, '4c' => 0, '4d' => 0,
+            '5a' => 0, '5b' => 0, '5c' => 0, '5d' => 0, '5e' => 0,
+            '16a' => 1, '16b' => 1,
+        ]],
+        'decl' => ['declaration' => true],
+    ]], $h)->assertOk();
+    $this->postJson("/api/v1/submissions/{$id}/submit", [], $h)->assertOk();
+
+    $dept = $this->makeUser('departmental_director');
+    makeDepartmental($dept, 'personal_ministry_amr_men'); // owns sabbath_school_q + personal_ministries_q
+
+    $res = $this->getJson('/api/v1/dashboard', be($dept))->assertOk();
+    expect($res->json('role_view'))->toBe('department')
+        ->and($res->json('context.zones'))->not->toBeEmpty()
+        ->and($res->json('tithe_by_zone'))->not->toBeNull()
+        ->and($res->json('membership_by_zone'))->not->toBeNull();
+
+    $status = $res->json('submission_status');
+    $districts = District::withoutGlobalScope('conference')->where('status', 'active')->count();
+    $quarters = min(6, Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')
+        ->where(fn ($q) => $q->where('year', '<', $period->year)
+            ->orWhere(fn ($qq) => $qq->where('year', $period->year)->where('number', '<=', $period->number)))
+        ->count());
+    // Two owned quarterly district forms → expected = 2 × active districts; stats_q never counts.
+    expect($status['expected'])->toBe(2 * $districts)
+        ->and($status['on_time'] + $status['late'])->toBe(1)
+        ->and(collect($status['by_zone'])->sum('expected'))->toBe($status['expected'])
+        ->and($status['spark'])->toHaveCount($quarters);
+    $byForm = collect($status['by_form'])->keyBy('form_key');
+    expect($byForm->keys()->all())->toEqualCanonicalizing(['sabbath_school_q', 'personal_ministries_q'])
+        ->and($byForm['sabbath_school_q']['on_time'] + $byForm['sabbath_school_q']['late'])->toBe(1)
+        ->and($byForm['personal_ministries_q']['missing'])->toBe($districts);
+
+    // ?zone narrows the department scope just like the conference view.
+    $zoneDistricts = District::withoutGlobalScope('conference')->where('zone_id', $district->zone_id)->where('status', 'active')->count();
+    $zoned = $this->getJson('/api/v1/dashboard?zone='.$district->zone_id, be($dept))->assertOk();
+    expect($zoned->json('submission_status.expected'))->toBe(2 * $zoneDistricts)
+        ->and($zoned->json('context.zone.id'))->toBe($district->zone_id);
+});
+
+test('dashboard: department zone-level and monthly forms count subjects and periods right', function () {
+    $period = wflowPeriod();
+    $districts = District::withoutGlobalScope('conference')->where('status', 'active')->count();
+    $zones = \App\Models\Zone::withoutGlobalScope('conference')->count();
+
+    // women_children owns womens_ministries_q (zone-level, quarterly).
+    $deptZone = $this->makeUser('departmental_director');
+    makeDepartmental($deptZone, 'women_children');
+    $res = $this->getJson('/api/v1/dashboard', be($deptZone))->assertOk();
+    $status = $res->json('submission_status');
+    expect($status['expected'])->toBe($zones)
+        ->and(collect($status['by_form'])->pluck('form_key')->all())->toBe(['womens_ministries_q'])
+        ->and(collect($status['by_zone'])->sum('expected'))->toBe($zones);
+
+    // youth_chaplaincy_music owns youth_q (quarterly) + youth_m (monthly → up to 3 periods).
+    $deptMonthly = $this->makeUser('departmental_director');
+    makeDepartmental($deptMonthly, 'youth_chaplaincy_music');
+    $res = $this->getJson('/api/v1/dashboard', be($deptMonthly))->assertOk();
+    $byForm = collect($res->json('submission_status.by_form'))->keyBy('form_key');
+    $monthlyPeriods = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')
+        ->whereBetween('ends_on', [$period->starts_on->toDateString(), $period->ends_on->toDateString()])
+        ->count();
+    expect($byForm['youth_m']['expected'])->toBe($monthlyPeriods * $districts)
+        ->and($byForm['youth_q']['expected'])->toBe($districts)
+        ->and($res->json('submission_status.expected'))->toBe(($monthlyPeriods + 1) * $districts);
+});
+
+test('dashboard: pastor gets multi-form status plus per-church tithe and membership', function () {
+    $district = $this->district('Makerere');
+    $other = $this->district('Masaka');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $period = wflowPeriod();
+
+    $church = app(CurrentConference::class)->within($district->conference_id, fn () => Church::query()->create([
+        'district_id' => $district->id, 'name' => 'Alpha Church', 'type' => 'organised',
+    ]));
+
+    // Pastor submits secretary_stats_q (one church row) and church_tithe_q for the quarter.
+    $statsForm = Form::withoutGlobalScope('conference')->where('key', 'secretary_stats_q')->firstOrFail();
+    $row = [
+        '3a' => 40, '3b' => 38, '3c' => 100,
+        '4a' => 8, '4b' => 3, '4c' => 2, '4d' => 2,
+        '5a' => 2, '5b' => 1, '5c' => 1, '5d' => 0, '5e' => 1,
+        '16a' => 41, '16b' => 42,
+    ];
+    $h = be($pastor);
+    $id = $this->postJson("/api/v1/forms/{$statsForm->key}/periods/{$period->id}/draft", [], $h)->json('submission.id');
+    $this->putJson("/api/v1/submissions/{$id}", ['answers' => [
+        'stats' => ['church_'.$church->id => $row],
+        'decl' => ['declaration' => true],
+    ]], $h)->assertOk();
+    $this->postJson("/api/v1/submissions/{$id}/submit", [], $h)->assertOk();
+
+    $titheForm = Form::withoutGlobalScope('conference')->where('key', 'church_tithe_q')->firstOrFail();
+    $id2 = $this->postJson("/api/v1/forms/{$titheForm->key}/periods/{$period->id}/draft", [], $h)->json('submission.id');
+    $this->putJson("/api/v1/submissions/{$id2}", ['answers' => [
+        'tithe' => ['church_'.$church->id => [
+            'm1_received' => 1000000, 'm1_remitted' => 900000,
+            'm2_received' => 1000000, 'm2_remitted' => 900000,
+            'm3_received' => 1000000, 'm3_remitted' => 900000,
+            'remarks' => 'e2e',
+        ]],
+        'decl' => ['declaration' => true],
+    ]], $h)->assertOk();
+    $this->postJson("/api/v1/submissions/{$id2}/submit", [], $h)->assertOk();
+
+    // A left-over draft elsewhere must not count.
+    $otherPastor = $this->makeUser('district_pastor', $other);
+    SubmissionService::draft($otherPastor, $statsForm, $period);
+
+    $res = $this->getJson('/api/v1/dashboard', be($pastor))->assertOk();
+    expect($res->json('role_view'))->toBe('district');
+
+    $status = $res->json('submission_status');
+    expect($status)->not->toBeNull()
+        ->and($status['by_zone'])->toBe([])
+        ->and($status['on_time'] + $status['late'])->toBe(2) // stats + tithe, own district only
+        ->and($status['expected'])->toBeGreaterThan($status['on_time'] + $status['late'])
+        ->and($status['spark'])->toHaveCount(min(6, Period::withoutGlobalScope('conference')
+            ->where('cycle', 'quarterly')
+            ->where(fn ($q) => $q->where('year', '<', $period->year)
+                ->orWhere(fn ($qq) => $qq->where('year', $period->year)->where('number', '<=', $period->number)))
+            ->count()));
+    $byForm = collect($status['by_form'])->keyBy('form_key');
+    expect($byForm['secretary_stats_q']['on_time'] + $byForm['secretary_stats_q']['late'])->toBe(1)
+        ->and($byForm['church_tithe_q']['on_time'] + $byForm['church_tithe_q']['late'])->toBe(1);
+
+    $tithe = collect($res->json('tithe_by_church'))->firstWhere('church_id', $church->id);
+    expect($tithe)->not->toBeNull()
+        ->and((float) $tithe['received'])->toBe(3000000.0)
+        ->and((float) $tithe['remitted'])->toBe(2700000.0);
+
+    $members = collect($res->json('membership_by_church'))->firstWhere('church_id', $church->id);
+    expect($members)->not->toBeNull()
+        ->and((float) $members['membership'])->toBe(110.0);
+
+    // The other district's churches/figures never leak in.
+    expect(collect($res->json('membership_by_church'))->pluck('church_id')->all())
+        ->toBe(Church::query()->where('district_id', $district->id)->where('active', true)->pluck('id')->all());
 });

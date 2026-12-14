@@ -77,7 +77,9 @@ export default function ReportsScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const isOfficer = can('reports.view.all');
-  const canGroup = isOfficer || can('reports.view.owned_forms');
+  const isDeptUser = can('reports.view.owned_forms');
+  const canGroup = isOfficer || isDeptUser
+    || can('reports.view.district') || can('reports.view.zone');
   const [view, setView] = useState<ReportView>(canGroup ? 'zone' : 'list');
   const [exportError, setExportError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -92,9 +94,12 @@ export default function ReportsScreen() {
   const [chosen, setChosen] = useState<ReportFilters | null>(null);
   const defaultForm = useMemo(() => {
     if (!canGroup || !forms.data) return undefined;
-    const preferred = isOfficer ? forms.data.find((f) => f.key === OFFICER_DEFAULT_FORM) : forms.data.find((f) => f.owned);
+    const preferred = isDeptUser && !isOfficer
+      ? forms.data.find((f) => f.owned)
+      : forms.data.find((f) => f.key === OFFICER_DEFAULT_FORM)
+        ?? forms.data.find((f) => f.subject_level === 'district');
     return preferred?.key;
-  }, [canGroup, isOfficer, forms.data]);
+  }, [canGroup, isDeptUser, isOfficer, forms.data]);
   const formKey = chosen ? chosen.form : defaultForm;
   const periods = useFormPeriods(formKey);
   const latest = periods.data?.[0];

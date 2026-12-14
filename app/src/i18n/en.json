@@ -173,7 +173,11 @@
     "peers_headline_title": "Nearby districts · headline figures",
     "peer_row": "{{members}} members · {{baptisms}} baptisms",
     "due_now": "Due now · {{date}}",
-    "tithe_zone_title_plain": "Tithe received and remitted by zone (UGX)"
+    "tithe_zone_title_plain": "Tithe received and remitted by zone (UGX)",
+    "by_form_title": "Submitted vs expected by form",
+    "tithe_church_title": "Tithe received and remitted by church (UGX millions)",
+    "tithe_church_title_plain": "Tithe received and remitted by church (UGX)",
+    "membership_church_title": "Membership share by church"
   },
   "profile": {
     "title": "Profile",
