@@ -83,7 +83,26 @@ class ReferenceAdminController extends Controller
             'default_language' => $conference->default_language,
             'default_currency' => $conference->default_currency,
             'due_offset_days' => (int) (Setting::query()->where('key', 'reporting.due_offset_days')->value('value') ?? 5),
+            'reminder_days_before' => $this->reminderDays('reporting.reminder_days_before', [7]),
+            'reminder_days_after' => $this->reminderDays('reporting.reminder_days_after', [5]),
         ]]);
+    }
+
+    /**
+     * Decode a JSON-array-of-ints setting; absent or invalid rows fall back to the default,
+     * a stored empty array (reminders of that kind disabled) is preserved.
+     *
+     * @return array<int, int>
+     */
+    private function reminderDays(string $key, array $default): array
+    {
+        $raw = Setting::query()->where('key', $key)->value('value');
+        if ($raw === null) {
+            return $default;
+        }
+        $decoded = is_array($raw) ? $raw : json_decode((string) $raw, true);
+
+        return is_array($decoded) ? array_values(array_map('intval', $decoded)) : $default;
     }
 
     public function updateSettings(Request $request): JsonResponse
@@ -93,6 +112,10 @@ class ReferenceAdminController extends Controller
             'default_language' => ['sometimes', 'string', 'max:8'],
             'default_currency' => ['sometimes', 'string', 'max:8', 'exists:currencies,code'],
             'due_offset_days' => ['sometimes', 'integer', 'min:0', 'max:30'],
+            'reminder_days_before' => ['sometimes', 'array', 'max:5'],
+            'reminder_days_before.*' => ['integer', 'min:0', 'max:30'],
+            'reminder_days_after' => ['sometimes', 'array', 'max:5'],
+            'reminder_days_after.*' => ['integer', 'min:0', 'max:30'],
         ]);
         $conference = $request->user()->conference;
         $conference->update(array_intersect_key($input, array_flip(['name', 'default_language', 'default_currency'])));
@@ -102,6 +125,15 @@ class ReferenceAdminController extends Controller
                 ['conference_id' => $conference->id, 'key' => 'reporting.due_offset_days'],
                 ['value' => $input['due_offset_days']],
             );
+        }
+        foreach (['reminder_days_before', 'reminder_days_after'] as $reminderKey) {
+            if (array_key_exists($reminderKey, $input)) {
+                // JSON-encoded int array; empty array disables reminders of that kind.
+                Setting::query()->updateOrCreate(
+                    ['conference_id' => $conference->id, 'key' => "reporting.{$reminderKey}"],
+                    ['value' => array_values(array_map('intval', $input[$reminderKey]))],
+                );
+            }
         }
         AuditLogger::record('settings.update', $conference->id, $request->user()->id, 'conference', $conference->id, array_keys($input));
 

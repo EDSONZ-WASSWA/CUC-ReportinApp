@@ -128,7 +128,7 @@ class CommsAdminController extends Controller
         $period = Period::findOrFail($input['period_id']);
 
         $subjects = $form->subject_level === 'zone'
-            ? \App\Models\Zone::query()->where('status', 'active')->get()->map(fn ($z) => ['type' => 'zone', 'id' => $z->id, 'name' => $z->name])
+            ? \App\Models\Zone::query()->get()->map(fn ($z) => ['type' => 'zone', 'id' => $z->id, 'name' => $z->name])
             : District::query()->where('status', 'active')->get()->map(fn ($d) => ['type' => 'district', 'id' => $d->id, 'name' => $d->name]);
 
         $sent = 0;

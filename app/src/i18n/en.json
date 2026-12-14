@@ -521,6 +521,8 @@
     "targets": "Targets",
     "conference_name": "Conference name",
     "due_offset_placeholder": "Due-date offset in days (applies to periods not yet generated)",
+    "reminder_days_before_placeholder": "Reminder days before deadline (comma-separated, e.g. 7, 3, 1 — empty disables; default 7)",
+    "reminder_days_after_placeholder": "Reminder days after deadline (comma-separated, e.g. 5 — empty disables; default 5)",
     "language_currency": "Language: {{language}} · Currency: {{currency}}",
     "upload_logo": "Upload logo (png/svg ≤1MB)",
     "logo_updated": "Logo updated.",

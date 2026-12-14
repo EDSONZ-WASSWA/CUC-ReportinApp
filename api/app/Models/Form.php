@@ -48,12 +48,17 @@ class Form extends Model
      * Effective due date for this form in a period. Periods are shared per cycle, so a
      * per-form override (due_rule.offset_days) is applied at read time on top of the
      * period end; otherwise the generated periods.due_on stands.
+     *
+     * Anchored in Africa/Kampala: deadlines mean "end of that day in Kampala", so callers
+     * doing ->endOfDay()->isPast() compare against the right absolute moment regardless of
+     * the app timezone. toDateString() still yields the same calendar date.
      */
     public function dueOn(Period $period): \Illuminate\Support\Carbon
     {
         $offset = $this->due_rule['offset_days'] ?? null;
+        $date = $offset === null ? $period->due_on : $period->ends_on->copy()->addDays((int) $offset);
 
-        return $offset === null ? $period->due_on : $period->ends_on->copy()->addDays((int) $offset);
+        return \Illuminate\Support\Carbon::parse($date->toDateString(), 'Africa/Kampala');
     }
 
     /**
