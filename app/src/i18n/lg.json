@@ -375,7 +375,11 @@
     "inactive": "Inactive",
     "pick_hint": "Pick a zone then a district (blank = your district).",
     "saving": "Saving…",
-    "import_csv": "Import CSV"
+    "import_csv": "Import CSV",
+    "search_placeholder": "Search churches…",
+    "count_one": "{{count}} church",
+    "count_other": "{{count}} churches",
+    "district_label": "District"
   },
   "backups": {
     "title": "Backups",
@@ -626,7 +630,8 @@
     "footer_storage": "Storage {{pct}}% used",
     "footer_language": "Language English",
     "footer_language_review": "Language English · {{count}} Luganda strings need review",
-    "footer_version": "Version {{version}}"
+    "footer_version": "Version {{version}}",
+    "chip_churches": "Church register"
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",

@@ -30,21 +30,28 @@ export default function ChurchesScreen() {
   const [type, setType] = useState('organised');
   const [active, setActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
+  const [moveDistrictId, setMoveDistrictId] = useState<number | undefined>(undefined);
+  const [query, setQuery] = useState('');
 
   const openEditor = (church: Church | 'new') => {
     setEditing(church);
     setName(church === 'new' ? '' : church.name);
     setType(church === 'new' ? 'organised' : church.type);
     setActive(church === 'new' ? true : church.active);
+    setMoveDistrictId(church === 'new' ? undefined : church.district_id);
     setFormError(null);
   };
 
   const submit = () => {
     setFormError(null);
+    const current = editing === 'new' ? undefined : (editing as Church);
+    const moved = canPickDistrict && current && moveDistrictId && moveDistrictId !== current.district_id
+      ? moveDistrictId
+      : undefined;
     save.mutate(
       {
-        id: editing === 'new' ? undefined : (editing as Church).id,
-        district_id: canPickDistrict ? districtId : undefined,
+        id: current?.id,
+        district_id: editing === 'new' ? (canPickDistrict ? districtId : undefined) : moved,
         name,
         type,
         active,
@@ -55,6 +62,9 @@ export default function ChurchesScreen() {
       },
     );
   };
+
+  const needle = query.trim().toLowerCase();
+  const filtered = (data ?? []).filter((c) => !needle || c.name.toLowerCase().includes(needle));
 
   return (
     <Screen>
@@ -73,11 +83,25 @@ export default function ChurchesScreen() {
       {error && !(error instanceof ApiError && error.status === 0) ? (
         <ErrorState message={error.message} onRetry={() => void refetch()} />
       ) : null}
-      {!isLoading && !error && (data ?? []).length === 0 ? (
+      {districtId || !canPickDistrict ? (
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder={t('churches_page.search_placeholder')}
+          placeholderTextColor={theme.textSoft}
+          style={[styles.input, { backgroundColor: theme.inputBg, color: theme.text }]}
+        />
+      ) : null}
+
+      {!isLoading && !error && data ? (
+        <Text style={[styles.hint, { color: theme.textSoft }]}>{t('churches_page.count', { count: filtered.length })}</Text>
+      ) : null}
+
+      {!isLoading && !error && filtered.length === 0 ? (
         <EmptyState title={t('churches_page.empty')} hint={t('churches_page.empty_hint')} />
       ) : null}
 
-      {(data ?? []).map((c) => (
+      {filtered.map((c) => (
         <Pressable key={c.id} onPress={() => openEditor(c)} accessibilityRole="button">
           <GlassCard style={styles.row}>
             <View style={{ flex: 1 }}>
@@ -108,6 +132,12 @@ export default function ChurchesScreen() {
           value={type}
           onChange={setType}
         />
+        {canPickDistrict && editing !== 'new' && editing !== null ? (
+          <View>
+            <Text style={[styles.hint, { color: theme.textSoft, marginBottom: 6 }]}>{t('churches_page.district_label')}</Text>
+            <DistrictPicker districtId={moveDistrictId} onChange={setMoveDistrictId} initialDistrictId={editing.district_id} />
+          </View>
+        ) : null}
         <View style={{ height: 10 }} />
         <SegmentedControl
           options={[
@@ -126,18 +156,23 @@ export default function ChurchesScreen() {
 }
 
 /** Zone → district picker for officers correcting another district's register. */
-function DistrictPicker({ districtId, onChange }: { districtId: number | undefined; onChange: (id: number | undefined) => void }) {
+function DistrictPicker({ districtId, onChange, initialDistrictId }: { districtId: number | undefined; onChange: (id: number | undefined) => void; initialDistrictId?: number }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const zones = useOrgDirectory().data ?? [];
-  const [zoneId, setZoneId] = useState<number | undefined>(undefined);
+  const [pickedZoneId, setPickedZoneId] = useState<number | undefined>(undefined);
+  // Edit modal passes the church's district: preselect its zone until the user picks one.
+  const initialZoneId = initialDistrictId
+    ? zones.find((z) => z.districts.some((d) => d.id === initialDistrictId))?.id
+    : undefined;
+  const zoneId = pickedZoneId ?? initialZoneId;
   const districts = zones.find((z) => z.id === zoneId)?.districts ?? [];
 
   return (
     <View style={{ marginBottom: 10 }}>
       <View style={styles.pickRow}>
         {zones.map((z) => (
-          <Pressable key={z.id} onPress={() => { setZoneId(z.id); onChange(undefined); }} style={[styles.chip, zoneId === z.id && styles.chipOn]} accessibilityRole="button">
+          <Pressable key={z.id} onPress={() => { setPickedZoneId(z.id); onChange(undefined); }} style={[styles.chip, zoneId === z.id && styles.chipOn]} accessibilityRole="button">
             <Text style={[styles.chipText, { color: zoneId === z.id ? Colors.white : theme.textSoft }]}>{z.name}</Text>
           </Pressable>
         ))}

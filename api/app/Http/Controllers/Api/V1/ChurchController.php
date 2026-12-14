@@ -69,15 +69,27 @@ class ChurchController extends Controller
             'type' => ['sometimes', 'required', 'string', 'in:'.implode(',', self::TYPES)],
             'active' => ['sometimes', 'boolean'],
             'sort' => ['sometimes', 'integer', 'min:0'],
+            'district_id' => ['sometimes', 'integer', 'exists:districts,id'],
         ]);
         $this->mayWrite($request, $church->district_id);
-        if (array_key_exists('name', $input) && $input['name'] !== $church->name) {
-            $this->uniqueName($church->district_id, $input['name'], $church->id);
+
+        // Moving a church between districts is an officer/admin correction.
+        if (array_key_exists('district_id', $input)) {
+            abort_unless($request->user()->hasPermissionTo('users.update'), 403, 'Only conference officers may move a church to another district.');
         }
 
+        $newDistrictId = (int) ($input['district_id'] ?? $church->district_id);
+        $resultName = $input['name'] ?? $church->name;
+        if ($newDistrictId !== $church->district_id || $resultName !== $church->name) {
+            $this->uniqueName($newDistrictId, $resultName, $church->id);
+        }
+
+        $fromDistrict = $church->district_id;
         $church->update($input);
         AuditLogger::record('church.update', $church->conference_id, $request->user()->id, 'church', $church->id, [
             'changed' => array_keys($input),
+            'from_district_id' => $fromDistrict !== $church->district_id ? $fromDistrict : null,
+            'to_district_id' => $fromDistrict !== $church->district_id ? $church->district_id : null,
         ]);
 
         return response()->json(['church' => $this->present($church->load('district.zone'))]);

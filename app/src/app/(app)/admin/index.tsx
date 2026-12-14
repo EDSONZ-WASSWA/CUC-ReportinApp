@@ -113,6 +113,7 @@ export default function AdminIndex() {
         ...(can('currencies.manage') ? [{ label: t('admin.chip_currencies'), href: '/(app)/admin/reference?tab=currencies' }] : []),
         ...(can('targets.manage') ? [{ label: t('admin.chip_targets'), href: '/(app)/admin/reference?tab=targets' }] : []),
         ...(can('settings.manage') ? [{ label: t('admin.chip_logo'), href: '/(app)/admin/reference?tab=settings' }] : []),
+        ...(can('users.update') ? [{ label: t('admin.chip_churches'), href: '/(app)/churches' }] : []),
       ],
     },
     {
