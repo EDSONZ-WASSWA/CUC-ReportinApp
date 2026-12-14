@@ -389,20 +389,6 @@ export default function Dashboard() {
         />
       ) : null}
 
-      {(data?.peers ?? []).length > 0 ? (
-        <GlassCard style={{ marginTop: 4 }}>
-          <Text style={[styles.cardHeading, { color: theme.text }]}>{t('dashboard.peers_headline_title')}</Text>
-          {data!.peers!.map((p, i) => (
-            <View key={`${p.district}-${i}`} style={[styles.districtRow, { borderBottomColor: theme.glassBorder }]}>
-              <Text style={[styles.districtName, { color: theme.text }]} numberOfLines={1}>{p.district}</Text>
-              <Text style={[styles.districtMeta, { color: theme.textSoft }]}>
-                {t('dashboard.peer_row', { members: Number(p.membership).toLocaleString(), baptisms: Number(p.baptisms ?? 0).toLocaleString() })}
-              </Text>
-            </View>
-          ))}
-        </GlassCard>
-      ) : null}
-
       {thisPeriod}
     </>
   );
@@ -439,18 +425,6 @@ export default function Dashboard() {
           kind="bar"
           data={data!.districts!.map((d) => ({ label: d.name, value: d.submitted }))}
         />
-      ) : null}
-
-      {(data?.peers ?? []).length > 0 ? (
-        <GlassCard style={{ marginTop: 4 }}>
-          <Text style={[styles.cardHeading, { color: theme.text }]}>{t('dashboard.peers_title')}</Text>
-          {data!.peers!.map((p, i) => (
-            <View key={`${p.district}-${i}`} style={[styles.districtRow, { borderBottomColor: theme.glassBorder }]}>
-              <Text style={[styles.districtName, { color: theme.text }]}>{p.district}</Text>
-              <Text style={[styles.districtMeta, { color: theme.textSoft }]}>{Number(p.membership).toLocaleString()}</Text>
-            </View>
-          ))}
-        </GlassCard>
       ) : null}
     </>
   );

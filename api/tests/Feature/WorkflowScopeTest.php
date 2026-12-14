@@ -385,7 +385,7 @@ test('dashboard: pastor sees district view with KPIs and peers; officer sees con
     $kpis = collect($mine->json('kpis'))->keyBy('key');
     expect((float) $kpis['membership']['value'])->toBe(170.0)
         ->and((float) $kpis['baptisms_ytd']['value'])->toBe(16.0)
-        ->and($mine->json('peers'))->not->toBeEmpty()
+        ->and($mine->json('peers'))->toBeNull()
         ->and($mine->json('period_summaries'))->not->toBeEmpty();
 
     $officer = $this->makeUser('executive_secretary');
@@ -715,14 +715,11 @@ test('dashboard: officer sees status/tithe/membership by zone, trend, spark; zon
         ->and($zoned->json('context.zone.id'))->toBe($d1->zone_id)
         ->and(collect($zoned->json('membership_by_zone'))->pluck('zone_id')->all())->toBe([$d1->zone_id]);
 
-    // Pastor: their own multi-form submission_status (scoped to the district); peers carry baptisms.
+    // Pastor: their own multi-form submission_status (scoped to the district); no sibling-district data.
     $mine = $this->getJson('/api/v1/dashboard', be($p1))->assertOk();
     expect($mine->json('submission_status.expected'))->toBeGreaterThan(0)
-        ->and($mine->json('submission_status.by_zone'))->toBe([]);
-    $peers = $mine->json('peers');
-    if (count($peers) > 0) {
-        expect($peers[0])->toHaveKey('baptisms');
-    }
+        ->and($mine->json('submission_status.by_zone'))->toBe([])
+        ->and($mine->json('peers'))->toBeNull();
 
     // ?period with a monthly period → 422.
     $monthly = wflowPeriod('monthly');

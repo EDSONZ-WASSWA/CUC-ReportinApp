@@ -78,7 +78,7 @@ final class DashboardService
             'districts' => in_array($view, ['zone', 'conference'], true)
                 ? self::districtBreakdown($forms, $districtIds)
                 : null,
-            'peers' => $view === 'district' ? self::peers($user, $period) : null,
+            // District scope only: pastors see their own district and its churches, nothing else.
         ], fn ($v) => $v !== null);
     }
 
@@ -320,7 +320,7 @@ final class DashboardService
     }
 
     /**
-     * Membership definition (shared by the KPI, membership_by_zone and peers):
+     * Membership definition (shared by the KPI and membership_by_zone):
      * for each district, the stats.6 _totals metric of its LATEST period at or before
      * $period — one grouped query returning district_id => value.
      */
@@ -839,44 +839,4 @@ final class DashboardService
             ->all();
     }
 
-    /** Headline membership + baptisms of up to five sibling districts in the pastor's zone. */
-    private static function peers(User $user, ?Period $period): array
-    {
-        $posting = $user->postings()->where('status', 'active')->with('district')->first();
-        if (! $posting) {
-            return [];
-        }
-
-        $peerIds = District::query()
-            ->where('zone_id', $posting->district->zone_id)
-            ->whereKeyNot($posting->district_id)
-            ->where('status', 'active')
-            ->orderBy('name')
-            ->limit(5)
-            ->pluck('id');
-
-        $membership = self::membershipLatest($peerIds, $period);
-        $formId = Form::query()->where('key', self::STATS_FORM)->value('id');
-        $baptisms = $formId && $period && $peerIds->isNotEmpty()
-            ? Metric::query()
-                ->where('form_id', $formId)
-                ->where('field_key', self::BAPTISMS_FIELD)->where('row_key', '_totals')
-                ->whereIn('district_id', $peerIds)
-                ->whereHas('period', fn ($q) => $q->where('year', $period->year))
-                ->selectRaw('district_id, sum(value_num) as total')
-                ->groupBy('district_id')
-                ->pluck('total', 'district_id')
-            : collect();
-
-        return District::query()
-            ->whereIn('id', $peerIds)
-            ->orderBy('name')
-            ->get()
-            ->map(fn (District $d) => [
-                'district' => $d->name,
-                'membership' => (float) ($membership[$d->id] ?? 0),
-                'baptisms' => (float) ($baptisms[$d->id] ?? 0),
-            ])
-            ->all();
-    }
 }

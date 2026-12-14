@@ -16,7 +16,7 @@ export type Dashboard = {
   }[];
   kpis: { key: string; label: string; value: number | null; previous: number | null; unit: string | null; spark?: number[] }[];
   districts?: { id: number; name: string; submitted: number; expected: number; overdue: number }[];
-  peers?: { district: string; membership: number; baptisms?: number }[];
+
   membership_trend?: { period_id: number; label: string; value: number }[];
   trend?: { period_id: number; label: string; membership: number; baptisms: number }[];
   submission_status?: {
