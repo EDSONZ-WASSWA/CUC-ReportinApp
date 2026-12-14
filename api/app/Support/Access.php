@@ -70,7 +70,7 @@ final class Access
             self::EXECUTIVE_SECRETARY => [...self::OFFICER_GRANTS, 'users.reset_password', 'reports.mark_received'],
             self::EXECUTIVE_TREASURER => self::OFFICER_GRANTS,
             self::OFFICER_ASSISTANT => ['reports.view.all', 'reports.export'],
-            self::DEPARTMENTAL_DIRECTOR => ['forms.design.own', 'reports.view.owned_forms', 'reports.return', 'reports.export'],
+            self::DEPARTMENTAL_DIRECTOR => ['forms.design.own', 'reports.view.owned_forms', 'reports.return', 'reports.export', 'announcements.send'],
             self::ZONE_LEADER => ['reports.view.zone', 'reports.fill.zone', 'reports.export'],
             self::DISTRICT_PASTOR => ['reports.fill.district', 'reports.view.district', 'reports.export'],
             self::ASSOCIATE_PASTOR => ['reports.fill.district', 'reports.view.district', 'reports.export'],

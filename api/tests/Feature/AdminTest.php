@@ -197,6 +197,21 @@ it('publishes an announcement to the role audience with read tracking', function
     expect(DB::table('announcement_reads')->where('announcement_id', $res->json('announcement.id'))->exists())->toBeTrue();
 });
 
+it('lets a departmental director notify all pastors, but not pastors themselves', function () {
+    $dept = $this->makeUser('departmental_director');
+    postJson('/api/v1/admin/announcements', [
+        'title' => 'Health week', 'body' => 'All districts join the health emphasis.',
+        'audience' => ['roles' => ['district_pastor', 'associate_pastor']], 'publish' => true,
+    ], $this->tokenHeaders($dept))->assertCreated();
+    expect(DB::table('app_notifications')->where('type', 'announcement')->where('user_id', $this->pastor->id)->exists())->toBeTrue();
+
+    Auth::forgetGuards();
+    postJson('/api/v1/admin/announcements', [
+        'title' => 'Nope', 'body' => 'Pastors cannot send.',
+        'audience' => ['roles' => ['district_pastor']], 'publish' => true,
+    ], $this->tokenHeaders($this->pastor))->assertForbidden();
+});
+
 it('sends reminders to districts that have not submitted, deduped per day', function () {
     $period = DB::table('periods')->where('cycle', 'monthly')->first();
     $payload = ['form_key' => 'district_monthly', 'period_id' => $period->id];
