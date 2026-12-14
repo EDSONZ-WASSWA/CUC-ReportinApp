@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -21,7 +22,9 @@ export default function AdminComms() {
     { value: 'announcements', label: t('nav.announcements'), show: can('announcements.send') },
     { value: 'reminders', label: t('admin.reminders'), show: can('reminders.send') },
   ].filter((tb) => tb.show);
-  const [tab, setTab] = useState(tabs[0]?.value ?? 'announcements');
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState(() =>
+    tabs.some((tb) => tb.value === params.tab) ? (params.tab as string) : (tabs[0]?.value ?? 'announcements'));
 
   return (
     <Screen>

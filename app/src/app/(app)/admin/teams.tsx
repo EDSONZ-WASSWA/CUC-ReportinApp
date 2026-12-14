@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -31,7 +32,9 @@ export default function AdminTeams() {
     tb.value === 'departments' ? can('departments.create')
       : tb.value === 'delegations' ? can('delegations.manage')
         : can('users.update'));
-  const [tab, setTab] = useState(tabs[0]?.value ?? 'departments');
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState(() =>
+    tabs.some((tb) => tb.value === params.tab) ? (params.tab as string) : (tabs[0]?.value ?? 'departments'));
 
   return (
     <Screen>

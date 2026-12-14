@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -28,7 +29,8 @@ export default function AdminUsers() {
   const [status, setStatus] = useState('');
   const { data, isLoading, error, refetch } = useAdminUsers({ search, status: status || undefined });
   const [selected, setSelected] = useState<number | null>(null);
-  const [creating, setCreating] = useState(false);
+  const params = useLocalSearchParams<{ new?: string }>();
+  const [creating, setCreating] = useState(params.new === '1');
   const [notice, setNotice] = useState<string | null>(null);
 
   return (

@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -25,7 +26,9 @@ export default function AdminReference() {
   ];
   const tabs = TABS.filter((tb) =>
     tb.value === 'settings' ? can('settings.manage') : tb.value === 'currencies' ? can('currencies.manage') : can('targets.manage'));
-  const [tab, setTab] = useState(tabs[0]?.value ?? 'settings');
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState(() =>
+    tabs.some((tb) => tb.value === params.tab) ? (params.tab as string) : (tabs[0]?.value ?? 'settings'));
 
   return (
     <Screen>

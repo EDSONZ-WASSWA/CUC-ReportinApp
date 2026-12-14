@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\DirectoryController;
 use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\FormController;
+use App\Http\Controllers\Api\V1\MeSummaryController;
 use App\Http\Controllers\Api\V1\MyFormsController;
 use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\RegistrationController;
@@ -27,6 +28,7 @@ Route::post('auth/login', [AuthController::class, 'login']);
 
 Route::middleware(['auth:sanctum', 'conference'])->group(function () {
     Route::get('me', [AuthController::class, 'me']);
+    Route::get('me/summary', [MeSummaryController::class, 'show']);
     Route::patch('me/preferences', [AuthController::class, 'updatePreferences']);
     Route::post('auth/logout', [AuthController::class, 'logout']);
     Route::post('auth/password', [AuthController::class, 'changePassword']);
@@ -96,6 +98,8 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::get('announcements/{announcement}/attachment', [AnnouncementController::class, 'attachment'])->whereNumber('announcement');
 
         // ---- Admin suite (every write is audited) ----
+        // Overview figures for the admin landing page — per-block permission gating inside.
+        Route::get('admin/overview', [Admin\AdminOverviewController::class, 'show']);
         Route::middleware('permission:users.update')->group(function () {
             Route::get('admin/users', [Admin\UserAdminController::class, 'index']);
             Route::post('admin/users', [Admin\UserAdminController::class, 'store']);

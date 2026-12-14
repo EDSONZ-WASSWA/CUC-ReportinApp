@@ -1,30 +1,52 @@
-import { router } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Link, router } from 'expo-router';
+import Constants from 'expo-constants';
+import { useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 
-import { FontSize, Fonts, Spacing } from '../../constants/theme';
+import { Colors, FontSize, Fonts, Radius, Spacing } from '../../constants/theme';
+import { useDashboard } from '../../features/dashboards/api';
+import { useUnreadCount } from '../../features/notifications/api';
+import { useMySummary } from '../../features/profile/api';
+import i18n from '../../i18n';
+import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { useOnline } from '../../offline/net';
 import { pushPreferences, setLocalPreferences, type ThemeMode } from '../../lib/preferences';
+import { registerForPush } from '../../lib/push';
 import { useTheme } from '../../lib/theme';
 import { Avatar } from '../../ui/Avatar';
-import i18n from '../../i18n';
 import { GlassCard } from '../../ui/GlassCard';
 import { NeuButton } from '../../ui/NeuButton';
+import { NeuInput } from '../../ui/NeuInput';
 import { NeuToggle } from '../../ui/NeuToggle';
 import { Screen } from '../../ui/Screen';
-import { SegmentedControl } from '../../ui/SegmentedControl';
 
-const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
-  { value: 'light', label: 'profile.theme_light' },
-  { value: 'dark', label: 'profile.theme_dark' },
-  { value: 'system', label: 'profile.theme_system' },
-];
+const WIDE = 900;
+const TABS = ['overview', 'appearance', 'notifications', 'security', 'device'] as const;
+type Tab = (typeof TABS)[number];
 
+function roleLabel(role: string | undefined, t: TFunction): string {
+  if (!role) return '';
+  return t(`roles.${role}`, role.replace(/_/g, ' ')).replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** Profile hub — hero, then tabbed settings panes inside one card. */
 export default function Profile() {
   const { user, signOut } = useAuth();
   const { t } = useTranslation();
   const { theme, mode, setMode, liteLook, setLiteLook } = useTheme();
+  const { width } = useWindowDimensions();
+  const wide = width >= WIDE;
+  const [tab, setTab] = useState<Tab>('appearance');
+  const { data: tiles } = useMySummary();
+  const online = useOnline();
+  const { data: unread } = useUnreadCount();
+  const { data: dash } = useDashboard();
   const language = i18n.language === 'lg' ? 'lg' : 'en';
+  const version = Constants.expoConfig?.version ?? '1.0.0';
 
   const setLanguage = (next: 'en' | 'lg') => {
     void i18n.changeLanguage(next);
@@ -32,70 +54,343 @@ export default function Profile() {
     void pushPreferences({ language: next }).catch(() => undefined);
   };
 
+  const tileValue = (v: number | string): string | number =>
+    v === 'today' ? t('profile.tile_today') : v === 'yesterday' ? t('profile.tile_yesterday') : v;
+  const shownTiles = (tiles ?? []).slice(0, wide ? 3 : 2);
+  const membership = dash?.kpis.find((k) => k.key === 'membership');
+
+  const signOutNow = async () => {
+    await signOut();
+    router.replace('/login');
+  };
+
+  const swatches: { value: ThemeMode; label: string }[] = [
+    { value: 'light', label: t('profile.theme_light') },
+    { value: 'dark', label: t('profile.theme_dark') },
+    { value: 'system', label: t('profile.theme_system') },
+  ];
+
   return (
     <Screen>
-      <View style={styles.page}>
+      <View style={[styles.page, { maxWidth: wide ? 1000 : 640 }]}>
         <Text style={[styles.heading, { color: theme.text }]}>{t('profile.title')}</Text>
 
-        <GlassCard style={styles.card}>
-          <View style={styles.identity}>
-            <Avatar name={user?.name ?? '?'} size={56} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.name, { color: theme.text }]}>{user?.name}</Text>
-              <Text style={[styles.detail, { color: theme.textSoft }]}>{user?.email}</Text>
-              <Text style={[styles.detail, { color: theme.textSoft }]}>{user?.phone}</Text>
+        <GlassCard style={{ padding: 0, overflow: 'hidden' }}>
+          {/* ---- hero ---- */}
+          <LinearGradient colors={[Colors.navy, Colors.teal]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+            <View style={[styles.heroIdentity, !wide && styles.heroIdentityPhone]}>
+              <View style={styles.avatarRing}>
+                <Avatar name={user?.name ?? '?'} size={wide ? 76 : 64} />
+              </View>
+              <View style={[!wide && { alignItems: 'center' }]}>
+                <Text style={styles.heroName}>{user?.name}</Text>
+                <View style={[styles.rolePill, !wide && { alignSelf: 'center' }]}>
+                  <Text style={styles.rolePillText}>{roleLabel(user?.roles[0], t)}</Text>
+                </View>
+                <Text style={[styles.heroMeta, !wide && { textAlign: 'center' }]}>
+                  {[user?.email, user?.phone, user?.conference?.name].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
             </View>
+            {shownTiles.length > 0 ? (
+              <View style={[styles.tileRow, !wide && { justifyContent: 'center' }]}>
+                {shownTiles.map((tile, i) => (
+                  <View key={`${tile.key}-${i}`} style={[styles.tile, !wide && styles.tilePhone]}>
+                    <Text style={styles.tileValue}>{tileValue(tile.value)}</Text>
+                    <Text style={[styles.tileLabel, !wide && { textAlign: 'center' }]}>{t(tile.label_key, tile.key)}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </LinearGradient>
+
+          {/* ---- tabs ---- */}
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabRow}>
+            {TABS.map((key) => (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                onPress={() => setTab(key)}
+                style={[styles.tabPill, tab === key && { backgroundColor: Colors.navy }]}
+              >
+                <Text style={[styles.tabText, { color: tab === key ? Colors.white : theme.textSoft }]}>
+                  {t(`profile.tab_${key}`)}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+
+          {/* ---- panes ---- */}
+          <View style={styles.pane}>
+            {tab === 'overview' ? (
+              <View style={{ gap: 4 }}>
+                <Detail label={t('common.name')} value={user?.name} />
+                <Detail label={t('common.email')} value={user?.email} />
+                <Detail label={t('common.phone')} value={user?.phone} />
+                <Detail label={t('profile.roles_label')} value={user?.roles.map((r) => roleLabel(r, t)).join(', ')} />
+                <Detail
+                  label={t('profile.postings_label')}
+                  value={user?.postings.map((p) => `${roleLabel(p.position, t)} — ${p.district.name}, ${p.zone.name}`).join('\n') || '—'}
+                />
+                <Detail label={t('profile.conference_label')} value={user?.conference?.name} />
+                <Detail label={t('profile.language')} value={language === 'lg' ? 'Luganda' : 'English'} />
+              </View>
+            ) : null}
+
+            {tab === 'appearance' ? (
+              <View style={[styles.appearanceRow, !wide && { flexDirection: 'column' }]}>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.rowBetween}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.rowLabel, { color: theme.text }]}>{t('profile.language')}</Text>
+                      <Text style={[styles.rowHint, { color: theme.textSoft }]}>{t('profile.language_hint')}</Text>
+                    </View>
+                    <View style={[styles.langToggle, !wide && { marginTop: 8 }]}>
+                      {(['en', 'lg'] as const).map((lng) => (
+                        <Pressable
+                          key={lng}
+                          accessibilityRole="button"
+                          onPress={() => setLanguage(lng)}
+                          style={[styles.langPill, language === lng && { backgroundColor: Colors.navy }]}
+                        >
+                          <Text style={[styles.langText, { color: language === lng ? Colors.white : theme.textSoft }]}>
+                            {lng === 'en' ? 'English' : 'Luganda'}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                  <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
+                  <Text style={[styles.rowLabel, { color: theme.text }]}>{t('profile.theme')}</Text>
+                  <Text style={[styles.rowHint, { color: theme.textSoft }]}>{t('profile.theme_hint')}</Text>
+                  <View style={styles.swatchRow}>
+                    {swatches.map((s) => (
+                      <Pressable
+                        key={s.value}
+                        accessibilityRole="button"
+                        onPress={() => setMode(s.value)}
+                        style={styles.swatchItem}
+                      >
+                        <View
+                          style={[styles.swatch, mode === s.value && { borderColor: Colors.navy, borderWidth: 2 }]}
+                        >
+                          {s.value === 'light' ? (
+                            <LinearGradient colors={['#ffffff', '#dfe4f5']} style={StyleSheet.absoluteFill} />
+                          ) : s.value === 'dark' ? (
+                            <View style={[StyleSheet.absoluteFill, { backgroundColor: Colors.navy }]} />
+                          ) : (
+                            <View style={styles.swatchSplit}>
+                              <View style={{ flex: 1, backgroundColor: '#eef0fa' }} />
+                              <View style={{ flex: 1, backgroundColor: Colors.navy }} />
+                            </View>
+                          )}
+                        </View>
+                        <Text style={[styles.swatchLabel, { color: theme.textSoft }]}>{s.label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                  <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
+                  <NeuToggle label={t('profile.lite_look')} hint={t('profile.lite_look_hint')} value={liteLook} onChange={setLiteLook} />
+                </View>
+                <View style={[styles.previewCol, !wide && { marginTop: 16, marginLeft: 0 }]}>
+                  <Text style={[styles.previewTitle, { color: theme.text }]}>{t('profile.live_preview')}</Text>
+                  <View style={[styles.previewCard, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }]}>
+                    <Text style={[styles.previewSmall, { color: theme.textSoft }]}>{t('profile.preview_label')}</Text>
+                    <Text style={[styles.previewBig, { color: theme.accent }]}>
+                      {membership?.value != null ? membership.value.toLocaleString() : '24,860'}
+                    </Text>
+                    <Text style={[styles.previewSmall, { color: theme.textSoft }]}>{t('profile.preview_caption_kpi')}</Text>
+                  </View>
+                  <Text style={[styles.previewNote, { color: theme.textSoft }]}>{t('profile.preview_caption')}</Text>
+                </View>
+              </View>
+            ) : null}
+
+            {tab === 'notifications' ? (
+              <View style={{ gap: 12 }}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.rowLabel, { color: theme.text }]}>{t('profile.notif_inbox')}</Text>
+                    <Text style={[styles.rowHint, { color: theme.textSoft }]}>{t('profile.notif_unread', { count: unread ?? 0 })}</Text>
+                  </View>
+                  <Link href="/(app)/notifications" asChild>
+                    <Pressable accessibilityRole="button" style={StyleSheet.flatten([styles.outlineBtn, { borderColor: theme.accent }])}>
+                      <Text style={[styles.outlineBtnText, { color: theme.accent }]}>{t('profile.notif_open')}</Text>
+                    </Pressable>
+                  </Link>
+                </View>
+                <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
+                <Text style={[styles.rowLabel, { color: theme.text }]}>{t('profile.push_title')}</Text>
+                <Text style={[styles.rowHint, { color: theme.textSoft }]}>{t('profile.push_hint')}</Text>
+                <NeuButton
+                  title={t('profile.push_enable')}
+                  variant="secondary"
+                  onPress={() => void registerForPush().catch(() => undefined)}
+                />
+              </View>
+            ) : null}
+
+            {tab === 'security' ? (
+              <View style={{ gap: 4 }}>
+                <SecurityPane />
+                <Detail label={t('profile.tile_last_signin')} value={String(tileValue(tiles?.find((x) => x.key === 'last_sign_in')?.value ?? '—'))} />
+                <View style={{ marginTop: 12 }}>
+                  <NeuButton title={t('common.sign_out')} variant="danger" onPress={() => void signOutNow()} />
+                </View>
+              </View>
+            ) : null}
+
+            {tab === 'device' ? (
+              <View style={{ gap: 4 }}>
+                <Detail label={t('profile.device_connection')} value={online ? t('profile.device_online') : t('profile.device_offline')} />
+                <Detail label={t('profile.device_version')} value={version} />
+                <Detail label={t('profile.device_platform')} value={Platform.OS} />
+                <Detail
+                  label={t('profile.device_preferences')}
+                  value={`${language === 'lg' ? 'Luganda' : 'English'} · ${t(`profile.theme_${mode}`)}${liteLook ? ` · ${t('profile.lite_look')}` : ''}`}
+                />
+              </View>
+            ) : null}
           </View>
-          <Text style={[styles.detailSoft, { color: theme.textSoft }]}>{user?.roles.join(', ')}</Text>
+
+          {/* ---- footer ---- */}
+          {wide ? (
+            <View style={[styles.footer, { borderTopColor: theme.glassBorder }]}>
+              <Text style={[styles.footerText, { color: theme.textSoft }]}>
+                {t('profile.footer_line', { version })}
+              </Text>
+              <Pressable accessibilityRole="button" onPress={() => void signOutNow()} style={styles.signOutBtn}>
+                <Text style={styles.signOutText}>{t('common.sign_out')}</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </GlassCard>
 
-        <Text style={[styles.section, { color: theme.text }]}>{t('profile.appearance_section')}</Text>
-        <GlassCard style={styles.card}>
-          <Text style={[styles.controlLabel, { color: theme.textSoft }]}>{t('profile.language')}</Text>
-          <SegmentedControl
-            options={[{ value: 'en', label: 'English' }, { value: 'lg', label: 'Luganda' }]}
-            value={language}
-            onChange={(v) => setLanguage(v as 'en' | 'lg')}
-          />
-          <Text style={[styles.controlLabel, { color: theme.textSoft }]}>{t('profile.theme')}</Text>
-          <SegmentedControl
-            options={THEME_OPTIONS.map((o) => ({ value: o.value, label: t(o.label) }))}
-            value={mode}
-            onChange={(v) => setMode(v as ThemeMode)}
-          />
-          <NeuToggle
-            label={t('profile.lite_look')}
-            hint={t('profile.lite_look_hint')}
-            value={liteLook}
-            onChange={setLiteLook}
-          />
-        </GlassCard>
-
-        <Text style={[styles.section, { color: theme.text }]}>{t('profile.account_section')}</Text>
-        <GlassCard style={styles.card}>
-          <NeuButton
-            title={t('common.sign_out')}
-            variant="secondary"
-            onPress={async () => {
-              await signOut();
-              router.replace('/login');
-            }}
-          />
-        </GlassCard>
+        {!wide ? (
+          <>
+            <Pressable accessibilityRole="button" onPress={() => void signOutNow()} style={[styles.signOutBtn, styles.signOutFull]}>
+              <Text style={styles.signOutText}>{t('common.sign_out')}</Text>
+            </Pressable>
+            <Text style={[styles.footerText, styles.footerCenter, { color: theme.textSoft }]}>
+              {t('profile.footer_line', { version })}
+            </Text>
+          </>
+        ) : null}
       </View>
     </Screen>
   );
 }
 
+function Detail({ label, value }: { label: string; value?: string | null }) {
+  const { theme } = useTheme();
+  return (
+    <View style={styles.detailRow}>
+      <Text style={[styles.detailLabel, { color: theme.textSoft }]}>{label}</Text>
+      <Text style={[styles.detailValue, { color: theme.text }]}>{value || '—'}</Text>
+    </View>
+  );
+}
+
+/** Change-password form — same payload as the forced change-password screen. */
+function SecurityPane() {
+  const { t } = useTranslation();
+  const { refresh } = useAuth();
+  const { theme } = useTheme();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    setDone(false);
+    try {
+      await api('auth/password', { method: 'POST', body: { current_password: current, password: next, password_confirmation: confirm } });
+      await refresh();
+      setDone(true);
+      setCurrent(''); setNext(''); setConfirm('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('common.error_generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View>
+      <Text style={[styles.rowLabel, { color: theme.text }]}>{t('auth.change_password_title')}</Text>
+      <NeuInput label={t('common.current_password')} secureTextEntry value={current} onChangeText={setCurrent} />
+      <NeuInput label={t('common.new_password')} secureTextEntry value={next} onChangeText={setNext} />
+      <NeuInput label={t('common.confirm_password')} secureTextEntry value={confirm} onChangeText={setConfirm} />
+      {error ? <Text style={{ color: Colors.danger, marginBottom: 8 }}>{error}</Text> : null}
+      {done ? <Text style={{ color: Colors.success, marginBottom: 8 }}>{t('profile.password_changed')}</Text> : null}
+      <NeuButton
+        title={busy ? t('common.loading') : t('auth.change_password_submit')}
+        disabled={busy || !current || !next || next !== confirm}
+        onPress={() => void submit()}
+      />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  page: { width: '100%', maxWidth: 720, alignSelf: 'center' },
-  heading: { fontSize: FontSize.xl, fontFamily: Fonts.heading, marginBottom: 16 },
-  card: { marginBottom: Spacing(3) },
-  identity: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 8 },
-  name: { fontSize: FontSize.lg, fontFamily: Fonts.heading },
-  detail: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 2 },
-  detailSoft: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 6 },
-  section: { fontSize: FontSize.base, fontFamily: Fonts.heading, marginTop: 6, marginBottom: 8 },
-  controlLabel: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, marginBottom: 6 },
-  rolesNote: { fontSize: FontSize.xs, fontFamily: Fonts.body },
+  page: { width: '100%', alignSelf: 'center' },
+  heading: { fontSize: FontSize.xl, fontFamily: Fonts.heading, marginBottom: 14 },
+  hero: { padding: Spacing(6), borderTopLeftRadius: Radius.card, borderTopRightRadius: Radius.card },
+  heroIdentity: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  heroIdentityPhone: { flexDirection: 'column', alignItems: 'center', gap: 12 },
+  avatarRing: { borderWidth: 3, borderColor: 'rgba(255,255,255,0.9)', borderRadius: 999, padding: 2 },
+  heroName: { color: Colors.white, fontSize: FontSize.lg, fontFamily: Fonts.heading },
+  rolePill: {
+    alignSelf: 'flex-start', marginTop: 6, backgroundColor: 'rgba(255,255,255,0.22)',
+    borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4,
+  },
+  rolePillText: { color: Colors.white, fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
+  heroMeta: { color: 'rgba(255,255,255,0.85)', fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 8 },
+  tileRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 18 },
+  tile: {
+    backgroundColor: 'rgba(255,255,255,0.16)', borderRadius: Radius.control,
+    borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)',
+    paddingHorizontal: 16, paddingVertical: 10, minWidth: 120,
+  },
+  tilePhone: { flex: 1, minWidth: 0, alignItems: 'center' },
+  tileValue: { color: Colors.white, fontSize: FontSize.lg, fontFamily: Fonts.heading },
+  tileLabel: { color: 'rgba(255,255,255,0.85)', fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
+  tabRow: { gap: 6, paddingHorizontal: Spacing(6), paddingVertical: 12 },
+  tabPill: { borderRadius: Radius.pill, paddingHorizontal: 14, paddingVertical: 7 },
+  tabText: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
+  pane: { paddingHorizontal: Spacing(6), paddingBottom: Spacing(5) },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' },
+  rowLabel: { fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
+  rowHint: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
+  divider: { height: 1, marginVertical: 14 },
+  langToggle: { flexDirection: 'row', gap: 6 },
+  langPill: { borderRadius: Radius.pill, paddingHorizontal: 14, paddingVertical: 7 },
+  langText: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
+  swatchRow: { flexDirection: 'row', gap: 16, marginTop: 12 },
+  swatchItem: { alignItems: 'center', gap: 6 },
+  swatch: { width: 64, height: 56, borderRadius: 14, borderWidth: 1, borderColor: 'rgba(0,0,0,0.12)', overflow: 'hidden' },
+  swatchSplit: { flex: 1, flexDirection: 'row' },
+  swatchLabel: { fontSize: FontSize.xs, fontFamily: Fonts.body },
+  appearanceRow: { flexDirection: 'row', gap: 32 },
+  previewCol: { width: 300, marginLeft: 'auto' },
+  previewTitle: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, marginBottom: 8 },
+  previewCard: { borderRadius: Radius.control, borderWidth: 1, padding: 14 },
+  previewSmall: { fontSize: FontSize.xs, fontFamily: Fonts.body },
+  previewBig: { fontSize: FontSize.xl, fontFamily: Fonts.heading, marginVertical: 2 },
+  previewNote: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 8 },
+  detailRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 16, paddingVertical: 8 },
+  detailLabel: { fontSize: FontSize.sm, fontFamily: Fonts.bodyMedium },
+  detailValue: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, textAlign: 'right', flexShrink: 1 },
+  outlineBtn: { borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 14, paddingVertical: 8 },
+  outlineBtnText: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, paddingHorizontal: Spacing(6), paddingVertical: 14 },
+  footerText: { fontSize: FontSize.xs, fontFamily: Fonts.body },
+  footerCenter: { textAlign: 'center', marginTop: 10 },
+  signOutBtn: { borderWidth: 1, borderColor: Colors.danger, borderRadius: Radius.control, paddingHorizontal: 20, paddingVertical: 9 },
+  signOutFull: { marginTop: 14, alignItems: 'center' },
+  signOutText: { color: Colors.danger, fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
 });

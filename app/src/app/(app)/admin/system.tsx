@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -26,7 +27,9 @@ export default function AdminSystem() {
     { value: 'support', label: t('admin.support_purge'), perm: 'data.purge' },
   ];
   const tabs = TABS.filter((tb) => can(tb.perm) || (tb.value === 'support' && can('settings.manage')));
-  const [tab, setTab] = useState(tabs[0]?.value ?? 'audit');
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState(() =>
+    tabs.some((tb) => tb.value === params.tab) ? (params.tab as string) : (tabs[0]?.value ?? 'audit'));
 
   return (
     <Screen>
