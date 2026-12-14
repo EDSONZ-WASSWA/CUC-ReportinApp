@@ -491,6 +491,7 @@ class SubmissionController extends Controller
             'user_name' => $lastEdit->user?->name,
             'at' => $lastEdit->edited_at->toIso8601String(),
         ] : null;
+        $payload['recipients'] = $this->recipients($submission);
 
         return response()->json(['submission' => $payload])->setEtag($etag);
     }
@@ -498,6 +499,25 @@ class SubmissionController extends Controller
     private function canView(Request $request, Submission $submission): void
     {
         abort_unless(ReportScope::canView($request->user(), $submission), 403, 'This report is outside your scope.');
+    }
+
+    /** "Who receives this report": the owning department, the officers and the zone leader. */
+    private function recipients(Submission $s): array
+    {
+        $out = [];
+        if ($s->form->department) {
+            $out[] = ['label' => $s->form->department->name, 'tag' => 'owner'];
+        }
+        $out[] = ['label' => 'President, Executive Secretary, Executive Treasurer', 'tag' => 'view'];
+        $zone = $s->district?->zone ?? $s->zone;
+        if ($zone) {
+            $leader = User::query()->where('status', 'approved')
+                ->whereHas('zoneLeaderships', fn ($q) => $q->whereNull('ends_on')->where('zone_id', $zone->id))
+                ->value('name');
+            $out[] = ['label' => $zone->name.' leader'.($leader ? ': '.$leader : ''), 'tag' => 'view'];
+        }
+
+        return $out;
     }
 
     private function canFill(Request $request, Submission $submission): void

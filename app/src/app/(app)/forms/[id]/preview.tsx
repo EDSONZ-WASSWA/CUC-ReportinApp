@@ -7,14 +7,45 @@ import { Colors, FontSize, Radius } from '../../../../constants/theme';
 import { usePreview, useSubmission, useSubmit } from '../../../../features/forms/api';
 import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
 import { pickAndUploadAttachment } from '../../../../features/forms/upload';
-import { label, type Violation } from '../../../../features/forms/types';
+import { label, type Answers, type FormDefinition, type Violation } from '../../../../features/forms/types';
 import { ApiError } from '../../../../lib/api';
+import { useAuth } from '../../../../lib/auth';
 import { useTheme } from '../../../../lib/theme';
 import { isOnline } from '../../../../offline/net';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
 import { ErrorState, SkeletonBlock } from '../../../../ui/states';
+
+/** Up to four headline figures for the summary card: table totals first, then *total* scalars. */
+function keyFigures(definition: FormDefinition | undefined, answers: Answers | undefined): { label: string; value: string }[] {
+  const out: { label: string; value: string }[] = [];
+  if (!definition || !answers) return out;
+  const fmt = (v: unknown) => typeof v === 'number' ? v.toLocaleString() : null;
+
+  for (const s of definition.sections) {
+    if (out.length >= 4) break;
+    const letter = s.id ?? '';
+    const data = answers[s.key];
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      const totals = (data as Record<string, unknown>)._totals;
+      if (totals && typeof totals === 'object') {
+        for (const col of s.columns ?? []) {
+          const text = fmt((totals as Record<string, unknown>)[col.key]);
+          if (text !== null) { out.push({ label: `${letter} ${label(col.label)}`.trim(), value: text }); break; }
+        }
+        continue;
+      }
+      const d = data as Record<string, unknown>;
+      for (const f of [...(s.fields ?? []), ...(s.items ?? []), ...(s.rows ?? [])]) {
+        if (!/total/i.test(f.key)) continue;
+        const text = fmt(d[f.key]);
+        if (text !== null) { out.push({ label: `${letter} ${label(f.label)}`.trim(), value: text }); break; }
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * Preview & submit — paper-like read-only render, blank-field markers, errors
@@ -24,6 +55,7 @@ export default function PreviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const { user } = useAuth();
   const numId = Number(id);
   const { data: submission } = useSubmission(numId);
   const preview = usePreview();
@@ -31,6 +63,8 @@ export default function PreviewScreen() {
 
   const [ack, setAck] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  const [confirm, setConfirm] = useState(false);
+  const [showFull, setShowFull] = useState(false);
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [attaching, setAttaching] = useState(false);
@@ -43,7 +77,9 @@ export default function PreviewScreen() {
   const warnings = (result?.violations ?? []).filter((v) => v.severity === 'warning');
   const missing = new Set(result?.completeness.missing ?? []);
   const allAcked = warnings.every((w) => ack[warningKey(w)]);
-  const canSubmit = missing.size === 0 && errors.length === 0 && allAcked && !submit.isPending;
+  const canSubmit = missing.size === 0 && errors.length === 0 && allAcked && confirm && !submit.isPending;
+  const sectionCount = (submission?.definition?.sections ?? []).filter((s) => !s.review_panel).length;
+  const figures = keyFigures(submission?.definition, result?.answers);
 
   if (!submission) return <Screen><SkeletonBlock height={200} /></Screen>;
 
@@ -74,8 +110,13 @@ export default function PreviewScreen() {
 
   return (
     <Screen>
-      <Text style={[styles.title, { color: theme.text }]}>{t('fill.preview_title', { title: label(submission.form.title) })}</Text>
-      <Text style={[styles.sub, { color: theme.textSoft }]}>{submission.period?.label} · {submission.district ?? submission.zone ?? ''}</Text>
+      <Pressable accessibilityRole="button" onPress={() => router.back()}>
+        <Text style={[styles.backLink, { color: theme.textSoft }]}>‹ {t('fill.back_to_form')}</Text>
+      </Pressable>
+      <Text style={[styles.title, { color: theme.text }]}>{t('fill.preview_submit_title')}</Text>
+      <Text style={[styles.sub, { color: theme.textSoft }]}>
+        {label(submission.form.title)} · {submission.period?.label} · {submission.district ?? submission.zone ?? ''}
+      </Text>
 
       {submitted ? (
         <GlassCard style={{ marginTop: 16 }}>
@@ -90,22 +131,61 @@ export default function PreviewScreen() {
         <SkeletonBlock height={220} />
       ) : (
         <>
-          <GlassCard style={{ marginTop: 14 }}>
-            <FormRenderer
-              definition={submission.definition!}
-              answers={result.answers}
-              readOnly
-              missing={missing}
-            />
-          </GlassCard>
-
-          {missing.size > 0 ? (
+          {missing.size === 0 && errors.length === 0 ? (
+            <GlassCard style={styles.okCard}>
+              <Text style={styles.okTitle}>✓ {t('fill.all_sections_complete', { count: sectionCount })}</Text>
+              <Text style={[styles.okSub, { color: theme.textSoft }]}>
+                {warnings.length > 0
+                  ? t('fill.warnings_pending', { count: warnings.length })
+                  : t('fill.nothing_sent')}
+              </Text>
+            </GlassCard>
+          ) : (
             <GlassCard style={styles.errorCard}>
               <Text style={styles.errorTitle}>{t('fill.incomplete')}</Text>
               <Text style={[styles.errorText, { color: theme.text }]}>
-                {t('fill.missing_count', { count: missing.size })}
+                {missing.size > 0 ? t('fill.missing_count', { count: missing.size }) : null}
+                {errors.length > 0 ? ` ${t('fill.errors_title')}` : null}
               </Text>
               <NeuButton title={t('fill.back_to_form')} variant="secondary" onPress={() => router.back()} />
+            </GlassCard>
+          )}
+
+          <GlassCard style={{ marginTop: 12 }}>
+            {figures.map((f, i) => (
+              <View key={i} style={[styles.figureRow, { borderBottomColor: theme.glassBorder }]}>
+                <Text style={[styles.figureLabel, { color: theme.text }]} numberOfLines={1}>{f.label}</Text>
+                <Text style={[styles.figureValue, { color: theme.text }]}>{f.value}</Text>
+              </View>
+            ))}
+            <Pressable accessibilityRole="button" onPress={() => setShowFull((v) => !v)}>
+              <Text style={[styles.fullLink, { color: theme.accent }]}>
+                {showFull ? t('fill.hide_full_preview') : t('fill.open_full_preview')}
+              </Text>
+            </Pressable>
+            {showFull ? (
+              <View style={{ marginTop: 8 }}>
+                <FormRenderer
+                  definition={submission.definition!}
+                  answers={result.answers}
+                  readOnly
+                  missing={missing}
+                />
+              </View>
+            ) : null}
+          </GlassCard>
+
+          {(submission.recipients ?? []).length > 0 ? (
+            <GlassCard style={{ marginTop: 12 }}>
+              <Text style={[styles.recvTitle, { color: theme.text }]}>{t('fill.who_receives')}</Text>
+              {submission.recipients!.map((r, i) => (
+                <View key={i} style={[styles.recvRow, { borderBottomColor: theme.glassBorder }]}>
+                  <Text style={[styles.recvLabel, { color: theme.text }]}>{r.label}</Text>
+                  <View style={[styles.recvTag, { borderColor: theme.glassBorder }]}>
+                    <Text style={[styles.recvTagText, { color: theme.textSoft }]}>{t(`fill.recv_${r.tag}`, r.tag)}</Text>
+                  </View>
+                </View>
+              ))}
             </GlassCard>
           ) : null}
 
@@ -180,16 +260,39 @@ export default function PreviewScreen() {
             </GlassCard>
           ) : null}
 
+          {(submission.status === 'draft' || submission.status === 'returned') ? (
+            <GlassCard style={{ marginTop: 12 }}>
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: confirm }}
+                accessibilityLabel={t('fill.confirm_correct')}
+                onPress={() => setConfirm((v) => !v)}
+                style={styles.checkRow}
+              >
+                <View style={[styles.checkbox, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }, confirm && styles.checkboxOn]}>
+                  {confirm ? <Text style={styles.checkmark}>✓</Text> : null}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.checkLabel, { color: theme.text }]}>{t('fill.confirm_correct')}</Text>
+                  <Text style={[styles.confirmSub, { color: theme.textSoft }]}>
+                    {t('fill.confirm_line', {
+                      name: user?.name ?? '',
+                      date: new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+                    })}
+                  </Text>
+                </View>
+              </Pressable>
+            </GlassCard>
+          ) : null}
+
           {submitError ? <ErrorState message={submitError} /> : null}
 
-          <View style={styles.actions}>
-            <NeuButton title={t('fill.back_to_form')} variant="secondary" onPress={() => router.back()} />
-            <NeuButton
-              title={submit.isPending ? t('common.submitting') : t('fill.submit_report')}
-              disabled={!canSubmit}
-              onPress={doSubmit}
-            />
-          </View>
+          <NeuButton
+            title={submit.isPending ? t('common.submitting') : t('fill.submit_report')}
+            disabled={!canSubmit}
+            onPress={doSubmit}
+          />
+          <View style={{ height: 30 }} />
         </>
       )}
     </Screen>
@@ -201,8 +304,22 @@ function warningKey(v: Violation): string {
 }
 
 const styles = StyleSheet.create({
+  backLink: { fontSize: FontSize.sm, marginBottom: 6 },
   title: { fontSize: FontSize.lg, fontWeight: '800' },
   sub: { fontSize: FontSize.xs, marginTop: 2 },
+  okCard: { marginTop: 14, borderColor: 'rgba(0,140,90,0.4)' },
+  okTitle: { fontWeight: '800', color: Colors.success, fontSize: FontSize.base },
+  okSub: { fontSize: FontSize.xs, marginTop: 4 },
+  figureRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1 },
+  figureLabel: { flex: 1, fontSize: FontSize.sm, marginRight: 10 },
+  figureValue: { fontSize: FontSize.lg, fontWeight: '800' },
+  fullLink: { fontSize: FontSize.sm, fontWeight: '700', marginTop: 12 },
+  recvTitle: { fontWeight: '800', fontSize: FontSize.base, marginBottom: 6 },
+  recvRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, gap: 10 },
+  recvLabel: { flex: 1, fontSize: FontSize.sm },
+  recvTag: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  recvTagText: { fontSize: FontSize.xs, fontWeight: '600' },
+  confirmSub: { fontSize: FontSize.xs, marginTop: 2 },
   errorCard: { borderColor: 'rgba(178,59,59,0.5)', marginTop: 12 },
   errorTitle: { fontWeight: '800', color: Colors.danger, marginBottom: 6 },
   errorText: { fontSize: FontSize.sm, marginBottom: 4 },

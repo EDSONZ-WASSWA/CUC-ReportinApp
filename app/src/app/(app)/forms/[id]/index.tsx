@@ -10,12 +10,14 @@ import { recalculate } from '../../../../features/forms/calc';
 import { diffPaths, readPath, removePath, writePath } from '../../../../features/forms/paths';
 import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
 import { label, type Answers, type SectionDef, type Submission } from '../../../../features/forms/types';
+import { missingFields } from '../../../../features/forms/missing';
 import { sectionProgress } from '../../../../features/forms/progress';
 import { ApiError } from '../../../../lib/api';
 import { mergeRemoteAnswers } from '../../../../offline/merge';
 import { clearQueue, collapseQueue, enqueue, getQueue } from '../../../../offline/queue';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
+import { ProgressBar } from '../../../../ui/ProgressBar';
 import { Screen } from '../../../../ui/Screen';
 import { StatusBadge } from '../../../../ui/StatusBadge';
 import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../../ui/states';
@@ -56,6 +58,7 @@ export default function FillScreen() {
   const [sectionIdx, setSectionIdx] = useState(0);
   const [pendingCount, setPendingCount] = useState(0); // offline-queued paths
   const [updatedBy, setUpdatedBy] = useState<string | null>(null);
+  const [now] = useState(() => Date.now()); // fixed at mount so the "days left" pill is stable
   const etagRef = useRef<string | null>(null);
 
   const submission: Submission | undefined = draft.data?.submission ?? fetched;
@@ -291,16 +294,65 @@ export default function FillScreen() {
   const carryLocks = (draftAnswers._meta?.carry ?? {}) as Record<string, boolean>;
   const section = wide ? undefined : sections[Math.min(sectionIdx, sections.length - 1)];
 
+  const totalSections = sections.length;
+  const overall = sections.reduce(
+    (acc, s) => { const p = sectionProgress(s, draftAnswers[s.key]); return { done: acc.done + p.done, total: acc.total + p.total }; },
+    { done: 0, total: 0 },
+  );
+  const overallPct = overall.total > 0 ? Math.round((overall.done / overall.total) * 100) : 0;
+  const sectionLetter = (s: SectionDef | undefined, idx: number) => s?.id ?? String(idx + 1);
+  const dueOn = submission.period?.due_on;
+  const left = dueOn ? Math.max(0, Math.ceil((new Date(`${dueOn}T00:00:00`).getTime() - now) / 86_400_000)) : null;
+  const fixItems = section && editable ? missingFields(section, draftAnswers[section.key]) : [];
+  const nextSection = sectionIdx < sections.length - 1 ? sections[sectionIdx + 1] : null;
+  const nextLabel = nextSection
+    ? `${sectionLetter(nextSection, sectionIdx + 1)} ${label(nextSection.title).replace(/^[A-Z]\.?\s*/, '').split(/\s+/).slice(0, 3).join(' ')}`
+    : '';
+
   return (
     <Screen>
+      <View style={styles.topRow}>
+        <Pressable accessibilityRole="button" onPress={() => router.push('/(app)/forms' as never)}>
+          <Text style={[styles.backLink, { color: theme.textSoft }]}>‹ {t('forms.title')}</Text>
+        </Pressable>
+        <SyncIndicator state={sync} savedAt={savedAt} pending={pendingCount} updatedBy={updatedBy} onRetry={() => { setSync('idle'); flush(); }} />
+      </View>
+
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: theme.text }]}>{label(submission.form.title)}</Text>
+          <Text style={[styles.title, { color: theme.text }]}>{label(submission.form.title)} · {submission.period?.label}</Text>
+          <View style={styles.progressRow}>
+            <Text style={[styles.sub, { color: theme.textSoft }]}>
+              {section
+                ? t('fill.section_of', { section: sectionLetter(section, sectionIdx), total: totalSections })
+                : `${totalSections} ${t('fill.sections')}`}
+              {' · '}{overallPct}%
+            </Text>
+            {left !== null ? (
+              <View style={[styles.daysPill, { borderColor: theme.glassBorder }]}>
+                <Text style={[styles.daysPillText, { color: theme.textSoft }]}>{t('forms.days_left', { count: left })}</Text>
+              </View>
+            ) : null}
+          </View>
+          <View style={styles.progressTrack}><ProgressBar pct={overallPct} /></View>
           <Text style={[styles.sub, { color: theme.textSoft }]}>
-            {submission.period?.label} · {submission.district ?? submission.zone ?? ''} · {t('common.due', { date: submission.period?.due_on })}
+            {submission.district ?? submission.zone ?? ''} · {t('common.due', { date: dueOn })}
           </Text>
         </View>
         <StatusBadge status={submission.display_status} />
+      </View>
+
+      <View style={styles.chipRow}>
+        <View style={[styles.infoChip, { borderColor: theme.glassBorder, backgroundColor: theme.inputBg }]}>
+          <Text style={[styles.infoChipText, { color: theme.textSoft }]}>
+            {t('forms.goes_to', { who: submission.department?.name ?? t('forms.goes_officers') })}
+          </Text>
+        </View>
+        {updatedBy ? (
+          <View style={[styles.infoChip, { borderColor: theme.glassBorder, backgroundColor: theme.inputBg }]}>
+            <Text style={[styles.infoChipText, { color: theme.textSoft }]}>{t('fill.also_editing', { name: updatedBy })}</Text>
+          </View>
+        ) : null}
       </View>
 
       {submission.status === 'returned' ? (
@@ -309,8 +361,6 @@ export default function FillScreen() {
           {sendBackNote ? <Text style={[styles.returnNote, { color: theme.text }]}>{sendBackNote}</Text> : null}
         </GlassCard>
       ) : null}
-
-      <SyncIndicator state={sync} savedAt={savedAt} pending={pendingCount} updatedBy={updatedBy} onRetry={() => { setSync('idle'); flush(); }} />
 
       {!wide ? (
         <Stepper
@@ -336,26 +386,28 @@ export default function FillScreen() {
         />
       </GlassCard>
 
-      {!wide ? (
-        <View style={styles.stepNav}>
+      {fixItems.length > 0 ? (
+        <GlassCard style={styles.fixCard}>
+          <Text style={styles.fixTitle}>{t('fill.fix_count', { count: fixItems.length })}</Text>
+          {fixItems.map((m, i) => <Text key={i} style={[styles.fixText, { color: theme.text }]}>{m}</Text>)}
+        </GlassCard>
+      ) : null}
+
+      <View style={styles.stepNav}>
+        {!wide ? (
           <NeuButton
             title={t('common.back')}
             variant="secondary"
             disabled={sectionIdx === 0}
             onPress={() => setSectionIdx((i) => Math.max(0, i - 1))}
           />
-          {sectionIdx < sections.length - 1 ? (
-            <NeuButton title={t('fill.next_section')} onPress={() => setSectionIdx((i) => i + 1)} />
-          ) : (
-            <NeuButton title={t('fill.preview_submit')} onPress={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }} />
-          )}
-        </View>
-      ) : (
-        <View style={styles.stepNav}>
-          <View />
+        ) : <View />}
+        {nextSection ? (
+          <NeuButton title={t('fill.next_named', { section: nextLabel })} onPress={() => setSectionIdx((i) => i + 1)} />
+        ) : (
           <NeuButton title={t('fill.preview_submit')} onPress={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }} />
-        </View>
-      )}
+        )}
+      </View>
     </Screen>
   );
 }
@@ -395,12 +447,16 @@ function SyncIndicator({ state, savedAt, pending, updatedBy, onRetry }: {
   const { t } = useTranslation();
   const { theme } = useTheme();
   if (state === 'idle' && !savedAt && !updatedBy) return null;
-  const time = savedAt?.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   const text = [styles.syncText, { color: theme.textSoft }];
   return (
     <View style={styles.sync}>
       {state === 'saving' ? <Text style={text}>{t('fill.saving')}</Text> : null}
-      {state === 'saved' ? <Text style={text}>{t('fill.saved_at', { time })}</Text> : null}
+      {state === 'saved' ? (
+        <View style={[styles.syncPill, { borderColor: theme.glassBorder }]}>
+          <Text style={styles.syncDot}>●</Text>
+          <Text style={[styles.syncText, { color: Colors.success }]}>{t('fill.saved_synced')}</Text>
+        </View>
+      ) : null}
       {state === 'offline' ? <Text style={[styles.syncText, { color: Colors.warning }]}>{t('fill.offline_pending', { count: pending })}</Text> : null}
       {state === 'failed' ? (
         <Pressable onPress={onRetry} accessibilityRole="button">
@@ -413,13 +469,27 @@ function SyncIndicator({ state, savedAt, pending, updatedBy, onRetry }: {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 12, gap: 12 },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  backLink: { fontSize: FontSize.sm, fontFamily: 'inherit' },
+  header: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10, gap: 12 },
   title: { fontSize: FontSize.lg, fontWeight: '800' },
   sub: { fontSize: FontSize.xs, marginTop: 2 },
+  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 },
+  progressTrack: { marginTop: 6, marginBottom: 4 },
+  daysPill: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
+  daysPillText: { fontSize: FontSize.xs, fontWeight: '600' },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
+  infoChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  infoChipText: { fontSize: FontSize.xs, fontWeight: '600' },
+  fixCard: { marginTop: 10, borderColor: 'rgba(178,59,59,0.5)' },
+  fixTitle: { fontWeight: '800', color: Colors.danger, marginBottom: 4, fontSize: FontSize.sm },
+  fixText: { fontSize: FontSize.sm },
   returnBanner: { borderColor: 'rgba(178,106,0,0.5)', marginBottom: 10 },
   returnTitle: { fontWeight: '800', color: Colors.warning, marginBottom: 4 },
   returnNote: { fontSize: FontSize.sm },
   sync: { minHeight: 22, alignItems: 'flex-end' },
+  syncPill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  syncDot: { color: Colors.success, fontSize: 8 },
   syncText: { fontSize: FontSize.xs, fontStyle: 'italic' },
   stepper: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   step: {

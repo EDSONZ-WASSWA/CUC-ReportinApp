@@ -112,6 +112,7 @@ export type Submission = {
   pastors?: { name: string; phone: string | null; email: string | null }[];
   last_edit?: { user_name: string | null; at: string } | null;
   attachments?: { id: number; field_key: string; mime: string; size: number }[];
+  recipients?: { label: string; tag: string }[];
 };
 
 export type DisplayStatus =
@@ -124,11 +125,18 @@ export type DisplayStatus =
   | 'not_started';
 
 export type MyFormItem = {
-  form: { key: string; title: string };
+  form: { key: string; title: string; cycle?: string; goes_to?: string };
   period: { id: number; label: string; due_on: string };
   submission_id: number | null;
   display_status: DisplayStatus;
   completeness_pct: number;
+  submitted_at?: string | null;
+  is_late?: boolean;
+};
+
+export type MyFormsMeta = {
+  reminder_days_before: number[];
+  reminder_days_after: number[];
 };
 
 export type Violation = { id: string; severity: 'error' | 'warning'; message: string; row?: string | null };

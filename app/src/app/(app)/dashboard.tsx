@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Circle, Svg, Text as SvgText } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts } from '../../constants/theme';
@@ -16,6 +15,7 @@ import { useTheme } from '../../lib/theme';
 import { ChartCard } from '../../ui/ChartCard';
 import { GlassCard } from '../../ui/GlassCard';
 import { KpiCard } from '../../ui/KpiCard';
+import { MiniRing } from '../../ui/MiniRing';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { ProgressBar } from '../../ui/ProgressBar';
@@ -28,27 +28,7 @@ function shortQuarter(label: string): string {
   return m ? `Q${m[1]} '${m[2].slice(2)}` : label;
 }
 
-/** Small completeness/submission ring used inside cards (due-now, per-zone status). */
-function MiniRing({ pct, size = 56, center, color, track }: {
-  pct: number; size?: number; center?: string; color: string; track: string;
-}) {
-  const r = size / 2 - 6;
-  const c = size / 2;
-  const circ = 2 * Math.PI * r;
-  const p = Math.max(0, Math.min(100, pct));
-  return (
-    <Svg width={size} height={size}>
-      <Circle cx={c} cy={c} r={r} fill="none" stroke={track} strokeWidth={7} />
-      <Circle
-        cx={c} cy={c} r={r} fill="none" stroke={color} strokeWidth={7} strokeLinecap="round"
-        strokeDasharray={`${(p / 100) * circ} ${circ}`} transform={`rotate(-90 ${c} ${c})`}
-      />
-      <SvgText x={c} y={c + 4} fontSize={size > 44 ? 13 : 11} fontFamily={Fonts.heading} fill={color} textAnchor="middle">
-        {center ?? `${Math.round(p)}%`}
-      </SvgText>
-    </Svg>
-  );
-}
+/** Small completeness/submission ring — shared with My Forms (ui/MiniRing). */
 
 /** Home dashboard — role-shaped from GET dashboard (spec 7.8). */
 export default function Dashboard() {

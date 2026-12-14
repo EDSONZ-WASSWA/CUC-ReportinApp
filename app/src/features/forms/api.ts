@@ -4,27 +4,32 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, API_BASE, ApiError } from '../../lib/api';
 import { getToken } from '../../lib/storage';
 import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
-import type { MyFormItem, PreviewResult, Submission } from './types';
+import type { MyFormItem, MyFormsMeta, PreviewResult, Submission } from './types';
+
+const myFormsQuery = {
+  queryKey: ['my-forms'] as const,
+  queryFn: async () => {
+    try {
+      const d = await api<{ data: MyFormItem[]; meta?: MyFormsMeta }>('my/forms');
+      void cachePut(cacheKeys.myForms, d);
+      return d;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 0) {
+        const cached = await cacheGet<{ data: MyFormItem[]; meta?: MyFormsMeta }>(cacheKeys.myForms);
+        if (cached) return cached;
+      }
+      throw e;
+    }
+  },
+};
 
 export function useMyForms(enabled = true) {
-  return useQuery({
-    queryKey: ['my-forms'],
-    enabled,
-    queryFn: async () => {
-      try {
-        const d = await api<{ data: MyFormItem[] }>('my/forms');
-        void cachePut(cacheKeys.myForms, d);
-        return d;
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 0) {
-          const cached = await cacheGet<{ data: MyFormItem[] }>(cacheKeys.myForms);
-          if (cached) return cached;
-        }
-        throw e;
-      }
-    },
-    select: (d) => d.data,
-  });
+  return useQuery({ ...myFormsQuery, enabled, select: (d) => d.data });
+}
+
+/** Configured reminder offsets from the same cached my/forms response. */
+export function useMyFormsMeta(enabled = true) {
+  return useQuery({ ...myFormsQuery, enabled, select: (d) => d.meta });
 }
 
 export function useSubmission(id: number | null) {

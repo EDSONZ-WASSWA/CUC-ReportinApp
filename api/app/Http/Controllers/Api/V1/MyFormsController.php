@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Exceptions\AppException;
 use App\Http\Controllers\Controller;
 use App\Models\Period;
+use App\Models\Setting;
 use App\Models\Submission;
 use App\Services\ReportScope;
 use App\Services\SubmissionService;
@@ -55,7 +56,12 @@ class MyFormsController extends Controller
                 $submission = $submissions->get($period->id);
                 $status = ReportScope::displayStatus($submission);
                 $items[] = [
-                    'form' => ['key' => $form->key, 'title' => $form->name],
+                    'form' => [
+                        'key' => $form->key,
+                        'title' => $form->name,
+                        'cycle' => $form->cycle,
+                        'goes_to' => $form->department?->name ?? 'Officers',
+                    ],
                     'period' => [
                         'id' => $period->id,
                         'label' => $period->label,
@@ -64,6 +70,8 @@ class MyFormsController extends Controller
                     'submission_id' => $submission?->id,
                     'display_status' => $status,
                     'completeness_pct' => (float) ($submission?->completeness_pct ?? 0),
+                    'submitted_at' => $submission?->submitted_at?->toIso8601String(),
+                    'is_late' => (bool) ($submission?->is_late ?? false),
                     '_sort' => self::STATUS_ORDER[$status] ?? 9,
                 ];
             }
@@ -74,6 +82,24 @@ class MyFormsController extends Controller
             unset($item['_sort']);
         }
 
-        return response()->json(['data' => $items]);
+        return response()->json([
+            'data' => $items,
+            'meta' => [
+                'reminder_days_before' => $this->reminderDays('reporting.reminder_days_before', [7]),
+                'reminder_days_after' => $this->reminderDays('reporting.reminder_days_after', [5]),
+            ],
+        ]);
+    }
+
+    /** Mirrors ReferenceAdminController::reminderDays — an empty stored array stays empty (disabled). */
+    private function reminderDays(string $key, array $default): array
+    {
+        $raw = Setting::query()->where('key', $key)->value('value');
+        if ($raw === null) {
+            return $default;
+        }
+        $decoded = is_array($raw) ? $raw : json_decode((string) $raw, true);
+
+        return is_array($decoded) ? array_values(array_map('intval', $decoded)) : $default;
     }
 }
