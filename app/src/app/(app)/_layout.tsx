@@ -53,7 +53,7 @@ export default function AppLayout() {
     { href: '/(app)/reports', labelKey: 'nav.reports', show: true },
     { href: '/(app)/churches', labelKey: 'nav.churches', show: can('reports.fill.district') || can('users.update') },
     { href: '/(app)/approvals', labelKey: 'nav.approvals', show: can('users.approve') },
-    { href: '/(app)/announcements', labelKey: 'nav.announcements', show: true },
+    { href: '/(app)/announcements', labelKey: 'nav.announcements', show: can('announcements.send') || can('reminders.send') },
     { href: '/(app)/admin', labelKey: 'nav.admin', show: adminPerms.some((p) => can(p)) },
     { href: '/(app)/backups', labelKey: 'nav.backups', show: can('backups.manage') },
     { href: '/(app)/notifications', labelKey: 'nav.notifications', show: true },

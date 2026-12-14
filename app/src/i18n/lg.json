@@ -348,7 +348,10 @@
   "announcements": {
     "title": "Amawulire",
     "empty": "No announcements yet.",
-    "office": "Office"
+    "office": "Office",
+    "inbox": "Inbox",
+    "new": "New",
+    "sent": "Sent"
   },
   "approvals": {
     "title": "Approvals",

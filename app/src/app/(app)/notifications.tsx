@@ -4,17 +4,20 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts } from '../../constants/theme';
+import { AnnouncementInbox } from '../../features/announcements/Inbox';
 import { useMarkAllRead, useMarkRead, useNotifications } from '../../features/notifications/api';
 import { ApiError } from '../../lib/api';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { NeuButton } from '../../ui/NeuButton';
 import { Screen } from '../../ui/Screen';
+import { SegmentedControl } from '../../ui/SegmentedControl';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
 
 export default function NotificationsScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const [tab, setTab] = useState('notifications');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const { data, isLoading, error, refetch } = useNotifications(unreadOnly);
   const markRead = useMarkRead();
@@ -30,8 +33,20 @@ export default function NotificationsScreen() {
     <Screen>
       <View style={styles.header}>
         <Text style={[styles.title, { color: theme.text }]}>{t('notifications.title')}</Text>
-        <NeuButton title={t('notifications.mark_all_read')} variant="secondary" onPress={() => markAll.mutate()} />
+        {tab === 'notifications' ? <NeuButton title={t('notifications.mark_all_read')} variant="secondary" onPress={() => markAll.mutate()} /> : null}
       </View>
+      <SegmentedControl
+        options={[
+          { value: 'notifications', label: t('notifications.title') },
+          { value: 'announcements', label: t('nav.announcements') },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+      <View style={{ height: 12 }} />
+      {tab === 'announcements' ? <AnnouncementInbox /> : null}
+      {tab === 'announcements' ? null : (
+      <>
       <Pressable
         accessibilityRole="button"
         onPress={() => setUnreadOnly((v) => !v)}
@@ -63,6 +78,8 @@ export default function NotificationsScreen() {
           </GlassCard>
         </Pressable>
       ))}
+      </>
+      )}
     </Screen>
   );
 }

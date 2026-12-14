@@ -117,15 +117,6 @@ export default function AdminIndex() {
       ],
     },
     {
-      key: 'comms', glyph: '📣', title: t('admin.comms_title'), hint: t('admin.comms_hint'),
-      stat: ov?.comms?.next_reminder_on ? t('admin.stat_comms', { date: ov.comms.next_reminder_on }) : null,
-      show: can('announcements.send') || can('reminders.send'),
-      chips: [
-        ...(can('announcements.send') ? [{ label: t('admin.chip_new_announcement'), href: '/(app)/admin/comms' }] : []),
-        ...(can('reminders.send') ? [{ label: t('admin.chip_send_reminder'), href: '/(app)/admin/comms' }] : []),
-      ],
-    },
-    {
       key: 'forms', glyph: '📋', title: t('admin.builder_title'), hint: t('admin.builder_hint'),
       stat: ov?.forms ? t('admin.stat_forms', { count: ov.forms.published, drafts: ov.forms.draft_versions }) : null,
       show: can('forms.design.any') || can('forms.design.own'),
@@ -160,7 +151,7 @@ export default function AdminIndex() {
           </View>
           <View style={styles.chipRow}>
             {can('users.update') ? <ChipLink chip={{ label: t('admin.quick_add_user'), href: '/(app)/admin/users?new=1' }} accent={theme.accent} /> : null}
-            {can('announcements.send') ? <ChipLink chip={{ label: t('admin.quick_new_announcement'), href: '/(app)/admin/comms' }} accent={theme.accent} /> : null}
+            {can('announcements.send') ? <ChipLink chip={{ label: t('admin.quick_new_announcement'), href: '/(app)/announcements?tab=new' }} accent={theme.accent} /> : null}
             {can('forms.design.any') || can('forms.design.own') ? <ChipLink chip={{ label: t('admin.quick_create_form'), href: '/(app)/admin/forms' }} accent={theme.accent} /> : null}
           </View>
         </View>
