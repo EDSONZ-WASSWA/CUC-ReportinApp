@@ -104,6 +104,7 @@ export default function FillScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNew, params.form, params.period]);
 
+  const flushRef = useRef<() => void>(() => {});
   const flush = useCallback(() => {
     const current = answersRef.current;
     if (!id || !current || (changedRef.current.length === 0 && !naDirtyRef.current)) return;
@@ -115,14 +116,32 @@ export default function FillScreen() {
         onSuccess: (d) => {
           const server = d.submission.answers ?? {};
           baselineRef.current = server;
-          changedRef.current = [];
-          naDirtyRef.current = false;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
-          if (id) { void clearQueue(id); setPendingCount(0); }
-          answersRef.current = server;
-          setDraftAnswers(server); // server's recalculated values are authoritative
+          // Anything typed while this save was in flight must survive. A path
+          // is still dirty when its local value differs from what the server
+          // now holds — re-editing a just-saved field mid-flight included.
+          const local = answersRef.current ?? {};
+          const stillDirty = [...new Set(changedRef.current)].filter((p) => {
+            const lv = readPath(local, p);
+            const sv = readPath(server, p);
+            return JSON.stringify(lv.found ? lv.value ?? null : null) !== JSON.stringify(sv.found ? sv.value ?? null : null);
+          });
+          changedRef.current = stillDirty;
+          naDirtyRef.current = false;
+          if (id) { void clearQueue(id); setPendingCount(stillDirty.length); }
+          const merged: Answers = JSON.parse(JSON.stringify(server));
+          for (const p of stillDirty) {
+            const r = readPath(local, p);
+            if (r.found) writePath(merged, p, r.value);
+          }
+          answersRef.current = merged;
+          setDraftAnswers(merged); // server's recalculated values win except for in-flight edits
           setSync('saved');
           setSavedAt(new Date());
+          if (stillDirty.length > 0) {
+            if (timerRef.current) clearTimeout(timerRef.current);
+            timerRef.current = setTimeout(() => flushRef.current(), 1500);
+          }
         },
         onError: (e) => {
           if (e instanceof ApiError && e.status === 0 && id) {
@@ -142,6 +161,10 @@ export default function FillScreen() {
       },
     );
   }, [id, save]);
+
+  useEffect(() => {
+    flushRef.current = flush;
+  }, [flush]);
 
   const scheduleSave = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);

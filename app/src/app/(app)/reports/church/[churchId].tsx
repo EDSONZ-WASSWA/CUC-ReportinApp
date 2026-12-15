@@ -47,9 +47,11 @@ export default function ChurchEntryScreen() {
   const loadedKey = useRef<string | null>(null);
 
   // Hydrate local inputs once per church/month — after that the pastor owns them.
+  // Deliberately NOT keyed on answers_version: a successful save bumps it and the
+  // refetch would clobber whatever was typed while the save was in flight.
   useEffect(() => {
     if (!data.data) return;
-    const key = `${data.data.church.id}:${month}:${data.data.submission.answers_version}`;
+    const key = `${data.data.church.id}:${month}`;
     if (loadedKey.current === key) return;
     loadedKey.current = key;
     const next: Record<string, string> = {};
@@ -61,8 +63,13 @@ export default function ChurchEntryScreen() {
 
   const flush = (extra?: Record<string, number | null>, markFilled = false) => {
     const payload = { ...dirty.current, ...extra };
-    dirty.current = {};
     if (Object.keys(payload).length === 0 && !markFilled) return;
+    // Keys are removed from dirty only for the values actually being sent; if a
+    // newer keystroke lands mid-flight it re-dirties the key and is sent next round.
+    for (const k of Object.keys(payload)) {
+      const current = dirty.current[k];
+      if (current === payload[k]) delete dirty.current[k];
+    }
     setSaveState('saving');
     setFillError(null);
     patch.mutate(
@@ -70,6 +77,9 @@ export default function ChurchEntryScreen() {
       {
         onSuccess: () => setSaveState('saved'),
         onError: (e) => {
+          // Nothing is lost: unsent values go back into the dirty bag so the
+          // next edit or retry flush carries them.
+          dirty.current = { ...payload, ...dirty.current };
           setSaveState('error');
           setFillError(e instanceof Error ? e.message : String(e));
         },
