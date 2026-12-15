@@ -7,7 +7,7 @@ use App\Forms\Definition;
 /** Every JSON form definition must construct a valid Definition. */
 test('every form definition file validates', function () {
     $files = glob(database_path('forms/*.json'));
-    expect($files)->toHaveCount(12);
+    expect($files)->toHaveCount(13);
 
     foreach ($files as $file) {
         $definition = new Definition(json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR));

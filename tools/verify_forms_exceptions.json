@@ -1,46 +1,206 @@
 {
   "church_tithe_q": [
-    { "label": "I certify this report is accurate", "reason": "The paper has no printed declaration; the app uses the standard declaration wording (decided — see DECISIONS.md)." }
+    {
+      "label": "I certify this report is accurate",
+      "reason": "The paper has no printed declaration; the app uses the standard declaration wording (decided — see DECISIONS.md)."
+    }
   ],
   "development_h": [
-    { "label": "I certify this report is accurate", "reason": "The paper has signatory rows, no printed declaration; standard app declaration wording." }
+    {
+      "label": "I certify this report is accurate",
+      "reason": "The paper has signatory rows, no printed declaration; standard app declaration wording."
+    }
   ],
   "digital_media_q": [
-    { "label": "ORGANIZATIONS AND PLATFORMS", "reason": "The paper has no section title; structural heading for the single table." },
-    { "label": "Organization (District, Church Board, Company, Sabbath School, or Church Institution). Do not include those owned by Church members, or Church affiliated institutions.", "reason": "Two printed instructions concatenated for one field-level hint; both halves are verbatim." },
-    { "label": "YOUTUBE — Please list individual Youtube Channels owned by the Church", "reason": "Printed platform heading and its instruction shown together as the column-group label." },
-    { "label": "FACEBOOK — Please list individual Facebook pages owned by the Church", "reason": "Printed platform heading and its instruction shown together as the column-group label." },
-    { "label": "TIKTOK — Please list individual Facebook pages owned by the Church", "reason": "Printed platform heading and its instruction shown together; the TikTok instruction wrongly says 'Facebook pages' on paper — kept verbatim, logged in docs/source-typos.md." },
-    { "label": "INSTAGRAM — Please list individual Facebook pages owned by the Church", "reason": "Printed platform heading and its instruction shown together; the Instagram instruction wrongly says 'Facebook pages' on paper — kept verbatim, logged in docs/source-typos.md." }
+    {
+      "label": "ORGANIZATIONS AND PLATFORMS",
+      "reason": "The paper has no section title; structural heading for the single table."
+    },
+    {
+      "label": "Organization (District, Church Board, Company, Sabbath School, or Church Institution). Do not include those owned by Church members, or Church affiliated institutions.",
+      "reason": "Two printed instructions concatenated for one field-level hint; both halves are verbatim."
+    },
+    {
+      "label": "YOUTUBE — Please list individual Youtube Channels owned by the Church",
+      "reason": "Printed platform heading and its instruction shown together as the column-group label."
+    },
+    {
+      "label": "FACEBOOK — Please list individual Facebook pages owned by the Church",
+      "reason": "Printed platform heading and its instruction shown together as the column-group label."
+    },
+    {
+      "label": "TIKTOK — Please list individual Facebook pages owned by the Church",
+      "reason": "Printed platform heading and its instruction shown together; the TikTok instruction wrongly says 'Facebook pages' on paper — kept verbatim, logged in docs/source-typos.md."
+    },
+    {
+      "label": "INSTAGRAM — Please list individual Facebook pages owned by the Church",
+      "reason": "Printed platform heading and its instruction shown together; the Instagram instruction wrongly says 'Facebook pages' on paper — kept verbatim, logged in docs/source-typos.md."
+    }
   ],
   "district_monthly": [
-    { "label": "REPORTING MONTH / YEAR", "reason": "Paper prints 'REPORTING MONTH:' and 'YEAR:' as two header cells; shown as one label." }
+    {
+      "label": "REPORTING MONTH / YEAR",
+      "reason": "Paper prints 'REPORTING MONTH:' and 'YEAR:' as two header cells; shown as one label."
+    }
   ],
   "personal_ministries_q": [
-    { "label": "Other item — label", "reason": "Item 29 is blank on paper; decided as a pastor-labelled text line (build prompt 10.3)." },
-    { "label": "Other item — number", "reason": "Item 29 is blank on paper; decided as a pastor-labelled text-and-number line (build prompt 10.3)." },
-    { "label": "I certify this report is accurate", "reason": "The paper has no printed declaration; standard app declaration wording." }
+    {
+      "label": "Other item — label",
+      "reason": "Item 29 is blank on paper; decided as a pastor-labelled text line (build prompt 10.3)."
+    },
+    {
+      "label": "Other item — number",
+      "reason": "Item 29 is blank on paper; decided as a pastor-labelled text-and-number line (build prompt 10.3)."
+    },
+    {
+      "label": "I certify this report is accurate",
+      "reason": "The paper has no printed declaration; standard app declaration wording."
+    }
   ],
   "sabbath_school_q": [
-    { "label": "QUARTER / YEAR", "reason": "Paper prints 'QUARTER:' and 'YEAR:' as two header cells; shown as one label." },
-    { "label": "I certify this report is accurate", "reason": "The printed certification text is a sentence; the app uses the standard declaration wording." }
+    {
+      "label": "QUARTER / YEAR",
+      "reason": "Paper prints 'QUARTER:' and 'YEAR:' as two header cells; shown as one label."
+    },
+    {
+      "label": "I certify this report is accurate",
+      "reason": "The printed certification text is a sentence; the app uses the standard declaration wording."
+    }
   ],
   "secretary_stats_q": [
-    { "label": "District / Church", "reason": "The paper splits 'District' and 'Church' into two header cells (column 7 + row label); merged for display." },
-    { "label": "I certify this report is accurate", "reason": "The paper has no printed declaration; standard app declaration wording." }
+    {
+      "label": "District / Church",
+      "reason": "The paper splits 'District' and 'Church' into two header cells (column 7 + row label); merged for display."
+    },
+    {
+      "label": "I certify this report is accurate",
+      "reason": "The paper has no printed declaration; standard app declaration wording."
+    }
   ],
   "stewardship_q": [
-    { "label": "CHURCH REPORT", "reason": "The paper is one undivided block; structural heading for the per-church block." },
-    { "label": "MEMBERSHIP AND PARTICIPATION", "reason": "The paper has no section title for the membership fields; structural heading." },
-    { "label": "I certify this report is accurate", "reason": "The paper has 'Signatures and Rubber Stamp' but no printed declaration; standard app declaration wording." }
+    {
+      "label": "CHURCH REPORT",
+      "reason": "The paper is one undivided block; structural heading for the per-church block."
+    },
+    {
+      "label": "MEMBERSHIP AND PARTICIPATION",
+      "reason": "The paper has no section title for the membership fields; structural heading."
+    },
+    {
+      "label": "I certify this report is accurate",
+      "reason": "The paper has 'Signatures and Rubber Stamp' but no printed declaration; standard app declaration wording."
+    }
   ],
   "womens_ministries_q": [
-    { "label": "Central Uganda Conference Women's Ministries Statistical Report", "reason": "Decided title (build prompt section 10 table); the printed header is jumbled across two columns by extraction." }
+    {
+      "label": "Central Uganda Conference Women's Ministries Statistical Report",
+      "reason": "Decided title (build prompt section 10 table); the printed header is jumbled across two columns by extraction."
+    }
   ],
   "youth_m": [
-    { "label": "MONTH / YEAR", "reason": "The source file has no printed header; standard header label convention." }
+    {
+      "label": "MONTH / YEAR",
+      "reason": "The source file has no printed header; standard header label convention."
+    }
   ],
   "youth_q": [
-    { "label": "QUARTER / YEAR", "reason": "The source file has no printed header; standard header label convention." }
+    {
+      "label": "QUARTER / YEAR",
+      "reason": "The source file has no printed header; standard header label convention."
+    }
+  ],
+  "church_monthly": [
+    {
+      "label": "MONTHLY REPORT TO THE OFFICE CUC PRESIDENT –REPORT REQUIRED FROM ALL DISTRICTS",
+      "reason": "The president's monthly report paper was supplied in the change request, not the original extraction corpus; dash spacing normalised."
+    },
+    {
+      "label": "REPORTING FORM: DISTRICT CHURCH STATISTICS",
+      "reason": "Subtitle of the president's monthly report (change-request source, not in the original corpus)."
+    },
+    {
+      "label": "Please complete the form below and ensure that the information provided is accurate and complete.",
+      "reason": "Instruction line of the president's monthly report (change-request source)."
+    },
+    {
+      "label": "REPORTING MONTH / YEAR",
+      "reason": "Paper prints the month and year as two header cells; shown as one label (same exception as district_monthly)."
+    },
+    {
+      "label": "Money, running totals for the year",
+      "reason": "Column-group heading added for mobile grouping; the paper shows only the table."
+    },
+    {
+      "label": "Returners and small groups",
+      "reason": "Column-group heading added for mobile grouping."
+    },
+    {
+      "label": "Baptisms and purchases",
+      "reason": "Column-group heading added for mobile grouping."
+    },
+    {
+      "label": "Church locator and reports",
+      "reason": "Column-group heading added for mobile grouping."
+    },
+    {
+      "label": "Tithe performance Jan – {m} {y}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "Offering Performance Jan – {m} {y}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "Kireka Adventist Hospital Jan – {m} {y}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "Camp meeting Offering {y}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "Camp meeting Expense {y}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "No. of Tithe returners by {m} {y}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "No. of Offering returners by {m} {y}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "No. of Active Small Groups by {m} {y}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "No of Baptisms (Monthly) Jan – {m}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "No of Lesson bought Quarterly for {nq}, Qtr",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "No of Morning Devotions bought Quarterly by {m}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "No of Quarterly Statistical reports Submitted by {m}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "No of Departmental reports Submitted by {m}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "No of congregations uploaded on Church locator by {m}",
+      "reason": "Paper prints fixed 'Sept 2026' (or the current quarter); the app substitutes the reporting month/year tokens."
+    },
+    {
+      "label": "I certify that the information provided in this report is accurate and complete.",
+      "reason": "Standard app declaration; the paper has signatory rows, no printed declaration."
+    }
   ]
 }

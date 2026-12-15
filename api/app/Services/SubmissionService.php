@@ -16,6 +16,7 @@ use App\Models\Form;
 use App\Models\FormVersion;
 use App\Models\Metric;
 use App\Models\Period;
+use App\Models\PeriodWaiver;
 use App\Models\Submission;
 use App\Models\SubmissionRevision;
 use App\Models\SubmissionRow;
@@ -420,6 +421,18 @@ final class SubmissionService
             self::assertAllRowsFilled($submission);
         }
 
+        // Quarterly district forms: every month of the quarter needs its monthly
+        // church report submitted (or waived) once the grid is live for that quarter.
+        $missingMonths = self::missingMonthlyMonths($submission);
+        if ($missingMonths !== []) {
+            $names = implode(', ', array_column($missingMonths, 'label'));
+            throw AppException::invalid(
+                'missing_monthly_reports', 'answers',
+                ['months' => $names],
+                "The monthly church report is still missing for {$names} — submit it (or ask the office for a waiver) before this quarterly report can go in.",
+            );
+        }
+
         $errors = array_filter($violations, fn ($v) => $v['severity'] === 'error');
         if ($errors) {
             $first = array_values($errors)[0];
@@ -778,6 +791,73 @@ final class SubmissionService
                 "Every church must be marked filled first — {$missing->count()} remaining ({$names}".($missing->count() > 5 ? '…' : '').')',
             );
         }
+    }
+
+    /**
+     * Months of the submission's quarter whose monthly church report is neither
+     * submitted nor waived. Returns [] for anything but a district-level quarterly
+     * submission — and for quarters that opened before church_monthly was first
+     * published, so the rule only binds once the grid is live.
+     *
+     * @return array<int, array{month: int, label: string, period_id: int}>
+     */
+    public static function missingMonthlyMonths(Submission $submission): array
+    {
+        $form = $submission->form;
+        if ($form->cycle !== 'quarterly' || $form->subject_level !== 'district' || ! $submission->district_id) {
+            return [];
+        }
+
+        return self::missingMonthlyMonthsFor(
+            (int) $submission->district_id,
+            (int) $submission->period->year,
+            (int) $submission->period->number,
+            $submission->period->starts_on,
+        );
+    }
+
+    /**
+     * Months of a district's quarter whose monthly church report is neither
+     * submitted nor waived. Empty when the quarter opened before church_monthly
+     * was first published — the rule only binds once the grid is live.
+     *
+     * @return array<int, array{month: int, label: string, period_id: int}>
+     */
+    public static function missingMonthlyMonthsFor(int $districtId, int $year, int $quarter, mixed $quarterStartsOn): array
+    {
+        $monthlyForm = Form::query()->where('key', 'church_monthly')->first();
+        if (! $monthlyForm) {
+            return [];
+        }
+        $gridLive = FormVersion::query()->where('form_id', $monthlyForm->id)->whereNotNull('published_at')->min('published_at');
+        if (! $gridLive || CarbonImmutable::parse($quarterStartsOn)->lt(CarbonImmutable::parse($gridLive)->startOfDay())) {
+            return [];
+        }
+
+        $firstMonth = ($quarter - 1) * 3 + 1;
+        $monthPeriods = Period::query()->where('cycle', 'monthly')->where('year', $year)
+            ->whereBetween('number', [$firstMonth, $firstMonth + 2])->get()->keyBy('number');
+
+        $missing = [];
+        foreach (range($firstMonth, $firstMonth + 2) as $m) {
+            $p = $monthPeriods->get($m);
+            if (! $p) {
+                continue;
+            }
+            $done = Submission::query()->where('form_id', $monthlyForm->id)->where('period_id', $p->id)
+                ->where('district_id', $districtId)->where('status', 'submitted')->exists()
+                || PeriodWaiver::query()->where('form_id', $monthlyForm->id)->where('period_id', $p->id)
+                    ->where('district_id', $districtId)->exists();
+            if (! $done) {
+                $missing[] = [
+                    'month' => $m,
+                    'label' => CarbonImmutable::create()->month($m)->format('F'),
+                    'period_id' => $p->id,
+                ];
+            }
+        }
+
+        return $missing;
     }
 
     /**

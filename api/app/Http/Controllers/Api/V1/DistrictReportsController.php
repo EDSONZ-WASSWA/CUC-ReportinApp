@@ -477,25 +477,9 @@ class DistrictReportsController extends Controller
      */
     private function quarterData(Request $request, District $district, int $year, int $quarter): array
     {
-        $monthlyForm = Form::query()->where('key', self::MONTHLY_KEY)->first();
-        $firstMonth = ($quarter - 1) * 3 + 1;
-        $monthPeriods = Period::query()->where('cycle', 'monthly')->where('year', $year)
-            ->whereBetween('number', [$firstMonth, $firstMonth + 2])->get()->keyBy('number');
-
-        $missingMonths = [];
-        foreach (range($firstMonth, $firstMonth + 2) as $m) {
-            $p = $monthPeriods->get($m);
-            if (! $p) {
-                continue;
-            }
-            $done = Submission::query()->where('form_id', $monthlyForm->id)->where('period_id', $p->id)
-                ->where('district_id', $district->id)->where('status', 'submitted')->exists()
-                || PeriodWaiver::query()->where('form_id', $monthlyForm->id)->where('period_id', $p->id)
-                    ->where('district_id', $district->id)->exists();
-            if (! $done) {
-                $missingMonths[] = ['month' => $m, 'label' => Carbon::create()->month($m)->format('F'), 'period_id' => $p->id];
-            }
-        }
+        $quarterPeriod = Period::query()->where('cycle', 'quarterly')->where('year', $year)->where('number', $quarter)->first();
+        $quarterStart = $quarterPeriod?->starts_on ?? Carbon::create($year, ($quarter - 1) * 3 + 1, 1);
+        $missingMonths = SubmissionService::missingMonthlyMonthsFor((int) $district->id, $year, $quarter, $quarterStart);
 
         $user = $request->user();
         $forms = Form::query()->where('status', 'published')->where('cycle', 'quarterly')
@@ -503,7 +487,6 @@ class DistrictReportsController extends Controller
             ->filter(fn (Form $f) => ReportScope::canFill($user, $f)
                 || ReportScope::rosterDistrictsQuery($user, $f)?->whereKey($district->id)->exists())
             ->values();
-        $quarterPeriod = Period::query()->where('cycle', 'quarterly')->where('year', $year)->where('number', $quarter)->first();
 
         $items = [];
         $submitted = 0;

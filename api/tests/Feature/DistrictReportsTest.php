@@ -158,11 +158,8 @@ test('quarter endpoint blocks forms until the quarter months are submitted or wa
     $pastor = $this->makeUser('district_pastor', $district);
     $conference = $this->cuc();
 
-    // A quarterly period with all its months in the past/window.
-    $quarter = Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')
-        ->orderByDesc('year')->orderByDesc('number')
-        ->get()
-        ->first(fn (Period $p) => $p->starts_on->isPast());
+    // A quarter opening after the church_monthly grid went live (the rule binds only then).
+    $quarter = drFutureQuarter();
     $year = $quarter->year;
     $q = $quarter->number;
 
@@ -198,4 +195,73 @@ test('forms endpoint can return grouped, display-named metadata', function () {
     $monthly = collect($groups)->firstWhere('cycle', 'monthly')['forms'];
     $churchMonthly = collect($monthly)->firstWhere('key', 'church_monthly');
     expect($churchMonthly['display_name'])->toBe("Monthly Church Statistics (President's Office)");
+});
+
+/** Complete sabbath-school answers (same fixture the pipeline tests use). */
+function drSsComplete(): array
+{
+    $answers = [
+        'head' => ['coordinator_name' => 'Jane Nansubuga', 'coordinator_contact' => '0772000111'],
+        'a' => ['a1' => 2, 'a2' => 1, 'a3' => 5, 'a5' => 3, 'a6' => 4, 'a7' => 5],
+        'j' => ['j1' => 8, 'j2' => 5, 'j3' => 10, 'j4' => 6],
+        'h' => ['h1' => 0, 'h2' => 0, 'h3' => 0, 'h4' => 0],
+        'l' => ['l_declaration' => true, 'l_leader_name' => 'Test Pastor'],
+    ];
+    foreach (['b' => 9, 'c' => 9, 'd' => 7, 'e' => 8, 'f' => 6, 'g' => 7, 'i' => 6] as $section => $count) {
+        for ($n = 1; $n <= $count; $n++) {
+            $answers[$section]["{$section}{$n}"] = 0;
+        }
+    }
+
+    return $answers;
+}
+
+/** A quarterly period that opens after the church_monthly grid went live. */
+function drFutureQuarter(): Period
+{
+    return Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')
+        ->orderBy('year')->orderBy('number')
+        ->get()
+        ->first(fn (Period $p) => $p->starts_on->isFuture())
+        ?? Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')->orderByDesc('year')->orderByDesc('number')->firstOrFail();
+}
+
+test('quarterly submit is blocked by missing months until they are submitted or waived', function () {
+    $district = drDistrict();
+    $pastor = $this->makeUser('district_pastor', $district);
+    $quarter = drFutureQuarter();
+    $form = Form::withoutGlobalScope('conference')->where('key', 'sabbath_school_q')->firstOrFail();
+    $conference = $this->cuc();
+
+    $submission = app(CurrentConference::class)->within($conference->id, function () use ($pastor, $form, $quarter) {
+        $sub = \App\Services\SubmissionService::draft($pastor, $form, $quarter);
+        $sub->answers = drSsComplete();
+        $sub->save();
+
+        return $sub;
+    });
+
+    // Missing all three months → hard block at submit.
+    $response = $this->postJson("/api/v1/submissions/{$submission->id}/submit", [], drBe($pastor));
+    if ($response->status() !== 422) {
+        throw new Exception('expected 422, got '.$response->status().': '.substr($response->getContent(), 0, 500));
+    }
+    expect($response->json('error.code'))->toBe('missing_monthly_reports');
+
+    // Waivers for the quarter's months unblock it.
+    $monthly = Form::withoutGlobalScope('conference')->where('key', 'church_monthly')->firstOrFail();
+    app(CurrentConference::class)->within($conference->id, function () use ($quarter, $district, $monthly, $pastor) {
+        $firstMonth = ($quarter->number - 1) * 3 + 1;
+        $periods = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')
+            ->where('year', $quarter->year)->whereBetween('number', [$firstMonth, $firstMonth + 2])->get();
+        foreach ($periods as $p) {
+            PeriodWaiver::query()->create([
+                'district_id' => $district->id, 'form_id' => $monthly->id, 'period_id' => $p->id,
+                'granted_by' => $pastor->id, 'granted_at' => now(), 'reason' => 'no churches active',
+            ]);
+        }
+    });
+
+    $this->postJson("/api/v1/submissions/{$submission->id}/submit", [], drBe($pastor))
+        ->assertOk();
 });

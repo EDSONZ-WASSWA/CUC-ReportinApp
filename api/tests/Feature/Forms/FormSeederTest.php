@@ -5,7 +5,7 @@ use App\Models\Form;
 /** The seeded database publishes every definition in database/forms/. */
 test('the form seeder publishes all form definitions', function () {
     $files = glob(database_path('forms/*.json'));
-    expect($files)->toHaveCount(12);
+    expect($files)->toHaveCount(13);
 
     foreach ($files as $file) {
         $key = basename($file, '.json');
