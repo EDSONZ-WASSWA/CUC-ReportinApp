@@ -17,6 +17,7 @@ import {
 } from '../../../features/reports/api';
 import { downloadExport } from '../../../features/reports/download';
 import { GroupedReports } from '../../../features/reports/GroupedReports';
+import { PastorReports } from '../../../features/reports/PastorReports';
 import { ReportChip } from '../../../features/reports/ReportChip';
 import type { Submission } from '../../../features/forms/types';
 import { ApiError } from '../../../lib/api';
@@ -73,6 +74,24 @@ function periodLabelKey(cycle: string | undefined): string {
  * else keeps the flat list.
  */
 export default function ReportsScreen() {
+  const { can, user } = useAuth();
+  const canGroup = can('reports.view.all') || can('reports.view.owned_forms')
+    || can('reports.view.district') || can('reports.view.zone');
+
+  // Pastors get the district-first home: monthly church grid by default,
+  // quarterly forms behind a tap, past reports under History.
+  if (!canGroup && user?.postings?.length) {
+    return (
+      <Screen>
+        <PastorReports />
+      </Screen>
+    );
+  }
+
+  return <GroupedReportsInbox />;
+}
+
+function GroupedReportsInbox() {
   const { can } = useAuth();
   const { t } = useTranslation();
   const { theme } = useTheme();
