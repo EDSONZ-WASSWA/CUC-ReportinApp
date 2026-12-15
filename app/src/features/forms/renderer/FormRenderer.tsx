@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Radius } from '../../../constants/theme';
 import { useTheme } from '../../../lib/theme';
 import { NeuButton } from '../../../ui/NeuButton';
+import { NeuSelect } from '../../../ui/NeuSelect';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { label, type Answers, type FieldDef, type FormDefinition, type RowDef, type SectionDef } from '../types';
 import { FieldControl } from './FieldControl';
@@ -299,7 +301,10 @@ function GridTable({ section, data, set, prefix, ...props }: { section: SectionD
   );
 }
 
-/** church_table: sticky church-name column, two-row grouped header, totals row. */
+/** church_table: sticky church-name column, two-row grouped header, totals row.
+ *  Entry can happen per district (the grid) or per church — one church's column
+ *  set as a vertical form with next/previous navigation. Both modes write the
+ *  same cell paths, so the choice is a pure entry aid and never affects data. */
 function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef; data: any; prefix: string } & RendererProps) {
   const { t } = useTranslation();
   const { resolved, theme } = useTheme();
@@ -309,8 +314,14 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   const grouped = new Set(groups.flatMap((g) => g.columns));
   const rowKeys = Object.keys(data ?? {}).filter((k) => k !== '_totals' && k !== '_meta');
   const totalsRow = data?._totals;
+  const [mode, setMode] = useState<'district' | 'per_church'>('district');
+  const [selectedRow, setSelectedRow] = useState<string | null>(null);
 
-  return (
+  const churchName = (rowKey: string) => data?.[rowKey]?._church_name ?? rowKey.replace(/^church_/, 'Church ');
+  const activeRow = selectedRow && rowKeys.includes(selectedRow) ? selectedRow : rowKeys[0];
+  const activeIdx = rowKeys.indexOf(activeRow);
+
+  const grid = (
     <ScrollView horizontal>
       <View>
         {groups.length > 0 ? (
@@ -366,6 +377,71 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
         ) : null}
       </View>
     </ScrollView>
+  );
+
+  const perChurch = activeRow ? (
+    <View>
+      <NeuSelect
+        label={t('common.church')}
+        value={activeRow}
+        options={rowKeys.map((rk) => ({ value: rk, label: churchName(rk) }))}
+        onChange={setSelectedRow}
+      />
+      <Text style={[styles.churchCount, { color: theme.textSoft }]}>
+        {t('forms.church_n_of_m', { index: activeIdx + 1, total: rowKeys.length })}
+      </Text>
+      {columns.map((c) => {
+        const cellPath = `${prefix}.${activeRow}.${c.key}`;
+        return (
+          <View key={c.key} style={styles.field}>
+            <Text style={[styles.fieldLabel, { color: theme.textSoft }]}>
+              {(c.no ? `${c.no}. ` : '') + label(c.label)}
+              {c.required ? <Text style={styles.required}> *</Text> : null}
+            </Text>
+            <FieldControl
+              field={c}
+              value={data?.[activeRow]?.[c.key]}
+              onChange={(v) => props.onChange?.(cellPath, v)}
+              readOnly={props.readOnly}
+              locked={cellLocked(props, section.key, activeRow, c.key, c.read_only || c.carry_forward)}
+              error={props.errors?.[cellPath] ?? (props.missing?.has(cellPath) ? t('common.required') : undefined)}
+            />
+          </View>
+        );
+      })}
+      {!props.readOnly ? (
+        <View style={styles.churchNav}>
+          <View style={{ flex: 1 }}>
+            {activeIdx > 0 ? (
+              <NeuButton title={`← ${churchName(rowKeys[activeIdx - 1])}`} variant="secondary" onPress={() => setSelectedRow(rowKeys[activeIdx - 1])} />
+            ) : null}
+          </View>
+          {activeIdx < rowKeys.length - 1 ? (
+            <View style={{ flex: 1 }}>
+              <NeuButton title={`${t('common.next')}: ${churchName(rowKeys[activeIdx + 1])} →`} onPress={() => setSelectedRow(rowKeys[activeIdx + 1])} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  ) : null;
+
+  return (
+    <View>
+      {!props.readOnly && rowKeys.length > 1 ? (
+        <View style={styles.scopeSwitch}>
+          <SegmentedControl
+            options={[
+              { value: 'district', label: t('forms.scope_district') },
+              { value: 'per_church', label: t('forms.scope_church') },
+            ]}
+            value={mode}
+            onChange={(v) => setMode(v as 'district' | 'per_church')}
+          />
+        </View>
+      ) : null}
+      {mode === 'per_church' && !props.readOnly ? perChurch : grid}
+    </View>
   );
 }
 
@@ -523,6 +599,9 @@ const styles = StyleSheet.create({
   },
   removeRowText: { fontSize: 22, color: Colors.danger, fontWeight: '700' },
   printedNote: { fontSize: FontSize.xs, color: Colors.inkSoft, fontStyle: 'italic' },
+  scopeSwitch: { marginBottom: 12 },
+  churchCount: { fontSize: FontSize.xs, marginTop: -6, marginBottom: 10 },
+  churchNav: { flexDirection: 'row', gap: 10, marginTop: 8 },
   switchWarn: {
     marginTop: 8,
     fontSize: FontSize.xs,
