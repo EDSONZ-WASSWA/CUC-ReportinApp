@@ -36,7 +36,8 @@ function ordinal(n: number): string {
 
 /** My Forms — hero "next to finish", cycle-grouped cards and a reminders panel. */
 export default function MyFormsScreen() {
-  const { data, isLoading, error, refetch } = useMyForms();
+  const [showPast, setShowPast] = useState(false);
+  const { data, isLoading, error, refetch } = useMyForms(true, showPast);
   const { data: meta } = useMyFormsMeta();
   const { user } = useAuth();
   const draft = useDraft();
@@ -110,6 +111,19 @@ export default function MyFormsScreen() {
       {scopeLine ? (
         <Text style={[styles.scope, { color: theme.textSoft }]}>{scopeLine} · {t('forms.shared_note')}</Text>
       ) : null}
+
+      <View style={styles.pastRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: showPast }}
+          onPress={() => setShowPast((v) => !v)}
+          style={[styles.pastToggle, { borderColor: showPast ? theme.accent : theme.glassBorder, backgroundColor: theme.inputBg }]}
+        >
+          <Text style={[styles.pastToggleText, { color: showPast ? theme.accent : theme.textSoft }]}>
+            {showPast ? t('forms.hide_past') : t('forms.show_past')}
+          </Text>
+        </Pressable>
+      </View>
 
       {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
       {isLoading ? <SkeletonBlock lines={4} /> : null}
@@ -262,6 +276,9 @@ function RemindersPanel({ item, before, after }: { item: MyFormItem; before: num
 }
 
 const styles = StyleSheet.create({
+  pastRow: { flexDirection: 'row', marginBottom: 12 },
+  pastToggle: { borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: 14, paddingVertical: 6 },
+  pastToggleText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
   title: { fontSize: FontSize.xl, fontFamily: Fonts.headingExtra, marginBottom: 4 },
   scope: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginBottom: 14 },
   hero: { padding: 16, marginBottom: 16 },

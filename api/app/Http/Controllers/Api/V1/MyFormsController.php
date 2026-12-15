@@ -25,6 +25,10 @@ class MyFormsController extends Controller
         $user = $request->user();
         $items = [];
 
+        // Default is the working list: only the current period per form. Past
+        // periods come back with ?include_past=1 (the screen's "show past" toggle).
+        $includePast = $request->boolean('include_past');
+
         foreach (ReportScope::fillableForms($user) as $form) {
             try {
                 $subject = SubmissionService::subjectFor($user, $form);
@@ -36,7 +40,7 @@ class MyFormsController extends Controller
                 ->where('cycle', $form->cycle)
                 ->where('starts_on', '<=', now()->toDateString())
                 ->orderByDesc('year')->orderByDesc('number')
-                ->limit(4)
+                ->limit($includePast ? 4 : 1)
                 ->get();
             if ($periods->isEmpty()) {
                 continue;

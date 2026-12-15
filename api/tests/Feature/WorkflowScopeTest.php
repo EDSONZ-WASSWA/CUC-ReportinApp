@@ -293,6 +293,18 @@ test('my/forms lists fillable periods sorted by attention', function () {
         ->and($data->pluck('display_status')->unique()->all())->toBe(['not_started']);
 });
 
+test('my/forms defaults to current period only, include_past widens it', function () {
+    $pastor = $this->makeUser('district_pastor', $this->district('Makerere'));
+
+    $data = collect($this->getJson('/api/v1/my/forms', be($pastor))->json('data'));
+    $keys = $data->pluck('form.key');
+    expect($keys->count())->toBe($keys->unique()->count())
+        ->and($keys->count())->toBeGreaterThan(0);
+
+    $past = collect($this->getJson('/api/v1/my/forms?include_past=1', be($pastor))->json('data'));
+    expect($past->count())->toBeGreaterThanOrEqual($data->count());
+});
+
 test('display_status covers the lifecycle', function () {
     $district = $this->district('Makerere');
     expect(ReportScope::displayStatus(null))->toBe('not_started');

@@ -6,11 +6,11 @@ import { getToken } from '../../lib/storage';
 import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
 import type { MyFormItem, MyFormsMeta, PreviewResult, Submission } from './types';
 
-const myFormsQuery = {
-  queryKey: ['my-forms'] as const,
+const myFormsQuery = (includePast: boolean) => ({
+  queryKey: ['my-forms', includePast] as const,
   queryFn: async () => {
     try {
-      const d = await api<{ data: MyFormItem[]; meta?: MyFormsMeta }>('my/forms');
+      const d = await api<{ data: MyFormItem[]; meta?: MyFormsMeta }>(includePast ? 'my/forms?include_past=1' : 'my/forms');
       void cachePut(cacheKeys.myForms, d);
       return d;
     } catch (e) {
@@ -21,15 +21,15 @@ const myFormsQuery = {
       throw e;
     }
   },
-};
+});
 
-export function useMyForms(enabled = true) {
-  return useQuery({ ...myFormsQuery, enabled, select: (d) => d.data });
+export function useMyForms(enabled = true, includePast = false) {
+  return useQuery({ ...myFormsQuery(includePast), enabled, select: (d) => d.data });
 }
 
 /** Configured reminder offsets from the same cached my/forms response. */
 export function useMyFormsMeta(enabled = true) {
-  return useQuery({ ...myFormsQuery, enabled, select: (d) => d.meta });
+  return useQuery({ ...myFormsQuery(false), enabled, select: (d) => d.meta });
 }
 
 export function useSubmission(id: number | null) {

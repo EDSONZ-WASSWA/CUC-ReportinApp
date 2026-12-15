@@ -273,7 +273,9 @@
     "reminder_before": "{{ordinal}} reminder, {{days}} days before the due date",
     "due_line": "Due at 23:59",
     "late_line": "If still missing, the report is marked Late and your zone leader, the officers and the department are told, with your phone number.",
-    "reminder_after": "Reminder, {{days}} days after the due date"
+    "reminder_after": "Reminder, {{days}} days after the due date",
+    "show_past": "Laga lipoota ezaasooka",
+    "hide_past": "Kweka lipoota ezaasooka"
   },
   "reports": {
     "title": "Alipoota",
