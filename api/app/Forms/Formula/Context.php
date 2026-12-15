@@ -36,4 +36,24 @@ interface Context
      * (district_monthly) that fall inside the current quarterly period. Null when none.
      */
     public function monthlySum(string $fieldKey): mixed;
+
+    /**
+     * Same field in the subject's latest earlier submission *of the same year* —
+     * running-total columns compare against it; null across a year boundary and
+     * when no earlier same-year submission exists. Row-aware like prev().
+     */
+    public function prevYear(string $fieldKey): mixed;
+
+    /**
+     * church_monthly column 14: submitted Secretary's Statistical Reports this
+     * year containing a row for the church in the current row scope. District
+     * scope or an unknown church returns 0.
+     */
+    public function churchStatCount(): int;
+
+    /**
+     * church_monthly column 15: submitted departmental forms for the subject
+     * district this year (every form with an owning department). 0 when none.
+     */
+    public function deptReportsCount(): int;
 }

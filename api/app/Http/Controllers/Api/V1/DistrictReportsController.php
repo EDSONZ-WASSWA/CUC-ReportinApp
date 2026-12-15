@@ -1,0 +1,568 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Exceptions\AppException;
+use App\Forms\Checks;
+use App\Forms\Definition;
+use App\Forms\LabelTokens;
+use App\Http\Controllers\Controller;
+use App\Models\Church;
+use App\Models\District;
+use App\Models\Form;
+use App\Models\Period;
+use App\Models\PeriodWaiver;
+use App\Models\Submission;
+use App\Models\SubmissionRow;
+use App\Services\AuditLogger;
+use App\Services\ReportScope;
+use App\Services\SubmissionService;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+
+/**
+ * District-first reporting (the "{Zone} · {District}" page and per-church entry):
+ * the month strip, the church grid, per-church row editing, the quarterly tab
+ * and month waivers.
+ */
+class DistrictReportsController extends Controller
+{
+    private const MONTHLY_KEY = 'church_monthly';
+
+    /** Header, month strip and tab counts for the district page. */
+    public function overview(Request $request, District $district): JsonResponse
+    {
+        $form = $this->monthlyForm();
+        $this->canSeeDistrict($request, $district, $form);
+
+        [$year, $month] = $this->monthParam($request);
+        $period = $this->monthPeriod($year, $month);
+        $submission = $period ? $this->submissionFor($form, $period, $district) : null;
+
+        $churches = $this->activeChurches($district);
+        $filled = $submission
+            ? SubmissionRow::query()->where('submission_id', $submission->id)->where('status', 'filled')
+                ->whereIn('church_id', $churches->pluck('id'))->count()
+            : 0;
+
+        $pastors = \App\Models\Posting::query()->where('district_id', $district->id)
+            ->where('status', 'active')->with('user:id,name')->get()
+            ->map(fn ($p) => ['name' => $p->user?->name, 'position' => $p->position])->values();
+
+        $today = Carbon::now('Africa/Kampala')->startOfDay();
+        $openMonth = min(12, max(1, (int) $today->month));
+        $openYear = (int) $today->year;
+
+        // One chip per month of the year up to the open month, plus the quarter chip.
+        $months = [];
+        $periods = Period::query()
+            ->where('cycle', 'monthly')->where('year', $year)->orderBy('number')->get()->keyBy('number');
+        $waivers = PeriodWaiver::query()
+            ->where('district_id', $district->id)->where('form_id', $form->id)
+            ->whereIn('period_id', $periods->pluck('id'))->get()->keyBy('period_id');
+        $subs = Submission::query()
+            ->where('form_id', $form->id)->where('district_id', $district->id)
+            ->whereIn('period_id', $periods->pluck('id'))->get()->keyBy('period_id');
+
+        foreach (range(1, $year === $openYear ? $openMonth : 12) as $m) {
+            $p = $periods->get($m);
+            $sub = $p ? $subs->get($p->id) : null;
+            $waived = $p ? $waivers->has($p->id) : false;
+            $months[] = [
+                'month' => $m,
+                'label' => Carbon::create()->month($m)->format('M'),
+                'period_id' => $p?->id,
+                'status' => $waived ? 'waived' : ReportScope::displayStatus($sub),
+                'submitted_at' => $sub?->submitted_at?->toIso8601String(),
+                'is_late' => (bool) ($sub?->is_late ?? false),
+                'due_on' => $p ? $form->dueOn($p)->toDateString() : null,
+            ];
+        }
+
+        // The quarter containing the selected month: x of y quarterly forms in.
+        $quarterNumber = intdiv($month - 1, 3) + 1;
+        $quarter = $this->quarterData($request, $district, $year, $quarterNumber);
+
+        $dueOn = $period ? $form->dueOn($period) : null;
+
+        return response()->json([
+            'zone' => ['id' => $district->zone_id, 'name' => $district->zone?->name],
+            'district' => ['id' => $district->id, 'name' => $district->name],
+            'pastors' => $pastors,
+            'church_count' => $churches->count(),
+            'month' => ['year' => $year, 'number' => $month, 'label' => Carbon::create($year, $month)->format('F Y')],
+            'submission' => $submission ? [
+                'id' => $submission->id,
+                'status' => $submission->status,
+                'display_status' => ReportScope::displayStatus($submission),
+                'completeness_pct' => (float) $submission->completeness_pct,
+            ] : null,
+            'filled_churches' => $filled,
+            'due_on' => $dueOn?->toDateString(),
+            'days_left' => $dueOn ? max(0, $today->diffInDays($dueOn, false)) : null,
+            'waived' => $period ? $waivers->has($period->id) : false,
+            'months' => $months,
+            'quarter' => ['number' => $quarterNumber, 'year' => $year, 'label' => "Q{$quarterNumber} {$year}", 'submitted' => $quarter['submitted'], 'total' => $quarter['total']],
+            'can_fill' => $this->canFillDistrict($request, $district, $form),
+            'can_waive' => $this->canWaive($request),
+            'can_remind' => $request->user()->hasPermissionTo('reminders.send'),
+        ]);
+    }
+
+    /** The Churches tab: one row per active church with row status and totals. */
+    public function churchGrid(Request $request, District $district): JsonResponse
+    {
+        $form = $this->monthlyForm();
+        $this->canSeeDistrict($request, $district, $form);
+
+        [$year, $month] = $this->monthParam($request);
+        $period = $this->monthPeriod($year, $month);
+        abort_unless($period, 404, 'No monthly period exists for that month.');
+
+        $submission = $this->submissionFor($form, $period, $district);
+        $version = $submission?->formVersion ?? $form->versionForPeriod($period) ?? $form->currentVersion;
+        $definition = $version ? new Definition($version->definition) : null;
+        $section = $definition ? collect($definition->sections())->firstWhere('layout', 'church_table') : null;
+        $rows = $submission ? SubmissionRow::query()
+            ->where('submission_id', $submission->id)->get()->keyBy('church_id') : collect();
+        $answers = $submission?->answers ?? [];
+
+        $list = $this->activeChurches($district)->map(function (Church $church) use ($section, $answers, $rows, $submission) {
+            $answerRow = $section ? ($answers[$section['key']]['church_'.$church->id] ?? []) : [];
+            $row = $rows->get($church->id);
+
+            return [
+                'church_id' => $church->id,
+                'name' => $church->name,
+                'type' => $church->type,
+                'members' => $answerRow['memberships'] ?? null,
+                'tithe_ytd' => $answerRow['tithe_ytd'] ?? null,
+                'baptisms_ytd' => $answerRow['baptisms_ytd'] ?? null,
+                'status' => $row?->status ?? 'not_started',
+                'completeness_pct' => (float) ($row?->completeness_pct ?? 0),
+            ];
+        })->values();
+
+        // Totals row sums only the churches already marked filled — it says so.
+        $filledRows = $list->where('status', 'filled');
+        $totals = [
+            'members' => $filledRows->sum(fn ($r) => (float) ($r['members'] ?? 0)),
+            'tithe_ytd' => $filledRows->sum(fn ($r) => (float) ($r['tithe_ytd'] ?? 0)),
+            'baptisms_ytd' => $filledRows->sum(fn ($r) => (float) ($r['baptisms_ytd'] ?? 0)),
+            'filled_count' => $filledRows->count(),
+            'church_count' => $list->count(),
+        ];
+
+        return response()->json([
+            'submission' => $submission ? [
+                'id' => $submission->id,
+                'status' => $submission->status,
+                'display_status' => ReportScope::displayStatus($submission),
+                'submitted_at' => $submission->submitted_at?->toIso8601String(),
+                'is_late' => (bool) $submission->is_late,
+            ] : null,
+            'columns' => $section ? LabelTokens::apply(['columns' => $definition->columnsOf($section)], $period)['columns'] : [],
+            'churches' => $list,
+            'totals' => $totals,
+            'can_fill' => $this->canFillDistrict($request, $district, $form),
+        ]);
+    }
+
+    /** One church's row: values, last-month values, computed deltas, row status. */
+    public function churchMonthly(Request $request, District $district, Church $church): JsonResponse
+    {
+        $form = $this->monthlyForm();
+        $this->canSeeDistrict($request, $district, $form);
+        abort_unless((int) $church->district_id === (int) $district->id, 404);
+
+        [$year, $month] = $this->monthParam($request);
+        $period = $this->monthPeriod($year, $month);
+        abort_unless($period, 404, 'No monthly period exists for that month.');
+
+        $submission = $this->submissionFor($form, $period, $district)
+            ?? ($this->canFillDistrict($request, $district, $form)
+                ? SubmissionService::draft($request->user(), $form, $period)
+                : null);
+        abort_unless($submission, 403);
+
+        $definition = new Definition($submission->formVersion->definition);
+        $section = collect($definition->sections())->firstWhere('layout', 'church_table');
+        $rowKey = 'church_'.$church->id;
+        $row = ($submission->answers ?? [])[$section['key']][$rowKey] ?? [];
+
+        // Previous same-year month for the running-total helpers.
+        [, , , , $extras] = SubmissionService::contextData($submission);
+        $prevRow = $extras['prev_year_answers'][$section['key']][$rowKey] ?? [];
+        $rowModel = SubmissionRow::query()
+            ->where('submission_id', $submission->id)->where('church_id', $church->id)->first();
+
+        $churches = $this->activeChurches($district)->values();
+        $pos = $churches->search(fn ($c) => $c->id === $church->id);
+        $next = $churches->get($pos === false ? 0 : $pos + 1);
+
+        $columns = collect($definition->columnsOf($section))->map(function ($col) use ($row, $prevRow) {
+            $current = $row[$col['key']] ?? null;
+            $previous = $prevRow[$col['key']] ?? null;
+            $running = ! empty($col['running_total']);
+
+            return $col + [
+                'value' => $current,
+                'prev_value' => $previous,
+                'delta' => $running && is_numeric($current) ? $current - (is_numeric($previous) ? $previous : 0) : null,
+            ];
+        })->values();
+
+        return response()->json([
+            'submission' => ['id' => $submission->id, 'status' => $submission->status, 'answers_version' => $submission->answers_version],
+            'church' => ['id' => $church->id, 'name' => $church->name, 'type' => $church->type],
+            'position' => ['index' => $pos === false ? 0 : $pos + 1, 'total' => $churches->count()],
+            'next_church' => $next ? ['id' => $next->id, 'name' => $next->name] : null,
+            'columns' => LabelTokens::apply(['columns' => $columns->all()], $period)['columns'],
+            'column_groups' => $section['column_groups'] ?? [],
+            'row_status' => $rowModel?->status ?? 'not_started',
+            'completeness_pct' => (float) ($rowModel?->completeness_pct ?? 0),
+            'period' => ['id' => $period->id, 'label' => $period->label, 'due_on' => $form->dueOn($period)->toDateString()],
+            'can_fill' => $this->canFillDistrict($request, $district, $form) && $submission->status !== 'submitted',
+        ]);
+    }
+
+    /**
+     * Per-church autosave + "mark filled". Body: { values: {col: v}, mark_filled?: bool }
+     * Values land as changed_paths on the shared district draft; the row's status
+     * is recomputed afterwards so two authors can work different churches.
+     */
+    public function patchChurchMonthly(Request $request, District $district, Church $church): JsonResponse
+    {
+        $form = $this->monthlyForm();
+        abort_unless((int) $church->district_id === (int) $district->id, 404);
+        $this->canFillDistrict($request, $district, $form) ?: abort(403);
+
+        $input = $request->validate([
+            'month' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'values' => ['required', 'array'],
+            'mark_filled' => ['nullable', 'boolean'],
+        ]);
+        [$year, $month] = array_map('intval', explode('-', $input['month']));
+        $period = $this->monthPeriod($year, $month);
+        abort_unless($period, 404, 'No monthly period exists for that month.');
+
+        $submission = SubmissionService::draft($request->user(), $form, $period);
+        abort_if($submission->status === 'submitted', 422, 'A submitted report cannot be edited.');
+        abort_unless((int) $submission->district_id === (int) $district->id, 403);
+
+        $definition = new Definition($submission->formVersion->definition);
+        $section = collect($definition->sections())->firstWhere('layout', 'church_table');
+        $allowed = collect($definition->columnsOf($section))
+            ->reject(fn ($c) => ! empty($c['read_only']) || ! empty($c['calc']))->pluck('key')->all();
+
+        $rowKey = 'church_'.$church->id;
+        $values = array_intersect_key($input['values'], array_flip($allowed));
+        $paths = [];
+        $payload = ['stats' => [$rowKey => []]];
+        foreach ($values as $col => $value) {
+            $paths[] = "{$section['key']}.{$rowKey}.{$col}";
+            $payload[$section['key']][$rowKey][$col] = $value;
+        }
+
+        if ($paths) {
+            $submission = SubmissionService::saveDraft($submission, $payload, [], $request->user(), $paths);
+        }
+
+        $row = SubmissionService::syncRowStatus($submission, $church, $request->user());
+
+        if (! empty($input['mark_filled'])) {
+            $this->assertRowFillable($submission, $definition, $section, $rowKey, $church);
+            $row->status = 'filled';
+            $row->save();
+        }
+
+        return response()->json([
+            'row_status' => $row?->status,
+            'completeness_pct' => (float) ($row?->completeness_pct ?? 0),
+            'answers_version' => $submission->refresh()->answers_version,
+        ]);
+    }
+
+    /** "Submit {Month} report" — allowed once every active church is filled. */
+    public function submitGrid(Request $request, District $district): JsonResponse
+    {
+        $form = $this->monthlyForm();
+        $this->canFillDistrict($request, $district, $form) ?: abort(403);
+
+        $input = $request->validate([
+            'month' => ['required', 'regex:/^\d{4}-\d{2}$/'],
+            'declaration' => ['required', 'accepted'],
+        ]);
+        [$year, $month] = array_map('intval', explode('-', $input['month']));
+        $period = $this->monthPeriod($year, $month);
+        abort_unless($period, 404);
+
+        $submission = $this->submissionFor($form, $period, $district);
+        abort_unless($submission, 404, 'Nothing to submit yet.');
+        abort_unless((int) $submission->district_id === (int) $district->id, 403);
+
+        $answers = $submission->answers ?? [];
+        $answers['decl'] = ($answers['decl'] ?? []) + ['declaration' => true];
+        $submission->answers = $answers;
+        $submission->save();
+
+        $submission = SubmissionService::submit(
+            $submission, $request->user(),
+            $request->input('acknowledged_warnings', []), $request->input('warning_notes', []),
+        );
+
+        return response()->json(['status' => $submission->status, 'reference_no' => $submission->reference_no]);
+    }
+
+    /** Quarterly tab: the quarter's forms, their status and missing-month blockers. */
+    public function quarter(Request $request, District $district): JsonResponse
+    {
+        $input = $request->validate(['year' => ['required', 'integer'], 'quarter' => ['required', 'integer', 'min:1', 'max:4']]);
+        $data = $this->quarterData($request, $district, (int) $input['year'], (int) $input['quarter']);
+
+        return response()->json($data);
+    }
+
+    /** Officers/admins waive a district's month; the quarter-end rule counts it done. */
+    public function storeWaiver(Request $request): JsonResponse
+    {
+        abort_unless($this->canWaive($request), 403);
+
+        $input = $request->validate([
+            'district_id' => ['required', 'integer', 'exists:districts,id'],
+            'form_id' => ['required', 'integer', 'exists:forms,id'],
+            'period_id' => ['required', 'integer', 'exists:periods,id'],
+            'reason' => ['required', 'string', 'min:3', 'max:500'],
+        ]);
+
+        $waiver = PeriodWaiver::query()->create($input + [
+            'conference_id' => $request->user()->conference_id,
+            'granted_by' => $request->user()->id,
+            'granted_at' => now(),
+        ]);
+        AuditLogger::record('waiver.grant', $waiver->conference_id, $request->user()->id, 'period_waiver', $waiver->id, $input);
+
+        return response()->json(['waiver' => $waiver], 201);
+    }
+
+    public function destroyWaiver(Request $request, PeriodWaiver $waiver): JsonResponse
+    {
+        abort_unless($this->canWaive($request), 403);
+        AuditLogger::record('waiver.revoke', $waiver->conference_id, $request->user()->id, 'period_waiver', $waiver->id);
+        $waiver->delete();
+
+        return response()->json(['deleted' => true]);
+    }
+
+    /** The flat district list (several-zone viewers): district, zone, month status. */
+    public function districts(Request $request): JsonResponse
+    {
+        $form = $this->monthlyForm();
+        [$year, $month] = $this->monthParam($request);
+        $period = $this->monthPeriod($year, $month);
+
+        $query = ReportScope::rosterDistrictsQuery($request->user(), $form);
+        abort_unless($query !== null, 403);
+        if ($request->filled('zone')) {
+            $query->where('zone_id', (int) $request->input('zone'));
+        }
+        $query->with('zone:id,name');
+
+        $subs = $period ? Submission::query()
+            ->where('form_id', $form->id)->where('period_id', $period->id)
+            ->whereIn('district_id', (clone $query)->pluck('id'))
+            ->get()->keyBy('district_id') : collect();
+        $waivers = $period ? PeriodWaiver::query()
+            ->where('form_id', $form->id)->where('period_id', $period->id)
+            ->whereIn('district_id', (clone $query)->pluck('id'))->get()->keyBy('district_id') : collect();
+
+        $rows = $query->orderBy('name')->get()->map(function (District $d) use ($subs, $waivers) {
+            $sub = $subs->get($d->id);
+
+            return [
+                'district_id' => $d->id,
+                'name' => $d->name,
+                'zone' => $d->zone?->name,
+                'zone_id' => $d->zone_id,
+                'churches' => $d->churches()->where('active', true)->count(),
+                'status' => $waivers->has($d->id) ? 'waived' : ReportScope::displayStatus($sub),
+                'is_late' => (bool) ($sub?->is_late ?? false),
+                'submitted_at' => $sub?->submitted_at?->toIso8601String(),
+            ];
+        })->values();
+
+        return response()->json([
+            'month' => ['year' => $year, 'number' => $month],
+            'districts' => $rows,
+            'summary' => [
+                'submitted' => $rows->whereIn('status', ['submitted', 'late'])->count(),
+                'late' => $rows->where('is_late', true)->count(),
+                'missing' => $rows->where('status', 'not_started')->count(),
+                'total' => $rows->count(),
+            ],
+        ]);
+    }
+
+    // --- internals -----------------------------------------------------------
+
+    private function monthlyForm(): Form
+    {
+        $form = Form::query()->where('key', self::MONTHLY_KEY)->where('status', 'published')->first();
+        abort_unless($form, 404, 'The monthly church report form is not published.');
+
+        return $form;
+    }
+
+    /** @return array{0: int, 1: int} */
+    private function monthParam(Request $request): array
+    {
+        $input = $request->validate(['month' => ['nullable', 'regex:/^\d{4}-\d{2}$/']]);
+        if (! empty($input['month'])) {
+            return array_map('intval', explode('-', $input['month']));
+        }
+        $now = Carbon::now('Africa/Kampala');
+
+        return [(int) $now->year, (int) $now->month];
+    }
+
+    private function monthPeriod(int $year, int $month): ?Period
+    {
+        return Period::query()->where('cycle', 'monthly')->where('year', $year)->where('number', $month)->first();
+    }
+
+    private function submissionFor(Form $form, Period $period, District $district): ?Submission
+    {
+        return Submission::query()
+            ->where('form_id', $form->id)->where('period_id', $period->id)
+            ->where('district_id', $district->id)->first();
+    }
+
+    private function activeChurches(District $district): Collection
+    {
+        return Church::query()->where('district_id', $district->id)->where('active', true)->orderBy('name')->get();
+    }
+
+    /** Read access: the district must be inside the viewer's roster for this form. */
+    private function canSeeDistrict(Request $request, District $district, Form $form): void
+    {
+        $roster = ReportScope::rosterDistrictsQuery($request->user(), $form);
+        abort_unless($roster !== null && $roster->whereKey($district->id)->exists(), 403);
+    }
+
+    /** Write access: district fill rights *and* the district is the reporter's own subject. */
+    private function canFillDistrict(Request $request, District $district, Form $form): bool
+    {
+        if (! ReportScope::canFill($request->user(), $form)) {
+            return false;
+        }
+        try {
+            return (int) SubmissionService::subjectFor($request->user(), $form)['district_id'] === (int) $district->id;
+        } catch (AppException) {
+            return false;
+        }
+    }
+
+    /** Officers and the admin (view.all + return together exclude departmentals/assistants). */
+    private function canWaive(Request $request): bool
+    {
+        return $request->user()->hasPermissionTo('reports.view.all')
+            && $request->user()->hasPermissionTo('reports.return');
+    }
+
+    /**
+     * The quarter's district-level quarterly forms with status and the
+     * church_monthly months still missing (not submitted and not waived).
+     */
+    private function quarterData(Request $request, District $district, int $year, int $quarter): array
+    {
+        $monthlyForm = Form::query()->where('key', self::MONTHLY_KEY)->first();
+        $firstMonth = ($quarter - 1) * 3 + 1;
+        $monthPeriods = Period::query()->where('cycle', 'monthly')->where('year', $year)
+            ->whereBetween('number', [$firstMonth, $firstMonth + 2])->get()->keyBy('number');
+
+        $missingMonths = [];
+        foreach (range($firstMonth, $firstMonth + 2) as $m) {
+            $p = $monthPeriods->get($m);
+            if (! $p) {
+                continue;
+            }
+            $done = Submission::query()->where('form_id', $monthlyForm->id)->where('period_id', $p->id)
+                ->where('district_id', $district->id)->where('status', 'submitted')->exists()
+                || PeriodWaiver::query()->where('form_id', $monthlyForm->id)->where('period_id', $p->id)
+                    ->where('district_id', $district->id)->exists();
+            if (! $done) {
+                $missingMonths[] = ['month' => $m, 'label' => Carbon::create()->month($m)->format('F'), 'period_id' => $p->id];
+            }
+        }
+
+        $user = $request->user();
+        $forms = Form::query()->where('status', 'published')->where('cycle', 'quarterly')
+            ->where('subject_level', 'district')->get()
+            ->filter(fn (Form $f) => ReportScope::canFill($user, $f)
+                || ReportScope::rosterDistrictsQuery($user, $f)?->whereKey($district->id)->exists())
+            ->values();
+        $quarterPeriod = Period::query()->where('cycle', 'quarterly')->where('year', $year)->where('number', $quarter)->first();
+
+        $items = [];
+        $submitted = 0;
+        foreach ($forms as $f) {
+            $sub = $quarterPeriod ? Submission::query()
+                ->where('form_id', $f->id)->where('period_id', $quarterPeriod->id)
+                ->where('district_id', $district->id)->first() : null;
+            $status = ReportScope::displayStatus($sub);
+            if ($sub && in_array($sub->status, ['submitted', 'received'], true)) {
+                $submitted++;
+            }
+            $items[] = [
+                'form' => ['key' => $f->key, 'title' => $f->displayName()],
+                'submission_id' => $sub?->id,
+                'display_status' => $status,
+                'completeness_pct' => (float) ($sub?->completeness_pct ?? 0),
+                'due_on' => $quarterPeriod ? $f->dueOn($quarterPeriod)->toDateString() : null,
+                'blocked' => $missingMonths !== [],
+            ];
+        }
+
+        return [
+            'period_id' => $quarterPeriod?->id,
+            'label' => "Q{$quarter} {$year}",
+            'submitted' => $submitted,
+            'total' => count($items),
+            'missing_months' => $missingMonths,
+            'forms' => $items,
+        ];
+    }
+
+    /**
+     * "Mark filled" needs the row's required cells populated and no error-level
+     * row check against this church (running totals, returners > membership).
+     */
+    private function assertRowFillable(Submission $submission, Definition $definition, array $section, string $rowKey, Church $church): void
+    {
+        $row = ($submission->answers ?? [])[$section['key']][$rowKey] ?? [];
+        $missing = [];
+        foreach ($definition->columnsOf($section) as $column) {
+            if (empty($column['required']) || ! empty($column['calc']) || ! empty($column['read_only'])) {
+                continue;
+            }
+            if (($row[$column['key']] ?? null) === null || ($row[$column['key']] ?? '') === '') {
+                $missing[] = $column['label']['en'] ?? $column['key'];
+            }
+        }
+        if ($missing) {
+            throw AppException::invalid('row_incomplete', 'answers', [], 'Still empty in '.$church->name.': '.implode(', ', array_slice($missing, 0, 4)));
+        }
+
+        [, , , , $extras] = SubmissionService::contextData($submission);
+        $errors = array_filter(
+            Checks::evaluate($definition, $submission->answers ?? [], [], [], [], [], $extras),
+            fn ($v) => $v['severity'] === 'error' && $v['row'] === $rowKey,
+        );
+        if ($errors) {
+            $first = array_values($errors)[0];
+            throw AppException::invalid('check_failed', 'answers', [], $first['message']);
+        }
+    }
+}

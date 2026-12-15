@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\ChurchFiguresController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\DirectoryController;
+use App\Http\Controllers\Api\V1\DistrictReportsController;
 use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\FormController;
 use App\Http\Controllers\Api\V1\MeSummaryController;
@@ -70,6 +71,17 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         });
 
         Route::get('my/forms', [MyFormsController::class, 'forms']);
+
+        // District-first reporting: the "{Zone} · {District}" page and per-church monthly entry.
+        Route::get('reports/districts', [DistrictReportsController::class, 'districts']);
+        Route::get('districts/{district}/overview', [DistrictReportsController::class, 'overview'])->whereNumber('district');
+        Route::get('districts/{district}/church-grid', [DistrictReportsController::class, 'churchGrid'])->whereNumber('district');
+        Route::post('districts/{district}/church-grid/submit', [DistrictReportsController::class, 'submitGrid'])->whereNumber('district');
+        Route::get('districts/{district}/churches/{church}/monthly', [DistrictReportsController::class, 'churchMonthly'])->whereNumber('district')->whereNumber('church');
+        Route::patch('districts/{district}/churches/{church}/monthly', [DistrictReportsController::class, 'patchChurchMonthly'])->whereNumber('district')->whereNumber('church');
+        Route::get('districts/{district}/quarter', [DistrictReportsController::class, 'quarter'])->whereNumber('district');
+        Route::post('waivers', [DistrictReportsController::class, 'storeWaiver']);
+        Route::delete('waivers/{waiver}', [DistrictReportsController::class, 'destroyWaiver'])->whereNumber('waiver');
         Route::get('dashboard', [DashboardController::class, 'show']);
         Route::get('search', [SearchController::class, 'index']);
 

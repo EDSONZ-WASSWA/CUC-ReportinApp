@@ -43,6 +43,7 @@ class FormSeeder extends Seeder
 
             $form = Form::query()->firstOrCreate(['key' => $definition['key']], [
                 'name' => $definition['title']['en'],
+                'display_name' => $definition['display_name'] ?? null,
                 'department_id' => $department?->id,
                 'cycle' => $definition['cycle'],
                 'subject_level' => $definition['subject_level'],
@@ -69,7 +70,11 @@ class FormSeeder extends Seeder
                 'checksum' => $checksum,
                 'published_at' => now(),
             ]);
-            $form->update(['current_version_id' => $version->id, 'name' => $definition['title']['en']]);
+            $form->update([
+                'current_version_id' => $version->id,
+                'name' => $definition['title']['en'],
+                'display_name' => $definition['display_name'] ?? $form->display_name,
+            ]);
             $this->command?->line("  published {$definition['key']} v{$version->version}");
         });
     }

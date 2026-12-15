@@ -552,7 +552,7 @@ class SubmissionController extends Controller
         $out = [
             'id' => $s->id,
             'reference_no' => $s->reference_no,
-            'form' => ['key' => $s->form->key, 'title' => $s->form->name],
+            'form' => ['key' => $s->form->key, 'title' => $s->form->name, 'display_name' => $s->form->displayName()],
             'form_key' => $s->form->key,
             'form_name' => $s->form->name,
             'period' => $s->period ? [
@@ -585,7 +585,7 @@ class SubmissionController extends Controller
             [$definition, $answers] = SectionVisibility::filter(
                 $s->formVersion->definition, $s->answers ?? [], request()->user(), $s);
             $out['answers'] = $answers;
-            $out['definition'] = $definition;
+            $out['definition'] = \App\Forms\LabelTokens::apply($definition, $s->period);
             $out['attachments'] = $s->attachments->map(fn ($a) => [
                 'id' => $a->id,
                 'field_key' => $a->field_key,

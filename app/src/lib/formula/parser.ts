@@ -21,7 +21,7 @@ export type AstNode =
 const KNOWN_FUNCTIONS = new Set([
   'sum', 'sumcol', 'count', 'countif', 'min', 'max', 'round', 'abs',
   'if', 'pct', 'prev', 'church_count', 'blank', 'stats_metric',
-  'countdistinct', 'monthly_sum',
+  'countdistinct', 'monthly_sum', 'prev_year', 'church_stat_count', 'dept_reports_count',
 ]);
 
 export function parse(expression: string): AstNode {

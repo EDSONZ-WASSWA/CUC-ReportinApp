@@ -1,0 +1,201 @@
+<?php
+
+use App\Models\Church;
+use App\Models\District;
+use App\Models\Form;
+use App\Models\Period;
+use App\Models\PeriodWaiver;
+use App\Models\Submission;
+use App\Models\User;
+use App\Support\CurrentConference;
+use Illuminate\Support\Facades\Auth;
+
+/** Fresh headers for $user after resetting the memoised sanctum guard (test-app quirk). */
+function drBe(User $user): array
+{
+    Auth::forgetGuards();
+
+    return test()->tokenHeaders($user);
+}
+
+function drDistrict(int $churches = 2, int $skip = 0): District
+{
+    $district = District::withoutGlobalScope('conference')->orderBy('id')->skip($skip)->firstOrFail();
+    app(CurrentConference::class)->within($district->conference_id, function () use ($district, $churches) {
+        for ($n = 1; $n <= $churches; $n++) {
+            Church::query()->create([
+                'district_id' => $district->id,
+                'name' => "Test Church {$district->id}-{$n}",
+                'type' => 'organised',
+            ]);
+        }
+    });
+
+    return $district->fresh();
+}
+
+/** A monthly period whose window has opened — used for the church_monthly grid. */
+function drMonthPeriod(): Period
+{
+    return Period::withoutGlobalScope('conference')->where('cycle', 'monthly')
+        ->orderByDesc('year')->orderByDesc('number')
+        ->get()
+        ->first(fn (Period $p) => $p->starts_on->isPast())
+        ?? Period::withoutGlobalScope('conference')->where('cycle', 'monthly')->firstOrFail();
+}
+
+function drMonthParam(Period $period): string
+{
+    return sprintf('%04d-%02d', $period->year, $period->number);
+}
+
+function drRowValues(): array
+{
+    return [
+        'memberships' => 100, 'ss_membership' => 80,
+        'tithe_ytd' => 500, 'offering_ytd' => 200, 'kireka_ytd' => 0,
+        'camp_offering_ytd' => 0, 'camp_expense_ytd' => 0,
+        'tithe_returners' => 40, 'offering_returners' => 30,
+        'small_groups' => 5, 'baptisms_ytd' => 2,
+    ];
+}
+
+test('pastor sees district overview and church grid for the current month', function () {
+    $district = drDistrict();
+    $pastor = $this->makeUser('district_pastor', $district);
+    $period = drMonthPeriod();
+    $month = drMonthParam($period);
+
+    $overview = $this->getJson("/api/v1/districts/{$district->id}/overview?month={$month}", drBe($pastor))
+        ->assertOk()->json();
+
+    expect($overview['district']['id'])->toBe($district->id)
+        ->and($overview['church_count'])->toBe(Church::withoutGlobalScope('conference')->where('district_id', $district->id)->count())
+        ->and($overview['months'])->toHaveCount(12)
+        ->and($overview['month']['number'])->toBe($period->number);
+
+    $grid = $this->getJson("/api/v1/districts/{$district->id}/church-grid?month={$month}", drBe($pastor))
+        ->assertOk()->json();
+
+    expect($grid['columns'])->toHaveCount(16)
+        ->and($grid['churches'])->toHaveCount(Church::withoutGlobalScope('conference')->where('district_id', $district->id)->count())
+        ->and($grid['churches'][0]['status'])->toBe('not_started')
+        ->and($grid['can_fill'])->toBeTrue();
+});
+
+test('pastor fills a church row, grid totals update, submit gated until all filled', function () {
+    $district = drDistrict();
+    $pastor = $this->makeUser('district_pastor', $district);
+    $period = drMonthPeriod();
+    $month = drMonthParam($period);
+    $headers = drBe($pastor);
+    $churches = Church::withoutGlobalScope('conference')->where('district_id', $district->id)->orderBy('name')->get();
+
+    // Partial row → in_progress, not fillable as complete.
+    $partial = $this->patchJson("/api/v1/districts/{$district->id}/churches/{$churches[0]->id}/monthly", [
+        'month' => $month, 'values' => ['memberships' => 100],
+    ], $headers)->assertOk()->json();
+    expect($partial['row_status'])->toBe('in_progress');
+
+    // Full row → filled.
+    $this->patchJson("/api/v1/districts/{$district->id}/churches/{$churches[0]->id}/monthly", [
+        'month' => $month, 'values' => drRowValues(), 'mark_filled' => true,
+    ], $headers)->assertOk()->assertJsonPath('row_status', 'filled');
+
+    // Submit while other churches are still not_started → blocked.
+    $this->postJson("/api/v1/districts/{$district->id}/church-grid/submit", [
+        'month' => $month, 'declaration' => true,
+    ], $headers)->assertStatus(422);
+
+    // Fill every remaining church, then submit.
+    foreach ($churches->slice(1) as $church) {
+        $this->patchJson("/api/v1/districts/{$district->id}/churches/{$church->id}/monthly", [
+            'month' => $month, 'values' => drRowValues(), 'mark_filled' => true,
+        ], $headers)->assertOk();
+    }
+
+    $this->postJson("/api/v1/districts/{$district->id}/church-grid/submit", [
+        'month' => $month,
+    ], $headers)->assertStatus(422); // declaration is required
+
+    $this->postJson("/api/v1/districts/{$district->id}/church-grid/submit", [
+        'month' => $month, 'declaration' => true,
+    ], $headers)->assertOk()->assertJsonPath('status', 'submitted');
+
+    $submission = Submission::withoutGlobalScope('conference')->latest()->first();
+    expect($submission->reference_no)->not->toBeNull();
+});
+
+test('pastor cannot open another district or fill a church outside it', function () {
+    $district = drDistrict();
+    $other = drDistrict(1, 1);
+    $pastor = $this->makeUser('district_pastor', $district);
+    $month = drMonthParam(drMonthPeriod());
+
+    $this->getJson("/api/v1/districts/{$other->id}/overview?month={$month}", drBe($pastor))->assertForbidden();
+
+    $foreignChurch = Church::withoutGlobalScope('conference')->where('district_id', $other->id)->firstOrFail();
+    $this->patchJson("/api/v1/districts/{$district->id}/churches/{$foreignChurch->id}/monthly", [
+        'month' => $month, 'values' => drRowValues(),
+    ], drBe($pastor))->assertNotFound(); // church doesn't belong to that district
+});
+
+test('row checks reject returners above memberships', function () {
+    $district = drDistrict();
+    $pastor = $this->makeUser('district_pastor', $district);
+    $month = drMonthParam(drMonthPeriod());
+    $church = Church::withoutGlobalScope('conference')->where('district_id', $district->id)->firstOrFail();
+
+    $this->patchJson("/api/v1/districts/{$district->id}/churches/{$church->id}/monthly", [
+        'month' => $month,
+        'values' => array_merge(drRowValues(), ['tithe_returners' => 500]), // > memberships
+        'mark_filled' => true,
+    ], drBe($pastor))->assertStatus(422);
+});
+
+test('quarter endpoint blocks forms until the quarter months are submitted or waived', function () {
+    $district = drDistrict();
+    $pastor = $this->makeUser('district_pastor', $district);
+    $conference = $this->cuc();
+
+    // A quarterly period with all its months in the past/window.
+    $quarter = Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')
+        ->orderByDesc('year')->orderByDesc('number')
+        ->get()
+        ->first(fn (Period $p) => $p->starts_on->isPast());
+    $year = $quarter->year;
+    $q = $quarter->number;
+
+    $data = $this->getJson("/api/v1/districts/{$district->id}/quarter?year={$year}&quarter={$q}", drBe($pastor))
+        ->assertOk()->json();
+
+    expect($data['missing_months'])->not->toBeEmpty()
+        ->and(collect($data['forms'])->every(fn ($f) => $f['blocked'] === true))->toBeTrue();
+
+    // Waiving the missing months unblocks the forms.
+    $form = Form::withoutGlobalScope('conference')->where('key', 'church_monthly')->firstOrFail();
+    app(CurrentConference::class)->within($conference->id, function () use ($data, $district, $form, $pastor) {
+        foreach ($data['missing_months'] as $m) {
+            PeriodWaiver::query()->create([
+                'district_id' => $district->id, 'form_id' => $form->id, 'period_id' => $m['period_id'],
+                'granted_by' => $pastor->id, 'granted_at' => now(), 'reason' => 'test',
+            ]);
+        }
+    });
+
+    $data = $this->getJson("/api/v1/districts/{$district->id}/quarter?year={$year}&quarter={$q}", drBe($pastor))
+        ->assertOk()->json();
+    expect(collect($data['forms'])->every(fn ($f) => $f['blocked'] === false))->toBeTrue();
+});
+
+test('forms endpoint can return grouped, display-named metadata', function () {
+    $pastor = $this->makeUser('district_pastor', drDistrict());
+
+    $groups = $this->getJson('/api/v1/forms?grouped=1', drBe($pastor))->assertOk()->json('groups');
+    $cycles = collect($groups)->pluck('cycle');
+    expect($cycles)->toContain('monthly')->toContain('quarterly');
+
+    $monthly = collect($groups)->firstWhere('cycle', 'monthly')['forms'];
+    $churchMonthly = collect($monthly)->firstWhere('key', 'church_monthly');
+    expect($churchMonthly['display_name'])->toBe("Monthly Church Statistics (President's Office)");
+});

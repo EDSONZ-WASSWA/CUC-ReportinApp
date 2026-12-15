@@ -11,8 +11,8 @@ final class Parser
 {
     private const KNOWN_FUNCTIONS = [
         'sum', 'sumcol', 'count', 'countif', 'min', 'max', 'round', 'abs',
-        'if', 'pct', 'prev', 'church_count', 'blank', 'stats_metric',
-        'countdistinct', 'monthly_sum',
+        'if', 'pct', 'prev', 'prev_year', 'church_count', 'blank', 'stats_metric',
+        'countdistinct', 'monthly_sum', 'church_stat_count', 'dept_reports_count',
     ];
 
     /** @param list<array{type: string, value: string}> $tokens */

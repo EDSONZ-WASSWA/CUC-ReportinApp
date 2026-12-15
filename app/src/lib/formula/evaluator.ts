@@ -12,6 +12,9 @@ export interface FormulaContext {
   churchCount(type: string): number;
   statsMetric(fieldKey: string): unknown;
   monthlySum(fieldKey: string): unknown;
+  prevYear(fieldKey: string): unknown;
+  churchStatCount(): number;
+  deptReportsCount(): number;
 }
 
 /** Reference implementation of FormulaContext over plain objects (same shape as ArrayContext in PHP). */
@@ -43,6 +46,11 @@ export function createArrayContext(
     churchCount: (type) => churchCounts[type] ?? 0,
     statsMetric: (fieldKey) => statsMetrics[fieldKey] ?? null,
     monthlySum: (fieldKey) => monthlySums[fieldKey] ?? null,
+    // Client-side recalc has no cross-submission/system context — the server
+    // re-evaluates these authoritatively on save; keep the draft responsive.
+    prevYear: () => null,
+    churchStatCount: () => 0,
+    deptReportsCount: () => 0,
   };
 }
 
@@ -149,13 +157,15 @@ function compare(a: unknown, b: unknown): number {
 function evalCall(node: Extract<AstNode, { type: 'call' }>, context: FormulaContext): unknown {
   const { name, args } = node;
 
-  if (name === 'prev') {
+  if (name === 'prev' || name === 'prev_year') {
     const ref = args[0];
     if (!ref || ref.type !== 'field' || ref.path.length !== 1) {
-      throw new Error('prev() takes one plain field reference');
+      throw new Error(`${name}() takes one plain field reference`);
     }
-    return context.prev(ref.path[0]);
+    return name === 'prev' ? context.prev(ref.path[0]) : context.prevYear(ref.path[0]);
   }
+  if (name === 'church_stat_count') return context.churchStatCount();
+  if (name === 'dept_reports_count') return context.deptReportsCount();
   if (name === 'church_count') {
     const type = args[0] ? evaluate(args[0], context) : null;
     return context.churchCount(String(type ?? 'organised'));

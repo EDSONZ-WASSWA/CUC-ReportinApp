@@ -35,12 +35,19 @@ class SubmissionContext implements Context
         private readonly array $monthlySums = [],
         private readonly ?string $rowSection = null,
         private readonly int|string|null $rowKey = null,
+        private readonly array $prevYearAnswers = [],
+        private readonly array $rowChurchIds = [],
+        private readonly array $churchStatCounts = [],
+        private readonly int $deptReportsCount = 0,
     ) {}
 
     /** Same answers with a row scope for evaluating one row's calculated cells. */
     public function inRow(string $section, int|string $rowKey): self
     {
-        return new static($this->answers, $this->prevAnswers, $this->churchCounts, $this->statsMetrics, $this->monthlySums, $section, $rowKey);
+        return new static(
+            $this->answers, $this->prevAnswers, $this->churchCounts, $this->statsMetrics, $this->monthlySums,
+            $section, $rowKey, $this->prevYearAnswers, $this->rowChurchIds, $this->churchStatCounts, $this->deptReportsCount,
+        );
     }
 
     public function resolve(array $path): mixed
@@ -55,9 +62,39 @@ class SubmissionContext implements Context
 
     public function prev(string $fieldKey): mixed
     {
-        // Previous answers use the same nested shape; the field key is unique per form,
-        // so a flat recursive search is correct and cheap enough (forms are small).
-        return $this->findScalar($this->prevAnswers, $fieldKey);
+        // In a row scope the previous value for *this row* wins; the flat search
+        // stays as the fallback for scalar fields (key is unique per form).
+        return $this->prevInRow($this->prevAnswers, $fieldKey)
+            ?? $this->findScalar($this->prevAnswers, $fieldKey);
+    }
+
+    public function prevYear(string $fieldKey): mixed
+    {
+        return $this->prevInRow($this->prevYearAnswers, $fieldKey)
+            ?? $this->findScalar($this->prevYearAnswers, $fieldKey);
+    }
+
+    public function churchStatCount(): int
+    {
+        $churchId = $this->rowChurchIds[$this->rowSection.'.'.$this->rowKey] ?? null;
+
+        return $churchId === null ? 0 : (int) ($this->churchStatCounts[$churchId] ?? 0);
+    }
+
+    public function deptReportsCount(): int
+    {
+        return $this->deptReportsCount;
+    }
+
+    /** The row-scoped cell of a previous submission's answers, when in a table row. */
+    private function prevInRow(array $answers, string $fieldKey): mixed
+    {
+        if ($this->rowSection === null || $this->rowKey === null) {
+            return null;
+        }
+        $row = $answers[$this->rowSection][$this->rowKey] ?? null;
+
+        return is_array($row) && array_key_exists($fieldKey, $row) ? $row[$fieldKey] : null;
     }
 
     public function churchCount(string $type): int

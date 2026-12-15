@@ -22,14 +22,28 @@ class FormController extends Controller
         // Departments the caller belongs to: their forms are flagged `owned` (Reports defaults).
         $ownedDepartments = DepartmentUser::query()->where('user_id', $request->user()->id)->pluck('department_id');
 
-        return response()->json(['data' => $forms->map(fn (Form $f) => [
+        $data = $forms->map(fn (Form $f) => [
             'key' => $f->key,
             'name' => $f->name,
+            'display_name' => $f->displayName(),
             'cycle' => $f->cycle,
             'subject_level' => $f->subject_level,
             'department' => $f->department?->name,
             'owned' => $f->department_id !== null && $ownedDepartments->contains($f->department_id),
-        ])->values()]);
+        ])->values();
+
+        // ?grouped=1: selector grouped under Monthly / Quarterly / Bi-annual.
+        if ($request->boolean('grouped')) {
+            $order = ['monthly', 'quarterly', 'biannual'];
+
+            return response()->json(['groups' => collect($order)
+                ->map(fn ($cycle) => [
+                    'cycle' => $cycle,
+                    'forms' => $data->where('cycle', $cycle)->sortBy('display_name')->values(),
+                ])->values()]);
+        }
+
+        return response()->json(['data' => $data]);
     }
 
     /** The current published definition plus recent periods of its cycle. */

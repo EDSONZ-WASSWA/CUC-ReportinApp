@@ -121,13 +121,19 @@ final class Evaluator
         $argNodes = $node['args'];
 
         // prev() and blank() need the unevaluated reference / raw value semantics.
-        if ($name === 'prev') {
+        if ($name === 'prev' || $name === 'prev_year') {
             $ref = $argNodes[0] ?? null;
             if (! $ref || $ref['type'] !== 'field' || count($ref['path']) !== 1) {
-                throw new FormulaException('prev() takes one plain field reference');
+                throw new FormulaException("{$name}() takes one plain field reference");
             }
 
-            return $context->prev($ref['path'][0]);
+            return $name === 'prev' ? $context->prev($ref['path'][0]) : $context->prevYear($ref['path'][0]);
+        }
+        if ($name === 'church_stat_count') {
+            return $context->churchStatCount();
+        }
+        if ($name === 'dept_reports_count') {
+            return $context->deptReportsCount();
         }
         if ($name === 'church_count') {
             $type = isset($argNodes[0]) ? self::evaluate($argNodes[0], $context) : null;

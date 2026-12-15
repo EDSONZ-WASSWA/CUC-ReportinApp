@@ -14,9 +14,11 @@ use App\Models\DepartmentUser;
 use App\Models\DraftFieldEdit;
 use App\Models\Form;
 use App\Models\FormVersion;
+use App\Models\Metric;
 use App\Models\Period;
 use App\Models\Submission;
 use App\Models\SubmissionRevision;
+use App\Models\SubmissionRow;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -343,8 +345,8 @@ final class SubmissionService
         // Derived repeating rows (e.g. land documentation mirrors the land inventory).
         $sanitised = self::deriveRepeatingRows($definition, $sanitised);
 
-        [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums] = self::contextData($submission);
-        $recalculated = Calculator::recalculate($definition, $sanitised, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+        [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras] = self::contextData($submission);
+        $recalculated = Calculator::recalculate($definition, $sanitised, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
         $completeness = Completeness::measure($definition, $recalculated, $naFlags);
 
         $submission->answers = $recalculated;
@@ -378,12 +380,12 @@ final class SubmissionService
     private static function evaluate(Submission $submission): array
     {
         $definition = new Definition($submission->formVersion->definition);
-        [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums] = self::contextData($submission);
+        [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras] = self::contextData($submission);
 
-        $answers = Calculator::recalculate($definition, $submission->answers ?? [], $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+        $answers = Calculator::recalculate($definition, $submission->answers ?? [], $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
         $completeness = Completeness::measure($definition, $answers);
         $violations = array_values(array_merge(
-            Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums),
+            Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras),
             Checks::incompleteRepeatingRows($definition, $answers),
         ));
 
@@ -410,6 +412,12 @@ final class SubmissionService
         if ($completeness['missing'] !== []) {
             $fields = implode(', ', array_slice($completeness['missing'], 0, 8)).(count($completeness['missing']) > 8 ? '…' : '');
             throw AppException::invalid('incomplete_submission', 'answers', ['fields' => $fields]);
+        }
+
+        // Per-church forms (church_monthly): every active church's row must be
+        // marked filled before the district's report can go in.
+        if (! empty($definition->data['row_statuses'])) {
+            self::assertAllRowsFilled($submission);
         }
 
         $errors = array_filter($violations, fn ($v) => $v['severity'] === 'error');
@@ -724,13 +732,16 @@ final class SubmissionService
         }
     }
 
-    /** Replace all metrics rows for a submission — dashboards never read answers JSON. */
-    public static function writeMetrics(Submission $submission, Definition $definition, array $answers): void
+    /**
+     * Church register rows: "section.rowKey" → church id for church_table/blocks
+     * sections — the same map metrics carry on their church_id column.
+     *
+     * @return array<string, int>
+     */
+    public static function rowChurchIds(Definition $definition, array $answers): array
     {
-        $submission->metrics()->delete();
-
         $churchIds = [];
-        foreach (($definition->sections()) as $section) {
+        foreach ($definition->sections() as $section) {
             if (! in_array($section['layout'], ['church_table', 'blocks'], true)) {
                 continue;
             }
@@ -741,7 +752,93 @@ final class SubmissionService
             }
         }
 
+        return $churchIds;
+    }
+
+    /**
+     * Row-tracked forms (church_monthly): submitting is allowed only when every
+     * active church of the district has a `filled` row.
+     */
+    public static function assertAllRowsFilled(Submission $submission): void
+    {
+        $churchIds = Church::query()
+            ->where('district_id', $submission->district_id)->where('active', true)
+            ->pluck('id');
+        $filled = SubmissionRow::query()
+            ->where('submission_id', $submission->id)
+            ->where('status', 'filled')
+            ->whereIn('church_id', $churchIds)
+            ->pluck('church_id');
+        $missing = $churchIds->diff($filled);
+        if ($missing->isNotEmpty()) {
+            $names = Church::query()->whereIn('id', $missing->take(5))->pluck('name')->implode(', ');
+            throw AppException::invalid(
+                'rows_unfilled', 'answers',
+                ['count' => $missing->count()],
+                "Every church must be marked filled first — {$missing->count()} remaining ({$names}".($missing->count() > 5 ? '…' : '').')',
+            );
+        }
+    }
+
+    /**
+     * Sync a church's submission_row status after an answers save: fills the
+     * required columns of the church's row decide `filled` vs `in_progress`.
+     * Returns the row's status info for the district endpoints.
+     */
+    public static function syncRowStatus(Submission $submission, Church $church, User $user): ?SubmissionRow
+    {
+        $definition = new Definition($submission->formVersion->definition);
+        if (empty($definition->data['row_statuses'])) {
+            return null;
+        }
+
+        $section = collect($definition->sections())->firstWhere('layout', 'church_table');
+        if (! $section) {
+            return null;
+        }
+        $row = ($submission->answers ?? [])[$section['key']]['church_'.$church->id] ?? [];
+        $required = array_filter($definition->columnsOf($section), fn ($c) => ! empty($c['required']) && empty($c['calc']) && empty($c['read_only']));
+        $done = 0;
+        $total = 0;
+        foreach ($required as $column) {
+            $total++;
+            $v = $row[$column['key']] ?? null;
+            if ($v !== null && $v !== '') {
+                $done++;
+            }
+        }
+        $pct = $total > 0 ? round($done / $total * 100, 2) : 100;
+
+        $rowModel = SubmissionRow::query()->firstOrNew([
+            'submission_id' => $submission->id,
+            'church_id' => $church->id,
+        ]);
+        if ($rowModel->status !== 'filled') {
+            $rowModel->status = $done === 0 ? 'not_started' : ($done < $total ? 'in_progress' : 'filled');
+        } elseif ($done < $total) {
+            // A filled row edited back to incomplete slides back to in_progress.
+            $rowModel->status = $done === 0 ? 'not_started' : 'in_progress';
+        }
+        $rowModel->completeness_pct = $pct;
+        $rowModel->updated_by = $user->id;
+        $rowModel->row_updated_at = now();
+        $rowModel->conference_id = $submission->conference_id;
+        $rowModel->save();
+
+        return $rowModel;
+    }
+
+    /** Replace all metrics rows for a submission — dashboards never read answers JSON. */
+    public static function writeMetrics(Submission $submission, Definition $definition, array $answers): void
+    {
+        $submission->metrics()->delete();
+
+        $churchIds = self::rowChurchIds($definition, $answers);
+
         $rows = MetricsFlattener::flatten($definition, $answers, $churchIds);
+        // Running-total columns also emit "{field}_month" — this month's delta —
+        // which is what dashboards and quarterly prefill actually consume.
+        $rows = array_merge($rows, self::runningTotalMetrics($submission, $definition, $answers, $churchIds));
         foreach ($rows as $row) {
             $submission->metrics()->create([
                 'conference_id' => $submission->conference_id,
@@ -800,7 +897,119 @@ final class SubmissionService
             ];
         }
 
-        return [$previous?->answers ?? [], $counts, self::statsMetrics($submission), self::monthlySums($submission)];
+        return [
+            $previous?->answers ?? [],
+            $counts,
+            self::statsMetrics($submission),
+            self::monthlySums($submission),
+            self::formulaExtras($submission, $previous),
+        ];
+    }
+
+    /**
+     * The extra context bags church_monthly's running totals and system-count
+     * columns read: same-year previous answers (running totals compare inside
+     * the calendar year), row → church ids, and the year's submitted-form counts.
+     *
+     * @return array{prev_year_answers: array, row_church_ids: array, church_stats_counts: array, dept_reports_count: int}
+     */
+    private static function formulaExtras(Submission $submission, ?Submission $previous): array
+    {
+        $extras = [
+            'prev_year_answers' => [],
+            'row_church_ids' => [],
+            'church_stats_counts' => [],
+            'dept_reports_count' => 0,
+        ];
+
+        $definition = new Definition($submission->formVersion->definition);
+        $extras['row_church_ids'] = self::rowChurchIds($definition, $submission->answers ?? []);
+
+        // Same-year previous submission only when the previous period is inside
+        // this calendar year — January's running totals reset to zero instead of
+        // comparing against last December.
+        if ($previous && $previous->period->year === $submission->period->year) {
+            $extras['prev_year_answers'] = $previous->answers ?? [];
+        }
+
+        // The two system-counted columns only exist on church_monthly.
+        if ($submission->form->key === 'church_monthly' && $submission->district_id) {
+            $year = $submission->period->year;
+            $statsForm = Form::withoutGlobalScope('conference')
+                ->where('conference_id', $submission->conference_id)
+                ->where('key', 'secretary_stats_q')->first();
+            if ($statsForm) {
+                $extras['church_stats_counts'] = Metric::withoutGlobalScope('conference')
+                    ->where('metrics.conference_id', $submission->conference_id)
+                    ->where('metrics.form_id', $statsForm->id)
+                    ->where('metrics.district_id', $submission->district_id)
+                    ->whereNotNull('metrics.church_id')
+                    ->join('submissions', 'submissions.id', '=', 'metrics.submission_id')
+                    ->join('periods', 'periods.id', '=', 'metrics.period_id')
+                    ->where('submissions.status', 'submitted')
+                    ->whereNull('submissions.deleted_at')
+                    ->where('periods.year', $year)
+                    ->selectRaw('metrics.church_id, count(distinct metrics.submission_id) as n')
+                    ->groupBy('metrics.church_id')
+                    ->pluck('n', 'metrics.church_id')
+                    ->all();
+            }
+            $extras['dept_reports_count'] = Submission::withoutGlobalScope('conference')
+                ->where('submissions.district_id', $submission->district_id)
+                ->where('submissions.status', 'submitted')
+                ->whereNull('submissions.deleted_at')
+                ->whereHas('form', fn ($q) => $q->withoutGlobalScope('conference')->whereNotNull('department_id'))
+                ->whereHas('period', fn ($q) => $q->withoutGlobalScope('conference')
+                    ->where('conference_id', $submission->conference_id)->where('year', $year))
+                ->count();
+        }
+
+        return $extras;
+    }
+
+    /**
+     * "{field}_month" metrics for `running_total` columns: this month's delta =
+     * current value minus the latest earlier same-year value for the same church
+     * (0 when there is none, per spec). Blank current values emit nothing.
+     *
+     * @return list<array{field_key: string, row_key: ?string, church_id: ?int, value_num: ?float, value_text: ?string}>
+     */
+    private static function runningTotalMetrics(Submission $submission, Definition $definition, array $answers, array $churchIds): array
+    {
+        $out = [];
+        $prevYear = self::contextData($submission)[4]['prev_year_answers'] ?? [];
+
+        foreach ($definition->sections() as $section) {
+            if (($section['layout'] ?? null) !== 'church_table') {
+                continue;
+            }
+            $running = array_filter($definition->columnsOf($section), fn ($c) => ! empty($c['running_total']));
+            if ($running === []) {
+                continue;
+            }
+            foreach (($answers[$section['key']] ?? []) as $rowKey => $row) {
+                if ($rowKey === '_totals' || ! is_array($row)) {
+                    continue;
+                }
+                $prevRow = $prevYear[$section['key']][$rowKey] ?? [];
+                foreach ($running as $column) {
+                    $current = $row[$column['key']] ?? null;
+                    if ($current === null || $current === '') {
+                        continue;
+                    }
+                    $previous = $prevRow[$column['key']] ?? 0;
+                    $out[] = [
+                        'field_key' => $section['key'].'.'.$column['key'].'_month',
+                        'row_key' => (string) $rowKey,
+                        'church_id' => $churchIds[$section['key'].'.'.$rowKey] ?? null,
+                        'value_num' => is_numeric($current) ? $current - (is_numeric($previous) ? $previous : 0) : null,
+                        'value_text' => null,
+                    ];
+                }
+            }
+        }
+
+        return $out;
     }
 
     /**

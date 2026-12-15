@@ -15,10 +15,10 @@ final class Checks
      * @param  array<string, mixed>  $answers  already recalculated
      * @return list<array{id: string, severity: string, message: string, row: string|null}>
      */
-    public static function evaluate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = [], array $monthlySums = []): array
+    public static function evaluate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = [], array $monthlySums = [], array $extras = []): array
     {
         $violations = [];
-        $context = new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+        $context = new SubmissionContext(...self::contextArgs($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras));
 
         foreach ($definition->checks() as $check) {
             if (Evaluator::evaluateString($check['expr'], $context) === true) {
@@ -44,7 +44,7 @@ final class Checks
                 if ($rowKey === '_totals' || ! is_array($row)) {
                     continue;
                 }
-                $rowContext = (new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums))->inRow($check['section'], $rowKey);
+                $rowContext = (new SubmissionContext(...self::contextArgs($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras)))->inRow($check['section'], $rowKey);
                 if (Evaluator::evaluateString($check['expr'], $rowContext) === true) {
                     $violations[] = [
                         'id' => $check['id'],
@@ -66,7 +66,7 @@ final class Checks
                 $block = $answers[$section['key']][$blockKey];
                 $prevBlock = $prevAnswers[$section['key']][$blockKey] ?? [];
                 foreach ($section['block_checks'] ?? [] as $check) {
-                    $blockContext = new SubmissionContext($block, is_array($prevBlock) ? $prevBlock : [], $churchCounts, $statsMetrics, $monthlySums);
+                    $blockContext = new SubmissionContext(...self::contextArgs($block, is_array($prevBlock) ? $prevBlock : [], $churchCounts, $statsMetrics, $monthlySums, $extras));
                     if (Evaluator::evaluateString($check['expr'], $blockContext) === true) {
                         $violations[] = [
                             'id' => $check['id'],
@@ -199,5 +199,18 @@ final class Checks
     private static function isBlank(mixed $value): bool
     {
         return $value === null || $value === '' || $value === [];
+    }
+
+    /** SubmissionContext constructor args including the extras bag (row counts, prev-year answers). */
+    private static function contextArgs(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums, array $extras): array
+    {
+        return [
+            $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums,
+            null, null,
+            $extras['prev_year_answers'] ?? [],
+            $extras['row_church_ids'] ?? [],
+            $extras['church_stats_counts'] ?? [],
+            (int) ($extras['dept_reports_count'] ?? 0),
+        ];
     }
 }

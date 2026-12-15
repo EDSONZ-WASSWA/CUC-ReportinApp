@@ -44,6 +44,12 @@ class Form extends Model
         return $this->versions()->whereNull('published_at')->latest('version')->first();
     }
 
+    /** Clean Title-Case name for lists/filters; the verbatim title stays on the form. */
+    public function displayName(): string
+    {
+        return $this->display_name ?? $this->name;
+    }
+
     /**
      * Effective due date for this form in a period. Periods are shared per cycle, so a
      * per-form override (due_rule.offset_days) is applied at read time on top of the

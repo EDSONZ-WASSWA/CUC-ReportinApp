@@ -18,11 +18,11 @@ final class Calculator
      * @param  array<string, int>  $churchCounts
      * @return array<string, mixed> answers with calculated values written in
      */
-    public static function recalculate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = [], array $monthlySums = []): array
+    public static function recalculate(Definition $definition, array $answers, array $prevAnswers = [], array $churchCounts = [], array $statsMetrics = [], array $monthlySums = [], array $extras = []): array
     {
         // Editable defaults (e.g. land summary counts) fill blanks before calc passes —
         // a computed total may reference them.
-        self::applyDefaults($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+        self::applyDefaults($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
 
         $calculated = $definition->calculated();
         if ($calculated) {
@@ -37,7 +37,7 @@ final class Calculator
             for ($pass = 0; $pass < $maxPasses; $pass++) {
                 $before = json_encode($answers);
                 foreach ($calculated as $calc) {
-                    self::compute($definition, $answers, $calc, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+                    self::compute($definition, $answers, $calc, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
                 }
                 if (json_encode($answers) === $before) {
                     break;
@@ -57,7 +57,7 @@ final class Calculator
                 }
                 $prevBlock = $prevAnswers[$section['key']][$blockKey] ?? [];
                 $answers[$section['key']][$blockKey] = self::recalculate(
-                    $inner, $block, is_array($prevBlock) ? $prevBlock : [], $churchCounts, $statsMetrics, $monthlySums,
+                    $inner, $block, is_array($prevBlock) ? $prevBlock : [], $churchCounts, $statsMetrics, $monthlySums, $extras,
                 );
             }
         }
@@ -69,26 +69,26 @@ final class Calculator
      * `default_expr` fields are editable computed values: recomputed whenever the
      * stored value is blank, left alone once the reporter types their own.
      */
-    private static function applyDefaults(Definition $definition, array &$answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums): void
+    private static function applyDefaults(Definition $definition, array &$answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums, array $extras = []): void
     {
         foreach ($definition->defaulted() as $default) {
             $current = $answers[$default['section_key']][$default['key']] ?? null;
             if ($current !== null && $current !== '') {
                 continue;
             }
-            $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, false);
+            $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, false, $extras);
             $value = Evaluator::evaluateString($default['expr'], $context);
             $answers[$default['section_key']][$default['key']] = self::normalise($value);
         }
     }
 
     /** @param array<string, mixed> $calc */
-    private static function compute(Definition $definition, array &$answers, array $calc, array $prevAnswers, array $churchCounts, array $statsMetrics = [], array $monthlySums = []): void
+    private static function compute(Definition $definition, array &$answers, array $calc, array $prevAnswers, array $churchCounts, array $statsMetrics = [], array $monthlySums = [], array $extras = []): void
     {
         $blankAsZero = $calc['blank_as_zero'] ?? false;
 
         if ($calc['kind'] === 'scalar') {
-            $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero);
+            $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero, $extras);
             $value = Evaluator::evaluateString($calc['expr'], $context);
             self::writeScalar($definition, $answers, $calc['key'], self::normalise($value));
 
@@ -105,7 +105,7 @@ final class Calculator
                 if ($rowKey === '_totals' || ! is_array($row)) {
                     continue;
                 }
-                $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero)->inRow($section, $rowKey);
+                $context = self::context($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero, $extras)->inRow($section, $rowKey);
                 $value = Evaluator::evaluateString($calc['expr'], $context);
                 $answers[$section][$rowKey][$calc['column']] = self::normalise($value);
             }
@@ -171,13 +171,21 @@ final class Calculator
         }
     }
 
-    private static function context(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums, bool $blankAsZero): SubmissionContext
+    private static function context(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums, bool $blankAsZero, array $extras = []): SubmissionContext
     {
+        $args = [
+            $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums,
+            null, null,
+            $extras['prev_year_answers'] ?? [],
+            $extras['row_church_ids'] ?? [],
+            $extras['church_stats_counts'] ?? [],
+            (int) ($extras['dept_reports_count'] ?? 0),
+        ];
         if (! $blankAsZero) {
-            return new SubmissionContext($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+            return new SubmissionContext(...$args);
         }
 
-        return new ZeroAsBlankContext($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums);
+        return new ZeroAsBlankContext(...$args);
     }
 
     /** Whole numbers come back as ints so JSON output and printouts do not show 104.0000. */

@@ -77,4 +77,15 @@ class Submission extends Model
     {
         return $this->hasMany(Attachment::class);
     }
+
+    /** Per-church row status (church_monthly): not_started|in_progress|filled. */
+    public function rows(): HasMany
+    {
+        return $this->hasMany(SubmissionRow::class);
+    }
+
+    public function displayName(): string
+    {
+        return $this->form->display_name ?? $this->form->name;
+    }
 }
