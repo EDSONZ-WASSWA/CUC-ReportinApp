@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Fonts, FontSize, Spacing } from '../../../constants/theme';
+import { Colors, Fonts, FontSize, Spacing } from '../../../constants/theme';
 import { useOrgDirectory } from '../../../features/admin/api';
 import {
   filterParams,
@@ -172,7 +172,16 @@ function GroupedReportsInbox() {
       .catch((e: unknown) => setExportError(e instanceof Error ? e.message : String(e)));
   };
 
-  const subtitle = [t('reports.all_zones'), ...(isGrouped ? crumbs : [])].join(' › ');
+  const zoneFilterName = filters.zone ? zones.data?.find((z) => z.id === filters.zone)?.name : null;
+  const chosenPeriod = periods.data?.find((pp) => pp.id === filters.period);
+  const contextLine = [
+    selectedForm?.name,
+    filters.year ?? chosenPeriod?.year,
+    chosenPeriod ? periodShort(selectedForm?.cycle, chosenPeriod) : null,
+    zoneFilterName ?? t('reports.all_zones'),
+  ].filter(Boolean).join(' · ');
+  const drillCrumbs = isGrouped && crumbs.length ? ` › ${crumbs.join(' › ')}` : '';
+  const subtitle = `${contextLine}${drillCrumbs}`;
   const summary = roster
     ? t('reports.summary_roster', { submitted: roster.submitted, expected: roster.expected, late: roster.late, missing: roster.missing })
     : isGrouped
@@ -250,11 +259,13 @@ function GroupedReportsInbox() {
               <ReportChip label={t('reports.view_list')} selected={view === 'list'} onPress={() => setView('list')} />
             </>
           ) : null}
-          {summary ? <Text style={[styles.small, styles.summary, { color: theme.textSoft }]}>{summary}</Text> : null}
+          {summary && !roster ? <Text style={[styles.small, styles.summary, { color: theme.textSoft }]}>{summary}</Text> : null}
         </View>
         {filters.status === 'missing' && !rosterMode ? (
           <Text style={[styles.small, styles.hint, { color: theme.textSoft }]}>{t('reports.missing_needs_grouped')}</Text>
         ) : null}
+
+        {roster ? <RosterStatCards roster={roster} /> : null}
 
         {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
         {isLoading ? <SkeletonBlock lines={5} /> : null}
@@ -293,6 +304,27 @@ function GroupedReportsInbox() {
         ) : null}
       </View>
     </Screen>
+  );
+}
+
+/** The mock's summary strip: submitted/late/missing counts plus the navy percent card. */
+function RosterStatCards({ roster }: { roster: { expected: number; submitted: number; late: number; missing: number } }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const pct = roster.expected ? Math.round((roster.submitted / roster.expected) * 100) : 0;
+  const card = (value: string, caption: string, valueColor: string, dark = false) => (
+    <GlassCard key={caption} style={[styles.statCard, dark && styles.statCardDark]}>
+      <Text style={[styles.statValue, { color: dark ? '#fff' : valueColor }]}>{value}</Text>
+      <Text style={[styles.statCaption, { color: dark ? 'rgba(255,255,255,0.75)' : theme.textSoft }]}>{caption}</Text>
+    </GlassCard>
+  );
+  return (
+    <View style={styles.statRow}>
+      {card(String(roster.submitted), t('reports.status_submitted'), Colors.teal)}
+      {card(String(roster.late), t('reports.legend_late'), '#e0970e')}
+      {card(String(roster.missing), t('reports.status_missing'), '#c1333f')}
+      {card(`${pct}%`, t('reports.of_districts', { count: roster.expected }), '#fff', true)}
+    </View>
   );
 }
 
@@ -342,6 +374,11 @@ function reportColumns(t: (key: string) => string): DataColumn<Submission>[] {
 }
 
 const styles = StyleSheet.create({
+  statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 16 },
+  statCard: { paddingVertical: 14, paddingHorizontal: 22, minWidth: 120, flexGrow: 1, flexBasis: 120 },
+  statCardDark: { backgroundColor: Colors.navy },
+  statValue: { fontSize: FontSize.xl, fontFamily: Fonts.headingExtra },
+  statCaption: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
   page: { width: '100%', maxWidth: 1360, alignSelf: 'center' },
   title: { fontSize: FontSize.xxl, fontFamily: Fonts.headingExtra },
   subtitle: { fontSize: 13, fontFamily: Fonts.body, marginTop: 6, marginBottom: 18 },

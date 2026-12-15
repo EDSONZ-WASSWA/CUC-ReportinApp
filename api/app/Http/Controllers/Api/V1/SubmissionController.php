@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Exceptions\AppException;
 use App\Http\Controllers\Controller;
+use App\Models\Church;
 use App\Models\DepartmentUser;
 use App\Models\District;
 use App\Models\DraftFieldEdit;
@@ -339,6 +340,13 @@ class SubmissionController extends Controller
         $withPastors = $seeContacts || $user->hasPermissionTo('reports.view.zone');
         $pastors = $withPastors ? $this->districtPastors($districts->keys()->all()) : collect();
 
+        // One grouped count query — the cards show "N churches" per district row.
+        $churchCounts = Church::withoutGlobalScope('conference')
+            ->whereIn('district_id', $districts->keys()->all())
+            ->selectRaw('district_id, count(*) as c')
+            ->groupBy('district_id')
+            ->pluck('c', 'district_id');
+
         $zones = [];
         foreach ($districts as $district) {
             $zone = $district->zone;
@@ -364,6 +372,7 @@ class SubmissionController extends Controller
             $zones[$zoneKey]['children'][] = [
                 ...$this->node('district:'.$district->id, $district->name, 0),
                 'count' => $subs->count(),
+                'church_count' => (int) ($churchCounts[$district->id] ?? 0),
                 'missing' => $primary === null,
                 'status' => $status,
                 'due_on' => $dueOn,

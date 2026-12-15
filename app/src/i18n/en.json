@@ -397,7 +397,17 @@
       "next_church": "Next: {{name}} ›",
       "done_back": "Done — back to district",
       "filled_note": "This church is marked filled — tap a figure to correct it."
-    }
+    },
+    "expand_all": "Expand all",
+    "collapse_all": "Collapse all",
+    "legend_late": "Late",
+    "legend_note": "One bar segment = one district",
+    "zone_complete": "Complete",
+    "zone_in_progress": "In progress",
+    "zone_not_started": "Not started",
+    "church_count_one": "{{count}} church",
+    "church_count_other": "{{count}} churches",
+    "of_districts": "of {{count}} districts"
   },
   "notifications": {
     "title": "Notifications",

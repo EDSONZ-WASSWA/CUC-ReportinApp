@@ -397,7 +397,17 @@
       "next_church": "Eddako: {{name}} ›",
       "done_back": "Kiwedde — ddayo ku disitulikiti",
       "filled_note": "Kanisa eno elondeddwa nga ejjudde — nyiga ennamba okugikyusa."
-    }
+    },
+    "expand_all": "Yaza byona",
+    "collapse_all": "Kweka byona",
+    "legend_late": "Ebyo eby olwaleero",
+    "legend_note": "Akabonero kamu = disitulikiti emu",
+    "zone_complete": "Kiwedde",
+    "zone_in_progress": "Kigenda mu maaso",
+    "zone_not_started": "Tekinatandika",
+    "church_count_one": "Ekkanisa {{count}}",
+    "church_count_other": "Ekkanisa {{count}}",
+    "of_districts": "ku disitulikiti {{count}}"
   },
   "notifications": {
     "title": "Notifications",

@@ -59,6 +59,8 @@ export type ReportGroup = {
   late?: number;
   /** Zone nodes: missing count; district nodes: true when nothing was filed. */
   missing?: number | boolean;
+  /** District nodes: churches on the register (the cards' "N churches" line). */
+  church_count?: number;
   /** District nodes in roster mode. */
   status?: RosterStatus;
   due_on?: string;

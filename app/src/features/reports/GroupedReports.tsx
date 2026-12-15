@@ -4,10 +4,9 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
-import { Fonts, FontSize, Radius } from '../../constants/theme';
+import { Colors, Fonts, FontSize, Radius } from '../../constants/theme';
 import type { Submission } from '../forms/types';
 import { GlassCard } from '../../ui/GlassCard';
-import { ProgressBar } from '../../ui/ProgressBar';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { useChurchFigures, type ChurchFigureRow, type ReportGroup, type RosterStatus } from './api';
 import { downloadExport } from './download';
@@ -35,11 +34,52 @@ export function formatDay(iso: string | null | undefined): string {
 
 const formatNumber = (n: number) => n.toLocaleString();
 
+/** Monogram badge letters: the zone code when there is one, else word initials. */
+function monogram(zone: ReportGroup): string {
+  if (zone.code) return zone.code.slice(0, 3).toUpperCase();
+  const words = (zone.label ?? '').split(/\s+/).filter(Boolean);
+  return words.slice(0, 3).map((w) => w[0]).join('').toUpperCase() || '—';
+}
+
+type ZoneStatus = 'complete' | 'in_progress' | 'not_started';
+
+function zoneStatus(zone: ReportGroup): ZoneStatus | null {
+  if (zone.expected === undefined) return null;
+  const submitted = zone.submitted ?? 0;
+  if (zone.expected > 0 && submitted >= zone.expected) return 'complete';
+  return submitted > 0 ? 'in_progress' : 'not_started';
+}
+
+/** Zone-card accents (Zone Cards Redesign mock): soft tinted pills per zone state. */
+const ZONE_PILL: Record<ZoneStatus, { bg: string; fg: string }> = {
+  complete: { bg: 'rgba(20,124,113,0.14)', fg: '#0e6f64' },
+  in_progress: { bg: 'rgba(224,151,14,0.16)', fg: '#9a5b00' },
+  not_started: { bg: 'rgba(193,51,63,0.12)', fg: '#c1333f' },
+};
+
+const DISTRICT_PILL: Record<string, { bg: string; fg: string }> = {
+  on_time: { bg: 'rgba(20,124,113,0.14)', fg: '#0e6f64' },
+  late: { bg: 'rgba(224,151,14,0.16)', fg: '#9a5b00' },
+  missing: { bg: 'rgba(193,51,63,0.12)', fg: '#c1333f' },
+  returned: { bg: 'rgba(224,151,14,0.16)', fg: '#9a5b00' },
+  draft: { bg: 'rgba(75,86,168,0.12)', fg: '#4b56a8' },
+};
+
+function segmentColor(status: RosterStatus | undefined, p: ReportsPalette): string {
+  switch (status) {
+    case 'on_time': return p.submitted;
+    case 'late': return '#e0970e';
+    case 'returned': return '#e0970e';
+    case 'draft': return p.missing;
+    default: return p.track;
+  }
+}
+
 /**
- * Reports inbox as an accordion (mockup Reports.dc.html): zone rows with a
- * submission progress bar, district rows with the pastor's contact and a
- * status pill, and — for a filed district — its reference, Open/Print and the
- * per-church figures (loaded only when the district is opened).
+ * Reports inbox as zone cards (Zone Cards Redesign mock): one elevated card per
+ * zone — monogram badge, state pill, a segmented bar with one segment per
+ * district coloured by that district's state — expanding to district rows and,
+ * for a filed district, its reference, Open/Print and the per-church figures.
  *
  * Every summary row is its own Pressable and expanded content is a sibling
  * below it, never a child: Pressable-in-Pressable is invalid <button> nesting
@@ -78,41 +118,50 @@ export function GroupedReports({ groups, periodId, onPathChange }: Props) {
     else if (crumb && path.zone === key) setPath({});
   };
 
-  const renderZone = (zone: ReportGroup, index: number) => {
-    const isOpen = open.has(zone.key);
-    return (
-      <View key={`${zone.key}-${index}`} style={index > 0 ? { borderTopWidth: 1, borderTopColor: p.line } : null}>
-        <ZoneRow zone={zone} isOpen={isOpen} p={p} onPress={() => toggle(zone.key, { zone: zone.key })} />
-        {isOpen ? (
-          <View>
-            {zone.children.map((district, di) => {
-              const districtOpen = open.has(district.key);
-              return (
-                <View key={`${district.key}-${di}`}>
-                  <DistrictRow
-                    district={district}
-                    isOpen={districtOpen}
-                    p={p}
-                    onPress={() => toggle(district.key, { zone: zone.key, district: district.key })}
-                  />
-                  {districtOpen ? <DistrictDetail district={district} periodId={periodId} p={p} /> : null}
-                </View>
-              );
-            })}
-            {zone.submissions.map((s) => <SubmissionRow key={`zs-${s.id}`} submission={s} p={p} />)}
-          </View>
-        ) : null}
-      </View>
-    );
-  };
+  const allKeys = useMemo(() => {
+    const keys: string[] = [];
+    for (const zone of zonesOf(groups)) {
+      keys.push(zone.key);
+      for (const district of zone.children) {
+        if (district.status !== 'missing') keys.push(district.key);
+      }
+    }
+    return keys;
+  }, [groups]);
+
+  const renderZone = (zone: ReportGroup) => (
+    <ZoneCard
+      key={zone.key}
+      zone={zone}
+      isOpen={open.has(zone.key)}
+      open={open}
+      periodId={periodId}
+      p={p}
+      onToggleZone={() => toggle(zone.key, { zone: zone.key })}
+      onToggleDistrict={(key) => toggle(key, { zone: zone.key, district: key })}
+    />
+  );
 
   return (
-    <GlassCard style={styles.card}>
-      {groups.map((node, index) => {
-        if (!isDept(node)) return renderZone(node, index);
+    <View>
+      <View style={styles.controlsRow}>
+        <View style={styles.expandBtns}>
+          <ReportChip label={t('reports.expand_all')} onPress={() => setOpen(new Set(allKeys))} />
+          <ReportChip label={t('reports.collapse_all')} onPress={() => setOpen(new Set())} />
+        </View>
+        <View style={styles.legend}>
+          <LegendSwatch color={p.submitted} label={t('reports.status_submitted')} />
+          <LegendSwatch color="#e0970e" label={t('reports.legend_late')} />
+          <LegendSwatch color={p.track} label={t('reports.status_missing')} />
+        </View>
+      </View>
+      <Text style={[styles.legendNote, { color: p.theme.textSoft }]}>{t('reports.legend_note')}</Text>
+
+      {groups.map((node) => {
+        if (!isDept(node)) return renderZone(node);
         const isOpen = !closedDepts.has(node.key);
         return (
-          <View key={`${node.key}-${index}`} style={index > 0 ? { borderTopWidth: 1, borderTopColor: p.line } : null}>
+          <View key={node.key}>
             <Pressable
               accessibilityRole="button"
               accessibilityState={{ expanded: isOpen }}
@@ -131,11 +180,20 @@ export function GroupedReports({ groups, periodId, onPathChange }: Props) {
               </Text>
               <Text style={[styles.small, { color: p.theme.textSoft }]}>{t('reports.report_count', { count: node.count })}</Text>
             </Pressable>
-            {isOpen ? node.children.map((zone, zi) => renderZone(zone, zi + 1)) : null}
+            {isOpen ? node.children.map((zone) => renderZone(zone)) : null}
           </View>
         );
       })}
-    </GlassCard>
+    </View>
+  );
+}
+
+function LegendSwatch({ color, label }: { color: string; label: string }) {
+  return (
+    <View style={styles.legendItem}>
+      <View style={[styles.swatch, { backgroundColor: color }]} />
+      <Text style={styles.legendText}>{label}</Text>
+    </View>
   );
 }
 
@@ -147,48 +205,91 @@ function Chevron({ open, color, hidden }: { open: boolean; color: string; hidden
   );
 }
 
-function Pill({ label, color }: { label: string; color: string }) {
-  return (
-    <View style={[styles.pill, { borderColor: color }]}>
-      <Text style={[styles.pillText, { color }]} numberOfLines={1}>{label}</Text>
-    </View>
-  );
-}
-
-function ZoneRow({ zone, isOpen, p, onPress }: { zone: ReportGroup; isOpen: boolean; p: ReportsPalette; onPress: () => void }) {
+/** One zone card: badge, name, state pill, "x / y submitted", segmented district bar. */
+function ZoneCard({ zone, isOpen, open, periodId, p, onToggleZone, onToggleDistrict }: {
+  zone: ReportGroup;
+  isOpen: boolean;
+  open: Set<string>;
+  periodId?: number;
+  p: ReportsPalette;
+  onToggleZone: () => void;
+  onToggleDistrict: (key: string) => void;
+}) {
   const { t } = useTranslation();
   const roster = zone.expected !== undefined;
   const districtCount = roster ? zone.expected ?? 0 : zone.children.length;
   const submitted = zone.submitted ?? 0;
-  const late = zone.late ?? 0;
-  const meta = [zone.code, t('reports.district_count', { count: districtCount })].filter(Boolean).join(' · ');
+  const pct = districtCount ? Math.round((submitted / districtCount) * 100) : 0;
+  const status = zoneStatus(zone);
   const label = zone.label ?? '—';
+
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ expanded: isOpen }}
-      accessibilityLabel={t(isOpen ? 'reports.collapse' : 'reports.expand', { name: label })}
-      onPress={onPress}
-      style={styles.zoneRow}
-    >
-      <Chevron open={isOpen} color={p.submitted} />
-      <Text style={[styles.name, { color: p.theme.text }]}>
-        {label} <Text style={[styles.small, styles.regular, { color: p.theme.textSoft }]}>{meta}</Text>
-      </Text>
-      {roster ? (
-        <>
-          <View style={styles.bar}>
-            <ProgressBar pct={districtCount ? (submitted / districtCount) * 100 : 0} color={p.submitted} trackColor={p.track} />
+    <GlassCard style={styles.zoneCard}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: isOpen }}
+        accessibilityLabel={t(isOpen ? 'reports.collapse' : 'reports.expand', { name: label })}
+        onPress={onToggleZone}
+        style={styles.zoneHead}
+      >
+        <View style={[styles.badge, { backgroundColor: Colors.navy }]}>
+          <Text style={styles.badgeText}>{monogram(zone)}</Text>
+        </View>
+        <View style={styles.zoneTitleWrap}>
+          <View style={styles.zoneTitleRow}>
+            <Text style={[styles.zoneName, { color: p.theme.text }]} numberOfLines={1}>{label}</Text>
+            {status ? (
+              <View style={[styles.statePill, { backgroundColor: ZONE_PILL[status].bg }]}>
+                <Text style={[styles.statePillText, { color: ZONE_PILL[status].fg }]}>
+                  {t(`reports.zone_${status}`)}
+                </Text>
+              </View>
+            ) : null}
           </View>
           <Text style={[styles.small, { color: p.theme.textSoft }]}>
-            {t('reports.zone_progress', { submitted, expected: districtCount })}
+            {t('reports.district_count', { count: districtCount })}
           </Text>
-          {late > 0 ? <Pill label={t('reports.late_count', { count: late })} color={p.late} /> : null}
-        </>
+        </View>
+        <View style={[styles.chevronCircle, { borderColor: p.chipBorder, backgroundColor: p.chipBg }]}>
+          <Text style={[styles.chevronCircleText, { color: p.theme.textSoft }]}>{isOpen ? '⌃' : '⌄'}</Text>
+        </View>
+      </Pressable>
+
+      {roster ? (
+        <View style={styles.progressBlock}>
+          <View style={styles.progressLine}>
+            <Text style={[styles.progressCount, { color: p.theme.text }]}>
+              {t('reports.zone_progress', { submitted, expected: districtCount })}
+            </Text>
+            <Text style={[styles.progressPct, { color: p.theme.textSoft }]}>{pct}%</Text>
+          </View>
+          <View style={styles.segments}>
+            {zone.children.map((d) => (
+              <View key={d.key} style={[styles.segment, { backgroundColor: segmentColor(d.status, p) }]} />
+            ))}
+          </View>
+        </View>
       ) : (
-        <Text style={[styles.small, { color: p.theme.textSoft }]}>{t('reports.report_count', { count: zone.count })}</Text>
+        <Text style={[styles.small, styles.countOnly, { color: p.theme.textSoft }]}>{t('reports.report_count', { count: zone.count })}</Text>
       )}
-    </Pressable>
+
+      {isOpen ? (
+        <View style={styles.districtList}>
+          {zone.children.map((district) => (
+            <View key={district.key}>
+              <DistrictRow
+                district={district}
+                isOpen={open.has(district.key)}
+                p={p}
+                onPress={() => onToggleDistrict(district.key)}
+              />
+              {open.has(district.key) ? <DistrictDetail district={district} periodId={periodId} p={p} /> : null}
+            </View>
+          ))}
+          {zone.submissions.map((s) => <SubmissionRow key={`zs-${s.id}`} submission={s} p={p} />)}
+        </View>
+      ) : null}
+    </GlassCard>
   );
 }
 
@@ -197,11 +298,11 @@ function statusPill(status: RosterStatus, dueOn: string | undefined, p: ReportsP
     case 'on_time':
       return { label: t('reports.pill_on_time'), color: p.submitted };
     case 'late':
-      return { label: t('reports.pill_late'), color: p.late };
+      return { label: t('reports.pill_late'), color: '#9a5b00' };
     case 'missing':
-      return { label: t('reports.pill_missing', { date: formatDay(dueOn) }), color: p.missing };
+      return { label: t('reports.pill_missing', { date: formatDay(dueOn) }), color: '#c1333f' };
     case 'returned':
-      return { label: t('reports.pill_returned'), color: p.late };
+      return { label: t('reports.pill_returned'), color: '#9a5b00' };
     default:
       return { label: t('reports.pill_draft'), color: p.missing };
   }
@@ -219,20 +320,33 @@ function DistrictRow({ district, isOpen, p, onPress }: { district: ReportGroup; 
   const { t } = useTranslation();
   const missing = district.status === 'missing';
   const pill = district.status ? statusPill(district.status, district.due_on, p, t) : null;
+  const pillColors = district.status ? DISTRICT_PILL[district.status] : null;
   const contact = pastorLine(district, t);
   const label = district.label ?? '—';
+  const churches = district.church_count;
   const content = (
     <>
       <Chevron open={isOpen} color={p.submitted} hidden={missing} />
-      <Text style={[styles.name, { color: p.theme.text }]}>{label}</Text>
-      {contact ? <Text style={[styles.small, { color: p.theme.textSoft }]}>{contact}</Text> : null}
-      {pill ? <Pill label={pill.label} color={pill.color} /> : null}
+      <View style={styles.districtNameWrap}>
+        <Text style={[styles.districtName, { color: p.theme.text }]} numberOfLines={1}>{label}</Text>
+        <Text style={[styles.small, { color: p.theme.textSoft }]} numberOfLines={1}>
+          {[
+            churches !== undefined ? t('reports.church_count', { count: churches }) : null,
+            contact,
+          ].filter(Boolean).join(' · ')}
+        </Text>
+      </View>
+      {pill && pillColors ? (
+        <View style={[styles.districtPill, { backgroundColor: pillColors.bg }]}>
+          <Text style={[styles.districtPillText, { color: pillColors.fg }]} numberOfLines={1}>{pill.label}</Text>
+        </View>
+      ) : null}
       {!district.status ? (
         <Text style={[styles.small, { color: p.theme.textSoft }]}>{t('reports.report_count', { count: district.count })}</Text>
       ) : null}
     </>
   );
-  const rowStyle = [styles.districtRow, { borderTopColor: p.line }];
+  const rowStyle = [styles.districtRow, { backgroundColor: p.raised, borderColor: p.line }];
   // A missing district has nothing to expand.
   if (missing) return <View style={rowStyle}>{content}</View>;
   return (
@@ -276,7 +390,7 @@ function DistrictDetail({ district, periodId, p }: { district: ReportGroup; peri
           />
         </View>
       ) : null}
-      {printError ? <Text style={[styles.small, { color: p.late }]}>{printError}</Text> : null}
+      {printError ? <Text style={[styles.small, { color: '#c1333f' }]}>{printError}</Text> : null}
       <ChurchTable districtId={districtId} periodId={periodId} p={p} />
     </View>
   );
@@ -296,7 +410,7 @@ function ChurchTable({ districtId, periodId, p }: { districtId: number; periodId
   const { t } = useTranslation();
   const figures = useChurchFigures(districtId, periodId);
   if (figures.isLoading) return <ActivityIndicator color={p.submitted} style={styles.loading} />;
-  if (figures.error) return <Text style={[styles.small, { color: p.late }]}>{t('reports.figures_failed')}</Text>;
+  if (figures.error) return <Text style={[styles.small, { color: '#c1333f' }]}>{t('reports.figures_failed')}</Text>;
   const rows = figures.data?.data ?? [];
   if (!rows.length) return <Text style={[styles.small, { color: p.theme.textSoft }]}>{t('reports.no_churches')}</Text>;
   const totals = figures.data?.totals;
@@ -306,6 +420,8 @@ function ChurchTable({ districtId, periodId, p }: { districtId: number; periodId
     if (key === 'type') return t(`churches_page.${String(value)}`, { defaultValue: String(value) });
     return typeof value === 'number' ? formatNumber(value) : String(value);
   };
+  const hasData = (row: ChurchFigureRow) =>
+    Boolean(row.members || row.baptisms || row.tithe_received || row.tithe_remitted || row.seventh_sabbath);
 
   return (
     <ScrollView horizontal contentContainerStyle={styles.tableScroll} showsHorizontalScrollIndicator={false}>
@@ -330,7 +446,12 @@ function ChurchTable({ districtId, periodId, p }: { districtId: number; periodId
                 style={[styles.td, { flex: c.flex, color: p.theme.text }, c.key === 'name' && styles.semi, c.numeric && styles.num]}
                 numberOfLines={2}
               >
-                {cellText(row, c.key)}
+                {c.key === 'name' ? (
+                  <>
+                    <Text style={{ color: hasData(row) ? p.submitted : '#c3ccd4' }}>● </Text>
+                    {cellText(row, c.key)}
+                  </>
+                ) : cellText(row, c.key)}
               </Text>
             ))}
           </View>
@@ -368,23 +489,48 @@ function SubmissionRow({ submission, p, indent }: { submission: Submission; p: R
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 0 },
-  deptRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44, paddingVertical: 12, paddingHorizontal: 20 },
-  zoneRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 16, minHeight: 44, paddingVertical: 14, paddingHorizontal: 20 },
+  controlsRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 4 },
+  expandBtns: { flexDirection: 'row', gap: 10 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginLeft: 'auto' },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  swatch: { width: 12, height: 12, borderRadius: 3 },
+  legendText: { fontSize: 13, fontFamily: Fonts.body },
+  legendNote: { fontSize: 12, fontFamily: Fonts.body, textAlign: 'right', marginBottom: 14 },
+  deptRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44, paddingVertical: 12, paddingHorizontal: 20, borderRadius: Radius.card, marginBottom: 10 },
+  zoneCard: { padding: 16, marginBottom: 14 },
+  zoneHead: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  badge: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  badgeText: { color: '#fff', fontSize: FontSize.base, fontFamily: Fonts.headingExtra, letterSpacing: 0.5 },
+  zoneTitleWrap: { flex: 1, gap: 2 },
+  zoneTitleRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
+  zoneName: { fontSize: FontSize.lg, fontFamily: Fonts.headingSemi, flexShrink: 1 },
+  statePill: { borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
+  statePillText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
+  chevronCircle: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  chevronCircleText: { fontSize: 16, lineHeight: 20 },
+  progressBlock: { marginTop: 14, gap: 6 },
+  progressLine: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+  progressCount: { fontSize: FontSize.sm, fontFamily: Fonts.bodyBold },
+  progressPct: { fontSize: FontSize.sm, fontFamily: Fonts.body },
+  segments: { flexDirection: 'row', gap: 4 },
+  segment: { flex: 1, height: 8, borderRadius: 4 },
+  countOnly: { marginTop: 10 },
+  districtList: { marginTop: 14, gap: 8 },
   districtRow: {
-    flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 14,
-    minHeight: 44, paddingVertical: 10, paddingHorizontal: 16, borderTopWidth: 1,
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    minHeight: 44, paddingVertical: 10, paddingHorizontal: 14,
+    borderRadius: Radius.control, borderWidth: 1,
   },
+  districtNameWrap: { flex: 1, gap: 1 },
+  districtName: { fontSize: FontSize.base, fontFamily: Fonts.bodyBold },
+  districtPill: { borderRadius: Radius.pill, paddingVertical: 4, paddingHorizontal: 12 },
+  districtPillText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
   chevron: { width: 16, fontSize: FontSize.base, textAlign: 'center' },
   chevronOpen: { transform: [{ rotate: '90deg' }] },
   hidden: { opacity: 0 },
   name: { flex: 1, minWidth: 200, fontSize: FontSize.base, fontFamily: Fonts.bodyBold },
   small: { fontSize: 13, fontFamily: Fonts.body },
-  regular: { fontFamily: Fonts.body },
-  bar: { width: 160 },
-  pill: { borderWidth: 1, borderRadius: Radius.pill, paddingVertical: 4, paddingHorizontal: 10, backgroundColor: 'transparent' },
-  pillText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
-  detail: { paddingTop: 8, paddingRight: 20, paddingBottom: 20, paddingLeft: 46, gap: 12 },
+  detail: { paddingTop: 8, paddingRight: 8, paddingBottom: 12, paddingLeft: 30, gap: 12 },
   detailActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
   reference: { marginRight: 'auto', flexShrink: 1 },
   tableScroll: { flexGrow: 1 },
