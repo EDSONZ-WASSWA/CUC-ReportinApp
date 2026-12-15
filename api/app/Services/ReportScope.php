@@ -31,20 +31,17 @@ final class ReportScope
         if ($user->hasPermissionTo('reports.view.all')) {
             return $query;
         }
+        // Departmental directors read every department's reports, not only their own:
+        // reviewing across departments is the point of the reports inbox. Acting on a
+        // report (send-back) stays limited to owned forms in SubmissionController, and
+        // SectionVisibility still trims the shared monthly report to their sections.
+        if ($user->hasPermissionTo('reports.view.owned_forms')
+            && DepartmentUser::query()->where('user_id', $user->id)->exists()) {
+            return $query;
+        }
 
         return $query->where(function (Builder $q) use ($user) {
             $hasAny = false;
-
-            if ($user->hasPermissionTo('reports.view.owned_forms')) {
-                $departmentIds = DepartmentUser::query()->where('user_id', $user->id)->pluck('department_id');
-                if ($departmentIds->isNotEmpty()) {
-                    $hasAny = true;
-                    $q->orWhereHas('form', fn (Builder $f) => $f->whereIn('department_id', $departmentIds));
-                    // Section 10: the shared monthly report is readable by every departmental
-                    // (each sees only their own sections — enforced in SectionVisibility).
-                    $q->orWhereHas('form', fn (Builder $f) => $f->where('key', 'district_monthly'));
-                }
-            }
 
             if ($user->hasPermissionTo('reports.view.zone')) {
                 $zoneIds = $user->zoneLeaderships()->whereNull('ends_on')->pluck('zone_id');
@@ -111,9 +108,9 @@ final class ReportScope
         $districtIds = collect();
 
         if ($user->hasPermissionTo('reports.view.owned_forms')) {
-            $departmentIds = DepartmentUser::query()->where('user_id', $user->id)->pluck('department_id');
-            if ($departmentIds->isNotEmpty()
-                && ($departmentIds->contains($form->department_id) || $form->key === 'district_monthly')) {
+            // Departmentals see the full-conference roster of every form (view-only;
+            // send-back remains limited to owned forms).
+            if (DepartmentUser::query()->where('user_id', $user->id)->exists()) {
                 $wholeConference = true;
             }
         }

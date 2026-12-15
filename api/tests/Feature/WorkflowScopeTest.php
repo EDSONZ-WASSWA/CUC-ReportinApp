@@ -232,7 +232,7 @@ test('report scope: the list and show honour the data-scope table', function () 
     $this->getJson("/api/v1/submissions/{$own->id}", be($zoneLeader))->assertOk();   // same zone
     $this->getJson("/api/v1/submissions/{$other->id}", be($zoneLeader))->assertForbidden();
     $this->getJson("/api/v1/submissions/{$other->id}", be($deptOwned))->assertOk();   // owned form
-    $this->getJson("/api/v1/submissions/{$other->id}", be($deptOther))->assertForbidden();
+    $this->getJson("/api/v1/submissions/{$other->id}", be($deptOther))->assertOk();   // departmentals read every department
     $this->getJson("/api/v1/submissions/{$other->id}", be($officer))->assertOk();
     $this->getJson("/api/v1/submissions/{$other->id}", be($assistant))->assertOk();
     $this->getJson("/api/v1/submissions/{$other->id}", be($delegateIn))->assertOk();   // in delegation
@@ -251,9 +251,9 @@ test('report scope: the list and show honour the data-scope table', function () 
     expect($item['pastors'][0])->toHaveKeys(['name', 'phone', 'email']);
     expect($item['display_status'])->toBeIn(['submitted', 'late']);
 
-    // departmental sees only owned forms in the list
+    // departmentals see every department's reports in the list
     $deptList = $this->getJson('/api/v1/submissions', be($deptOther));
-    expect(collect($deptList->json('data')))->toBeEmpty();
+    expect(collect($deptList->json('data'))->pluck('id')->all())->toContain($own->id, $other->id);
 
     // departmental director returns only forms their department owns
     $this->postJson("/api/v1/submissions/{$other->id}/return", ['note' => 'nope'], be($deptOther))->assertForbidden();
