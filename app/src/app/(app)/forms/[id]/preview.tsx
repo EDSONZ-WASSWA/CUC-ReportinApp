@@ -110,7 +110,7 @@ export default function PreviewScreen() {
 
   return (
     <Screen>
-      <Pressable accessibilityRole="button" onPress={() => router.back()}>
+      <Pressable accessibilityRole="button" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/forms' as never))}>
         <Text style={[styles.backLink, { color: theme.textSoft }]}>‹ {t('fill.back_to_form')}</Text>
       </Pressable>
       <Text style={[styles.title, { color: theme.text }]}>{t('fill.preview_submit_title')}</Text>
@@ -147,7 +147,7 @@ export default function PreviewScreen() {
                 {missing.size > 0 ? t('fill.missing_count', { count: missing.size }) : null}
                 {errors.length > 0 ? ` ${t('fill.errors_title')}` : null}
               </Text>
-              <NeuButton title={t('fill.back_to_form')} variant="secondary" onPress={() => router.back()} />
+              <NeuButton title={t('fill.back_to_form')} variant="secondary" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/forms' as never))} />
             </GlassCard>
           )}
 
