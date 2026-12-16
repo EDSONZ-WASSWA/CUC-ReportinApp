@@ -113,7 +113,7 @@ class SubmissionController extends Controller
         $input = $request->validate(['note' => ['required', 'string', 'max:2000']]);
         $submission = SubmissionService::returnToAuthor($submission, $user, $input['note']);
 
-        return response()->json(['submission' => $this->present($submission)]);
+        return response()->json(['submission' => $this->present($submission, true)]);
     }
 
     /** Mark a submitted report received at the office ("Date received"). */
@@ -122,7 +122,7 @@ class SubmissionController extends Controller
         $this->canView($request, $submission);
         $submission = SubmissionService::markReceived($submission, $request->user());
 
-        return response()->json(['submission' => $this->present($submission)]);
+        return response()->json(['submission' => $this->present($submission, true)]);
     }
 
     /** Admin: move a submitted report back to draft. Body: { note? } */
@@ -132,7 +132,7 @@ class SubmissionController extends Controller
         $input = $request->validate(['note' => ['nullable', 'string', 'max:2000']]);
         $submission = SubmissionService::reopen($submission, $request->user(), $input['note'] ?? null);
 
-        return response()->json(['submission' => $this->present($submission)]);
+        return response()->json(['submission' => $this->present($submission, true)]);
     }
 
     /** Version history: action, actor, note, created_at. */
