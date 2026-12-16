@@ -116,6 +116,35 @@ test("another district's pastor cannot touch the submission", function () {
     $this->postJson("/api/v1/submissions/{$id}/submit", [], $otherHeaders)->assertForbidden();
 });
 
+test('read-only auto values on district_monthly survive a full-replace save', function () {
+    $pastor = $this->makeUser('district_pastor', $this->district('Makerere'));
+    $headers = $this->tokenHeaders($pastor);
+    $form = Form::withoutGlobalScope('conference')->where('key', 'district_monthly')->firstOrFail();
+    $period = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')
+        ->orderByDesc('year')->orderByDesc('number')->firstOrFail();
+    $id = $this->postJson("/api/v1/forms/{$form->key}/periods/{$period->id}/draft", [], $headers)->json('submission.id');
+
+    // Auto values are server-owned and cannot arrive through the save API, so seed
+    // them directly — this simulates values already stored on the draft.
+    $submission = Submission::withoutGlobalScope('conference')->findOrFail($id);
+    $answers = $submission->answers ?? [];
+    $answers['a']['a_district'] = 'Makerere';
+    $answers['a']['a_zone'] = 'Central Kampala';
+    $answers['a']['a_submission_date'] = '2026-01-31';
+    $answers['a']['a_leader_name'] = 'District Leader';
+    $submission->answers = $answers;
+    $submission->save();
+
+    // A full-replace save that never echoes the auto fields must not delete them.
+    $this->putJson("/api/v1/submissions/{$id}", ['answers' => ['a' => ['a_members' => 100]]], $headers)->assertOk();
+
+    $fresh = Submission::withoutGlobalScope('conference')->findOrFail($id);
+    expect($fresh->answers['a']['a_district'])->toBe('Makerere')
+        ->and($fresh->answers['a']['a_zone'])->toBe('Central Kampala')
+        ->and($fresh->answers['a']['a_submission_date'])->toBe('2026-01-31')
+        ->and($fresh->answers['a']['a_leader_name'])->toBe('District Leader');
+});
+
 test('one draft per district per period — repeated drafting returns the same row', function () {
     $pastor = $this->makeUser('district_pastor', $this->district('Makerere'));
     $headers = $this->tokenHeaders($pastor);
