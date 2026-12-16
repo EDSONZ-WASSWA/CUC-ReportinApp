@@ -32,13 +32,14 @@ export type Dashboard = {
   membership_by_church?: { church_id: number; name: string; membership: number }[];
 };
 
-export function useDashboard(params?: { period?: number; zone?: number }) {
+export function useDashboard(params?: { period?: number; zone?: number; scope?: 'district' | 'zone' }) {
   const qs = new URLSearchParams();
   if (params?.period) qs.set('period', String(params.period));
   if (params?.zone) qs.set('zone', String(params.zone));
+  if (params?.scope) qs.set('scope', params.scope);
   const path = qs.size ? `dashboard?${qs.toString()}` : 'dashboard';
   return useQuery({
-    queryKey: ['dashboard', params?.period ?? null, params?.zone ?? null],
+    queryKey: ['dashboard', params?.period ?? null, params?.zone ?? null, params?.scope ?? null],
     queryFn: () => api<Dashboard>(path),
   });
 }

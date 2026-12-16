@@ -20,6 +20,7 @@ import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { ProgressBar } from '../../ui/ProgressBar';
 import { Screen } from '../../ui/Screen';
+import { SegmentedControl } from '../../ui/SegmentedControl';
 import { ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
 
 /** "Q3 2026" → "Q3 '26"; anything else is passed through. */
@@ -38,7 +39,12 @@ export default function Dashboard() {
   const [periodId, setPeriodId] = useState<number | undefined>();
   const [zoneId, setZoneId] = useState<number | undefined>();
   const [picker, setPicker] = useState<'period' | 'zone' | null>(null);
-  const { data, isLoading, error, refetch } = useDashboard({ period: periodId, zone: zoneId });
+  // A zone leader is always a district pastor: with both hats they choose which
+  // scope the home stats cover — defaulting to their district, the daily work.
+  const isDual = (user?.zone_leaderships?.length ?? 0) > 0
+    && (user?.postings ?? []).some((p) => p.position === 'district_pastor' || p.position === 'associate_pastor');
+  const [scope, setScope] = useState<'district' | 'zone'>('district');
+  const { data, isLoading, error, refetch } = useDashboard({ period: periodId, zone: zoneId, scope: isDual ? scope : undefined });
   const canBackup = can('backups.manage');
   const { data: backup } = useQuery({
     queryKey: ['backups'],
@@ -411,6 +417,18 @@ export default function Dashboard() {
 
   return (
     <Screen>
+      {isDual ? (
+        <View style={styles.scopeSwitch}>
+          <SegmentedControl
+            options={[
+              { value: 'district', label: t('dashboard.scope_my_district') },
+              { value: 'zone', label: t('dashboard.scope_my_zone') },
+            ]}
+            value={scope}
+            onChange={(v) => setScope(v as 'district' | 'zone')}
+          />
+        </View>
+      ) : null}
       {view === 'district' && posting ? (
         <Text style={[styles.scopeLine, { color: theme.textSoft }]}>
           {posting.district.name} · {posting.zone.name}
@@ -497,6 +515,7 @@ export default function Dashboard() {
 
 const styles = StyleSheet.create({
   scopeLine: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, marginBottom: 4 },
+  scopeSwitch: { marginBottom: 10 },
   headerRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 16 },
   greeting: { fontSize: FontSize.xl, fontFamily: Fonts.heading },
   sub: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 2 },

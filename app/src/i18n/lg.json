@@ -177,7 +177,9 @@
     "by_form_title": "Submitted vs expected by form",
     "tithe_church_title": "Tithe received and remitted by church (UGX millions)",
     "tithe_church_title_plain": "Tithe received and remitted by church (UGX)",
-    "membership_church_title": "Membership share by church"
+    "membership_church_title": "Membership share by church",
+    "scope_my_district": "Disitulikiti yange",
+    "scope_my_zone": "Ekitundu kyange"
   },
   "profile": {
     "title": "Profile",

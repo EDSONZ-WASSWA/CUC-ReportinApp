@@ -36,9 +36,9 @@ final class DashboardService
     private const TITHE_FORM = 'church_tithe_q';
 
     /** @return array<string, mixed> */
-    public static function build(User $user, ?Period $period = null, ?int $zoneFilter = null): array
+    public static function build(User $user, ?Period $period = null, ?int $zoneFilter = null, ?string $scope = null): array
     {
-        $view = self::roleView($user);
+        $view = self::roleView($user, $scope);
         $period ??= self::currentQuarterPeriod();
         $districtIds = self::districtScope($user, $view);
         $zoneIds = self::zoneScope($user, $view);
@@ -82,12 +82,21 @@ final class DashboardService
         ], fn ($v) => $v !== null);
     }
 
-    private static function roleView(User $user): string
+    private static function roleView(User $user, ?string $scope = null): string
     {
         if ($user->hasPermissionTo('reports.view.all')) {
             return 'conference';
         }
-        if ($user->zoneLeaderships()->whereNull('ends_on')->exists()) {
+        $leadsZone = $user->zoneLeaderships()->whereNull('ends_on')->exists();
+        $pastorsDistrict = $user->hasPermissionTo('reports.view.district')
+            && $user->postings()->where('status', 'active')
+                ->whereIn('position', ['district_pastor', 'associate_pastor'])->exists();
+        // A zone leader is always a district pastor too: with both hats the user
+        // chooses the view — defaulting to their district, the daily work.
+        if ($leadsZone && $pastorsDistrict) {
+            return $scope === 'zone' ? 'zone' : 'district';
+        }
+        if ($leadsZone) {
             return 'zone';
         }
         if ($user->hasPermissionTo('reports.view.district')) {

@@ -17,7 +17,9 @@ class DashboardController extends Controller
             abort_if(! $period || $period->cycle !== 'quarterly', 422, 'period must be a quarterly period');
         }
         $zone = $request->filled('zone') ? $request->integer('zone') : null;
+        $scope = $request->query('scope');
+        abort_unless($scope === null || in_array($scope, ['district', 'zone'], true), 422, 'scope must be district or zone');
 
-        return response()->json(DashboardService::build($request->user(), $period, $zone));
+        return response()->json(DashboardService::build($request->user(), $period, $zone, $scope));
     }
 }

@@ -104,6 +104,10 @@ class AuthController extends Controller
             $user->conference_id,
             fn () => $user->postings()->where('status', 'active')->with(['district.zone', 'church'])->get(),
         );
+        $leaderships = app(\App\Support\CurrentConference::class)->within(
+            $user->conference_id,
+            fn () => $user->zoneLeaderships()->whereNull('ends_on')->with('zone')->get(),
+        );
 
         return [
             'id' => $user->id,
@@ -129,6 +133,9 @@ class AuthController extends Controller
                 'zone' => ['id' => $p->district->zone->id, 'name' => $p->district->zone->name],
                 'church' => $p->church ? ['id' => $p->church->id, 'name' => $p->church->name] : null,
             ]),
+            'zone_leaderships' => $leaderships->map(fn ($l) => [
+                'zone' => ['id' => $l->zone->id, 'code' => $l->zone->code, 'name' => $l->zone->name],
+            ])->values(),
         ];
     }
 }

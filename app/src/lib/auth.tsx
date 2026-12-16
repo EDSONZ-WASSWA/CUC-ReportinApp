@@ -18,6 +18,7 @@ export type User = {
   roles: string[];
   permissions: string[];
   postings: { position: string; district: { id: number; name: string }; zone: { id: number; name: string } }[];
+  zone_leaderships?: { zone: { id: number; code: string; name: string } }[];
 };
 
 type AuthState = {

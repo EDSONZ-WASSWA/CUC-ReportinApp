@@ -75,12 +75,12 @@ function periodLabelKey(cycle: string | undefined): string {
  */
 export default function ReportsScreen() {
   const { can, user } = useAuth();
-  const canGroup = can('reports.view.all') || can('reports.view.owned_forms')
-    || can('reports.view.district') || can('reports.view.zone');
-
   // Pastors get the district-first home: monthly church grid by default,
-  // quarterly forms behind a tap, past reports under History.
-  if (!canGroup && user?.postings?.length) {
+  // quarterly forms behind a tap, past reports under History. Officers and
+  // departmentals keep the roster inbox. (A zone leader is also a district
+  // pastor — they fill their district's reports here too.)
+  const officerLike = can('reports.view.all') || can('reports.view.owned_forms');
+  if (!officerLike && user?.postings?.length) {
     return (
       <Screen>
         <PastorReports />

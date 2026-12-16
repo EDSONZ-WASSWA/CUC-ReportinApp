@@ -1087,3 +1087,35 @@ test('dashboard: pastor gets multi-form status plus per-church tithe and members
     expect(collect($res->json('membership_by_church'))->pluck('church_id')->all())
         ->toBe(Church::query()->where('district_id', $district->id)->where('active', true)->pluck('id')->all());
 });
+
+test('dashboard: a dual zone-leader/pastor defaults to district and switches by scope', function () {
+    $district = $this->district('Makerere');
+    $user = $this->makeUser('district_pastor', $district);
+    // grant the zone_leader role + leadership as the org fix does
+    $registrar = app(\Spatie\Permission\PermissionRegistrar::class);
+    $registrar->setPermissionsTeamId($user->conference_id);
+    $user->assignRole('zone_leader');
+    $registrar->setPermissionsTeamId(null);
+    makeZoneLeader($user, $district);
+
+    $plain = $this->getJson('/api/v1/dashboard', be($user));
+    $plain->assertOk()->assertJsonPath('role_view', 'district');
+
+    $zoned = $this->getJson('/api/v1/dashboard?scope=zone', be($user));
+    $zoned->assertOk()->assertJsonPath('role_view', 'zone');
+    expect($zoned->json('districts'))->not->toBeNull();
+
+    $back = $this->getJson('/api/v1/dashboard?scope=district', be($user));
+    $back->assertOk()->assertJsonPath('role_view', 'district');
+
+    $this->getJson('/api/v1/dashboard?scope=bogus', be($user))->assertStatus(422);
+});
+
+test('dashboard: a zone-only leader keeps the zone view whatever the scope param', function () {
+    $district = $this->district('Makerere');
+    $user = $this->makeUser('zone_leader');
+    makeZoneLeader($user, $district);
+
+    $this->getJson('/api/v1/dashboard', be($user))->assertOk()->assertJsonPath('role_view', 'zone');
+    $this->getJson('/api/v1/dashboard?scope=district', be($user))->assertOk()->assertJsonPath('role_view', 'zone');
+});
