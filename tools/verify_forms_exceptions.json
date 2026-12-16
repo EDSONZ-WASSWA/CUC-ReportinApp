@@ -16,6 +16,14 @@
   "district_monthly": [
     { "label": "REPORTING MONTH / YEAR", "reason": "Paper prints 'REPORTING MONTH:' and 'YEAR:' as two header cells; shown as one label." }
   ],
+  "monthly_financial": [
+    { "label": "REPORT DETAILS", "reason": "Structural heading from the phone-layout spec (monthly-financial-report-phone.md); no paper form." },
+    { "label": "Name of pastor", "reason": "Field label from the phone-layout spec; no paper form." },
+    { "label": "Remittances", "reason": "Section title from the phone-layout spec; no paper form." },
+    { "label": "Camp Off", "reason": "Remittance label from the phone-layout spec; no paper form." },
+    { "label": "Combined offering", "reason": "Remittance label from the phone-layout spec; no paper form." },
+    { "label": "Hope T.V", "reason": "Remittance label from the phone-layout spec; no paper form." }
+  ],
   "personal_ministries_q": [
     { "label": "Other item — label", "reason": "Item 29 is blank on paper; decided as a pastor-labelled text line (build prompt 10.3)." },
     { "label": "Other item — number", "reason": "Item 29 is blank on paper; decided as a pastor-labelled text-and-number line (build prompt 10.3)." },

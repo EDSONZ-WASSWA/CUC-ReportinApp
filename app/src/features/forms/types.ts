@@ -41,6 +41,8 @@ export type FieldDef = {
   min?: number;
   max?: number;
   total?: string;
+  /** calc: treat blank scalar references as 0 (totals that must print 0). */
+  blank_as_zero?: boolean;
 };
 
 export type ColumnDef = FieldDef;
@@ -70,6 +72,8 @@ export type SectionDef = {
   columns?: ColumnDef[];
   column_groups?: { label: Label; columns: string[] }[];
   row_label_column?: string;
+  /** church_table: render one card per church row instead of a wide table. */
+  card_layout?: boolean;
   printed_rows?: number;
   min_rows?: number;
   totals_label?: Label;

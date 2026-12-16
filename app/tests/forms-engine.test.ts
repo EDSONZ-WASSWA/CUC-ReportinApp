@@ -28,6 +28,13 @@ const def: FormDefinition = {
       key: 'office', layout: 'fields', review_panel: true,
       fields: [{ key: 'x', type: 'integer', calc: '99' }],
     },
+    {
+      key: 'remit', layout: 'church_table', card_layout: true,
+      columns: [
+        { key: 'tithe', type: 'integer' },
+        { key: 'total', type: 'currency', calc: 'sum($tithe)', blank_as_zero: true, read_only: true, total: 'sum' },
+      ],
+    },
   ],
 };
 
@@ -49,6 +56,19 @@ describe('recalculate', () => {
     const answers: Record<string, any> = { office: {} };
     recalculate(def.sections, answers);
     expect(answers.office.x).toBeUndefined();
+  });
+
+  it('blank_as_zero church-table totals print 0 and still sum district totals', () => {
+    const answers: Record<string, any> = {
+      remit: {
+        church_1: { _church_id: 1, _church_name: 'Alpha' },
+        church_2: { _church_id: 2, _church_name: 'Beta', tithe: 250 },
+      },
+    };
+    recalculate(def.sections, answers);
+    expect(answers.remit.church_1.total).toBe(0);
+    expect(answers.remit.church_2.total).toBe(250);
+    expect(answers.remit._totals.total).toBe(250);
   });
 });
 
