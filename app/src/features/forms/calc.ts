@@ -13,13 +13,14 @@ type Host = {
   monthlySums?: Record<string, unknown>;
 };
 
-function contextFor(values: Record<string, unknown>, host: Host): FormulaContext {
+function contextFor(values: Record<string, unknown>, host: Host, blankAsZero = false): FormulaContext {
   return createArrayContext(
     values,
     host.prev ?? {},
     host.churchCounts ?? {},
     host.statsMetrics ?? {},
     host.monthlySums ?? {},
+    blankAsZero,
   );
 }
 
@@ -78,12 +79,12 @@ export function recalcSection(section: SectionDef, answers: Answers, host: Host 
 }
 
 function recalcScalars(
-  fields: { key: string; calc?: string; default_expr?: string }[],
+  fields: { key: string; calc?: string; default_expr?: string; blank_as_zero?: boolean }[],
   data: Record<string, unknown>,
   host: Host,
 ): void {
-  const ctx = contextFor(data, host);
   for (const field of fields) {
+    const ctx = contextFor(data, host, field.blank_as_zero === true);
     if (field.calc) {
       const value = evalSafe(field.calc, ctx);
       data[field.key] = isBlank(value) ? null : value;
@@ -95,9 +96,9 @@ function recalcScalars(
 }
 
 function recalcColumns(section: SectionDef, row: Record<string, unknown>, host: Host): void {
-  const ctx = contextFor(row, host);
   for (const column of section.columns ?? []) {
     if (column.calc) {
+      const ctx = contextFor(row, host, column.blank_as_zero === true);
       const value = evalSafe(column.calc, ctx);
       row[column.key] = isBlank(value) ? null : value;
     }

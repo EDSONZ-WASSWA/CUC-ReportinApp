@@ -99,7 +99,7 @@ final class SubmissionService
         );
 
         if ($submission->wasRecentlyCreated) {
-            self::applyPrefillValues($submission, new Definition($version->definition));
+            self::applyPrefillValues($submission, new Definition($version->definition), $user);
         }
 
         return $submission;
@@ -110,7 +110,7 @@ final class SubmissionService
      * creation; after that the value is the pastor's (they may correct it unless the
      * field is read-only).
      */
-    private static function applyPrefillValues(Submission $submission, Definition $definition): void
+    private static function applyPrefillValues(Submission $submission, Definition $definition, User $user): void
     {
         $answers = $submission->answers ?? [];
         $stats = self::statsMetrics($submission);
@@ -122,6 +122,8 @@ final class SubmissionService
                 continue;
             }
             $value = match (true) {
+                $prefill === 'user.name' => $user->name,
+                $prefill === 'period.label' => $submission->period?->label,
                 $prefill === 'districts_in_zone' => $submission->zone_id
                     ? \App\Models\District::withoutGlobalScope('conference')->where('zone_id', $submission->zone_id)->where('status', 'active')->count()
                     : null,
@@ -277,8 +279,14 @@ final class SubmissionService
         foreach ($definition->sections() as $section) {
             if (in_array($section['layout'], ['church_table', 'blocks'], true) && $churches->isNotEmpty()) {
                 $rows = [];
+                // Every declared column key exists (null = blank) so row-scope formula
+                // resolution never falls through to another church's cell.
+                $columnKeys = array_fill_keys(array_filter(array_map(
+                    fn ($c) => $c['key'] ?? null,
+                    $definition->columnsOf($section),
+                )), null);
                 foreach ($churches as $church) {
-                    $rows['church_'.$church->id] = ['_church_id' => $church->id, '_church_name' => $church->name];
+                    $rows['church_'.$church->id] = ['_church_id' => $church->id, '_church_name' => $church->name] + $columnKeys;
                 }
                 $answers[$section['key']] = $rows;
             }
@@ -385,6 +393,7 @@ final class SubmissionService
         $violations = array_values(array_merge(
             Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums),
             Checks::incompleteRepeatingRows($definition, $answers),
+            Checks::emptyChurchTables($definition, $answers),
         ));
 
         return ['definition' => $definition, 'answers' => $answers, 'completeness' => $completeness, 'violations' => $violations];
@@ -1055,6 +1064,18 @@ final class SubmissionService
             }
         }
 
+        // Server-owned auto values (period label, district, …) survive every save mode,
+        // including a full replace that never echoes them back.
+        foreach ($definition->fields() as $field) {
+            if (($field['type'] ?? null) !== 'auto' || ! ($field['read_only'] ?? false)) {
+                continue;
+            }
+            $existing = $submission->answers[$field['section_key']][$field['key']] ?? null;
+            if ($existing !== null && $existing !== '') {
+                $out[$field['section_key']][$field['key']] = $existing;
+            }
+        }
+
         return $out;
     }
 
@@ -1127,6 +1148,30 @@ final class SubmissionService
                         || self::columnIsReadOnly($section, $definition, $colKey);
                     if ($locked && ! self::isBlankCell($row[$colKey] ?? null)) {
                         $sanitised[$key][$rowKey][$colKey] = $row[$colKey];
+                    }
+                }
+            }
+
+            // Every church row carries all declared column keys (null = blank) so a
+            // row-scope formula never falls through to another church's cell.
+            if ($section['layout'] === 'church_table') {
+                $columnKeys = array_filter(array_map(
+                    fn ($c) => $c['key'] ?? null,
+                    $definition->columnsOf($section),
+                ));
+                $rowKeys = array_unique(array_merge(
+                    array_keys(is_array($sanitised[$key] ?? null) ? $sanitised[$key] : []),
+                    array_keys(is_array($existing[$key] ?? null) ? $existing[$key] : []),
+                ));
+                foreach ($rowKeys as $rowKey) {
+                    if ($rowKey === '_totals') {
+                        continue;
+                    }
+                    $sanitised[$key][$rowKey] = is_array($sanitised[$key][$rowKey] ?? null) ? $sanitised[$key][$rowKey] : [];
+                    foreach ($columnKeys as $colKey) {
+                        if (! array_key_exists($colKey, $sanitised[$key][$rowKey])) {
+                            $sanitised[$key][$rowKey][$colKey] = null;
+                        }
                     }
                 }
             }
