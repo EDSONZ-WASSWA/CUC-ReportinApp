@@ -17,6 +17,7 @@ use App\Services\ReportScope;
 use App\Services\SubmissionService;
 use App\Support\CurrentConference;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Testing\TestResponse;
 
 /** Fresh headers for $user after resetting the memoised sanctum guard (test-app quirk). */
 function be(User $user): array
@@ -24,6 +25,12 @@ function be(User $user): array
     Auth::forgetGuards();
 
     return test()->tokenHeaders($user);
+}
+
+function expectSubmissionDetail(TestResponse $response): void
+{
+    expect($response->json('submission.definition.sections'))->toBeArray()
+        ->and($response->json('submission.answers'))->toBeArray();
 }
 
 /** Quarter period whose window has started (same pick the pipeline tests use). */
@@ -102,6 +109,7 @@ test('return → edit → resubmit keeps revisions, resolves the correction, kee
 
     $returned = $this->postJson("/api/v1/submissions/{$submission->id}/return", ['note' => 'Fix section b.'], be($officer));
     $returned->assertOk()->assertJsonPath('submission.status', 'returned');
+    expectSubmissionDetail($returned);
 
     $correction = Correction::withoutGlobalScope('conference')->where('submission_id', $submission->id)->firstOrFail();
     expect($correction->requested_by)->toBe($officer->id)->and($correction->resolved_at)->toBeNull();
@@ -193,13 +201,17 @@ test('received sets received_at; reopen returns a submitted report to draft', fu
     $submission = submittedSabbath($district, $pastor);
 
     $this->postJson("/api/v1/submissions/{$submission->id}/received", [], be($pastor))->assertForbidden();
-    $this->postJson("/api/v1/submissions/{$submission->id}/received", [], be($secretary))->assertOk()
+    $received = $this->postJson("/api/v1/submissions/{$submission->id}/received", [], be($secretary))
+        ->assertOk()
         ->assertJsonPath('submission.status', 'submitted');
+    expectSubmissionDetail($received);
     expect(Submission::withoutGlobalScope('conference')->findOrFail($submission->id)->received_at)->not->toBeNull();
 
     $this->postJson("/api/v1/submissions/{$submission->id}/reopen", ['note' => 'Wrong period.'], be($secretary))->assertForbidden();
-    $this->postJson("/api/v1/submissions/{$submission->id}/reopen", ['note' => 'Wrong period.'], be($admin))->assertOk()
+    $reopened = $this->postJson("/api/v1/submissions/{$submission->id}/reopen", ['note' => 'Wrong period.'], be($admin))
+        ->assertOk()
         ->assertJsonPath('submission.status', 'draft');
+    expectSubmissionDetail($reopened);
     expect(AuditLog::withoutGlobalScope('conference')->where('action', 'submission.reopen')->where('subject_id', (string) $submission->id)->exists())->toBeTrue();
 });
 

@@ -317,6 +317,72 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   const [mode, setMode] = useState<'district' | 'per_church'>('district');
   const [selectedRow, setSelectedRow] = useState<string | null>(null);
 
+  if (section.card_layout) {
+    const inputs = columns.filter((c) => !c.calc);
+    const calcs = columns.filter((c) => c.calc);
+    return (
+      <View>
+        {rowKeys.map((rowKey) => {
+          const row = data[rowKey];
+          const name = row?._church_name ?? rowKey.replace(/^church_/, 'Church ');
+          return (
+            <View key={rowKey} style={[styles.card, { borderColor: theme.glassBorder, backgroundColor: theme.glassFill }]}>
+              <Text style={[styles.cardTitle, { color: resolved === 'dark' ? theme.text : Colors.navy }]}>{name}</Text>
+              <View style={styles.cardGrid}>
+                {inputs.map((c) => (
+                  <View key={c.key} style={styles.cardCell}>
+                    <Text style={[styles.cardLabel, { color: theme.textSoft }]}>{label(c.label)}</Text>
+                    <FieldControl
+                      field={c}
+                      value={row?.[c.key]}
+                      onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${c.key}`, v)}
+                      readOnly={props.readOnly}
+                      locked={cellLocked(props, section.key, rowKey, c.key, c.read_only || c.carry_forward)}
+                      error={props.errors?.[`${prefix}.${rowKey}.${c.key}`]}
+                      compact
+                    />
+                  </View>
+                ))}
+              </View>
+              {calcs.map((c) => (
+                <View key={c.key} style={styles.cardCalc}>
+                  <Text style={[styles.cardLabel, { color: theme.textSoft }]}>{label(c.label)}</Text>
+                  <FieldControl
+                    field={c}
+                    value={row?.[c.key]}
+                    onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${c.key}`, v)}
+                    readOnly={props.readOnly}
+                    locked={cellLocked(props, section.key, rowKey, c.key, c.read_only || c.carry_forward)}
+                    error={props.errors?.[`${prefix}.${rowKey}.${c.key}`]}
+                  />
+                </View>
+              ))}
+            </View>
+          );
+        })}
+        {totalsRow ? (
+          <View style={[styles.card, styles.totalCard, { borderColor: theme.glassBorder, backgroundColor: theme.glassFill }]}>
+            <Text style={[styles.cardTitle, { color: resolved === 'dark' ? theme.text : Colors.navy }]}>
+              {label(section.totals_label) || t('forms.total')}
+            </Text>
+            <View style={styles.cardGrid}>
+              {columns.map((c) => {
+                const v = totalsRow[c.key];
+                const shown = typeof v === 'number' ? v.toLocaleString('en-US', { maximumFractionDigits: 0 }) : v == null || v === '' ? '—' : String(v);
+                return (
+                  <View key={c.key} style={styles.cardCell}>
+                    <Text style={[styles.cardLabel, { color: theme.textSoft }]}>{label(c.label)}</Text>
+                    <Text style={[styles.totalValue, { color: resolved === 'dark' ? theme.text : Colors.navy }]}>{shown}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    );
+  }
+
   const churchName = (rowKey: string) => data?.[rowKey]?._church_name ?? rowKey.replace(/^church_/, 'Church ');
   const activeRow = selectedRow && rowKeys.includes(selectedRow) ? selectedRow : rowKeys[0];
   const activeIdx = rowKeys.indexOf(activeRow);
@@ -618,4 +684,17 @@ const styles = StyleSheet.create({
   },
   blockTitle: { fontSize: FontSize.base, fontWeight: '800', color: Colors.teal },
   blockSectionTitle: { fontSize: FontSize.sm, fontWeight: '800', color: Colors.navy, textTransform: 'uppercase' },
+  card: {
+    marginBottom: 14,
+    borderWidth: 1,
+    borderRadius: Radius.card,
+    padding: 14,
+  },
+  totalCard: { marginTop: 4 },
+  cardTitle: { fontSize: FontSize.base, fontWeight: '800', marginBottom: 10 },
+  cardGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  cardCell: { flexBasis: '47%', flexGrow: 1, minWidth: 140 },
+  cardCalc: { marginTop: 10 },
+  cardLabel: { fontSize: FontSize.xs, fontWeight: '600', marginBottom: 4 },
+  totalValue: { fontSize: FontSize.sm, fontWeight: '700', paddingVertical: 8 },
 });

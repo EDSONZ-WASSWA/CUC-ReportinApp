@@ -24,10 +24,12 @@ export function createArrayContext(
   churchCounts: Record<string, number> = {},
   statsMetrics: Record<string, unknown> = {},
   monthlySums: Record<string, unknown> = {},
+  blankAsZero = false,
 ): FormulaContext {
   return {
     resolve(path: string[]): unknown {
-      if (path.length === 1) return values[path[0]] ?? null;
+      // blank_as_zero: scalar leaf references resolve to 0 instead of null.
+      if (path.length === 1) return values[path[0]] ?? (blankAsZero ? 0 : null);
       if (path.length === 2) {
         const rows = values[path[0]];
         if (!rows || typeof rows !== 'object' || Array.isArray(rows)) return null;

@@ -135,6 +135,8 @@ export function useWorkflowAction(action: 'return' | 'received' | 'reopen') {
       api<{ submission: Submission }>(`submissions/${id}/${action}`, { method: 'POST', body: { note } }),
     onSuccess: (d) => {
       qc.setQueryData(['submission', d.submission.id], { submission: d.submission });
+      void qc.invalidateQueries({ queryKey: ['submission', d.submission.id] });
+      void qc.invalidateQueries({ queryKey: ['revisions', d.submission.id] });
       void qc.invalidateQueries({ queryKey: ['submissions'] });
       void qc.invalidateQueries({ queryKey: ['my-forms'] });
     },

@@ -15,7 +15,9 @@ use InvalidArgumentException;
  * Field types: integer, decimal, percent, currency, text, long_text, date, yes_no,
  * single_choice, multi_choice, attachment, auto, calculated, declaration.
  * Layouts: fields, table, repeating_table, church_table, two_column_items, matrix,
- * blocks, narrative.
+ * blocks, narrative. A church_table may set `card_layout` to render one compact
+ * card per church row instead of a wide table, and `require_church_rows` to
+ * block submission when the subject's church register is empty.
  */
 final class Definition
 {

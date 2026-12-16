@@ -86,6 +86,40 @@ final class Checks
         return $violations;
     }
 
+    /**
+     * A church_table section flagged `require_church_rows` must have at least one
+     * register row — a district with no churches in the register cannot submit an
+     * empty financial report.
+     *
+     * @return list<array{id: string, severity: string, message: string, row: string|null}>
+     */
+    public static function emptyChurchTables(Definition $definition, array $answers): array
+    {
+        $violations = [];
+        foreach ($definition->sections() as $section) {
+            if ($section['layout'] !== 'church_table' || empty($section['require_church_rows'])) {
+                continue;
+            }
+            $hasChurch = false;
+            foreach (($answers[$section['key']] ?? []) as $row) {
+                if (is_array($row) && isset($row['_church_id'])) {
+                    $hasChurch = true;
+                    break;
+                }
+            }
+            if (! $hasChurch) {
+                $violations[] = [
+                    'id' => $section['key'].'-no-churches',
+                    'severity' => 'error',
+                    'message' => '"'.($section['title']['en'] ?? $section['key']).'" has no churches — none are registered for this district.',
+                    'row' => null,
+                ];
+            }
+        }
+
+        return $violations;
+    }
+
     /** Repeating-table rows must be fully blank or fully filled; half-filled rows are violations. */
     public static function incompleteRepeatingRows(Definition $definition, array $answers): array
     {
