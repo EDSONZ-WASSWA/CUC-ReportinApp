@@ -107,7 +107,8 @@ function ZoneLeadersTab() {
   const zones = useOrgDirectory().data ?? [];
   const [zoneId, setZoneId] = useState(0);
   const [userId, setUserId] = useState('');
-  const assign = useAdminMutation((b: { zone_id: number; user_id: number }) => api('admin/zone-leaders', { method: 'POST', body: b }), ['admin-zone-leaders']);
+  const [districtId, setDistrictId] = useState(0);
+  const assign = useAdminMutation((b: { zone_id: number; user_id: number; district_id?: number }) => api('admin/zone-leaders', { method: 'POST', body: b }), ['admin-zone-leaders']);
   const end = useAdminMutation((id: number) => api(`admin/zone-leaders/${id}/end`, { method: 'POST' }), ['admin-zone-leaders']);
   const [err, setErr] = useState<string | null>(null);
 
@@ -123,9 +124,21 @@ function ZoneLeadersTab() {
           </Pressable>
         ))}
       </View>
+      {zoneId ? (
+        <>
+          <Text style={[styles.meta, { color: theme.textSoft, marginTop: 8 }]}>{t('admin.zone_leader_district_hint')}</Text>
+          <View style={styles.chips}>
+            {(zones.find((z) => z.id === zoneId)?.districts ?? []).map((d) => (
+              <Pressable key={d.id} onPress={() => setDistrictId(districtId === d.id ? 0 : d.id)} style={[styles.chip, { borderColor: theme.glassBorder }, districtId === d.id && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: districtId === d.id }}>
+                <Text style={[styles.chipText, { color: theme.textSoft }, districtId === d.id && styles.chipTextOn]}>{d.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      ) : null}
       <View style={styles.inline}>
         <TextInput value={userId} onChangeText={setUserId} placeholder={t('admin.user_id')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1 }]} keyboardType="number-pad" accessibilityLabel={t('admin.user_id')} />
-        <NeuButton title={t('common.assign')} disabled={!zoneId || !userId} onPress={() => { setErr(null); assign.mutateAsync({ zone_id: zoneId, user_id: Number(userId) }).then(() => setUserId('')).catch((e) => setErr(e.message)); }} />
+        <NeuButton title={t('common.assign')} disabled={!zoneId || !userId} onPress={() => { setErr(null); assign.mutateAsync({ zone_id: zoneId, user_id: Number(userId), district_id: districtId || undefined }).then(() => { setUserId(''); setDistrictId(0); }).catch((e) => setErr(e.message)); }} />
       </View>
       {err ? <Text style={styles.error}>{err}</Text> : null}
       <Text style={[styles.section, { color: theme.text }]}>{t('admin.current_past_leaders')}</Text>

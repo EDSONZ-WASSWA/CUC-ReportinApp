@@ -708,7 +708,10 @@
     "footer_language": "Language English",
     "footer_language_review": "Language English · {{count}} Luganda strings need review",
     "footer_version": "Version {{version}}",
-    "chip_churches": "Church register"
+    "chip_churches": "Church register",
+    "attached_church_hint": "Attached church (optional) — the specific church this associate serves",
+    "zone_leader_own_district": "Their district as pastor (a zone leader is always a district pastor)",
+    "zone_leader_district_hint": "Their district as pastor — required if they are not already a pastor in this zone"
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",

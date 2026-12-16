@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize } from '../../../constants/theme';
 import { useAdminUser, useAdminUsers, useDepartments, useOrgDirectory, useUserAction } from '../../../features/admin/api';
+import { useChurches } from '../../../features/churches/api';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useTheme } from '../../../lib/theme';
@@ -91,7 +92,9 @@ function UserDetail({ id, onClose, onNotice }: { id: number | null; onClose: () 
   const zones = useOrgDirectory().data ?? [];
   const actions = useUserAction();
   const [districtId, setDistrictId] = useState<number | undefined>();
+  const [churchId, setChurchId] = useState<number | undefined>();
   const [position, setPosition] = useState('district_pastor');
+  const { data: districtChurches } = useChurches(position === 'associate_pastor' ? districtId : undefined);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -115,7 +118,7 @@ function UserDetail({ id, onClose, onNotice }: { id: number | null; onClose: () 
           <Text style={[styles.section, { color: theme.text }]}>{t('admin.postings')}</Text>
           {(user.postings ?? []).map((p) => (
             <Text key={p.id} style={[styles.meta, { color: theme.textSoft }]}>
-              {p.district ?? '—'} · {p.position} · {t(`status.${p.status}`, p.status)} {p.starts_on ? `(${p.starts_on}${p.ends_on ? ` → ${p.ends_on}` : ''})` : ''}
+              {p.district ?? '—'}{p.church ? ` · ${p.church}` : ''} · {p.position} · {t(`status.${p.status}`, p.status)} {p.starts_on ? `(${p.starts_on}${p.ends_on ? ` → ${p.ends_on}` : ''})` : ''}
             </Text>
           ))}
           {editing ? (
@@ -141,8 +144,20 @@ function UserDetail({ id, onClose, onNotice }: { id: number | null; onClose: () 
                   </Pressable>
                 ))}
               </View>
+              {position === 'associate_pastor' && districtId ? (
+                <>
+                  <Text style={[styles.meta, { color: theme.textSoft, marginTop: 6 }]}>{t('admin.attached_church_hint')}</Text>
+                  <View style={styles.pickRow}>
+                    {(districtChurches ?? []).map((c) => (
+                      <Pressable key={c.id} onPress={() => setChurchId(churchId === c.id ? undefined : c.id)} style={[styles.chip, { borderColor: theme.glassBorder }, churchId === c.id && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: churchId === c.id }}>
+                        <Text style={[styles.chipText, { color: theme.textSoft }, churchId === c.id && styles.chipTextOn]}>{c.name}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              ) : null}
               <View style={styles.btnRow}>
-                <NeuButton title={t('admin.move_posting')} disabled={!districtId} onPress={() => run(actions.posting.mutateAsync({ id: user.id, district_id: districtId!, position }), t('admin.posting_moved'))} />
+                <NeuButton title={t('admin.move_posting')} disabled={!districtId} onPress={() => run(actions.posting.mutateAsync({ id: user.id, district_id: districtId!, position, church_id: position === 'associate_pastor' ? churchId ?? null : null }), t('admin.posting_moved'))} />
                 <NeuButton title={t('admin.edit_details')} onPress={() => { setEditing(true); setName(user.name); setEmail(user.email); }} />
               </View>
               <View style={styles.btnRow}>
@@ -173,7 +188,8 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
   const actions = useUserAction();
   const zones = useOrgDirectory().data ?? [];
   const { data: departments } = useDepartments();
-  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', role: 'departmental_director', department_id: 0, district_id: 0, zone_id: 0, position: 'district_pastor' });
+  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', role: 'departmental_director', department_id: 0, district_id: 0, zone_id: 0, position: 'district_pastor', church_id: 0 });
+  const { data: createChurches } = useChurches(form.role === 'associate_pastor' && form.district_id ? form.district_id : undefined);
   const [err, setErr] = useState<string | null>(null);
   const set = (k: string, v: string | number) => setForm((f) => ({ ...f, [k]: v }));
   const districts = zones.flatMap((z) => z.districts);
@@ -186,6 +202,7 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
       district_id: form.district_id || undefined,
       zone_id: form.zone_id || undefined,
       position: form.position,
+      church_id: form.role === 'associate_pastor' && form.church_id ? form.church_id : undefined,
       password: form.password || undefined,
     }).then((r) => onCreated(r.temporary_password)).catch((e) => setErr(e.message));
   };
@@ -225,11 +242,23 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
           <Text style={[styles.section, { color: theme.text }]}>{t('common.district')}</Text>
           <View style={styles.pickRow}>
             {districts.map((d) => (
-              <Pressable key={d.id} onPress={() => set('district_id', d.id)} style={chip(form.district_id === d.id)} accessibilityRole="button" accessibilityState={{ selected: form.district_id === d.id }}>
+              <Pressable key={d.id} onPress={() => { set('district_id', d.id); set('church_id', 0); }} style={chip(form.district_id === d.id)} accessibilityRole="button" accessibilityState={{ selected: form.district_id === d.id }}>
                 <Text style={chipText(form.district_id === d.id)}>{d.name}</Text>
               </Pressable>
             ))}
           </View>
+          {form.role === 'associate_pastor' && form.district_id ? (
+            <>
+              <Text style={[styles.section, { color: theme.text }]}>{t('admin.attached_church_hint')}</Text>
+              <View style={styles.pickRow}>
+                {(createChurches ?? []).map((c) => (
+                  <Pressable key={c.id} onPress={() => set('church_id', form.church_id === c.id ? 0 : c.id)} style={chip(form.church_id === c.id)} accessibilityRole="button" accessibilityState={{ selected: form.church_id === c.id }}>
+                    <Text style={chipText(form.church_id === c.id)}>{c.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          ) : null}
         </>
       ) : null}
       {form.role === 'zone_leader' ? (
@@ -237,11 +266,23 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
           <Text style={[styles.section, { color: theme.text }]}>{t('common.zone')}</Text>
           <View style={styles.pickRow}>
             {zones.map((z) => (
-              <Pressable key={z.id} onPress={() => set('zone_id', z.id)} style={chip(form.zone_id === z.id)} accessibilityRole="button" accessibilityState={{ selected: form.zone_id === z.id }}>
+              <Pressable key={z.id} onPress={() => { set('zone_id', z.id); set('district_id', 0); }} style={chip(form.zone_id === z.id)} accessibilityRole="button" accessibilityState={{ selected: form.zone_id === z.id }}>
                 <Text style={chipText(form.zone_id === z.id)}>{z.name}</Text>
               </Pressable>
             ))}
           </View>
+          {form.zone_id ? (
+            <>
+              <Text style={[styles.section, { color: theme.text }]}>{t('admin.zone_leader_own_district')}</Text>
+              <View style={styles.pickRow}>
+                {(zones.find((z) => z.id === form.zone_id)?.districts ?? []).map((d) => (
+                  <Pressable key={d.id} onPress={() => set('district_id', form.district_id === d.id ? 0 : d.id)} style={chip(form.district_id === d.id)} accessibilityRole="button" accessibilityState={{ selected: form.district_id === d.id }}>
+                    <Text style={chipText(form.district_id === d.id)}>{d.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          ) : null}
         </>
       ) : null}
       {err ? <Text style={styles.error}>{err}</Text> : null}

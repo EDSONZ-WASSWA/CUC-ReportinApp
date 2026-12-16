@@ -102,7 +102,7 @@ class AuthController extends Controller
         // query in the user's own conference or postings come back empty there.
         $postings = app(\App\Support\CurrentConference::class)->within(
             $user->conference_id,
-            fn () => $user->postings()->where('status', 'active')->with('district.zone')->get(),
+            fn () => $user->postings()->where('status', 'active')->with(['district.zone', 'church'])->get(),
         );
 
         return [
@@ -127,6 +127,7 @@ class AuthController extends Controller
                 'position' => $p->position,
                 'district' => ['id' => $p->district->id, 'name' => $p->district->name],
                 'zone' => ['id' => $p->district->zone->id, 'name' => $p->district->zone->name],
+                'church' => $p->church ? ['id' => $p->church->id, 'name' => $p->church->name] : null,
             ]),
         ];
     }

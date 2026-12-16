@@ -75,6 +75,7 @@ class UserAdminController extends Controller
             'role' => ['required', 'string', 'in:'.implode(',', array_diff(array_keys(Access::ROLES), [Access::PLATFORM_OWNER, Access::DELEGATED_USER]))],
             'district_id' => ['nullable', 'integer', 'exists:districts,id'],
             'position' => ['nullable', 'string', 'in:district_pastor,associate_pastor'],
+            'church_id' => ['nullable', 'integer', 'exists:churches,id'],
             'zone_id' => ['nullable', 'integer', 'exists:zones,id'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'password' => ['nullable', 'string', Password::min(8)->letters()->numbers()],
@@ -99,13 +100,24 @@ class UserAdminController extends Controller
 
             if (in_array($input['role'], [Access::DISTRICT_PASTOR, Access::ASSOCIATE_PASTOR], true)) {
                 $position = $input['position'] ?? ($input['role'] === Access::DISTRICT_PASTOR ? 'district_pastor' : 'associate_pastor');
-                $this->openPosting($user, (int) ($input['district_id'] ?? throw AppException::invalid('district_required','district_id')), $position);
+                $this->openPosting($user, (int) ($input['district_id'] ?? throw AppException::invalid('district_required','district_id')), $position, null, isset($input['church_id']) ? (int) $input['church_id'] : null);
             }
             if ($input['role'] === Access::ZONE_LEADER) {
                 ZoneLeader::create([
                     'conference_id' => $conferenceId, 'zone_id' => $input['zone_id'] ?? throw AppException::invalid('zone_required','zone_id'),
                     'user_id' => $user->id, 'starts_on' => now()->toDateString(),
                 ]);
+                // A zone leader is always a district pastor: when the district is given at
+                // creation, open the posting in the same step (must sit inside the zone).
+                if (! empty($input['district_id'])) {
+                    $inZone = \App\Models\District::query()->whereKey((int) $input['district_id'])
+                        ->where('zone_id', (int) $input['zone_id'])->exists();
+                    if (! $inZone) {
+                        throw AppException::invalid('district_not_in_zone', 'district_id');
+                    }
+                    $this->openPosting($user, (int) $input['district_id'], 'district_pastor');
+                    $this->assignRole($user, [Access::DISTRICT_PASTOR]);
+                }
             }
             if ($input['role'] === Access::DEPARTMENTAL_DIRECTOR && ! empty($input['department_id'])) {
                 DepartmentUser::create(['conference_id' => $conferenceId, 'department_id' => $input['department_id'], 'user_id' => $user->id]);
@@ -116,7 +128,7 @@ class UserAdminController extends Controller
             return $user;
         });
 
-        return response()->json(['user' => $this->detail($user->fresh(['roles', 'postings.district.zone'])), 'temporary_password' => $temporary], 201);
+        return response()->json(['user' => $this->detail($user->fresh(['roles', 'postings.district.zone', 'postings.church'])), 'temporary_password' => $temporary], 201);
     }
 
     public function update(Request $request, User $user): JsonResponse
@@ -131,7 +143,7 @@ class UserAdminController extends Controller
         $user->update($input);
         AuditLogger::record('user.update', $user->conference_id, $request->user()->id, 'user', $user->id, ['fields' => array_keys($input)]);
 
-        return response()->json(['user' => $this->detail($user->fresh(['roles', 'postings.district.zone']))]);
+        return response()->json(['user' => $this->detail($user->fresh(['roles', 'postings.district.zone', 'postings.church']))]);
     }
 
     /** Move a pastor: end the current posting (kept as history), open the new one. */
@@ -141,13 +153,14 @@ class UserAdminController extends Controller
         $input = $request->validate([
             'district_id' => ['required', 'integer', 'exists:districts,id'],
             'position' => ['required', 'string', 'in:district_pastor,associate_pastor'],
+            'church_id' => ['nullable', 'integer', 'exists:churches,id'],
             'starts_on' => ['nullable', 'date'],
         ]);
 
         DB::transaction(function () use ($user, $input, $request) {
             $user->postings()->where('status', 'active')
                 ->update(['status' => 'ended', 'ends_on' => $input['starts_on'] ?? now()->toDateString()]);
-            $this->openPosting($user, (int) $input['district_id'], $input['position'], $input['starts_on'] ?? null);
+            $this->openPosting($user, (int) $input['district_id'], $input['position'], $input['starts_on'] ?? null, isset($input['church_id']) ? (int) $input['church_id'] : null);
             // Additive: a posting change must not strip a second role (e.g. departmental).
             $role = $input['position'] === 'district_pastor' ? Access::DISTRICT_PASTOR : Access::ASSOCIATE_PASTOR;
             if (! $user->hasRole($role)) {
@@ -158,7 +171,7 @@ class UserAdminController extends Controller
             ]);
         });
 
-        return response()->json(['user' => $this->detail($user->fresh(['roles', 'postings.district.zone']))]);
+        return response()->json(['user' => $this->detail($user->fresh(['roles', 'postings.district.zone', 'postings.church']))]);
     }
 
     public function deactivate(Request $request, User $user): JsonResponse
@@ -169,7 +182,7 @@ class UserAdminController extends Controller
         $user->tokens()->delete();
         AuditLogger::record('user.deactivate', $user->conference_id, $request->user()->id, 'user', $user->id);
 
-        return response()->json(['user' => $this->row($user->fresh(['roles', 'postings.district.zone']))]);
+        return response()->json(['user' => $this->row($user->fresh(['roles', 'postings.district.zone', 'postings.church']))]);
     }
 
     public function reactivate(Request $request, User $user): JsonResponse
@@ -178,7 +191,7 @@ class UserAdminController extends Controller
         $user->update(['status' => 'approved']);
         AuditLogger::record('user.reactivate', $user->conference_id, $request->user()->id, 'user', $user->id);
 
-        return response()->json(['user' => $this->row($user->fresh(['roles', 'postings.district.zone']))]);
+        return response()->json(['user' => $this->row($user->fresh(['roles', 'postings.district.zone', 'postings.church']))]);
     }
 
     /** Temporary password shown ONCE to the officer; the user must change it at next login. */
@@ -193,7 +206,7 @@ class UserAdminController extends Controller
         return response()->json(['temporary_password' => $temporary]);
     }
 
-    private function openPosting(User $user, int $districtId, string $position, ?string $startsOn = null): Posting
+    private function openPosting(User $user, int $districtId, string $position, ?string $startsOn = null, ?int $churchId = null): Posting
     {
         if ($position === 'district_pastor') {
             $taken = Posting::query()->where('district_id', $districtId)
@@ -204,10 +217,24 @@ class UserAdminController extends Controller
             }
         }
 
+        // An attached church must sit inside the posting's district.
+        if ($churchId !== null) {
+            $inDistrict = \App\Models\Church::query()
+                ->whereKey($churchId)->where('district_id', $districtId)->exists();
+            if (! $inDistrict) {
+                throw AppException::invalid('church_not_in_district', 'church_id');
+            }
+        }
+
+        if ($position !== 'associate_pastor') {
+            $churchId = null;
+        }
+
         return Posting::create([
             'conference_id' => $user->conference_id,
             'user_id' => $user->id,
             'district_id' => $districtId,
+            'church_id' => $churchId,
             'position' => $position,
             'status' => 'active',
             'starts_on' => $startsOn ?? now()->toDateString(),
@@ -249,9 +276,10 @@ class UserAdminController extends Controller
     private function detail(User $u): array
     {
         return $this->row($u) + [
-            'postings' => ($u->relationLoaded('postings') ? $u->postings : $u->postings()->with('district.zone')->orderByDesc('starts_on')->get())
+            'postings' => ($u->relationLoaded('postings') ? $u->postings : $u->postings()->with(['district.zone', 'church'])->orderByDesc('starts_on')->get())
                 ->map(fn ($p) => [
                     'id' => $p->id, 'district' => $p->district?->name, 'zone' => $p->district?->zone?->name,
+                    'church' => $p->church?->name, 'church_id' => $p->church_id,
                     'position' => $p->position, 'status' => $p->status,
                     'starts_on' => $p->starts_on, 'ends_on' => $p->ends_on,
                 ])->values(),

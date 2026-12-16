@@ -33,4 +33,9 @@ class Posting extends Model
     {
         return $this->belongsTo(District::class);
     }
+
+    public function church(): BelongsTo
+    {
+        return $this->belongsTo(Church::class);
+    }
 }

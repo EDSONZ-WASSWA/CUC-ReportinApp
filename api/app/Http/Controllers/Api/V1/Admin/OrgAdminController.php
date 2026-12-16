@@ -7,8 +7,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Delegation;
 use App\Models\Department;
 use App\Models\DepartmentUser;
+use App\Models\District;
 use App\Models\Form;
 use App\Models\OfficerAssistant;
+use App\Models\Posting;
 use App\Models\User;
 use App\Models\Zone;
 use App\Models\ZoneLeader;
@@ -122,12 +124,30 @@ class OrgAdminController extends Controller
             'zone_id' => ['required', 'integer', 'exists:zones,id'],
             'user_id' => ['required', 'integer', 'exists:users,id'],
             'starts_on' => ['nullable', 'date'],
+            'district_id' => ['nullable', 'integer', 'exists:districts,id'],
         ]);
         $user = User::findOrFail($input['user_id']);
         abort_unless($user->conference_id === $request->user()->conference_id, 404);
         $zone = Zone::findOrFail($input['zone_id']);
 
-        $leader = \Illuminate\Support\Facades\DB::transaction(function () use ($input, $user, $zone, $request) {
+        // A zone leader is always a district pastor of the zone: either they already
+        // hold an active pastorate in one of the zone's districts, or the assignment
+        // names the district to post them to in the same transaction.
+        $pastorInZone = $user->postings()->where('status', 'active')
+            ->where('position', 'district_pastor')
+            ->whereHas('district', fn ($d) => $d->where('zone_id', $zone->id))
+            ->exists();
+        if (! $pastorInZone) {
+            if (empty($input['district_id'])) {
+                throw AppException::invalid('zone_leader_needs_district', 'district_id');
+            }
+            $inZone = District::query()->whereKey((int) $input['district_id'])->where('zone_id', $zone->id)->exists();
+            if (! $inZone) {
+                throw AppException::invalid('district_not_in_zone', 'district_id');
+            }
+        }
+
+        $leader = \Illuminate\Support\Facades\DB::transaction(function () use ($input, $user, $zone, $request, $pastorInZone) {
             ZoneLeader::query()->where('zone_id', $zone->id)->whereNull('ends_on')
                 ->update(['ends_on' => $input['starts_on'] ?? now()->toDateString()]);
             $leader = ZoneLeader::create([
@@ -136,6 +156,23 @@ class OrgAdminController extends Controller
                 'user_id' => $user->id,
                 'starts_on' => $input['starts_on'] ?? now()->toDateString(),
             ]);
+            if (! $pastorInZone) {
+                $taken = Posting::query()->where('district_id', (int) $input['district_id'])
+                    ->where('position', 'district_pastor')->where('status', 'active')
+                    ->where('user_id', '!=', $user->id)->exists();
+                if ($taken) {
+                    throw AppException::conflict('district_pastor_taken', ['district_id' => (int) $input['district_id']]);
+                }
+                Posting::create([
+                    'conference_id' => $request->user()->conference_id,
+                    'user_id' => $user->id,
+                    'district_id' => (int) $input['district_id'],
+                    'position' => 'district_pastor',
+                    'status' => 'active',
+                    'starts_on' => $input['starts_on'] ?? now()->toDateString(),
+                ]);
+                $this->ensureRole($user, Access::DISTRICT_PASTOR);
+            }
             $this->ensureRole($user, Access::ZONE_LEADER);
 
             return $leader;

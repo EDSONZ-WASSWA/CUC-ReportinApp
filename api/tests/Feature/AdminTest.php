@@ -247,3 +247,126 @@ it('serves the zones+districts picker directory', function () {
     getJson('/api/v1/directory/org', $this->tokenHeaders($this->admin))->assertOk()
         ->assertJsonStructure(['zones' => [['id', 'code', 'districts' => [['id', 'name']]]]]);
 });
+
+// ---------- associate church attachment + zone leader dual posting ----------
+
+it('posts an associate to a specific church inside their district', function () {
+    $district = $this->district('Kampala A', 'KMZ');
+    $church = \App\Models\Church::withoutGlobalScope('conference')->where('district_id', $district->id)->first()
+        ?? app(\App\Support\CurrentConference::class)->within($district->conference_id,
+            fn () => \App\Models\Church::query()->create(['district_id' => $district->id, 'name' => 'Attach Test Church', 'type' => 'organised']));
+
+    $res = postJson('/api/v1/admin/users', [
+        'name' => 'Associate One', 'email' => 'assoc1@example.test',
+        'role' => 'associate_pastor', 'district_id' => $district->id,
+        'position' => 'associate_pastor', 'church_id' => $church->id,
+    ], $this->tokenHeaders($this->admin))->assertCreated();
+
+    $posting = \App\Models\Posting::withoutGlobalScope('conference')->where('user_id', $res->json('user.id'))->firstOrFail();
+    expect($posting->church_id)->toBe($church->id)
+        ->and($res->json('user.postings.0.church'))->toBe($church->name);
+});
+
+it('rejects an associate church attachment outside the posting district', function () {
+    $district = $this->district('Kampala A', 'KMZ');
+    $other = $this->district('Kira Central', 'KMZ');
+    $foreign = app(\App\Support\CurrentConference::class)->within($other->conference_id,
+        fn () => \App\Models\Church::query()->create(['district_id' => $other->id, 'name' => 'Foreign Church X', 'type' => 'organised']));
+
+    postJson('/api/v1/admin/users', [
+        'name' => 'Associate Two', 'email' => 'assoc2@example.test',
+        'role' => 'associate_pastor', 'district_id' => $district->id,
+        'position' => 'associate_pastor', 'church_id' => $foreign->id,
+    ], $this->tokenHeaders($this->admin))->assertUnprocessable();
+});
+
+it('allows multiple active associates in one district while district pastors stay unique', function () {
+    $district = $this->district('Kira Central', 'KMZ');
+    foreach (['a1', 'a2'] as $n) {
+        postJson('/api/v1/admin/users', [
+            'name' => "Assoc {$n}", 'email' => "{$n}@example.test",
+            'role' => 'associate_pastor', 'district_id' => $district->id,
+        ], $this->tokenHeaders($this->admin))->assertCreated();
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+    }
+    expect(\App\Models\Posting::withoutGlobalScope('conference')
+        ->where('district_id', $district->id)->where('position', 'associate_pastor')->where('status', 'active')->count())
+        ->toBeGreaterThanOrEqual(2);
+});
+
+it('requires a district when assigning a zone leader who is not yet a pastor in the zone', function () {
+    $zone = \App\Models\Zone::withoutGlobalScope('conference')->where('code', 'SKZ')->firstOrFail();
+    $user = $this->makeUser('district_pastor', $this->district('Makerere', 'CKZ')); // pastors a CKZ district, not SKZ
+
+    postJson('/api/v1/admin/zone-leaders', [
+        'zone_id' => $zone->id, 'user_id' => $user->id,
+    ], $this->tokenHeaders($this->admin))->assertUnprocessable();
+});
+
+it('assigning a zone leader creates their district pastor posting and both roles', function () {
+    $zone = \App\Models\Zone::withoutGlobalScope('conference')->where('code', 'SKZ')->firstOrFail();
+    $district = $this->district('Najjanankumbi', 'SKZ');
+    $user = $this->makeUser('district_pastor', $this->district('Makerere', 'CKZ'));
+
+    postJson('/api/v1/admin/zone-leaders', [
+        'zone_id' => $zone->id, 'user_id' => $user->id, 'district_id' => $district->id,
+    ], $this->tokenHeaders($this->admin))->assertCreated();
+
+    expect(\App\Models\ZoneLeader::withoutGlobalScope('conference')->where('zone_id', $zone->id)->where('user_id', $user->id)->whereNull('ends_on')->exists())->toBeTrue()
+        ->and(\App\Models\Posting::withoutGlobalScope('conference')->where('user_id', $user->id)->where('district_id', $district->id)->where('position', 'district_pastor')->where('status', 'active')->exists())->toBeTrue();
+
+    $registrar = app(\Spatie\Permission\PermissionRegistrar::class);
+    $registrar->setPermissionsTeamId($user->conference_id);
+    $fresh = $user->fresh();
+    expect($fresh->hasRole('zone_leader'))->toBeTrue()->and($fresh->hasRole('district_pastor'))->toBeTrue();
+    $registrar->setPermissionsTeamId(null);
+});
+
+it('refuses a zone leader posting into a district that already has an active pastor', function () {
+    $zone = \App\Models\Zone::withoutGlobalScope('conference')->where('code', 'KMZ')->firstOrFail();
+    $occupied = $this->district('Bunga Central', 'KMZ'); // $this->pastor already pastors it
+    $user = $this->makeUser('district_pastor', $this->district('Makerere', 'CKZ'));
+
+    postJson('/api/v1/admin/zone-leaders', [
+        'zone_id' => $zone->id, 'user_id' => $user->id, 'district_id' => $occupied->id,
+    ], $this->tokenHeaders($this->admin))->assertStatus(409);
+});
+
+it('skips the district requirement when the zone leader already pastors inside the zone', function () {
+    $zone = \App\Models\Zone::withoutGlobalScope('conference')->where('code', 'KMZ')->firstOrFail();
+    // $this->pastor already holds Bunga Central (KMZ)
+    postJson('/api/v1/admin/zone-leaders', [
+        'zone_id' => $zone->id, 'user_id' => $this->pastor->id,
+    ], $this->tokenHeaders($this->admin))->assertCreated();
+
+    // no extra posting is opened: still exactly one active district_pastor posting for them
+    expect(\App\Models\Posting::withoutGlobalScope('conference')->where('user_id', $this->pastor->id)
+        ->where('position', 'district_pastor')->where('status', 'active')->count())->toBe(1);
+});
+
+it('creating a zone leader account can open the district posting in one step', function () {
+    $zone = \App\Models\Zone::withoutGlobalScope('conference')->where('code', 'EKZ')->firstOrFail();
+    $district = $this->district('Kireka', 'EKZ');
+
+    $res = postJson('/api/v1/admin/users', [
+        'name' => 'Zone Leader', 'email' => 'zleader@example.test',
+        'role' => 'zone_leader', 'zone_id' => $zone->id, 'district_id' => $district->id,
+    ], $this->tokenHeaders($this->admin))->assertCreated();
+
+    $user = User::where('email', 'zleader@example.test')->firstOrFail();
+    expect(\App\Models\ZoneLeader::withoutGlobalScope('conference')->where('user_id', $user->id)->whereNull('ends_on')->exists())->toBeTrue()
+        ->and(\App\Models\Posting::withoutGlobalScope('conference')->where('user_id', $user->id)->where('district_id', $district->id)->where('position', 'district_pastor')->where('status', 'active')->exists())->toBeTrue();
+
+    $registrar = app(\Spatie\Permission\PermissionRegistrar::class);
+    $registrar->setPermissionsTeamId($user->conference_id);
+    expect($user->fresh()->hasRole('district_pastor'))->toBeTrue();
+    $registrar->setPermissionsTeamId(null);
+
+    // a district outside the zone is rejected
+    \Illuminate\Support\Facades\Auth::forgetGuards();
+    postJson('/api/v1/admin/users', [
+        'name' => 'Zone Leader Bad', 'email' => 'zleader2@example.test',
+        'role' => 'zone_leader', 'zone_id' => $zone->id,
+        'district_id' => $this->district('Makerere', 'CKZ')->id,
+    ], $this->tokenHeaders($this->admin))->assertUnprocessable();
+});

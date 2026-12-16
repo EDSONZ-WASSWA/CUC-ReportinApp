@@ -8,7 +8,7 @@ export type AdminUser = {
   id: number; name: string; email: string; phone: string | null; status: string;
   roles: string[]; district: string | null; zone: string | null; last_login_at: string | null;
   must_change_password?: boolean;
-  postings?: { id: number; district: string | null; zone: string | null; position: string; status: string; starts_on: string | null; ends_on: string | null }[];
+  postings?: { id: number; district: string | null; zone: string | null; church: string | null; church_id: number | null; position: string; status: string; starts_on: string | null; ends_on: string | null }[];
   departments?: { key: string; name: string }[];
 };
 
@@ -50,7 +50,7 @@ export function useUserAction() {
       onSuccess: done,
     }),
     posting: useMutation({
-      mutationFn: ({ id, ...body }: { id: number; district_id: number; position: string; starts_on?: string }) =>
+      mutationFn: ({ id, ...body }: { id: number; district_id: number; position: string; starts_on?: string; church_id?: number | null }) =>
         api(`admin/users/${id}/posting`, { method: 'POST', body }),
       onSuccess: done,
     }),
