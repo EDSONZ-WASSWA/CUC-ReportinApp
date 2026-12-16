@@ -33,6 +33,12 @@ function resolveBaseUrl(): string {
   }
 
   if (__DEV__) {
+    // On web, `hostUri` is undefined — the web manifest is inlined at build time
+    // from app.json and carries no dev-server host. Deriving the API host from the
+    // browser's own location lets a phone on the same Wi-Fi reach the dev API.
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
+      return `http://${window.location.hostname}:8000/api/v1`;
+    }
     const hostUri = Constants.expoConfig?.hostUri;
     const host = hostUri?.split(':')[0];
     if (host && host !== 'localhost' && host !== '127.0.0.1') {
