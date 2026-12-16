@@ -26,6 +26,7 @@ export default function Register() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [position, setPosition] = useState<'district_pastor' | 'associate'>('district_pastor');
+  const [claimsLeadership, setClaimsLeadership] = useState(false);
   const [zoneId, setZoneId] = useState<number | null>(null);
   const [districtId, setDistrictId] = useState<number | null>(null);
   const [accepted, setAccepted] = useState(false);
@@ -74,6 +75,7 @@ export default function Register() {
           zone_id: zoneId,
           district_id: districtId,
           position,
+          claims_zone_leadership: position === 'district_pastor' && claimsLeadership,
           accept_policy: true,
         },
       });
@@ -135,7 +137,7 @@ export default function Register() {
           {POSITIONS.map((p) => (
             <Pressable
               key={p.key}
-              onPress={() => setPosition(p.key)}
+              onPress={() => { setPosition(p.key); if (p.key !== 'district_pastor') setClaimsLeadership(false); }}
               style={[styles.choice, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }, position === p.key && styles.choiceActive]}
               accessibilityRole="radio"
               accessibilityState={{ selected: position === p.key }}
@@ -182,6 +184,32 @@ export default function Register() {
             </>
           ) : null}
           {fieldErrors.district_id ? <Text style={styles.errText}>{fieldErrors.district_id[0]}</Text> : null}
+
+          {position === 'district_pastor' && districtId !== null && selectedZone ? (
+            <>
+              <Text style={[styles.sectionLabel, { color: theme.textSoft }]}>
+                {selectedZone.type === 'station'
+                  ? t('auth.claim_station_director', { zone: selectedZone.name })
+                  : t('auth.claim_zone_leader', { zone: selectedZone.name })}
+              </Text>
+              <View style={styles.zoneRow}>
+                {([['yes', true], ['no', false]] as const).map(([key, val]) => (
+                  <Pressable
+                    key={key}
+                    onPress={() => setClaimsLeadership(val)}
+                    style={[styles.chip, { backgroundColor: theme.inputBg, borderColor: theme.glassBorder }, claimsLeadership === val && styles.chipActive]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: claimsLeadership === val }}
+                  >
+                    <Text style={[styles.chipText, { color: theme.text }, claimsLeadership === val && styles.chipTextActive]}>{t(`common.${key}`)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              {claimsLeadership ? (
+                <Text style={[styles.choiceHint, { color: theme.textSoft, marginTop: 6 }]}>{t('auth.claim_leadership_hint')}</Text>
+              ) : null}
+            </>
+          ) : null}
 
           <Pressable onPress={() => setAccepted(!accepted)} style={styles.policyRow} accessibilityRole="checkbox" accessibilityState={{ checked: accepted }}>
             <View style={[styles.checkbox, accepted && styles.checkboxOn]}>{accepted ? <Text style={styles.tick}>✓</Text> : null}</View>

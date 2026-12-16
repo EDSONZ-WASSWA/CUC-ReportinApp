@@ -76,6 +76,7 @@ class UserAdminController extends Controller
             'district_id' => ['nullable', 'integer', 'exists:districts,id'],
             'position' => ['nullable', 'string', 'in:district_pastor,associate_pastor'],
             'church_id' => ['nullable', 'integer', 'exists:churches,id'],
+            'zone_leader' => ['sometimes', 'boolean'],
             'zone_id' => ['nullable', 'integer', 'exists:zones,id'],
             'department_id' => ['nullable', 'integer', 'exists:departments,id'],
             'password' => ['nullable', 'string', Password::min(8)->letters()->numbers()],
@@ -100,7 +101,22 @@ class UserAdminController extends Controller
 
             if (in_array($input['role'], [Access::DISTRICT_PASTOR, Access::ASSOCIATE_PASTOR], true)) {
                 $position = $input['position'] ?? ($input['role'] === Access::DISTRICT_PASTOR ? 'district_pastor' : 'associate_pastor');
-                $this->openPosting($user, (int) ($input['district_id'] ?? throw AppException::invalid('district_required','district_id')), $position, null, isset($input['church_id']) ? (int) $input['church_id'] : null);
+                $districtId = (int) ($input['district_id'] ?? throw AppException::invalid('district_required','district_id'));
+                $this->openPosting($user, $districtId, $position, null, isset($input['church_id']) ? (int) $input['church_id'] : null);
+                // The leadership hat: a district pastor can be created as the leader of the
+                // zone/station their district belongs to, in the same transaction.
+                if (! empty($input['zone_leader']) && $position === 'district_pastor') {
+                    $zoneId = (int) \App\Models\District::query()->whereKey($districtId)->value('zone_id');
+                    $led = ZoneLeader::query()->where('zone_id', $zoneId)->whereNull('ends_on')->exists();
+                    if ($led) {
+                        throw AppException::conflict('zone_leader_taken', ['zone_id' => $zoneId]);
+                    }
+                    ZoneLeader::create([
+                        'conference_id' => $conferenceId, 'zone_id' => $zoneId,
+                        'user_id' => $user->id, 'starts_on' => now()->toDateString(),
+                    ]);
+                    $this->assignRole($user, [Access::ZONE_LEADER]);
+                }
             }
             if ($input['role'] === Access::ZONE_LEADER) {
                 ZoneLeader::create([

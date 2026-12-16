@@ -294,12 +294,26 @@ it('allows multiple active associates in one district while district pastors sta
         ->toBeGreaterThanOrEqual(2);
 });
 
-it('requires a district when assigning a zone leader who is not yet a pastor in the zone', function () {
-    $zone = \App\Models\Zone::withoutGlobalScope('conference')->where('code', 'SKZ')->firstOrFail();
-    $user = $this->makeUser('district_pastor', $this->district('Makerere', 'CKZ')); // pastors a CKZ district, not SKZ
+it('assigns a zone leader without any district — leaders need not pastor one', function () {
+    $zone = \App\Models\Zone::withoutGlobalScope('conference')->where('code', 'SBS')->firstOrFail();
+    $user = $this->makeUser('district_pastor', $this->district('Makerere', 'CKZ'));
 
     postJson('/api/v1/admin/zone-leaders', [
         'zone_id' => $zone->id, 'user_id' => $user->id,
+    ], $this->tokenHeaders($this->admin))->assertCreated();
+
+    // leadership exists, but no pastoral posting was opened inside the zone
+    expect(\App\Models\ZoneLeader::withoutGlobalScope('conference')->where('zone_id', $zone->id)->where('user_id', $user->id)->whereNull('ends_on')->exists())->toBeTrue();
+    $zoneDistricts = \App\Models\District::withoutGlobalScope('conference')->where('zone_id', $zone->id)->pluck('id');
+    expect(\App\Models\Posting::withoutGlobalScope('conference')->where('user_id', $user->id)
+        ->whereIn('district_id', $zoneDistricts)->where('status', 'active')->exists())->toBeFalse();
+
+    // a district outside the zone is still rejected
+    \Illuminate\Support\Facades\Auth::forgetGuards();
+    $other = $this->makeUser('district_pastor');
+    postJson('/api/v1/admin/zone-leaders', [
+        'zone_id' => $zone->id, 'user_id' => $other->id,
+        'district_id' => $this->district('Makerere', 'CKZ')->id,
     ], $this->tokenHeaders($this->admin))->assertUnprocessable();
 });
 

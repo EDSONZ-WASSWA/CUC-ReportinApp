@@ -66,7 +66,7 @@ export function useUserAction() {
   };
 }
 
-export type OrgZone = { id: number; code: string; name: string; districts: { id: number; name: string }[] };
+export type OrgZone = { id: number; code: string; name: string; type?: string; districts: { id: number; name: string }[] };
 
 export function useOrgDirectory() {
   return useQuery({
@@ -118,7 +118,7 @@ export function useDelegations() {
 export function useZoneLeaders() {
   return useQuery({
     queryKey: ['admin-zone-leaders'],
-    queryFn: () => api<{ data: { id: number; zone: { id: number; name: string }; user: { id: number; name: string }; starts_on: string | null; ends_on: string | null }[] }>('admin/zone-leaders'),
+    queryFn: () => api<{ data: { id: number; zone: { id: number; name: string; type?: string }; user: { id: number; name: string }; starts_on: string | null; ends_on: string | null }[] }>('admin/zone-leaders'),
     select: (d) => d.data,
   });
 }

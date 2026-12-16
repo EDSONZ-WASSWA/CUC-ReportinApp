@@ -130,7 +130,10 @@
     "district_in": "District in {{zone}}",
     "policy_accept": "I accept that my data is used for the Conference's reporting work, as described in the data policy.",
     "submit_registration": "Submit registration",
-    "back_to_signin": "Back to sign in"
+    "back_to_signin": "Back to sign in",
+    "claim_zone_leader": "Are you the leader of {{zone}}?",
+    "claim_station_director": "Are you the director of {{zone}}?",
+    "claim_leadership_hint": "The officers will review this claim when they decide on your registration."
   },
   "dashboard": {
     "welcome": "Welcome, {{name}}",
@@ -436,7 +439,10 @@
     "load_failed": "Could not load pending registrations.",
     "action_failed": "Action failed.",
     "approve": "Approve",
-    "reject": "Reject"
+    "reject": "Reject",
+    "claims_zone_leader": "Also claims the zone leadership",
+    "claims_station_director": "Also claims the station directorship",
+    "leadership_conflict": "LEADERSHIP TAKEN"
   },
   "churches_page": {
     "title": "Church register",
@@ -713,7 +719,12 @@
     "chip_churches": "Church register",
     "attached_church_hint": "Attached church (optional) — the specific church this associate serves",
     "zone_leader_own_district": "Their district as pastor (a zone leader is always a district pastor)",
-    "zone_leader_district_hint": "Their district as pastor — required if they are not already a pastor in this zone"
+    "zone_leader_district_hint": "Their district as pastor — required if they are not already a pastor in this zone",
+    "also_zone_leader": "Also the leader of {{zone}}?",
+    "also_station_director": "Also the director of {{zone}}?",
+    "zone_leader_district_optional": "Their district as pastor (optional — only leaders who also pastor a district)",
+    "zone_leader_title": "Zone leader",
+    "station_director": "Station director"
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",

@@ -126,7 +126,7 @@ function ZoneLeadersTab() {
       </View>
       {zoneId ? (
         <>
-          <Text style={[styles.meta, { color: theme.textSoft, marginTop: 8 }]}>{t('admin.zone_leader_district_hint')}</Text>
+          <Text style={[styles.meta, { color: theme.textSoft, marginTop: 8 }]}>{t('admin.zone_leader_district_optional')}</Text>
           <View style={styles.chips}>
             {(zones.find((z) => z.id === zoneId)?.districts ?? []).map((d) => (
               <Pressable key={d.id} onPress={() => setDistrictId(districtId === d.id ? 0 : d.id)} style={[styles.chip, { borderColor: theme.glassBorder }, districtId === d.id && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: districtId === d.id }}>
@@ -148,7 +148,7 @@ function ZoneLeadersTab() {
           <View style={{ flex: 1 }}>
             <Text style={[styles.name, { color: theme.text }]}>{l.user.name}</Text>
             <Text style={[styles.meta, { color: theme.textSoft }]}>
-              {l.zone.name} · {l.starts_on ?? '—'}{l.ends_on ? ` → ${l.ends_on}` : ` ${t('admin.current_suffix')}`}
+              {l.zone.name} · {l.zone.type === 'station' ? t('admin.station_director') : t('admin.zone_leader_title')} · {l.starts_on ?? '—'}{l.ends_on ? ` → ${l.ends_on}` : ` ${t('admin.current_suffix')}`}
             </Text>
           </View>
           {!l.ends_on ? (

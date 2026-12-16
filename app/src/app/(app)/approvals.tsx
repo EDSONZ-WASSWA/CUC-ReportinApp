@@ -18,6 +18,9 @@ type PendingRegistration = {
   zone: string | null;
   position: string | null;
   conflict: boolean;
+  zone_type?: string | null;
+  claims_zone_leadership?: boolean;
+  zone_leadership_conflict?: boolean;
 };
 
 export default function Approvals() {
@@ -76,10 +79,16 @@ export default function Approvals() {
             <View style={styles.rowTop}>
               <Text style={[styles.name, { color: theme.text }]}>{r.name}</Text>
               {r.conflict ? <Text style={styles.conflictBadge}>{t('approvals.conflict')}</Text> : null}
+              {r.zone_leadership_conflict ? <Text style={styles.conflictBadge}>{t('approvals.leadership_conflict')}</Text> : null}
             </View>
             <Text style={[styles.detail, { color: theme.text }]}>
               {r.position === 'district_pastor' ? t('auth.position_district_pastor') : t('auth.position_associate')} — {r.district} ({r.zone})
             </Text>
+            {r.claims_zone_leadership ? (
+              <Text style={[styles.detail, { color: theme.text }]}>
+                {r.zone_type === 'station' ? t('approvals.claims_station_director') : t('approvals.claims_zone_leader')}
+              </Text>
+            ) : null}
             <Text style={[styles.detail, { color: theme.text }]}>
               {r.email} · {r.phone}
             </Text>

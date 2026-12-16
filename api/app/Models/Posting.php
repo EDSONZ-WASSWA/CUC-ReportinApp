@@ -21,6 +21,7 @@ class Posting extends Model
         return [
             'starts_on' => 'date',
             'ends_on' => 'date',
+            'claims_zone_leadership' => 'boolean',
         ];
     }
 

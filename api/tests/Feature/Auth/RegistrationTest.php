@@ -81,3 +81,65 @@ it('enforces the password rule and the data policy', function (array $bad) {
     'policy not accepted' => [['accept_policy' => false]],
     'bad position' => [['position' => 'bishop']],
 ]);
+
+it('carries a zone-leadership claim through approval, creating the leadership and both roles', function () {
+    $this->postJson('/api/v1/auth/register', registration(['claims_zone_leadership' => true]))->assertCreated();
+
+    $user = User::query()->where('email', 'test.pastor@example.test')->firstOrFail();
+    $claim = Posting::withoutGlobalScopes()->where('user_id', $user->id)->firstOrFail();
+    expect((bool) $claim->claims_zone_leadership)->toBeTrue();
+
+    // the approver sees the claim in the pending list
+    $secretary = $this->makeUser(Access::EXECUTIVE_SECRETARY);
+    $row = collect($this->getJson('/api/v1/registrations', $this->tokenHeaders($secretary))->json('data'))->firstWhere('id', $user->id);
+    expect($row['claims_zone_leadership'])->toBeTrue()->and($row['zone_leadership_conflict'])->toBeFalse();
+
+    \Illuminate\Support\Facades\Auth::forgetGuards();
+    $this->postJson("/api/v1/registrations/{$user->id}/approve", [], $this->tokenHeaders($secretary))->assertOk();
+
+    $district = test()->district('Makerere');
+    expect(\App\Models\ZoneLeader::withoutGlobalScope('conference')->where('zone_id', $district->zone_id)->where('user_id', $user->id)->whereNull('ends_on')->exists())->toBeTrue();
+
+    $registrar = app(\Spatie\Permission\PermissionRegistrar::class);
+    $registrar->setPermissionsTeamId($user->conference_id);
+    $fresh = $user->fresh();
+    expect($fresh->hasRole('district_pastor'))->toBeTrue()->and($fresh->hasRole('zone_leader'))->toBeTrue();
+    $registrar->setPermissionsTeamId(null);
+});
+
+it('ignores the leadership claim for associates and blocks approval while the seat is taken', function () {
+    // associate claims are dropped at registration
+    $this->postJson('/api/v1/auth/register', registration(['position' => 'associate', 'claims_zone_leadership' => true]))->assertCreated();
+    $associate = User::query()->where('email', 'test.pastor@example.test')->firstOrFail();
+    expect((bool) Posting::withoutGlobalScopes()->where('user_id', $associate->id)->value('claims_zone_leadership'))->toBeFalse();
+
+    // a district pastor claiming leadership of a zone that already has a leader cannot be approved
+    $district = test()->district('Makerere');
+    $incumbent = $this->makeUser(Access::ZONE_LEADER);
+    \App\Models\ZoneLeader::withoutGlobalScope('conference')->create([
+        'conference_id' => $district->conference_id, 'zone_id' => $district->zone_id,
+        'user_id' => $incumbent->id, 'starts_on' => now()->toDateString(),
+    ]);
+
+    $this->postJson('/api/v1/auth/register', registration(['email' => 'second@example.test', 'phone' => '0773 654321', 'claims_zone_leadership' => true]))->assertCreated();
+    $claimant = User::query()->where('email', 'second@example.test')->firstOrFail();
+
+    $secretary = $this->makeUser(Access::EXECUTIVE_SECRETARY);
+    $row = collect($this->getJson('/api/v1/registrations', $this->tokenHeaders($secretary))->json('data'))->firstWhere('id', $claimant->id);
+    expect($row['zone_leadership_conflict'])->toBeTrue();
+
+    \Illuminate\Support\Facades\Auth::forgetGuards();
+    $this->postJson("/api/v1/registrations/{$claimant->id}/approve", [], $this->tokenHeaders($secretary))->assertStatus(409);
+});
+
+it('creates a dual pastor+leader account in one step from the admin screen', function () {
+    $district = test()->district('Makerere', 'CKZ');
+    $res = $this->postJson('/api/v1/admin/users', [
+        'name' => 'Dual Pastor', 'email' => 'dual@example.test',
+        'role' => 'district_pastor', 'district_id' => $district->id, 'zone_leader' => true,
+    ], $this->tokenHeaders($this->makeUser(Access::CONFERENCE_ADMIN)))->assertCreated();
+
+    $user = User::query()->where('email', 'dual@example.test')->firstOrFail();
+    expect(\App\Models\ZoneLeader::withoutGlobalScope('conference')->where('zone_id', $district->zone_id)->where('user_id', $user->id)->whereNull('ends_on')->exists())->toBeTrue()
+        ->and(Posting::withoutGlobalScopes()->where('user_id', $user->id)->where('position', 'district_pastor')->where('status', 'active')->exists())->toBeTrue();
+});

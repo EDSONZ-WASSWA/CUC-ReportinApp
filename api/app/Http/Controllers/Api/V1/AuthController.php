@@ -28,6 +28,7 @@ class AuthController extends Controller
             'zone_id' => ['required', 'integer'],
             'district_id' => ['required', 'integer'],
             'position' => ['required', Rule::in(['district_pastor', 'associate'])],
+            'claims_zone_leadership' => ['sometimes', 'boolean'],
             'accept_policy' => ['accepted'],
         ]);
         $result = $service->register($input);

@@ -19,6 +19,7 @@ return [
         'invalid_phone' => 'Enter a valid phone number.',
         'district_not_in_zone' => 'That district does not belong to the zone you chose.',
         'district_pastor_taken' => 'This district already has an active District Pastor.',
+        'zone_leader_taken' => 'This zone already has an active leader. End their leadership in Teams first.',
         'zone_leader_needs_district' => 'A zone leader is always a district pastor: choose the district they pastor within this zone.',
         'church_not_in_district' => 'That church does not belong to the district you chose.',
         'already_decided' => 'This registration was already :status.',

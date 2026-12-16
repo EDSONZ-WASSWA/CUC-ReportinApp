@@ -188,10 +188,10 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
   const actions = useUserAction();
   const zones = useOrgDirectory().data ?? [];
   const { data: departments } = useDepartments();
-  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', role: 'departmental_director', department_id: 0, district_id: 0, zone_id: 0, position: 'district_pastor', church_id: 0 });
+  const [form, setForm] = useState({ name: '', email: '', phone: '', password: '', role: 'departmental_director', department_id: 0, district_id: 0, zone_id: 0, position: 'district_pastor', church_id: 0, zone_leader: false });
   const { data: createChurches } = useChurches(form.role === 'associate_pastor' && form.district_id ? form.district_id : undefined);
   const [err, setErr] = useState<string | null>(null);
-  const set = (k: string, v: string | number) => setForm((f) => ({ ...f, [k]: v }));
+  const set = (k: string, v: string | number | boolean) => setForm((f) => ({ ...f, [k]: v }));
   const districts = zones.flatMap((z) => z.districts);
 
   const submit = () => {
@@ -203,6 +203,7 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
       zone_id: form.zone_id || undefined,
       position: form.position,
       church_id: form.role === 'associate_pastor' && form.church_id ? form.church_id : undefined,
+      zone_leader: form.role === 'district_pastor' && form.zone_leader ? true : undefined,
       password: form.password || undefined,
     }).then((r) => onCreated(r.temporary_password)).catch((e) => setErr(e.message));
   };
@@ -242,11 +243,30 @@ function CreateAccount({ visible, onClose, onCreated }: { visible: boolean; onCl
           <Text style={[styles.section, { color: theme.text }]}>{t('common.district')}</Text>
           <View style={styles.pickRow}>
             {districts.map((d) => (
-              <Pressable key={d.id} onPress={() => { set('district_id', d.id); set('church_id', 0); }} style={chip(form.district_id === d.id)} accessibilityRole="button" accessibilityState={{ selected: form.district_id === d.id }}>
+              <Pressable key={d.id} onPress={() => { set('district_id', d.id); set('church_id', 0); set('zone_leader', false); }} style={chip(form.district_id === d.id)} accessibilityRole="button" accessibilityState={{ selected: form.district_id === d.id }}>
                 <Text style={chipText(form.district_id === d.id)}>{d.name}</Text>
               </Pressable>
             ))}
           </View>
+          {form.role === 'district_pastor' && form.district_id ? (
+            <>
+              <Text style={[styles.section, { color: theme.text }]}>
+                {(() => {
+                  const zone = zones.find((z) => z.districts.some((d) => d.id === form.district_id));
+                  return zone?.type === 'station'
+                    ? t('admin.also_station_director', { zone: zone?.name ?? '' })
+                    : t('admin.also_zone_leader', { zone: zone?.name ?? '' });
+                })()}
+              </Text>
+              <View style={styles.pickRow}>
+                {([['yes', true], ['no', false]] as const).map(([key, val]) => (
+                  <Pressable key={key} onPress={() => set('zone_leader', val)} style={chip(form.zone_leader === val)} accessibilityRole="button" accessibilityState={{ selected: form.zone_leader === val }}>
+                    <Text style={chipText(form.zone_leader === val)}>{t(`common.${key}`)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          ) : null}
           {form.role === 'associate_pastor' && form.district_id ? (
             <>
               <Text style={[styles.section, { color: theme.text }]}>{t('admin.attached_church_hint')}</Text>

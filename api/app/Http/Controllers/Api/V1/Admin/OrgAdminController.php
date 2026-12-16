@@ -108,9 +108,9 @@ class OrgAdminController extends Controller
 
     public function zoneLeaders(Request $request): JsonResponse
     {
-        $leaders = ZoneLeader::query()->with(['zone:id,code,name', 'user:id,name,email'])->orderByDesc('starts_on')->get()
+        $leaders = ZoneLeader::query()->with(['zone:id,code,name,type', 'user:id,name,email'])->orderByDesc('starts_on')->get()
             ->map(fn (ZoneLeader $l) => [
-                'id' => $l->id, 'zone' => ['id' => $l->zone_id, 'name' => $l->zone?->name, 'code' => $l->zone?->code],
+                'id' => $l->id, 'zone' => ['id' => $l->zone_id, 'name' => $l->zone?->name, 'code' => $l->zone?->code, 'type' => $l->zone?->type],
                 'user' => ['id' => $l->user_id, 'name' => $l->user?->name, 'email' => $l->user?->email],
                 'starts_on' => $l->starts_on, 'ends_on' => $l->ends_on,
             ])->values();
@@ -130,17 +130,14 @@ class OrgAdminController extends Controller
         abort_unless($user->conference_id === $request->user()->conference_id, 404);
         $zone = Zone::findOrFail($input['zone_id']);
 
-        // A zone leader is always a district pastor of the zone: either they already
-        // hold an active pastorate in one of the zone's districts, or the assignment
-        // names the district to post them to in the same transaction.
+        // Zone/station leaders need not pastor a district (e.g. a station director). When a
+        // district is named, the pastorate opens in the same transaction — the dual case of a
+        // leader who does pastor one of the zone's districts.
         $pastorInZone = $user->postings()->where('status', 'active')
             ->where('position', 'district_pastor')
             ->whereHas('district', fn ($d) => $d->where('zone_id', $zone->id))
             ->exists();
-        if (! $pastorInZone) {
-            if (empty($input['district_id'])) {
-                throw AppException::invalid('zone_leader_needs_district', 'district_id');
-            }
+        if (! $pastorInZone && ! empty($input['district_id'])) {
             $inZone = District::query()->whereKey((int) $input['district_id'])->where('zone_id', $zone->id)->exists();
             if (! $inZone) {
                 throw AppException::invalid('district_not_in_zone', 'district_id');
@@ -156,7 +153,7 @@ class OrgAdminController extends Controller
                 'user_id' => $user->id,
                 'starts_on' => $input['starts_on'] ?? now()->toDateString(),
             ]);
-            if (! $pastorInZone) {
+            if (! $pastorInZone && ! empty($input['district_id'])) {
                 $taken = Posting::query()->where('district_id', (int) $input['district_id'])
                     ->where('position', 'district_pastor')->where('status', 'active')
                     ->where('user_id', '!=', $user->id)->exists();

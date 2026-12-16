@@ -63,6 +63,9 @@ final class RegistrationService
                     'user_id' => $user->id,
                     'district_id' => $district->id,
                     'position' => $input['position'],
+                    // Only a district pastor can carry the zone/station leadership claim.
+                    'claims_zone_leadership' => $input['position'] === 'district_pastor'
+                        && ! empty($input['claims_zone_leadership']),
                     'status' => 'pending',
                 ]);
 

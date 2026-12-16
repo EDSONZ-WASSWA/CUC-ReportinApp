@@ -130,7 +130,10 @@
     "district_in": "District in {{zone}}",
     "policy_accept": "I accept that my data is used for the Conference's reporting work, as described in the data policy.",
     "submit_registration": "Submit registration",
-    "back_to_signin": "Back to sign in"
+    "back_to_signin": "Back to sign in",
+    "claim_zone_leader": "Weebale omukulembeze wa {{zone}}?",
+    "claim_station_director": "Weebele omudirigi wa {{zone}}?",
+    "claim_leadership_hint": "Abakungu balinnya okusaba kwo kino bwe balinnya okusalawo ku kwewandiisa kwo."
   },
   "dashboard": {
     "welcome": "Mwasse, {{name}}",
@@ -436,7 +439,10 @@
     "load_failed": "Could not load pending registrations.",
     "action_failed": "Action failed.",
     "approve": "Approve",
-    "reject": "Reject"
+    "reject": "Reject",
+    "claims_zone_leader": "Yeebuza n'obukulembeze bw'ekitundu",
+    "claims_station_director": "Yeebuza n'obudirigi bw'esitishoni",
+    "leadership_conflict": "OBUKULEMBEZE BUTWADDWANGA"
   },
   "churches_page": {
     "title": "Amakanisa",
@@ -713,7 +719,12 @@
     "chip_churches": "Church register",
     "attached_church_hint": "Ekkanisa gy'akolera (si tteeka) — ekkanisa eno associate gye yeewaayirira",
     "zone_leader_own_district": "Disitulikiti ye nga pastor (omukulembeze w'ekitundu bulijjo ye pastor wa disitulikiti)",
-    "zone_leader_district_hint": "Disitulikiti ye nga pastor — yeetaagisa singa tannaba pastor mu kitundu kino"
+    "zone_leader_district_hint": "Disitulikiti ye nga pastor — yeetaagisa singa tannaba pastor mu kitundu kino",
+    "also_zone_leader": "Ye omukulembeze wa {{zone}} nayo?",
+    "also_station_director": "Ye omudirigi wa {{zone}} naye?",
+    "zone_leader_district_optional": "Disitulikiti ye nga pastor (si tteeka — abakulembeze abalina disitulikiti zokka)",
+    "zone_leader_title": "Omukulembeze w'ekitundu",
+    "station_director": "Omudirigi w'esitishoni"
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",

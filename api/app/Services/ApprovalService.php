@@ -31,9 +31,11 @@ final class ApprovalService
         $activePastorDistricts = Posting::query()
             ->where('position', 'district_pastor')->where('status', 'active')
             ->pluck('district_id')->flip();
+        $ledZones = \App\Models\ZoneLeader::query()->whereNull('ends_on')->pluck('zone_id')->flip();
 
-        return $users->map(function (User $u) use ($activePastorDistricts) {
+        return $users->map(function (User $u) use ($activePastorDistricts, $ledZones) {
             $claim = $u->postings->first();
+            $claimsZone = (bool) ($claim?->claims_zone_leadership);
 
             return [
                 'id' => $u->id,
@@ -43,8 +45,12 @@ final class ApprovalService
                 'requested_at' => $u->created_at?->toIso8601String(),
                 'district' => $claim?->district?->name,
                 'zone' => $claim?->district?->zone?->name,
+                'zone_type' => $claim?->district?->zone?->type,
                 'position' => $claim?->position,
                 'conflict' => $claim?->position === 'district_pastor' && $activePastorDistricts->has($claim->district_id),
+                'claims_zone_leadership' => $claimsZone,
+                'zone_leadership_conflict' => $claimsZone && $claim?->district?->zone_id !== null
+                    && $ledZones->has($claim->district->zone_id),
             ];
         });
     }
@@ -67,8 +73,28 @@ final class ApprovalService
                     }
                 }
 
+                // A zone/station leadership claim can only be honoured when the seat is free;
+                // the approver ends the current leadership in Teams first, exactly like a
+                // district pastorate that is already taken.
+                if ($claim->claims_zone_leadership) {
+                    $zoneId = $claim->district?->zone_id;
+                    $led = \App\Models\ZoneLeader::query()->where('zone_id', $zoneId)->whereNull('ends_on')->exists();
+                    if ($led) {
+                        throw AppException::conflict('zone_leader_taken', ['zone_id' => $zoneId]);
+                    }
+                }
+
                 $claim->update(['status' => 'active', 'starts_on' => now()->toDateString()]);
                 $this->assignRole($target, $claim->position === 'district_pastor' ? Access::DISTRICT_PASTOR : Access::ASSOCIATE_PASTOR);
+                if ($claim->claims_zone_leadership && $claim->district?->zone_id) {
+                    \App\Models\ZoneLeader::create([
+                        'conference_id' => $target->conference_id,
+                        'zone_id' => $claim->district->zone_id,
+                        'user_id' => $target->id,
+                        'starts_on' => now()->toDateString(),
+                    ]);
+                    $this->assignRole($target, Access::ZONE_LEADER);
+                }
                 $target->update(['status' => 'approved', 'decided_by' => $approver->id, 'decided_at' => now(), 'decision_note' => null]);
 
                 Notifier::send([$target->id], $target->conference_id, 'account_approved');
