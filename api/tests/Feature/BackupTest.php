@@ -28,35 +28,30 @@ it('produces a dump that restores into a scratch database', function () {
         $expected[$table] = DB::table($table)->count();
     }
 
-    $pdo = DB::connection()->getPdo();
-    $cfg = config('database.connections.'.config('database.default'));
-    $scratch = 'cuc_v3_restore_test';
-    $pdo->exec("DROP DATABASE IF EXISTS `{$scratch}`");
-    $pdo->exec("CREATE DATABASE `{$scratch}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    // On a connection of its own (withScratchDatabase): the test's transaction stays open, so the
+    // next test does not rebuild the database.
     try {
-        $restore = new PDO(
-            "mysql:host={$cfg['host']};port={$cfg['port']};dbname={$scratch};charset=utf8mb4",
-            $cfg['username'], $cfg['password'],
-        );
-        // Split on ";\n" — the dumper emits one statement per line.
-        foreach (preg_split('/;\s*\n/', $sql) as $stmt) {
-            $stmt = trim($stmt);
-            if ($stmt === '' || str_starts_with($stmt, '--')) {
-                continue;
+        withScratchDatabase('cuc_v3_restore_test', function (PDO $restore) use ($sql, $expected) {
+            // Split on ";\n" — the dumper emits one statement per line.
+            foreach (preg_split('/;\s*\n/', $sql) as $stmt) {
+                $stmt = trim($stmt);
+                if ($stmt === '' || str_starts_with($stmt, '--')) {
+                    continue;
+                }
+                $restore->exec($stmt);
             }
-            $restore->exec($stmt);
-        }
-        foreach ($expected as $table => $count) {
-            $restored = (int) $restore->query("SELECT COUNT(*) FROM `{$table}`")->fetchColumn();
-            expect($restored)->toBe($count, "row count mismatch on {$table}");
-        }
+            foreach ($expected as $table => $count) {
+                $restored = (int) $restore->query("SELECT COUNT(*) FROM `{$table}`")->fetchColumn();
+                expect($restored)->toBe($count, "row count mismatch on {$table}");
+            }
+        });
     } finally {
-        $pdo->exec("DROP DATABASE IF EXISTS `{$scratch}`");
         // The dump of the test database never stays in storage/app/backups.
         if (is_file($file)) {
             unlink($file);
         }
     }
+    expect(DB::connection()->getPdo()->inTransaction())->toBeTrue();
 });
 
 it('lists backups and downloads the gzip for backups.manage holders only', function () {

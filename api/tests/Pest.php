@@ -54,3 +54,29 @@ function paperSheetText(array $model, ?string $currency = null, ?int $conference
 
     return $text;
 }
+
+/**
+ * A scratch database for a restore test, made and dropped on a connection of its own. CREATE and
+ * DROP DATABASE commit the open transaction of the connection they run on: on the test connection
+ * they would end RefreshDatabase's transaction, so the next test would rebuild cuc_v3_testing (about
+ * nine minutes) and this test's rows would stay in it. `$restore` gets a connection to the scratch
+ * database; the test connection's transaction is never touched.
+ *
+ * @param  callable(PDO): void  $restore
+ */
+function withScratchDatabase(string $name, callable $restore): void
+{
+    $cfg = config('database.connections.'.config('database.default'));
+    $dsn = "mysql:host={$cfg['host']};port={$cfg['port']};charset=utf8mb4";
+    $options = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
+    $server = new PDO($dsn, $cfg['username'], $cfg['password'], $options);
+    $server->exec("DROP DATABASE IF EXISTS `{$name}`");
+    $server->exec("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+    try {
+        $scratch = new PDO("{$dsn};dbname={$name}", $cfg['username'], $cfg['password'], $options);
+        $restore($scratch);
+    } finally {
+        $scratch = null;
+        $server->exec("DROP DATABASE IF EXISTS `{$name}`");
+    }
+}

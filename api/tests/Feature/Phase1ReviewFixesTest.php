@@ -628,14 +628,8 @@ test('the PHP dumper leaves generated columns out so the dump restores', functio
     expect(is_file($dump))->toBeFalse();
     expect($sql)->toContain('php dumper')->toContain('INSERT INTO `reporting_policies` (');
 
-    $pdo = DB::connection()->getPdo();
-    $cfg = config('database.connections.'.config('database.default'));
-    $scratch = 'cuc_v3_restore_rf';
-    $pdo->exec("DROP DATABASE IF EXISTS `{$scratch}`");
-    $pdo->exec("CREATE DATABASE `{$scratch}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-    try {
-        $restore = new PDO("mysql:host={$cfg['host']};port={$cfg['port']};dbname={$scratch};charset=utf8mb4", $cfg['username'], $cfg['password'],
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    // On a connection of its own (withScratchDatabase): the test's transaction stays open.
+    withScratchDatabase('cuc_v3_restore_rf', function (PDO $restore) use ($sql) {
         $restore->exec("SET SESSION sql_mode = 'STRICT_TRANS_TABLES'");
         foreach (preg_split('/;\s*\n/', $sql) as $stmt) {
             $stmt = trim($stmt);
@@ -648,11 +642,10 @@ test('the PHP dumper leaves generated columns out so the dump restores', functio
         }
         $phone = DB::table('users')->whereNotNull('phone')->value('phone');
         if ($phone !== null) {
-            expect($restore->query('SELECT COUNT(*) FROM users WHERE phone = '.$pdo->quote($phone))->fetchColumn())->toBeGreaterThan(0);
+            expect($restore->query('SELECT COUNT(*) FROM users WHERE phone = '.$restore->quote($phone))->fetchColumn())->toBeGreaterThan(0);
         }
-    } finally {
-        $pdo->exec("DROP DATABASE IF EXISTS `{$scratch}`");
-    }
+    });
+    expect(DB::connection()->getPdo()->inTransaction())->toBeTrue();
 });
 
 // ---------------------------------------------------------------- P1-DS-11: builder publishing
