@@ -88,7 +88,7 @@ test.describe('p5 final-round screens', () => {
         await shot(page, 'review', w, scheme);
         await page.getByRole('radio', { name: 'Preview' }).click();
         await page.waitForTimeout(1500);
-        if (w < 1280) await page.getByRole('radio', { name: 'Paper' }).click();
+        // L166: the review opens on the Paper tab; three panes only from 1240 px of content.
         await expect(page.getByText('Sample').first()).toBeVisible({ timeout: 60_000 });
         await page.waitForTimeout(1200);
         await shot(page, 'review-paper', w, scheme, w === 390);
@@ -102,6 +102,35 @@ test.describe('p5 final-round screens', () => {
         await page.getByRole('button', { name: 'Withdraw' }).first().click();
         await page.waitForTimeout(600);
         await shot(page, 'withdraw-confirm', w, scheme, false);
+      });
+    }
+
+    // L166: the review preview at 1440 with the menu open (content under 1240: tabs, Paper first) and collapsed (three panes).
+    test(`review preview layouts at 1440 (${scheme})`, async ({ page }) => {
+      await mockApi(page, 'director');
+      await open(page, scheme, 1440, 1100, '/reviews/forms/21', 'What changes');
+      await page.getByRole('radio', { name: 'Preview' }).click();
+      await expect(page.getByRole('tab', { name: 'Paper', selected: true })).toBeVisible();
+      await expect(page.getByText('Sample').first()).toBeVisible({ timeout: 60_000 });
+      await page.waitForTimeout(1200);
+      await shot(page, 'review-tabs', 1440, scheme, false);
+      await page.getByRole('button', { name: 'Collapse menu' }).click();
+      await page.waitForTimeout(800);
+      const three = await page.getByRole('tab', { name: 'Paper' }).count() === 0;
+      console.log('collapsed menu gives three panes:', three);
+      await shot(page, 'review-panes', 1440, scheme, false);
+    });
+
+    for (const w of [1280, 1024] as const) {
+      test(`builder preview tab at ${w} (${scheme})`, async ({ page }) => {
+        await mockApi(page, 'admin');
+        await open(page, scheme, w, 1100, '/admin/forms/youth_q', 'Youth Ministries quarterly report');
+        await page.getByRole('radio', { name: 'Preview' }).click();
+        await page.waitForTimeout(800);
+        await page.getByRole('tab', { name: 'Paper' }).click();
+        await expect(page.getByText('Sample').first()).toBeVisible({ timeout: 60_000 });
+        await page.waitForTimeout(1200);
+        await shot(page, 'builder-preview', w, scheme, false);
       });
     }
 
