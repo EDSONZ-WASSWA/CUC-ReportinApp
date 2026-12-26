@@ -363,6 +363,7 @@ The validator reports every issue it finds, not only the first. Codes:
 | `unknown_reference` | the formula's path (`….calc`, `….default_expr`, `….visible_if`, `checks[k].expr`, `sections[i].row_checks[k].expr`) | **Phase 5 (built, B2).** A field reference names nothing in the form. `meta: {ref}` (section 10.1). |
 | `circular_formula` | the element path of the cycle's first node (`sections[i].fields[j]`, `sections[i].columns[j]`) | **Phase 5 (built, B2).** Calculations, starting values and conditions that depend on each other. `meta: {cycle: [node, …]}` (section 10.1). |
 | `missing_owner`, `unknown_owner` | `owner_department` | **Phase 5 (built, B2).** Review and publish checks only (D27, section 10.1). |
+| `giving_marker_removed` | `sections[i].personal_data` | **Phase 5 (built, L164).** Review and publish only, against the form's published versions: the section keeps elements of a giving section but has lost `personal_data: "giving"` (D2). `meta: {keys}` (section 10.1). Not a definition vector. |
 | `missing_translation` | the label's path (`title`, `….label`, `….text`, `….options[k].label`, `checks[k].message` …) | **Phase 5 (built, B2). A warning, never an error** (L154). `meta: {locale}`. |
 
 Unknown keys are allowed: the format is open for notes and future additions. Only the removed v1 keys are refused.
@@ -410,6 +411,13 @@ The validator gains two calls besides `issues()` and `structural()`:
 - `owner_department` absent, null or empty: `missing_owner`.
 - Not exactly one key of an existing department or office of the conference (an unknown key, a list, a number): `unknown_owner`.
 - Path `owner_department`.
+
+**`giving_marker_removed`** (review and publish only, L164, D2)
+- It compares two definitions, so the validator does not run it and `tests/definition-vectors.json` has no case for it. The review flow runs it on submit for review, on publish and in the builder's `issues` on save (`FormChecks`, Pest `GivingMarkerTest`), against every published version of the form. FormSeeder refuses a file that fails it.
+- **Elements:** a top-level section's own key, and the keys of its fields, items and table rows, those of its inner block sections included (field keys are form-wide). Headings and blank rows have no answer and do not count. The rows and columns of a `matrix`, `church_table` or `repeating_table` are keyed inside their section, so such a table follows its section key.
+- **Refused:** a section of the draft without `personal_data: "giving"` that holds the key of a section, or of an element of a section, marked `"giving"` in a published version.
+- **Allowed:** removing those elements or the whole section, and moving a field into another section with the marker.
+- **Reports:** one issue per refused section, at `sections[i].personal_data` (`i` is the section's index in the draft), with `meta: {keys: [the kept keys, the section key first]}`.
 
 **`missing_translation`** (warning)
 - Covers every label the Translations tab lists:

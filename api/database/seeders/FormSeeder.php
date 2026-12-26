@@ -8,6 +8,7 @@ use App\Models\Conference;
 use App\Models\Department;
 use App\Models\Form;
 use App\Models\FormVersion;
+use App\Services\Forms\FormChecks;
 use App\Support\CurrentConference;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -27,8 +28,9 @@ use InvalidArgumentException;
  * form row follows the version that governs today (Form::syncGoverningShape).
  *
  * Phase 5: a current file must pass the review checks (strict plus an existing owner unit, L144),
- * so the departments and offices are seeded first; a history file only the structural checks. A
- * seeded version is stored with state `published`.
+ * so the departments and offices are seeded first, and keep the giving marker of the form's
+ * published versions (L164); a history file only the structural checks. A seeded version is
+ * stored with state `published`.
  */
 class FormSeeder extends Seeder
 {
@@ -105,6 +107,10 @@ class FormSeeder extends Seeder
                 $this->command?->line("  skipped {$definition['key']} (an unpublished version is open in the form builder)");
 
                 return;
+            }
+            // L164 (D2): a file never takes the giving marker off what a published version marked.
+            if (! $historical && ($giving = FormChecks::givingMarker($form, $definition)) !== []) {
+                throw new InvalidArgumentException("Form '{$definition['key']}' at {$giving[0]['path']}: {$giving[0]['message']} ({$giving[0]['code']})");
             }
 
             $version = FormVersion::query()->create([

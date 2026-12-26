@@ -184,7 +184,7 @@ final class FormTransfer
 
             return [
                 'form' => $form->fresh(),
-                'issues' => FormChecks::all($definition, (int) $form->conference_id),
+                'issues' => FormChecks::all($definition, (int) $form->conference_id, $form),
                 'warnings' => array_values($warnings),
             ];
         });
