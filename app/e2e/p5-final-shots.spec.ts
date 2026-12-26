@@ -84,7 +84,7 @@ test.describe('p5 final-round screens', () => {
     for (const w of [1440, 390] as const) {
       test(`review: now and after, staged statistics, seen by, paper at ${w} (${scheme})`, async ({ page }) => {
         await mockApi(page, 'director');
-        await open(page, scheme, w, w === 390 ? 1500 : 1000, '/reviews/forms/21', 'What changes');
+        await open(page, scheme, w, w === 390 ? 3000 : 2000, '/reviews/forms/21', 'What changes'); // tall: the page scrolls inside a container, so a full-page shot would only show the window
         await shot(page, 'review', w, scheme);
         await page.getByRole('radio', { name: 'Preview' }).click();
         await page.waitForTimeout(1500);
@@ -96,7 +96,7 @@ test.describe('p5 final-round screens', () => {
 
       test(`request scan links and the withdraw confirm at ${w} (${scheme})`, async ({ page }) => {
         await mockApi(page, 'director');
-        await open(page, scheme, w, w === 390 ? 1500 : 1000, '/requests/forms', 'Your requests');
+        await open(page, scheme, w, w === 390 ? 1600 : 1000, '/requests/forms', 'Your requests');
         await expect(page.getByText('youth-report-page-1.jpg').first()).toBeVisible();
         await shot(page, 'request-scans', w, scheme);
         await page.getByRole('button', { name: 'Withdraw' }).first().click();
@@ -109,21 +109,23 @@ test.describe('p5 final-round screens', () => {
       await mockApi(page, 'admin');
       await open(page, scheme, 1440, 1000, '/admin/forms/youth_q', 'Youth Ministries quarterly report');
       await page.getByRole('button', { name: /Clubs by type/ }).first().click();
-      const toggle = page.getByRole('switch', { name: /giving/i }).first();
+      const toggle = page.getByRole('switch', { name: 'Personal data' }).first();
+      await toggle.scrollIntoViewIfNeeded();
       await expect(toggle).toBeVisible();
       await toggle.click();
       await page.waitForTimeout(600);
       await shot(page, 'giving-confirm', 1440, scheme, false);
     });
 
-    for (const w of [1280, 1024, 820] as const) {
+    // Editing starts at 1024 px; at 1024 the content is under 900 px, so the property panel is stacked below the canvas.
+    for (const w of [1280, 1024] as const) {
       test(`builder at ${w} (${scheme})`, async ({ page }) => {
         await mockApi(page, 'admin');
-        await open(page, scheme, w, 1000, '/admin/forms/youth_q', 'Youth Ministries quarterly report');
+        await open(page, scheme, w, w === 1024 ? 2600 : 1000, '/admin/forms/youth_q', 'Youth Ministries quarterly report');
         await page.getByRole('button', { name: 'Youth members at end of quarter' }).first().click();
         await expect(page.getByText('Smallest value')).toBeVisible();
         await page.waitForTimeout(500);
-        await shot(page, 'builder', w, scheme, w < 900);
+        await shot(page, 'builder', w, scheme, false);
       });
     }
   }

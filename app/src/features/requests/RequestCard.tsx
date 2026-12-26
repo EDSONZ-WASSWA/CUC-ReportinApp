@@ -92,7 +92,7 @@ export function RequestCard({ request: r }: { request: FormRequest }) {
       {error ? <InlineMessage kind="error">{error}</InlineMessage> : null}
       <View style={styles.buttons}>
         {canAddScans(r.status) ? <NeuButton title={t('builder.req.add_scan')} variant="secondary" onPress={() => void addScan()} loading={busy} disabled={r.files.length >= MAX_SCANS} /> : null}
-        {!closed ? <NeuButton title={t('builder.req.withdraw')} variant="ghost" onPress={() => setConfirmWithdraw(true)} loading={withdraw.isPending} /> : null}
+        {!closed ? <NeuButton title={t('builder.req.withdraw')} variant="ghost" size="sm" onPress={() => setConfirmWithdraw(true)} loading={withdraw.isPending} /> : null}
       </View>
       {canAddScans(r.status) ? <Text style={[styles.meta, { color: theme.textSoft }]}>{t('builder.req.scan_hint', { max: MAX_SCANS })}</Text> : null}
       <Modal visible={confirmWithdraw} onClose={() => setConfirmWithdraw(false)} title={t('builder.req.withdraw')}>
