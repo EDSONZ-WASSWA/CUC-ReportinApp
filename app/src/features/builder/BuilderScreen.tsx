@@ -41,7 +41,7 @@ import {
 import { IssueList } from './IssueList';
 import { issuesFromError, type IssueTarget } from './issueErrors';
 import { paneLayout } from './paneLayout';
-import { allKeys, describeIssuePath, labelMap } from './keys';
+import { allKeys, labelMap } from './keys';
 import { Outline } from './Outline';
 import { Palette } from './Palette';
 import { PreviewTab } from './PreviewTab';
