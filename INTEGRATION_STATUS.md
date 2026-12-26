@@ -2,6 +2,69 @@
 
 What is done, in progress and open. Every agent updates this at the end of its work. Newest first.
 
+## Branch `p5/finish` (phase 5 after #13, in PRs #14–#17 and part 5): form builder for the IT admin — ready for review
+
+### Done (Lead decisions L141–L167 in `docs/p5/DESIGN.md`; `API_CONTRACT.md` "Phase 5", as built)
+- **Version lifecycle.** A version moves from draft to in review, approved, published and retired.
+  - Published versions cannot change: a model guard plus an arch test that also catches writes through relations.
+  - Drafts save on the structural checks, with a save history and a keyed diff (L143).
+- **Validator codes**, in PHP and TypeScript with shared vectors:
+  - `missing_label`, `unknown_reference`, `circular_formula`;
+  - `missing_owner` and `unknown_owner` at review and publish;
+  - `missing_translation` as a warning;
+  - `giving_marker_removed` (L164, D2), which also guards the seeder.
+- **Owner requests and review.**
+  - Requests carry paper scans (JPEG, PNG or PDF; limits in L161) and are accepted or declined.
+  - The owner reviews on phone or PC, with phone, computer and paper previews (L166) and "Now / After" for ticks and Home statistics.
+  - Approval binds the checksum, the review round and the period (L148, L162), and publishing checks them.
+  - On publish, open drafts move to the new version (D45), with the owner's choice. An offline merge keeps dropped giving answers in a revision.
+- **Other form actions:**
+  - retire and unretire (L145);
+  - ticks change only through the owner (L147);
+  - duplicate (L150);
+  - export and import of `.cucform.json` with a checksum; an import never publishes;
+  - paper preview from the paper model (L151);
+  - Home statistics, with the proposal for the owner in `docs/p5/HOME_STATS_PROPOSAL.md` (L158).
+  - Every change is audited with before and after, including request status changes.
+- **Builder screens:**
+  - three panes after `docs/design-references/form-builder.png`;
+  - drag and drop with gesture-handler, plus a keyboard path and a click path (L156);
+  - read-only below 1024 px (L153);
+  - Translations, Settings ticks, Home tab, History, the import report and the audit drawer.
+- **Filling:** the app sends `form_version` on every save, and shows "New" marks after a version move.
+- **D87, youth_q item 4.** Investiture and induction services held, and persons by club, with warning checks. The app's paper view matches the PDF: 2 pages, the same breaks.
+- **Faster tests.** The backup tests no longer force a rebuild of the test database, which saves about 9 minutes per run.
+- **Dev database `cuc_v3` brought up to date (D89).**
+  - Backup: `D:/CUC App/db-backups/cuc_v3-2026-12-27-before-phase1-5-migrations.sql`. Restored into a check database, all 44 tables and every row count matched; the check database was then dropped.
+  - The 39 waiting migrations ran.
+  - `FormSeeder` published v2 of the 14 forms. The 288 old reports keep their versions.
+
+### Tests (D85: what phase 5 changed)
+- **Lead, on the final code:**
+  - `tsc` clean; `expo lint` 0 errors (2 old warnings); Vitest 60 files, 928 tests passed;
+  - `python tools/verify_forms.py`: 670 strings checked, 77 excepted, 0 problems;
+  - Pest `tests/Feature/Forms` and `tests/Unit`: 527 passed, 8777 assertions, 889 s;
+  - earlier, Pest `tests/Feature/Forms/P5` and DefinitionVectors on part 1: 234 passed.
+- **Engineers:**
+  - Pest `tests/Feature/Forms`, DemoDataSeederTest and FormsV2EngineTest: 224 passed;
+  - the backup, giving-marker and seeder files: 76 passed;
+  - `composer audit` clean, after the carbon 3.17.0 patch.
+- **Playwright:**
+  - `p5-builder` against the real API on `cuc_v3_p5shots`: 8 of 8 (6 desktop, 2 phone). It covers request, build, review, approve, publish, pastor fill and the PDF, and the keyboard path;
+  - `p5-youth-paper`: 2 pages, the same break as the PDF;
+  - `p5-final-shots`: passes.
+  - Screenshots are in `design/p5/` (`real/`, `e2e/`, `final/`).
+
+### Open
+- Owner review of L141–L167. D87 and D89 are applied.
+- **Home statistics proposal (L158).** Under D89 the Lead applies it with the departmental Home of phase 7, unless the owner objects first. The investiture rate by club needs a ratio kind of statistic (L167).
+- **Luganda:** 597 builder strings and the D87 labels (`docs/luganda-review.md`).
+- **Not checked in a browser:** the "New" marks after a version move, the 429 and `not_approved` messages, and the giving-marker jump. Vitest covers them.
+- `p5-real-shots`, `p5-owner-shots` and `p5-shots` were updated but not run again.
+- **Backups.** The backup tool's `mysqldump` call fails on this machine and it falls back to the PHP dumper. The MariaDB tools are in `C:/Program Files/MariaDB 13.0/bin`, not on PATH. Check before deployment (`docs/deployment.md`).
+- About 80 old test dumps are in `api/storage/app/backups` (gitignored).
+- The performance pass and the one full run of every suite come after phase 11 (D85, L101).
+
 ## Branch `p4/forms-v2` (phase 4, on `main`, which already has PRs #8–#11 merged): form definition v2, paper-faithful rendering and print — ready for review
 
 ### Done (Lead decisions L106–L140 in `docs/p4/DESIGN.md`; schema in `docs/form-definition-v2.md`)
