@@ -133,7 +133,9 @@ test('a retired form leaves the fillable lists, My Forms and the reminders; a ne
     $open = collect($this->getJson('/api/v1/forms', p5rtAs($this->pastor))->assertOk()->json('data'));
     expect($open->pluck('key')->all())->not->toContain('youth_m')->toContain('youth_q');
     $readable = collect($this->getJson('/api/v1/forms?include_retired=1', p5rtAs($this->pastor))->assertOk()->json('data'));
-    expect($readable->firstWhere('key', 'youth_m'))->toMatchArray(['status' => 'retired', 'retired_from' => $current->starts_on->toDateString()]);
+    expect($readable->firstWhere('key', 'youth_m'))->toMatchArray(['status' => 'retired', 'retired_from' => $current->starts_on->toDateString()])
+        // The request form matches a retired form to the caller's unit by key (R8).
+        ->and($readable->firstWhere('key', 'youth_m')['department_key'])->toBe('youth_chaplaincy_music');
     $this->getJson('/api/v1/forms/youth_m', p5rtAs($this->pastor))->assertOk()
         ->assertJsonPath('form.status', 'retired')->assertJsonPath('form.retired_from', $current->starts_on->toDateString());
 
@@ -259,4 +261,16 @@ test('unretire brings the form back on an owner request; no row is ever deleted'
     $this->postJson("/api/v1/forms/youth_m/periods/{$month->id}/draft", [], p5rtAs($masaka))->assertOk();
 
     expect($counts())->toBe([$before[0], $before[1], $before[2] + 1, $before[3], $before[4]]);
+});
+
+test('every GET /forms row carries the key of the form\'s owning unit, grouped or not', function () {
+    $owners = p5rtIn(fn () => Form::query()->with('department')->get()->mapWithKeys(fn (Form $f) => [$f->key => $f->department?->key])->all());
+    $rows = collect($this->getJson('/api/v1/forms?include_retired=1', p5rtAs($this->pastor))->assertOk()->json('data'));
+    expect($rows)->not->toBeEmpty();
+    foreach ($rows as $row) {
+        expect($row)->toHaveKey('department_key')->and($row['department_key'])->toBe($owners[$row['key']]);
+    }
+    $grouped = collect($this->getJson('/api/v1/forms?grouped=1', p5rtAs($this->pastor))->assertOk()->json('groups'))->flatMap(fn ($g) => $g['forms']);
+    expect($grouped->firstWhere('key', 'youth_q')['department_key'])->toBe('youth_chaplaincy_music')
+        ->and($grouped->firstWhere('key', 'church_monthly')['department_key'])->toBe('president');
 });

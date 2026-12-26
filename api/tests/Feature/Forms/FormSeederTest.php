@@ -98,3 +98,16 @@ test('running the form seeder again publishes nothing new', function () {
 
     expect(FormVersion::withoutGlobalScope('conference')->count())->toBe($count);
 });
+
+/** L164 (D2): a file never takes the giving marker off what a published version marked. */
+test('the seeder refuses a file that keeps giving fields without the giving marker', function () {
+    $definition = json_decode(file_get_contents(database_path('forms/youth_m.json')), true);
+    $definition['sections'][] = ['key' => 'gv', 'title' => ['en' => 'MEMBERS GIVING'], 'layout' => 'fields', 'personal_data' => 'giving',
+        'fields' => [['key' => 'g1', 'type' => 'integer', 'label' => ['en' => 'Pledged']]]];
+    b2Publish($definition);
+    $count = b2Versions('youth_m')->count();
+
+    unset($definition['sections'][array_key_last($definition['sections'])]['personal_data']);
+    expect(fn () => b2Publish($definition))->toThrow(InvalidArgumentException::class, 'giving_marker_removed');
+    expect(b2Versions('youth_m'))->toHaveCount($count);
+});

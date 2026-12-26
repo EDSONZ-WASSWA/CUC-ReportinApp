@@ -23,6 +23,7 @@ class FormController extends Controller
         $forms = Form::query()
             ->when($request->boolean('include_retired'), fn ($q) => $q->readable(), fn ($q) => $q->openNow())
             ->whereNotNull('current_version_id')
+            ->with('department')
             ->orderBy('key')
             ->get();
         // Departments the caller belongs to: their forms are flagged `owned` (Reports defaults).
@@ -35,6 +36,8 @@ class FormController extends Controller
             'cycle' => $f->cycle,
             'subject_level' => $f->subject_level,
             'department' => $f->department?->name,
+            // The owning unit's key, so a list can match the caller's units by key, not by name.
+            'department_key' => $f->department?->key,
             'owned' => $f->department_id !== null && $ownedDepartments->contains($f->department_id),
             'status' => $f->status,
             'retired_from' => $f->retired_from?->toDateString(),

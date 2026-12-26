@@ -204,7 +204,7 @@ class DesignController extends Controller
             'state' => $draft->state,
             'checksum' => $draft->checksum,
             'saved_at' => $draft->updated_at?->toIso8601String(),
-            'issues' => FormChecks::all($definition, $form->conference_id),
+            'issues' => FormChecks::all($definition, $form->conference_id, $form),
         ]);
     }
 
@@ -265,7 +265,7 @@ class DesignController extends Controller
             }
             $approval = FormReviewFlow::assertApproved($draft, $form);
 
-            $issues = FormChecks::errors($draft->definition ?? []);
+            $issues = FormChecks::errors($draft->definition ?? [], $form);
             if ($issues !== []) {
                 throw new AppException(422, 'definition_invalid', details: array_values($issues));
             }

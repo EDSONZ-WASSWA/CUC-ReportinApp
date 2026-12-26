@@ -118,7 +118,7 @@ test.describe('p5 owner and admin screens', () => {
         await shot(page, 'p5-review-preview', w, scheme, false);
         if (w < 1280) {
           // Under 1280 px the panes are tabs; the paper pane is the review's own (form-reviews paper-preview).
-          await page.getByRole('radio', { name: 'Paper' }).click();
+          await page.getByRole('tab', { name: 'Paper' }).click();
           await expect(page.getByText('Sample').first()).toBeVisible({ timeout: 60_000 });
           await page.waitForTimeout(1200);
           await shot(page, 'p5-review-paper', w, scheme, true);

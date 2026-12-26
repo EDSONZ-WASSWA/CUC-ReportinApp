@@ -46,7 +46,7 @@ final class FormReviewFlow
     }
 
     /**
-     * draft → in_review. Runs the review checks (strict plus owner); the first version of a new
+     * draft → in_review. Runs the review checks (strict, owner, giving marker); the first version of a new
      * form needs a linked `new` request of its owner (L142, D4). Each submit opens a new review
      * round: an approval of an earlier round no longer counts.
      */
@@ -60,7 +60,8 @@ final class FormReviewFlow
             if ($draft->state === FormVersion::STATE_IN_REVIEW) {
                 throw AppException::conflict('draft_in_review');
             }
-            $errors = FormChecks::errors($draft->definition ?? []);
+            // The strict and owner checks, and the giving marker of the published versions (L164).
+            $errors = FormChecks::errors($draft->definition ?? [], $form);
             if ($errors !== []) {
                 throw new AppException(422, 'definition_invalid', details: $errors);
             }

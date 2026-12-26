@@ -16,15 +16,17 @@ type Props = {
   appearance?: 'pills' | 'joined';
   /** Touch target height; defaults to 44. Phones in the fill screen pass 48 (L115). */
   minHeight?: number;
+  /** 'tabs' gives the group the tablist and tab roles (one panel shown at a time); default is a radio group. */
+  semantics?: 'radio' | 'tabs';
 };
 
 /** Single-choice control: pills (yes/no, scope switch, small choices) or a joined bar. Touch targets are 44 px. */
-export function SegmentedControl({ options, value, onChange, disabled, accessibilityLabel, appearance = 'pills', minHeight }: Props) {
+export function SegmentedControl({ options, value, onChange, disabled, accessibilityLabel, appearance = 'pills', minHeight, semantics = 'radio' }: Props) {
   const { theme } = useTheme();
   const joined = appearance === 'joined';
   return (
     <View
-      accessibilityRole="radiogroup"
+      accessibilityRole={semantics === 'tabs' ? 'tablist' : 'radiogroup'}
       accessibilityLabel={accessibilityLabel}
       style={joined ? [styles.bar, { borderColor: theme.borderStrong }] : styles.row}
     >
@@ -33,7 +35,7 @@ export function SegmentedControl({ options, value, onChange, disabled, accessibi
         return (
           <Pressable
             key={option.value}
-            accessibilityRole="radio"
+            accessibilityRole={semantics === 'tabs' ? 'tab' : 'radio'}
             accessibilityState={{ checked: active, selected: active, disabled: !!disabled }}
             disabled={disabled}
             onPress={() => onChange(option.value)}

@@ -73,7 +73,7 @@ Errors use the baseline envelope `{error: {code, message, details}}`. Times are 
   - `path` is a JSON-ish path (`sections[2].fields[0].label`) or null.
   - `code` is from `docs/form-definition-v2.md` section 10.
   - `severity` is `error` (blocks review and publish) or `warning` (never blocks; today only `missing_translation`, L154).
-  - `meta` is present for `unknown_reference` (`{ref}`), `circular_formula` (`{cycle: [node, …]}`) and `missing_translation` (`{locale}`).
+  - `meta` is present for `unknown_reference` (`{ref}`), `circular_formula` (`{cycle: [node, …]}`), `missing_translation` (`{locale}`) and `giving_marker_removed` (`{keys: [key, …]}`).
   - The `422 definition_invalid` details list errors only. Clients that read only `{path, code, message}` keep working.
 - **Unit:** `{key, name, kind}`. **User:** `{id, name}`.
 - **Summary** (`GET /design/forms` rows, and `form` in the answers below): the existing keys (`key, name, cycle, subject_level, department, department_key, status, published_version, published_at, draft_version, can_publish`) plus:
@@ -131,7 +131,7 @@ Errors use the baseline envelope `{error: {code, message, details}}`. Times are 
 
 **`PUT /design/forms/{key}/draft`** `{definition}` → `{version, state: "draft", checksum, saved_at, issues: [Issue]}`.
 - The document is upgraded to v2 and saved when it passes the **structural** checks (L143); otherwise `422 definition_invalid`.
-- `issues` lists everything the strict, review and warning checks find, so a half-built draft can be saved.
+- `issues` lists everything the strict, review and warning checks find, so a half-built draft can be saved. The review checks include `giving_marker_removed` (L164, under submit-review).
 - `409 draft_in_review` while the version is in review.
 - Each save first appends the definition it replaces to `form_draft_saves` (M6). It writes `form.draft.save` with the changed paths (audit below).
 
@@ -142,7 +142,11 @@ Errors use the baseline envelope `{error: {code, message, details}}`. Times are 
 - Errors: `422 key_taken`; `404 not_found` (unknown `from_version`); `422 validation_failed` (unknown `owner_unit_key`).
 
 **`POST /design/forms/{key}/submit-review`** `{note?, request_id?}` → `{version, state: "in_review", checksum, submitted_at}`.
-- Runs the strict and the review checks (`missing_owner`, `unknown_owner`). Any error is `422 definition_invalid`, with the issues in `details`.
+- Runs the strict and the review checks (`missing_owner`, `unknown_owner`, `giving_marker_removed`). Any error is `422 definition_invalid`, with the issues in `details`.
+- **`giving_marker_removed` (L164, D2; built 2026-12-27).** The draft is compared with every published version of the form. A top-level section of the draft without `personal_data: "giving"` is refused when it keeps the key of a section that had the marker in a published version, or the key of a field, item or table row of such a section (inner block sections included; field keys are form-wide). A table's rows and columns belong to its section, so they follow the section key.
+  - One issue per refused section: `{path: "sections[i].personal_data", code: "giving_marker_removed", message, severity: "error", meta: {keys: [the kept keys, the section key first]}}`, where `i` is the section's index in the draft.
+  - Removing those elements, or the whole section, is allowed, and so is moving a field into another section with the marker.
+  - The same issue comes back in the save's `issues` and in the issues of an import `mode=draft_of`. Publish refuses it too (below), and FormSeeder refuses such a file.
 - `request_id` (optional) links a request of the form's owner unit, of kind `new` or `change` and status `open` or `building`; the request moves to `in_review`. Any other request is `422 owner_request_required`.
 - The first version of a new form (no published version) needs a linked `new` request, on the form or given here (L142). Otherwise `422 owner_request_required`.
 - The linked request, given here or already on the version, must be of the form's owner unit (D4). The owner of a form never published follows its draft's `owner_department`, so a requested form whose draft names another unit is `422 owner_request_required` (the requesting unit's request no longer carries it; nothing changes).
@@ -166,7 +170,7 @@ Errors use the baseline envelope `{error: {code, message, details}}`. Times are 
     - false (the default): from the first period of the version's cycle that starts after today, or from the definition's `applies_from` when that is later;
     - true: from the current period, and the open drafts of the current period move to the new version (B7, counted in `moved_drafts`).
 - `applies_to` is the first period the version governs (null when that period is not generated yet).
-- The strict and review checks run again (`422 definition_invalid`).
+- The strict and review checks run again (`422 definition_invalid`), `giving_marker_removed` included: a version sent for review before that check existed is refused at publish, approval or not, and stays in review.
 - A linked request moves to `published`. Staged settings were already applied at approval.
 
 **`POST /design/forms/{key}/retire`** `{request_id, from_period_id?}` → `{status: "retired", retired_from}` (B6, L145).
@@ -317,7 +321,7 @@ Unchanged: `GET /design/templates`, `POST /design/formula/test`.
 - Nothing is deleted.
 
 **As built (B6):**
-- `GET /forms` lists the forms open today (published, or retired from a later date). `?include_retired=1` lists every readable form instead, for lists of old reports (the Reports filters and the request form should pass it). Each row adds `status` and `retired_from`.
+- `GET /forms` lists the forms open today (published, or retired from a later date). `?include_retired=1` lists every readable form instead, for lists of old reports (the Reports filters and the request form should pass it). Each row adds `status` and `retired_from`, and `department_key` (built 2026-12-27): the key of the owning unit (`departments.key`, as in `unit_key`), or null when the form has no owner, beside the existing `department` name. `?grouped=1` rows carry the same keys.
 - `GET /my/forms`, the district quarter page (`GET /districts/{id}/quarter`) and the "reports due" tile of `GET /me/summary` read the readable forms, then offer a period only when the form is open for it or a report of it was already started (so a draft started before the retirement can be finished, D45).
 - `POST /admin/reminders` for a period the form is not open for: `422 form_retired`. The admin overview's `next_reminder_on` skips such periods; its `forms.published` counts readable forms.
 - `retire` and `unretire` move the request to `published` (audited in `form.retire` / `form.unretire` with `request_id`). The request must be about this form (`form_id`). `unretire` clears `retired_from`, `retired_at`, `retired_by` and `retire_request_id`; the audit keeps the old values.
@@ -454,7 +458,7 @@ The file is UTF-8 JSON of at most 1 MB:
 
 | Code | Status | Where |
 |---|---|---|
-| `definition_invalid` | 422 | save (structural checks), submit-review, publish, import, paper-preview. `details: [Issue]`, errors only |
+| `definition_invalid` | 422 | save (structural checks), submit-review, publish, import, paper-preview. `details: [Issue]`, errors only. At submit-review and publish the issues may be `giving_marker_removed` (L164) |
 | `draft_in_review` | 409 | save or discard while the version is in review; submit-review twice |
 | `not_in_review` | 409 | withdraw-review, approve or request-changes on a version not in review |
 | `no_draft` | 422 | submit-review, withdraw-review, publish, impact, staged ticks, with no unpublished version (existing code) |
@@ -489,6 +493,10 @@ The review of phase 5 (P5R-01 to P5R-18) changed these points; each is written i
 - **P5R-13:** scans are stored with the extension of their type; at most 20 stored copies a request; 20 uploads a minute (`429`).
 - **P5R-14:** the lists (`GET /design/forms`, `GET /form-reviews`, `GET /design/requests`, `GET /form-requests`, the builder detail's `requests`) read in a fixed number of queries; the answers do not change.
 - **P5R-16 (L148):** a version back in draft shows the owner the definition as last submitted.
+
+### Phase 5 finish (2026-12-27, built)
+- **`GET /forms` (R8):** each row adds `department_key`, the owning unit's key (or null), so the request form matches a retired form to the caller's unit by key, not by its display name (see "Retired forms on other endpoints").
+- **L164 (D2, R4):** submit-review and publish refuse a draft that keeps elements of a published giving section in a section without `personal_data: "giving"`: `422 definition_invalid` with `giving_marker_removed` issues at `sections[i].personal_data` (see submit-review). The save's `issues` show it beforehand. FormSeeder refuses such a file.
 
 ## Phase 4: form definition v2, paper model and verification (2026-12-24)
 

@@ -142,7 +142,7 @@ test.describe('p5 real screenshots', () => {
         await page.waitForTimeout(2500);
         await shot(page, 'review-preview', width, scheme, width === 390);
         if (width === 390) {
-          await page.getByRole('radio', { name: 'Paper' }).click();
+          await page.getByRole('tab', { name: 'Paper' }).click();
           await page.waitForTimeout(2500);
           await shot(page, 'review-paper', width, scheme, true);
         }
