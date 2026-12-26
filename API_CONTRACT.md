@@ -30,6 +30,185 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-26 | p5 | new `POST /form-reviews/{versionId}/paper-preview`; changed `POST /design/forms/{key}/home-preview`, `GET /form-reviews/{versionId}`, `POST …/submit-review`, `POST …/publish`, `POST /form-requests/{id}/files`, `PUT /submissions/{id}` (offline merge) | Phase 5 review fixes (P5R-01 to P5R-18, see "Phase 5 review fixes" below): the builder's Home preview always draws the sample (the IT admin never reads report figures, D19); the owner's review gets its paper preview and shows the version as last submitted while it is back in draft; an approval counts only in its own review round, and a current-period approval given in an earlier period is stale; a linked request of another unit than the owner is refused; scans are stored with the extension of their type, at most 20 stored copies a request, 20 uploads a minute (`429`); an offline giving answer with no place in the new version is kept in an `offline_merge` revision copy; request status changes are audited as `form_request.status`. No field removed. | D2, D4, D19, D27, D45, L148 |
 | 2026-12-25 | p5 | new `/design/forms/{key}/duplicate`, `…/submit-review`, `…/withdraw-review`, `…/impact`, `…/retire`, `…/unretire`, `…/export`, `…/paper-preview`, `…/home-preview`, `…/home-stats`, `POST /design/forms/import`, `/design/requests*`, `/form-requests*`, `/form-reviews*`; changed `GET/POST /design/forms`, `GET /design/forms/{key}`, `PUT …/draft`, `POST …/publish`, `DELETE …/draft`, `PUT /admin/forms/{key}/audiences`, `GET /dashboard`, `GET /forms`, `GET /forms/{key}`, `GET /my/forms`, draft creation, `PUT /submissions/{id}`, the submission payload | Phase 5 contract, planned (see "Phase 5"): version states draft, in review and published, with the owner's approval bound to the checksum before every publish; drafts save on the structural checks and return every issue with `severity` and `meta`; form requests with paper scans; retirement with "open" and "readable" lists (`422 form_retired`); D45 move of open drafts with the owner's choice and the impact counts; ticks only with an owner request or a staged approval; duplicate, export and import with a canonical-JSON checksum; the paper preview; Home statistics and `home_stats` on the department dashboard; audit before and after. Correction: publish takes no body and `applies_from` comes from the draft definition (L152; the Phase 1 note said `{applies_from?}`). No field removed. | D2, D4, D19, D24, D27, D40, D41, D43, D45, D51, L141–L159 |
 | 2026-12-27 | p5 | `POST /design/forms/{key}/submit-review`, `POST …/publish`, `PUT …/draft` (`issues`), `POST /design/forms/import` (`issues`), `GET /forms`, `GET /forms/youth_q` and every youth_q report | Phase 5 finish (see "Phase 5 finish"): submit-review and publish refuse a draft that keeps elements of a published giving section in a section without `personal_data: "giving"` (`422 definition_invalid` with `giving_marker_removed` issues at `sections[i].personal_data`, `meta: {keys}`; the save's `issues` show it first; FormSeeder refuses such a file); `GET /forms` rows add `department_key`; youth_q republished for D87: item 3 is the membership matrix (`letter: "3"`), item 4 (`letter: "4"`) asks `a_services.a4a` and `a_services.a4b` (services held) and the matrix `a_persons` (rows `adventurers`, `pathfinders`, `ambassadors`, `mg_syl`, named apart from item 3's rows because matrix row keys are form-wide; columns `invested`, `inducted`, with totals), with six warning checks. Removed: youth_q `a.a4_held` and `a.a4_persons` (reports already filled keep them on their version, D45). | D2, D45, D87, L164 |
+| 2026-12-27 | p6 | `GET /districts/{id}/quarter`, `GET /churches`, `GET /me`, `GET /me/summary`, `GET /my/forms`, `GET /dashboard`, `GET /submissions` (list, grouped, roster), `GET /submissions/{id}` and every full payload, new `GET /sign-offs/pending`, `PUT /submissions/{id}`, submit, `POST /forms/{key}/periods/{period}/draft`, `GET/PUT /admin/settings` (`dashboard.figures`) | Phase 6 contract (see "Phase 6"): the quarter tab and `?district=` on the churches list are scoped to what the caller may see (F1, F3); zones carry `type` on `/me` and the dashboard context; `reports_due` and `submitted_ytd` fixed (F2); My Forms lists the current period and every earlier unsent report up to 4 back and adds `department`, `days_left`, `send_open`, `send_opens_on`, `quarter_end`, `period.ends_on`, `period.cycle` (`include_past` is now 5 periods); the dashboard takes `month`, `range` (and `range_<kpi>`), `trend_range`, renames the KPI keys `baptisms_ytd` → `baptisms` and `tithe_received_quarter` → `tithe`, adds `reports_submitted`, `{range, from, to, as_of, source_cycle, label_key}` on each KPI, `missing` only past due with `not_due` apart and `by_department` in the submission status, the zone view's `tithe_by_district`, `membership_by_district`, `district_status`, and `extra` (L168) with 16 new figure sources; list rows add `edit_window_ends_at`, `can {edit, request_edit}`, `edit_request`, `sent`, `filled_by`, `department.kind`, filters `month` and `department`; full payloads add `edit_request`, `filled_by`, `church_rows`; the sign-off pending list and the `sign_off_waiting` notification; church rows of `row_statuses` forms are derived on save; a station director fills nothing. Removed: nothing (two KPI keys renamed). | D2, D3, D24, D26, D35, D37, D38, D53, D64, D65, D81, D82, L168–L178 |
+
+## Phase 6: pastor, associate, zone leader and station director screens (contract, 2026-12-27)
+
+Design: `docs/p6/DESIGN.md` (fixes F1 to F5, Lead decisions L168 to L181). Requirements: D2, D3, D24, D26, D35, D37, D38, D53, D65, D81, D82. **Status: contract, being built.** Every addition below is additive unless it says "changed" or "renamed". Dates are `YYYY-MM-DD` in the conference timezone (D82); times are ISO 8601. Errors use the baseline envelope.
+
+### Rights and scope fixes (F1, F3, F4, L177, L178)
+- **F1.** `GET /districts/{id}/quarter` answers `403` unless the district is in the caller's roster for at least one readable district-level quarterly form, on the quarter's start or today (the rule `GET /districts/{id}/overview` already follows: own pastorate, a zone or station the caller leads, `reports.view.all`, a unit that owns, receives or sees the form, or a delegation). Its `forms[]` lists only forms whose roster holds the district. The other district and church routes were checked and already refuse another district: `overview`, `church-grid`, `churches/{church}/monthly` (GET: roster; PATCH: own district only), `church-grid/submit` (own district only), `PUT /districts/{id}` (officers and the IT admin only), `PUT /churches/{id}` (own district, officers, the IT admin), `GET /reports/church-figures` (the report's own view rule).
+- **F3.** `GET /churches?district={id}`: with `structure.manage` or `reports.view.all`, any district (unchanged). Anyone else gets `403` for a district they neither pastor (current pastorate), lead (a zone or station they lead holds it today) nor hold a church posting in. Without `district=` the list is unchanged (the caller's pastorate districts).
+- **F4 (tests only, no change):** a pastor or associate gets `403` on `POST /backups`, `GET /backups/{id}/download`, `POST /registrations/{user}/approve` and `/reject`; `POST /treasurer-registrations/{user}/approve` and `/reject` refuse a registration that is not a treasurer of their own district's churches (L178).
+- **Zone fill rights (L177, D38).** `reports.fill.zone` takes effect only through a current posting to a zone whose `type` is `zone`. A station director (a zone-leader posting to a `station`) fills nothing: no zone-level form in `GET /my/forms`, `403` on `POST /forms/{key}/periods/{period}/draft` for a zone-level form, and no save or send on a station's report. A zone leader of a `zone` keeps filling zone-level forms that are still open for the period (today only the Women's Ministries zone quarters up to Q4 2026, D65, L118). District fill rights still come only from a pastorate posting (D38). A station that still needs a zone-level report gets a delegation from the IT admin (delegations are fill grants).
+
+### `GET /me` (changed, additive)
+- `zone_leaderships[]` entries: `{zone: {id, code, name, type}, type}`; `type` is `zone` or `station` (D38), the same value at both places.
+- `all_postings[].zone` and `postings[].zone` add `type`.
+
+### `GET /me/summary` (F2, changed)
+- `reports_due` counts the reports of the caller's default My Forms list (below) that are not sent: a report sent late is no longer counted as due; a returned report is.
+- `submitted_ytd` counts the reports sent this calendar year (conference time) **for the subjects the caller reports for** (their district, the zone they lead, their church), whoever sent them (D24: the district pastor or an associate). Before, it counted only the caller's own sends.
+
+### `GET /my/forms` (changed, L173)
+**Default list.** For every form and subject level the caller fills: the current period (the latest started period of the form's cycle) and every earlier period of that cycle, up to 4 back, whose report is **not sent** (no report, a draft or a returned report). A sent report of an earlier period drops out. So the report that may be sent once a period ends is never hidden. An earlier period is left out when:
+- it is waived for the subject (D64);
+- it has no report and the form was first published after the period ended (the form did not exist then);
+- it has no report and the form is not open for it (L145), or the subject was not listed on its start (L83), as before.
+
+`include_past=1` returns the current period and the 4 before it, every status (before: 4 periods in all).
+
+Each item, new keys marked *new*:
+```json
+{ "form": {"key": "sabbath_school_q", "title": "…", "cycle": "quarterly", "goes_to": "Personal Ministries…"},
+  "department": {"key": "personal_ministry_amr_men", "name": "Personal Ministries…"},
+  "period": {"id": 5, "label": "Q3 2026", "due_on": "2026-10-05", "ends_on": "2026-09-30", "cycle": "quarterly"},
+  "submission_id": 12, "display_status": "overdue", "completeness_pct": 61.5,
+  "submitted_at": null, "is_late": false,
+  "days_left": -41, "send_open": true, "send_opens_on": null, "quarter_end": true }
+```
+- *new* `department`: the form's owning department `{key, name}`; `null` for a form owned by an officer's office (or none): the app shows those under "Officers". `goes_to` is unchanged.
+- *new* `period.ends_on`, `period.cycle`.
+- *new* `days_left`: whole days from today to `due_on`, both in the conference timezone (D82); 0 on the due day, negative once overdue. Sent for every item (the app ignores it for a sent report). `display_status` keeps its 3-day `due_soon` for notifications; the colour rule (L173) reads `days_left`.
+- *new* `send_open`: may the report be sent today under the send gate of the period's reporting policy (D33): `false` before the period ends where the gate waits for the end, or while monthly reports it waits for are missing. A sent report gives `false`. `send_opens_on`: the first day it may be sent when only the period end holds it, else `null`.
+- *new* `quarter_end`: the period ends on the last day of a quarterly period of the conference (every quarterly period, and the monthly period of a quarter's last month). The app shows monthly forms with `quarter_end` under Quarterly too and the Quarterly marker while one of them is not sent.
+- Sorting and `meta` unchanged.
+
+### `GET /dashboard` (changed, L169 to L171, L177, L168)
+**Query.**
+- `period` (a quarterly period id): the **dashboard quarter**, as before. Default: the quarter holding `month`.
+- `month=YYYY-MM` (new): the **anchor month**. Default: the current month when `period` is absent or is the current quarter, else the last month of `period`. `422` when malformed.
+- `range=month|quarter|ytd` (new, default `ytd`): the window of the KPIs, the submission donut (district and zone views) and `extra`. `range_membership`, `range_baptisms`, `range_tithe`, `range_reports_submitted` (new) override it for one KPI card each. `422` on another value.
+- `trend_range=4q|8q|year:YYYY` (new, default `4q`): the quarters `trend` draws. `422` on another value.
+- `scope`, `zone`, `locale` unchanged.
+
+**Windows.** M is the anchor month and Q the quarterly period holding M's first day. The fiscal year is the one holding M (setting `calendar.fiscal_year_start_month`).
+- `month`: M.
+- `quarter`: Q.
+- `ytd`: the fiscal year's first day to M's last day.
+
+`as_of` is the window's last day, or today when that is earlier. A figure collected only quarterly (membership, baptisms) shows Q for `month` and is marked `source_cycle: "quarterly"` (L169).
+
+**`context`** adds `range`, `month` (`YYYY-MM`), `window {from, to}` (of `range`), `trend_range`, `trend_years` (the years, newest first, with membership or baptisms figures in the view's scope; the trend menu offers them) and `zone.type`. On the zone view `context.zone` is the zone or station the caller leads `{id, code, name, type}` (the first by sort when they lead several); on the conference and department views it is the `zone=` filter as before. `context.zones[]` entries add `type`.
+
+**`kpis` (changed: keys renamed, a fourth card).** Every view sends the four cards in this order:
+```json
+{ "key": "membership|baptisms|tithe|reports_submitted",
+  "label": "Church membership", "label_key": "dashboard.kpi.membership",
+  "value": 432, "previous": 410, "unit": "UGX|null", "spark": [400, 405, 410, 420, 425, 432],
+  "range": "ytd", "from": "2026-01-01", "to": "2026-11-30", "as_of": "2026-11-15",
+  "source_cycle": "quarterly|monthly|null" }
+```
+- Renamed: `baptisms_ytd` → `baptisms`, `tithe_received_quarter` → `tithe`. Both now follow the range, so the old names would mislead. `label` is English; `label_key` is the app's catalogue key; with `locale` other than `en` a saved app translation of `label_key` (namespace `app`) replaces `label`.
+- `membership`: for each district in scope, its latest `membership` figure at or before Q, added up (L169: the latest reported figure up to the end of the range). `source_cycle: "quarterly"`.
+- `baptisms`: the `baptisms` figure summed over the window's quarterly periods (`month` and `quarter`: Q; `ytd`: every quarterly period starting inside the window). `source_cycle: "quarterly"`.
+- `tithe`: tithe received. `quarter`: the `tithe_received` figure of Q. `month`: the monthly detail of M (`tithe_received_m1`, `_m2` or `_m3` by M's place in Q), `source_cycle: "monthly"`; with no monthly figure configured, Q's total and `"quarterly"`. `ytd`: the quarters of the fiscal year before Q in full, plus Q's months up to M (monthly detail; Q in full and `"quarterly"` without it). `unit` is the conference currency.
+- `reports_submitted` (new): sent reports (status `submitted`) whose period **ends inside the window**, for the view's subjects (district-level reports of the districts in scope; on the zone view also the zone-level reports of the zone). `source_cycle: null`, `unit: null`.
+- `previous`: the same figure for the window before: the previous month (`month`), the previous quarter (`quarter`), the same span of the previous fiscal year (`ytd`). For `membership` with `ytd`: at the end of the previous fiscal year.
+- `spark`: unchanged (the six quarters ending at the dashboard quarter).
+- Figures read only sent reports' metrics, as before; per-member giving is never read (D2).
+
+**`trend` (changed, L170).** `[{period_id, label, year, number, membership, baptisms}]`, oldest first, for `trend_range`: `4q` and `8q` the 4 or 8 quarterly periods ending at the dashboard quarter, `year:YYYY` the quarterly periods of that year. Values as before (each quarter's reported sums). `membership_trend` is unchanged.
+
+**`submission_status` (changed, L171).**
+- District and zone views: every readable district-level form, and on the zone view also the zone-level forms of the zone; each of its periods (its own cycle) **ending inside the `range` window**. Conference and department views keep the dashboard quarter as before.
+- A report counts as sent when its status is `submitted` (`on_time` or `late` by `is_late`). **`missing` now counts only reports past their due date and not sent; `not_due` (new) counts the reports not sent whose due date has not passed** (periods not yet started included). `expected = on_time + late + missing + not_due`. This applies to every view (the conference view's statistics-report status too).
+- Adds `range`, `from`, `to` (the window counted). `period_label` stays the dashboard quarter's label.
+- `by_form[]` rows add `not_due` and `department {key, name} | null` (null: an officer's form).
+- `by_zone[]` rows add `not_due`.
+- *new* `by_department[]`: `{key, name, expected, on_time, late, missing, not_due}`, one per department with a counted form, by the departments' sort, then `{key: "officers", name: "Officers"}` for officers' forms last. `name` is translated through `locale` (term `department.<key>`). The key `officers` is reserved.
+- No progress bars are implied: the app draws the donut and the chips from these counts.
+
+**District view** (unchanged keys): `tithe_by_church`, `membership_by_church` for the dashboard quarter.
+
+**Zone view (L177), new keys** (also for a station director, `context.zone.type: "station"`):
+- `tithe_by_district`: `[{district_id, name, received, remitted}]`, the dashboard quarter, every district of the zone (by name).
+- `membership_by_district`: `[{district_id, name, membership, share_pct}]`, each district's latest membership at or before the dashboard quarter.
+- `district_status`: one entry per district of the zone, by name:
+  ```json
+  { "district": {"id": 7, "name": "Makerere"},
+    "sent": 3, "missing": 1, "not_due": 2,
+    "forms": [{"key": "sabbath_school_q", "title": "Sabbath School…", "department": {"key", "name"} | null,
+               "period": {"id": 5, "label": "Q3 2026", "due_on": "2026-10-05"},
+               "status": "on_time|late|missing|not_due", "submission_id": 12 | null}] }
+  ```
+  For each readable district-level form, the **latest period of its cycle that has started and ends inside the `range` window**; a form not open for that period with no report is left out. `status` is `on_time` or `late` for a sent report, `missing` once past due, else `not_due` (drafts and returned reports are not sent). `submission_id` is null when the caller may not open it.
+- The zone view keeps `districts`, `tithe_by_zone`, `membership_by_zone`. Nothing on the zone view offers filling.
+
+**`extra` (new, L168), district and zone views only**, over the `range` window:
+```json
+"extra": {
+  "range": "ytd", "from": "2026-01-01", "to": "2026-11-30", "as_of": "2026-11-15",
+  "membership_growth": {
+    "opening": 410, "closing": 432, "net": 22, "source_cycle": "quarterly",
+    "gains":  {"baptism": 12, "profession_of_faith": 3, "letters_in": 6, "adjustments": 1, "total": 22},
+    "losses": {"letters_out": 2, "deaths": 1, "apostasy": 0, "missing": 0, "adjustments": 0, "total": 3} },
+  "tithe_per_member": {
+    "level": "church|district", "unit": "UGX", "source_cycle": "monthly|quarterly",
+    "by": [{"id": 31, "name": "Kikoni", "tithe": 1250000, "membership": 120, "per_member": 10416.67}],
+    "average": 9800.5 },
+  "tithe_ratios": {
+    "unit": "UGX", "source_cycle": "monthly|quarterly",
+    "received": 5200000, "remitted": 4900000, "remitted_pct": 94.2,
+    "target": 6000000, "target_received": 5200000, "target_pct": 86.7 } }
+```
+- `membership_growth`: `opening` adds up each district's `membership_opening` figure of its first quarter with a report inside the window; `closing` its `membership` figure of its last such quarter; `net = closing − opening`. `gains` and `losses` sum the window's quarters (`month`: Q). `gains.baptism` is the `baptisms` figure (`stats.4a`); departmental baptism figures are never added to it (no double counting). Adjustments are listed apart so that the parts add up to the net.
+- `tithe_per_member`: district view one bar per church of the district (`level: "church"`), zone view one per district (`level: "district"`). `tithe` is tithe received in the window (the KPI's rule, read from the church rows or district totals); `membership` the latest membership at or before Q; `per_member = tithe ÷ membership`, rounded to 2 places, null when the membership is 0 or missing. `average` is the scope's total tithe ÷ total membership (null when the membership is 0). Church totals only: no member's giving is read (D2).
+- `tithe_ratios`: `received` and `remitted` over the window (the KPI's rule; `tithe_remitted_m1` to `_m3` for monthly detail); `remitted_pct = remitted ÷ received × 100` (1 place, null when received is 0). `target` adds the `tithe_target` figure of each district's quarters inside the window that have a target above 0 (`month`: Q); `target_received` is tithe received in those same quarters; `target_pct = target_received ÷ target × 100`; all three null where no target is set.
+- Attendance figures are left out (L168).
+
+**New figure sources (`dashboard.figures`, D81).** The extra cards and the monthly tithe read these, so another conference can point them elsewhere. Each label was checked against `docs/paper-forms/INVENTORY.md`: the `secretary_stats_q` columns match the paper's (#7); the `church_tithe_q` columns are the definition's, because the paper's 14 columns are unheaded (#9, P26 still open).
+
+| Figure | Kind | Read by | CUC source |
+|---|---|---|---|
+| `membership_opening` | number | extra membership growth | `secretary_stats_q` · `stats.3c` (At Beginning Of Quarter) |
+| `gain_profession` | number | extra | `stats.4b` (Profession Of Faith) |
+| `gain_letters` | number | extra | `stats.4c` (Letters Received) |
+| `gain_adjustments` | number | extra | `stats.4d` (Adjustments, members added) |
+| `loss_letters` | number | extra | `stats.5a` (Letters Granted) |
+| `loss_deaths` | number | extra | `stats.5b` (Death) |
+| `loss_apostasy` | number | extra | `stats.5c` (Apostasies) |
+| `loss_missing` | number | extra | `stats.5d` (Missing) |
+| `loss_adjustments` | number | extra | `stats.5e` (Adjustments, members dropped) |
+| `tithe_received_m1`, `tithe_received_m2`, `tithe_received_m3` | money | KPI tithe and extra, monthly detail | `church_tithe_q` · `tithe.m1_received`, `tithe.m2_received`, `tithe.m3_received` |
+| `tithe_remitted_m1`, `tithe_remitted_m2`, `tithe_remitted_m3` | money | extra, monthly detail | `church_tithe_q` · `tithe.m1_remitted`, `tithe.m2_remitted`, `tithe.m3_remitted` |
+| `tithe_target` | money | extra | `church_tithe_q` · `tithe.quarterly_target` |
+
+Written for existing databases by data migration `2026_12_27_600001_add_phase6_dashboard_figures.php` (only keys missing from the stored value are added) and by the seeder for new ones. `GET/PUT /admin/settings` offer and validate them like the others.
+
+### `GET /submissions` (changed, L176)
+- New filters: `month=YYYY-MM` (reports whose period **ends** in that month, so a quarter sits under its last month); `department=<unit key>` (forms owned by that department) or `department=officers` (forms owned by an officer's office or by none). `422` when malformed.
+- Every row (list, grouped tree, roster) adds:
+  ```json
+  { "edit_window_ends_at": "2026-11-17T09:00:00+03:00",
+    "can": {"edit": true, "request_edit": false},
+    "edit_request": {"status": "pending|granted|refused|cancelled|expired", "requested_at": "…", "grant_ends_at": "…|null"} ,
+    "sent": {"by": {"id": 4, "name": "J. Pastor"}, "at": "…"},
+    "filled_by": [{"id": 4, "name": "J. Pastor"}, {"id": 9, "name": "A. Associate"}] }
+  ```
+  - `can.edit`: the caller may edit the sent report now (inside the edit window or a live edit grant, D26, D35); `can.request_edit`: the window is over, no grant is live and the caller may ask (`POST /submissions/{id}/edit-requests`). Both false for viewers who do not fill the subject.
+  - `edit_request`: the report's latest edit request, or null. "Edit asked on …" is `status: "pending"` with `requested_at`.
+  - `sent`: who sent it last and when (null for drafts). `filled_by`: the people who saved its answers (D24), by name.
+  - `department` adds `kind` (`department` or `office`).
+- `GET /submissions/{id}` and every full payload add the same `edit_request` and `filled_by` (`contributors` stays), and *new* `church_rows` for forms with church rows (`church_table` or `blocks` sections): `[{church_id, name, status: not_started|in_progress|filled}]` in the report's church order. A church is `filled` when every required, non-calculated, writable cell of its row (or block) holds a value, 0 included (L174).
+
+### `GET /sign-offs/pending` (new, L175, D3)
+Permission `reports.sign_off`. The sent reports (`submitted`) of churches of the caller's current pastorate districts (district pastor or associate, D24) whose form `requires_sign_off`, with no live pastor confirmation (a return clears it and the report leaves the list until it is sent again; an edit clears the confirmation and the report comes back). Oldest first, at most 200.
+```json
+{ "data": [{ "…list row of GET /submissions…": "…",
+             "sign_off": {"treasurer": {"by": "T. Treasurer", "at": "…"}, "pastor": null, "finalised_at": null} }] }
+```
+A treasurer, or anyone with no pastorate, gets `{"data": []}`. Confirm with `POST /submissions/{id}/sign-off`; return with `POST /submissions/{id}/return {note}` (D3; unchanged).
+
+**Notification `sign_off_waiting`** (new type): when such a report is sent, sent again after a return, or edited after it was sent, the subject district's current pastor and associates (not the sender) get `{type: "sign_off_waiting", data: {submission_id}}`, title ":form waiting for your confirmation", body ":name sent :reference for :subject."
+
+### church_monthly row status (L174, L179)
+- `PUT /submissions/{id}` on a form with `row_statuses` (CUC: `church_monthly`) records each church row's status after the save from its required cells: `filled` when every required, non-calculated, writable cell holds a value (0 allowed), `in_progress` when some do, `not_started` when none do. No "mark filled" step is needed.
+- `POST /submissions/{id}/submit` derives the statuses again before it checks them, so `422 rows_unfilled` names only churches with a required cell still empty (message: "Every church needs its figures first …").
+- The old church-grid endpoints (`/districts/{id}/church-grid`, `…/church-grid/submit`, `…/churches/{church}/monthly`) stay, so the monthly reports before D70 can still be read; `mark_filled` on the PATCH is still accepted (it checks the row as before) but is no longer needed.
+
+### Error codes (new in phase 6)
+None. Validation failures of the new query values are `422 validation_failed`.
 
 ## Phase 5: form builder, owner requests and approval, retirement, Home statistics (built, 2026-12-26)
 
