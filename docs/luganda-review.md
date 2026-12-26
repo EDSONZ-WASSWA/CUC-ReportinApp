@@ -226,3 +226,11 @@ English copy in `lg.json`; needs a Luganda-speaking officer. (`admin.delegation_
 - Columns: "Invested", "Inducted".
 - Instructions (the D87 counting rule): "Count the investiture and induction services held in the district this quarter." and "Count the district's own young people, including those invested or inducted at a conference or union event (for example a Master Guide investiture at camp meeting). The conference totals then add up without counting anyone twice."
 - Check messages (warnings): the six messages of `yq-4-invested-no-service`, `yq-4-inducted-no-service`, `yq-4-adventurer-members`, `yq-4-pathfinder-members`, `yq-4-ambassador-members` and `yq-4-mg-syl-leaders`.
+
+## Phase 5 strings awaiting translation (English placeholders in `lg.json`, 27 Dec 2026)
+
+Phase 5 (the form builder) added 598 keys to `en.json`; 597 of them sit in `lg.json` as the English text, so the parity test passes. They are:
+- `builder.*`, 582 keys: the builder, the requests, the owner's review, the Home tab, import and export, the audit drawer, the issue messages (including `builder.issue.giving_marker_removed` and `builder.err.*`).
+- The other 15: `common.remove`, `paper.sample`, `fill.new_mark`, `fill.version_moved`, `fill.version_moved_hint`, `fill.version_moved_none`, `layouts.fields`, `layouts.narrative`, `layouts.two_column_items`, `layouts.table`, `layouts.matrix`, `layouts.church_table`, `layouts.repeating_table`, `layouts.blocks`, `layouts.sign_off`.
+
+Run `python` over `app/src/i18n/en.json` and `lg.json` for the full list: a key is waiting while its `lg` value equals its English value.
