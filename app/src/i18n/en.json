@@ -400,7 +400,13 @@
     "empty_filter": "Nothing in this filter.",
     "officers_card": "Officers",
     "to_send": "{{count}} to send",
-    "all_sent": "All sent"
+    "all_sent": "All sent",
+    "all_churches": "All churches",
+    "church_status_not_started": "Not started",
+    "church_status_started": "Started",
+    "church_status_filled": "Filled",
+    "churches_filled": "{{filled}} of {{total}} churches filled",
+    "entry_mode_hint": "Both ways fill the same report. Choose the one that suits the figures you have."
   },
   "reports": {
     "title": "Reports",
@@ -1065,7 +1071,12 @@
     "new_mark": "New",
     "version_moved": "This form changed from version {{from}} to version {{to}} while the report was open. Your answers are kept.",
     "version_moved_hint": "What the new version added is marked \"New\".",
-    "version_moved_none": "The new version added no fields."
+    "version_moved_none": "The new version added no fields.",
+    "filled_by": "Filled by {{names}}",
+    "sent_by": "Sent by {{name}} on {{date}}",
+    "edited_by": "Edited by {{name}} on {{date}}",
+    "show_key_figures": "Show key figures",
+    "hide_key_figures": "Hide key figures"
   },
   "settings": {
     "title": "Settings",

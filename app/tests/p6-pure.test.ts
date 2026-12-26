@@ -182,3 +182,55 @@ describe('view scope (L177)', () => {
     expect(viewKind({ postings: [], zone_leaderships: [{ type: 'zone' }] })).toMatchObject({ dual: false, station: false, start: 'zone' });
   });
 });
+
+import { churchStatus, churchSummary, nextToFill } from '../src/features/forms/churchStatus';
+import { hasProvenance, provenance } from '../src/features/forms/provenance';
+import type { FieldDef } from '../src/features/forms/types';
+
+describe('church by church (L174)', () => {
+  const cols = [
+    { key: 'members', type: 'integer', required: true },
+    { key: 'baptisms', type: 'integer', required: true },
+    { key: 'notes', type: 'text' },
+    { key: 'total', type: 'integer', calc: 'members+baptisms' },
+  ] as unknown as FieldDef[];
+  it('filled when every required cell holds a value, 0 included', () => {
+    expect(churchStatus({ members: 0, baptisms: 0 }, cols)).toBe('filled');
+    expect(churchStatus({ members: 40, baptisms: 2, notes: '' }, cols)).toBe('filled');
+  });
+  it('started when some cell holds a value, not started when none', () => {
+    expect(churchStatus({ members: 40 }, cols)).toBe('started');
+    expect(churchStatus({ notes: 'x' }, cols)).toBe('started');
+    expect(churchStatus({}, cols)).toBe('not_started');
+    expect(churchStatus(undefined, cols)).toBe('not_started');
+    expect(churchStatus({ members: '', baptisms: null }, cols)).toBe('not_started');
+  });
+  it('calculated cells never make a row started', () => {
+    expect(churchStatus({ total: 5 }, cols)).toBe('not_started');
+  });
+  it('counts and finds the next church to fill', () => {
+    const rows = [{ members: 1, baptisms: 1 }, { members: 1 }, {}];
+    expect(churchSummary(rows, cols)).toEqual({ filled: 1, started: 1, total: 3 });
+    const st = { a: 'filled', b: 'started', c: 'not_started' } as const;
+    expect(nextToFill(['a', 'b', 'c'], st, 'a')).toBe('b');
+    expect(nextToFill(['a', 'b', 'c'], st, 'c')).toBe('b');
+    expect(nextToFill(['a', 'b'], { a: 'filled', b: 'filled' }, 'a')).toBeNull();
+  });
+});
+
+describe('filled by, sent by (D24)', () => {
+  it('names who filled, who sent and when, and who edited', () => {
+    const p = provenance({
+      contributors: [{ id: 1, name: 'Pr. A' }, { id: 2, name: 'Pr. B' }, { id: 1, name: 'Pr. A' }],
+      sent: { by: { id: 2, name: 'Pr. B' }, at: '2026-12-02T10:00:00Z' },
+      first_sent: { by: { id: 1, name: 'Pr. A' }, at: '2026-12-01T09:00:00Z' },
+      edited: { count: 1, at: '2026-12-02T10:00:00Z', by: { id: 2, name: 'Pr. B' } },
+    });
+    expect(p).toEqual({ filledBy: ['Pr. A', 'Pr. B'], sentBy: 'Pr. A', sentAt: '2026-12-01T09:00:00Z', editedBy: 'Pr. B', editedAt: '2026-12-02T10:00:00Z' });
+    expect(hasProvenance(p)).toBe(true);
+  });
+  it('a draft with no send shows only who filled; nothing at all hides the line', () => {
+    expect(provenance({ contributors: [{ name: 'X' }] })).toMatchObject({ filledBy: ['X'], sentBy: null });
+    expect(hasProvenance(provenance({}))).toBe(false);
+  });
+});

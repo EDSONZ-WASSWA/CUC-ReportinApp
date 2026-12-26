@@ -18,6 +18,8 @@ import { diffPaths, readPath, removePath, writePath } from '../../../../features
 import { FillStepper } from '../../../../features/forms/FillStepper';
 import { label, type Answers, type Submission } from '../../../../features/forms/types';
 import { fillLayout } from '../../../../features/forms/fillLayout';
+import { ProvenanceLine } from '../../../../features/forms/ProvenanceLine';
+import { SegmentedControl } from '../../../../ui/SegmentedControl';
 import { signOffConfirmations } from '../../../../features/forms/signOff';
 import { useTerms } from '../../../../i18n/useTerms';
 import { ApiError } from '../../../../lib/api';
@@ -75,6 +77,7 @@ export default function FillScreen() {
   const [updatedBy, setUpdatedBy] = useState<string | null>(null);
   const [now] = useState(() => Date.now()); // fixed at mount so the "days left" pill is stable
   const etagRef = useRef<string | null>(null);
+  const [entryChoice, setEntryChoice] = useState<'district' | 'per_church' | null>(null); // L174: the form-level switch
   const [conflicts, setConflicts] = useState<DraftConflict[] | null>(null);
   const resolvedRef = useRef<string[]>([]); // paths re-sent after a draft_conflict choice (D66)
 
@@ -430,6 +433,30 @@ export default function FillScreen() {
     </Pressable>
   );
 
+  // L174: "Whole district / Church by church" shows when the form's entry_mode is both, and nowhere else.
+  const hasBlocks = (definition.sections ?? []).some((s) => s.layout === 'blocks');
+  const entryMode: 'district' | 'per_church' | undefined = definition.entry_mode === 'both'
+    ? (entryChoice ?? (hasBlocks ? draftAnswers._meta?.scope : undefined) ?? (phone ? 'per_church' : 'district'))
+    : undefined;
+  const pickEntryMode = (v: string) => {
+    setEntryChoice(v as 'district' | 'per_church');
+    // A blocks section keeps the choice in its answers (the server reads it); other sections only use it as an entry aid.
+    if (hasBlocks) onChange('_meta.scope', v);
+  };
+  const entrySwitch = entryMode && editable ? (
+    <View style={styles.entrySwitch}>
+      <SegmentedControl
+        options={[
+          { value: 'district', label: t('forms.scope_district') },
+          { value: 'per_church', label: t('forms.scope_church') },
+        ]}
+        value={entryMode}
+        onChange={pickEntryMode}
+      />
+      <Text style={[styles.sub, { color: theme.textSoft }]}>{t('forms.entry_mode_hint')}</Text>
+    </View>
+  ) : null;
+
   const chips = (
     <View style={styles.chipRow}>
       <View style={[styles.infoChip, { borderColor: theme.glassBorder, backgroundColor: theme.inputBg }]}>
@@ -444,6 +471,7 @@ export default function FillScreen() {
       ) : null}
     </View>
   );
+  const chipsAll = <><ProvenanceLine submission={submission} />{chips}{entrySwitch}</>;
   const suggestButton = editable && hasSuggestions(definition) ? (
     <View style={styles.suggestRow}>
       <NeuButton
@@ -489,13 +517,14 @@ export default function FillScreen() {
           confirmations: signOffConfirmations(submission),
           autoValues: submission.auto_values,
           senderName: user?.name,
+          entryMode,
         }}
         daysLeft={left}
         topRow={<>{backLink}{syncIndicator}</>}
         title={`${label(submission.form.title)} · ${submission.period?.label}`}
         badge={<StatusBadge status={submission.display_status} />}
         subline={`${submission.district ?? submission.zone ?? ''} · ${t('common.due', { date: dueOn })}`}
-        chips={chips}
+        chips={chipsAll}
         suggest={suggestButton}
         banner={movedBanner ? <>{movedBanner}{returnBanner}</> : returnBanner}
         onFinish={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }}
@@ -535,6 +564,7 @@ const styles = StyleSheet.create({
   backLink: { fontSize: FontSize.sm, fontFamily: 'inherit' },
   sub: { fontSize: FontSize.xs, marginTop: 2 },
   suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' },
+  entrySwitch: { marginBottom: 12, gap: 6 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   infoChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
   infoChipText: { fontSize: FontSize.xs, fontWeight: '600' },
