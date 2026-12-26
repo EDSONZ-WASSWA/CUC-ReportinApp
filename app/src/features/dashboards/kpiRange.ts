@@ -16,11 +16,6 @@ export function setRange(state: KpiRanges, key: KpiKey, range: KpiRange): KpiRan
   return state[key] === range ? state : { ...state, [key]: range };
 }
 
-/** The distinct ranges the cards ask for: the API takes one range per request. */
-export function distinctRanges(state: KpiRanges): KpiRange[] {
-  return KPI_RANGES.filter((r) => Object.values(state).includes(r));
-}
-
 /** Trend ranges (L170): last 4 quarters (default), last 8 quarters, or one year. */
 export type TrendRange = '4q' | '8q' | `year:${number}`;
 export const DEFAULT_TREND: TrendRange = '4q';

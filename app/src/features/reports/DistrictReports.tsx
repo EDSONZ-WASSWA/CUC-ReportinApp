@@ -1,15 +1,14 @@
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useRequestEdit } from '../forms/api';
 import type { Submission } from '../forms/types';
-import { formatDateTime } from '../../lib/format';
+import { useConfDate } from '../../lib/useConfDate';
 import { useAuth } from '../../lib/auth';
-import { useConfig } from '../../lib/ConfigProvider';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { Modal } from '../../ui/Modal';
@@ -19,7 +18,7 @@ import { EmptyState, ErrorState, SkeletonBlock } from '../../ui/states';
 import { RangeMenu } from '../dashboards/RangeMenu';
 import { useSubmissions } from './api';
 import {
-  currentMonth, editState, groupByDepartment, monthParam, stripFor, switchYear, timeLeft, yearChoices, type EditState,
+  editState, groupByDepartment, monthParam, stripFromMonths, switchYear, timeLeft, yearChoices, type EditState,
 } from './monthStrip';
 
 /**
@@ -29,21 +28,32 @@ import {
  */
 export function DistrictReports() {
   const { user } = useAuth();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { theme } = useTheme();
   const posting = user?.postings?.[0];
-  const now = useMemo(() => currentMonth(), []);
+  const cd = useConfDate();
+  const now = useMemo(() => cd.currentMonth(), [cd.tz]); // eslint-disable-line react-hooks/exhaustive-deps
   const [sel, setSel] = useState(now);
   const month = monthParam(sel.year, sel.month);
+  // The pastor's own district(s) only: a zone leader who is also a pastor sees just their district here (L185).
+  const district = useMemo(() => {
+    const ids = (user?.postings ?? []).map((p) => p.district.id);
+    return ids.length > 0 ? [...new Set(ids)].join(',') : undefined;
+  }, [user?.postings]);
+  const status = 'submitted,returned'; // L183: sent and returned reports only, never drafts
 
-  // The strip's counts come from the whole year; the list below is exactly the chosen month (server filter).
-  const yearList = useSubmissions({ year: sel.year }, 1, true);
-  const monthList = useSubmissions({ month }, 1, true);
-  const strip = useMemo(() => stripFor(sel.year, yearList.data?.data ?? []), [sel.year, yearList.data]);
-  const years = useMemo(() => yearChoices(now.year, yearList.data?.data ?? []), [now.year, yearList.data]);
+  // The strip's counts are the server's `meta.months` for the year; the list is exactly the chosen month.
+  const yearList = useSubmissions({ year: sel.year, district, status }, 1, true);
+  const monthList = useSubmissions({ month, district, status }, 1, true);
+  const strip = useMemo(() => stripFromMonths(sel.year, yearList.data?.meta.months), [sel.year, yearList.data]);
+  const years = useMemo(() => yearChoices(now.year), [now.year]);
+  const monthName = (m: number, y: number, long = false) => cd.month(y, m, long);
 
-  const monthName = (m: number, y: number, long = false) =>
-    new Date(y, m - 1, 1).toLocaleDateString(i18n.language === 'lg' ? 'en-GB' : i18n.language, { month: long ? 'long' : 'short' });
+  // At 390 px the chosen month may sit off screen: scroll it into view.
+  const stripRef = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    stripRef.current?.scrollTo({ x: Math.max(0, (sel.month - 1) * 68 - 120), animated: false });
+  }, [sel.month, sel.year]);
 
   const monthRows = monthList.data?.data;
   const rows = useMemo(() => monthRows ?? [], [monthRows]);
@@ -65,7 +75,7 @@ export function DistrictReports() {
         />
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip} accessibilityRole="tablist">
+      <ScrollView ref={stripRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip} accessibilityRole="tablist">
         {strip.map((m) => {
           const active = m.month === sel.month;
           return (
@@ -115,15 +125,17 @@ function leftText(t: TFunction, ms: number): string {
 }
 
 function ReportRow({ s }: { s: Submission }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { theme } = useTheme();
-  const { config } = useConfig();
-  const tz = config.signed_in?.calendar.timezone;
+  const cd = useConfDate();
   const state: EditState = editState(s);
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
   const ask = useRequestEdit();
   const sentBy = s.sent?.by?.name;
+  const first = s.first_sent;
+  const differs = !!first && (first.by?.name !== s.sent?.by?.name || first.at !== s.sent?.at);
+  const returned = s.status === 'returned';
   const filled = (s.filled_by ?? s.contributors ?? []).map((c) => c.name);
 
   return (
@@ -133,20 +145,28 @@ function ReportRow({ s }: { s: Submission }) {
           <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={2}>{s.form.title} · {s.period?.label}</Text>
           <Text style={[styles.rowMeta, { color: theme.textSoft }]}>
             {s.reference_no ?? ''}
-            {sentBy ? `${s.reference_no ? ' · ' : ''}${t('fill.sent_by', { name: sentBy, date: formatDateTime(s.sent?.at, i18n.language, tz) })}` : ''}
+            {sentBy ? `${s.reference_no ? ' · ' : ''}${t('fill.sent_by', { name: sentBy, date: cd.dateTime(s.sent?.at) })}` : ''}
           </Text>
+          {differs && first?.by ? (
+            <Text style={[styles.rowMeta, { color: theme.textSoft }]}>{t('fill.first_sent_by', { name: first.by.name, date: cd.dateTime(first.at) })}</Text>
+          ) : null}
           {filled.length > 0 ? <Text style={[styles.rowMeta, { color: theme.textSoft }]}>{t('fill.filled_by', { names: filled.join(', ') })}</Text> : null}
         </View>
         <StatusBadge status={s.display_status} />
       </Pressable>
       <View style={styles.rowActions}>
-        {state.kind === 'edit' ? (
+        {returned ? (
           <>
-            <Text style={[styles.left, { color: theme.text }]}>{t('reports.edit_time_left', { time: leftText(t, state.msLeft) })}</Text>
+            <Text style={[styles.left, { color: theme.text }]}>{t('reports.returned_note')}</Text>
+            <NeuButton title={t('reports.fix_and_resend')} size="sm" onPress={() => router.push(`/(app)/forms/${s.id}` as never)} />
+          </>
+        ) : state.kind === 'edit' ? (
+          <>
+            <Text style={[styles.left, { color: theme.text }]}>{t('reports.edit_time_left', { time: state.msLeft == null ? t('reports.edit_open') : leftText(t, state.msLeft) })}</Text>
             <NeuButton title={t('reports.edit')} size="sm" onPress={() => router.push(`/(app)/forms/${s.id}?edit=1` as never)} />
           </>
         ) : state.kind === 'requested' ? (
-          <Text style={[styles.left, { color: theme.textSoft }]}>{t('reports.edit_asked_on', { date: formatDateTime(state.at, i18n.language, tz) })}</Text>
+          <Text style={[styles.left, { color: theme.textSoft }]}>{t('reports.edit_asked_on', { date: cd.dateTime(state.at) })}</Text>
         ) : state.kind === 'ask' ? (
           <>
             <Text style={[styles.left, { color: theme.textSoft }]}>{t('reports.read_only')}</Text>

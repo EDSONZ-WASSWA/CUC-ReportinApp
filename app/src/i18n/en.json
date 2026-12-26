@@ -549,7 +549,10 @@
     "editing_sent_hint": "Your changes are saved when you choose Save changes at the last step. The first sent version is kept in the history.",
     "save_changes": "Save changes",
     "n_reports_one": "{{count}} report",
-    "n_reports_other": "{{count}} reports"
+    "n_reports_other": "{{count}} reports",
+    "returned_note": "Returned for correction",
+    "fix_and_resend": "Fix and resend",
+    "edit_open": "Open for editing"
   },
   "notifications": {
     "title": "Notifications",
@@ -1074,7 +1077,8 @@
     "sent_by": "Sent by {{name}} on {{date}}",
     "edited_by": "Edited by {{name}} on {{date}}",
     "show_key_figures": "Show key figures",
-    "hide_key_figures": "Hide key figures"
+    "hide_key_figures": "Hide key figures",
+    "first_sent_by": "First sent by {{name}} on {{date}}"
   },
   "settings": {
     "title": "Settings",

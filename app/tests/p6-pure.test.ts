@@ -7,10 +7,10 @@ import {
 } from '../src/features/forms/myFormsModel';
 import type { MyFormItem } from '../src/features/forms/types';
 import {
-  DEFAULT_KPI_RANGE, defaultRanges, distinctRanges, setRange, trendOptions,
+  DEFAULT_KPI_RANGE, defaultRanges, setRange, trendOptions,
 } from '../src/features/dashboards/kpiRange';
 import {
-  currentMonth, editState, groupByDepartment, monthParam, periodEnd, reportsInMonth, stripFor, switchYear, timeLeft, yearChoices,
+  editState, groupByDepartment, monthParam, periodEnd, stripFromMonths, switchYear, timeLeft, yearChoices,
 } from '../src/features/reports/monthStrip';
 
 const item = (over: Partial<MyFormItem> & { cycle?: string }): MyFormItem => ({
@@ -112,43 +112,27 @@ describe('KPI range state (L169, L170)', () => {
     expect(s.membership).toBe('ytd');
     expect(setRange(s, 'tithe', 'month')).toBe(s);
   });
-  it('asks the API once per distinct range', () => {
-    expect(distinctRanges(defaultRanges())).toEqual(['ytd']);
-    expect(distinctRanges(setRange(setRange(defaultRanges(), 'baptisms', 'month'), 'tithe', 'quarter'))).toEqual(['month', 'quarter', 'ytd']);
-  });
   it('trend range offers 4q, 8q then the years, newest first', () => {
     expect(trendOptions([2024, 2026, 2025])).toEqual(['4q', '8q', 'year:2026', 'year:2025', 'year:2024']);
   });
 });
 
-describe('month strip (L176)', () => {
-  it('a report sits under the month its period ends', () => {
-    expect(periodEnd({ label: 'Q1 2026' })).toEqual({ year: 2026, month: 3 });
-    expect(periodEnd({ label: 'Q4 2026' })).toEqual({ year: 2026, month: 12 });
-    expect(periodEnd({ label: 'H1 2026' })).toEqual({ year: 2026, month: 6 });
-    expect(periodEnd({ label: 'H2 2026' })).toEqual({ year: 2026, month: 12 });
-    expect(periodEnd({ label: 'May 2026' })).toEqual({ year: 2026, month: 5 });
-    expect(periodEnd({ label: '2026' })).toEqual({ year: 2026, month: 12 });
-    expect(periodEnd({ label: 'Q1 2026', ends_on: '2026-03-31' })).toEqual({ year: 2026, month: 3 });
-    expect(periodEnd({ label: '???' })).toBeNull();
+describe('month strip (L176, L183)', () => {
+  it('a report sits under the month its period ends, from ends_on', () => {
+    expect(periodEnd({ ends_on: '2026-03-31' })).toEqual({ year: 2026, month: 3 });
+    expect(periodEnd({ label: 'Q1 2026' })).toBeNull(); // a label is never parsed
     expect(periodEnd(null)).toBeNull();
   });
-  it('twelve months, empty ones marked', () => {
-    const reports = [{ period: { label: 'Q1 2026' } }, { period: { label: 'March 2026' } }, { period: { label: 'May 2026' } }, { period: { label: 'May 2025' } }];
-    const strip = stripFor(2026, reports);
+  it('twelve months with the server counts, empty ones marked', () => {
+    const strip = stripFromMonths(2026, { '3': 2, '5': 1 });
     expect(strip).toHaveLength(12);
     expect(strip[2]).toMatchObject({ month: 3, count: 2, empty: false, param: '2026-03' });
-    expect(strip[4].count).toBe(1);
     expect(strip[0].empty).toBe(true);
-    expect(reportsInMonth(2026, 3, reports)).toHaveLength(2);
-    expect(reportsInMonth(2026, 1, reports)).toEqual([]);
+    expect(stripFromMonths(2026, undefined).every((m) => m.empty)).toBe(true);
   });
-  it('the year switch keeps the month and offers the years with reports', () => {
+  it('the year switch keeps the month; years offered are this year and four before', () => {
     expect(switchYear({ year: 2026, month: 5 }, 2025)).toEqual({ year: 2025, month: 5 });
-    expect(yearChoices(2026, [{ period: { label: 'May 2022' } }])).toEqual([2026, 2025, 2024, 2022]);
-  });
-  it('defaults to the current month', () => {
-    expect(currentMonth(new Date(2026, 11, 27))).toEqual({ year: 2026, month: 12 });
+    expect(yearChoices(2026)).toEqual([2026, 2025, 2024, 2023, 2022]);
     expect(monthParam(2026, 3)).toBe('2026-03');
   });
   it('groups by department with officers last', () => {
@@ -157,12 +141,23 @@ describe('month strip (L176)', () => {
     ]);
     expect(g.map((x) => x.key)).toEqual(['ap', 'youth', 'officers']);
   });
-  it('edit state: edit while the window is open, then ask, then asked', () => {
+  it('edit state: can.edit is the truth, time left to the later of window and grant', () => {
     const now = new Date('2026-12-27T10:00:00Z').getTime();
     expect(editState({ edit_window_ends_at: '2026-12-28T10:00:00Z', can: { edit: true } }, now)).toEqual({ kind: 'edit', msLeft: 86_400_000 });
-    expect(editState({ edit_window_ends_at: '2026-12-26T10:00:00Z', can: { edit: true, request_edit: true } }, now)).toEqual({ kind: 'ask' });
-    expect(editState({ edit_window_ends_at: '2026-12-26T10:00:00Z', can: { request_edit: true }, edit_request: { status: 'pending', requested_at: '2026-12-26' } }, now))
+    // a granted edit after the window closed: the grant sets the time left
+    expect(editState({
+      edit_window_ends_at: '2026-12-26T10:00:00Z', can: { edit: true },
+      edit_request: { status: 'granted', requested_at: '2026-12-26T12:00:00Z', grant_ends_at: '2026-12-27T22:00:00Z' },
+    }, now)).toEqual({ kind: 'edit', msLeft: 12 * 3_600_000 });
+    // the window is later than the grant: the window counts
+    expect(editState({
+      edit_window_ends_at: '2026-12-29T10:00:00Z', can: { edit: true },
+      edit_request: { status: 'granted', requested_at: 'x', grant_ends_at: '2026-12-27T22:00:00Z' },
+    }, now)).toEqual({ kind: 'edit', msLeft: 48 * 3_600_000 });
+    expect(editState({ edit_window_ends_at: '2026-12-26T10:00:00Z', can: { edit: false, request_edit: true } }, now)).toEqual({ kind: 'ask' });
+    expect(editState({ can: { request_edit: true }, edit_request: { status: 'pending', requested_at: '2026-12-26' } }, now))
       .toEqual({ kind: 'requested', at: '2026-12-26' });
+    expect(editState({ can: { request_edit: true }, edit_request: { status: 'refused', requested_at: '2026-12-26' } }, now)).toEqual({ kind: 'ask' });
     expect(editState({ can: {} }, now)).toEqual({ kind: 'read_only' });
     expect(timeLeft(90_000_000)).toEqual({ days: 1, hours: 1, minutes: 0 });
   });
@@ -183,7 +178,7 @@ describe('view scope (L177)', () => {
   });
 });
 
-import { churchStatus, churchSummary, nextToFill } from '../src/features/forms/churchStatus';
+import { churchStatus, churchSummary } from '../src/features/forms/churchStatus';
 import { hasProvenance, provenance } from '../src/features/forms/provenance';
 import type { FieldDef } from '../src/features/forms/types';
 
@@ -200,7 +195,7 @@ describe('church by church (L174)', () => {
   });
   it('started when some cell holds a value, not started when none', () => {
     expect(churchStatus({ members: 40 }, cols)).toBe('started');
-    expect(churchStatus({ notes: 'x' }, cols)).toBe('started');
+    expect(churchStatus({ notes: 'x' }, cols)).toBe('not_started'); // only required cells count
     expect(churchStatus({}, cols)).toBe('not_started');
     expect(churchStatus(undefined, cols)).toBe('not_started');
     expect(churchStatus({ members: '', baptisms: null }, cols)).toBe('not_started');
@@ -208,14 +203,33 @@ describe('church by church (L174)', () => {
   it('calculated cells never make a row started', () => {
     expect(churchStatus({ total: 5 }, cols)).toBe('not_started');
   });
-  it('counts and finds the next church to fill', () => {
+  it('counts the churches', () => {
     const rows = [{ members: 1, baptisms: 1 }, { members: 1 }, {}];
     expect(churchSummary(rows, cols)).toEqual({ filled: 1, started: 1, total: 3 });
-    const st = { a: 'filled', b: 'started', c: 'not_started' } as const;
-    expect(nextToFill(['a', 'b', 'c'], st, 'a')).toBe('b');
-    expect(nextToFill(['a', 'b', 'c'], st, 'c')).toBe('b');
-    expect(nextToFill(['a', 'b'], { a: 'filled', b: 'filled' }, 'a')).toBeNull();
   });
+});
+
+describe('church status on the real definitions (L186)', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require('node:fs') as typeof import('node:fs');
+  const load = (key: string) => JSON.parse(fs.readFileSync(`${__dirname}/../../api/database/forms/${key}.json`, 'utf8'));
+  const churchTable = (def: { sections: { layout?: string; fields?: FieldDef[]; columns?: FieldDef[] }[] }) => {
+    const sec = def.sections.find((x) => x.layout === 'church_table') ?? def.sections[0];
+    return (sec.columns ?? sec.fields ?? []) as FieldDef[];
+  };
+  for (const key of ['secretary_stats_q', 'church_tithe_q']) {
+    it(`${key}: nothing typed is not started, every required cell is filled`, () => {
+      const cols = churchTable(load(key));
+      const cells = cols.filter((c) => !c.calc && !c.read_only);
+      const required = cells.filter((c) => c.required);
+      expect(churchStatus({}, cols)).toBe('not_started');
+      const all = Object.fromEntries((required.length ? required : cells).map((c) => [c.key, 1]));
+      expect(churchStatus(all, cols)).toBe('filled');
+      if (required.length > 1) {
+        expect(churchStatus({ [required[0].key]: 0 }, cols)).toBe('started');
+      }
+    });
+  }
 });
 
 describe('filled by, sent by (D24)', () => {

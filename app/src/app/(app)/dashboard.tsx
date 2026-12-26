@@ -12,7 +12,8 @@ import { RemindersCard } from '../../features/dashboards/Reminders';
 import { StatusDonut } from '../../features/dashboards/StatusDonut';
 import { ExtraCards } from '../../features/dashboards/ExtraCards';
 import { ZoneStatusCard } from '../../features/dashboards/ZoneStatus';
-import { currentMonth, monthParam } from '../../features/reports/monthStrip';
+import { monthParam } from '../../features/reports/monthStrip';
+import { useConfDate } from '../../lib/useConfDate';
 import { useViewScope } from '../../lib/ViewScopeProvider';
 import { useChurches } from '../../features/churches/api';
 import { useDraft, useMyForms } from '../../features/forms/api';
@@ -66,8 +67,10 @@ export default function Dashboard() {
   const { dual, station, scope } = useViewScope();
   const [ranges, setRanges] = useState(defaultRanges);
   const [trendRange, setTrendRange] = useState<TrendRange>(DEFAULT_TREND);
-  const { year: nowYear, month: nowMonth } = currentMonth();
-  const month = monthParam(nowYear, nowMonth);
+  const cd = useConfDate();
+  const { year: nowYear, month: nowMonth } = cd.currentMonth();
+  // L188: the anchor month is sent only when no period is chosen.
+  const month = periodId ? undefined : monthParam(nowYear, nowMonth);
   const base = { period: periodId, zone: zoneId, scope: dual ? scope : undefined };
   const { data, isLoading, error, refetch } = useDashboard({ ...base, trendRange, ranges, month });
   const canBackup = can('backups.manage');
