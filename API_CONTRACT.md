@@ -94,16 +94,16 @@ Each item, new keys marked *new*:
 **`kpis` (changed: keys renamed, a fourth card).** Every view sends the four cards in this order:
 ```json
 { "key": "membership|baptisms|tithe|reports_submitted",
-  "label": "Church membership", "label_key": "dashboard.kpi.membership",
+  "label": "Church membership", "label_key": "dashboard.kpi_membership",
   "value": 432, "previous": 410, "unit": "UGX|null", "spark": [400, 405, 410, 420, 425, 432],
   "range": "ytd", "from": "2026-01-01", "to": "2026-11-30", "as_of": "2026-11-15",
   "source_cycle": "quarterly|monthly|null" }
 ```
-- Renamed: `baptisms_ytd` → `baptisms`, `tithe_received_quarter` → `tithe`. Both now follow the range, so the old names would mislead. `label` is English; `label_key` is the app's catalogue key; with `locale` other than `en` a saved app translation of `label_key` (namespace `app`) replaces `label`.
+- Renamed: `baptisms_ytd` → `baptisms`, `tithe_received_quarter` → `tithe`. Both now follow the range, so the old names would mislead. `label` is English; `label_key` is the app's catalogue key (`dashboard.kpi_membership`, `dashboard.kpi_baptisms`, `dashboard.kpi_tithe`, `dashboard.reports_submitted`; the Officers chip of `by_department` uses `forms.officers_card`); with `locale` other than `en` a saved app translation of `label_key` (namespace `app`) replaces `label`.
 - `membership`: for each district in scope, its latest `membership` figure at or before Q, added up (L169: the latest reported figure up to the end of the range). `source_cycle: "quarterly"`.
 - `baptisms`: the `baptisms` figure summed over the window's quarterly periods (`month` and `quarter`: Q; `ytd`: every quarterly period starting inside the window). `source_cycle: "quarterly"`.
 - `tithe`: tithe received. `quarter`: the `tithe_received` figure of Q. `month`: the monthly detail of M (`tithe_received_m1`, `_m2` or `_m3` by M's place in Q), `source_cycle: "monthly"`; with no monthly figure configured, Q's total and `"quarterly"`. `ytd`: the quarters of the fiscal year before Q in full, plus Q's months up to M (monthly detail; Q in full and `"quarterly"` without it). `unit` is the conference currency.
-- `reports_submitted` (new): sent reports (status `submitted`) whose period **ends inside the window**, for the view's subjects (district-level reports of the districts in scope; on the zone view also the zone-level reports of the zone). `source_cycle: null`, `unit: null`.
+- `reports_submitted` (new): sent reports (status `submitted`) whose period **ends inside the window**, for the view's subjects: the district-level reports of the districts in scope and, on every view but the district view, the zone-level reports of the zones in scope (the zone view: its zone). Only the forms of the view count (the department view: its unit's forms). `source_cycle: null`, `unit: null`.
 - `previous`: the same figure for the window before: the previous month (`month`), the previous quarter (`quarter`), the same span of the previous fiscal year (`ytd`). For `membership` with `ytd`: at the end of the previous fiscal year.
 - `spark`: unchanged (the six quarters ending at the dashboard quarter).
 - Figures read only sent reports' metrics, as before; per-member giving is never read (D2).

@@ -36,6 +36,23 @@ final class Registry
         'church_grid' => 'report',
         'presidents_report' => 'report',
         'district_monthly_report' => 'report',
+        // Phase 6 (L168, L169): the extra statistics and the monthly tithe detail.
+        'membership_opening' => 'number',
+        'gain_profession' => 'number',
+        'gain_letters' => 'number',
+        'gain_adjustments' => 'number',
+        'loss_letters' => 'number',
+        'loss_deaths' => 'number',
+        'loss_apostasy' => 'number',
+        'loss_missing' => 'number',
+        'loss_adjustments' => 'number',
+        'tithe_received_m1' => 'money',
+        'tithe_received_m2' => 'money',
+        'tithe_received_m3' => 'money',
+        'tithe_remitted_m1' => 'money',
+        'tithe_remitted_m2' => 'money',
+        'tithe_remitted_m3' => 'money',
+        'tithe_target' => 'money',
     ];
 
     /** @var array<string, array<string, mixed>>|null the list, built once per process (it holds no conference data) */
