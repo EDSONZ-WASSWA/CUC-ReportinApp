@@ -216,3 +216,13 @@ English copy in `lg.json`; needs a Luganda-speaking officer. (`admin.delegation_
 - **paper** (27): `paper.by`, `paper.confirmed`, `paper.date`, `paper.draft`, `paper.edited`, `paper.edited_badge`, `paper.fit`, `paper.name`, `paper.not_ticked`, `paper.page_n`, `paper.period`, `paper.preparing`, `paper.print`, `paper.qr_label`, `paper.received`, `paper.reference`, `paper.submitted`, `paper.ticked`, `paper.verify_at`, `paper.version`, `paper.view_details`, `paper.view_paper`, `paper.view_switch`, `paper.warnings`, `paper.zoom`, `paper.zoom_in`, `paper.zoom_out`
 - **reports** (1): `reports.received_by`
 - **verify** (11): `verify.back_home`, `verify.not_available`, `verify.not_available_title`, `verify.not_latest`, `verify.open_report`, `verify.period`, `verify.reference`, `verify.sent`, `verify.subject`, `verify.verified_copy`, `verify.version`
+
+## Form labels awaiting translation: Youth Ministries quarterly, item 4 (D87, 27 Dec 2026)
+
+`youth_q` gained these English labels. Form labels are not in `lg.json`: they are translated in the app's Translations screen (the L11 overlay) or as `lg` in the definition. Until then the form shows the English.
+
+- Section titles: "Investitures and Inductions held including the number" (item 4, the paper's own wording) and "Persons invested and inducted, by club".
+- Rows: "Investiture services held" (4a), "Induction services held" (4b), "Master Guide and Senior Youth Leader". Adventurer, Pathfinder and Ambassador are the labels of item 3.
+- Columns: "Invested", "Inducted".
+- Instructions (the D87 counting rule): "Count the investiture and induction services held in the district this quarter." and "Count the district's own young people, including those invested or inducted at a conference or union event (for example a Master Guide investiture at camp meeting). The conference totals then add up without counting anyone twice."
+- Check messages (warnings): the six messages of `yq-4-invested-no-service`, `yq-4-inducted-no-service`, `yq-4-adventurer-members`, `yq-4-pathfinder-members`, `yq-4-ambassador-members` and `yq-4-mg-syl-leaders`.

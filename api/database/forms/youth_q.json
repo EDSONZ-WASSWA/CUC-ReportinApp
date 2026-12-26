@@ -94,33 +94,13 @@
           "_notes": {
             "label_source": "Number of Master guides and Senior Youth Leaders"
           }
-        },
-        {
-          "no": "3",
-          "key": "a4_held",
-          "label": {
-            "en": "Investitures and Inductions held"
-          },
-          "type": "integer",
-          "required": true,
-          "zero": "allowed",
-          "min": 0
-        },
-        {
-          "key": "a4_persons",
-          "label": {
-            "en": "including the number"
-          },
-          "type": "integer",
-          "required": true,
-          "zero": "allowed",
-          "min": 0
         }
       ]
     },
     {
       "id": "A-MATRIX",
       "key": "a_membership",
+      "letter": "3",
       "title": {
         "en": "Membership of each club/ministry, disaggregated by gender"
       },
@@ -181,6 +161,127 @@
           },
           "type": "integer",
           "calc": "$male + $female",
+          "total": "sum"
+        }
+      ]
+    },
+    {
+      "id": "A-4",
+      "key": "a_services",
+      "letter": "4",
+      "title": {
+        "en": "Investitures and Inductions held including the number"
+      },
+      "instructions": {
+        "en": "Count the investiture and induction services held in the district this quarter."
+      },
+      "layout": "table",
+      "columns": [
+        {
+          "key": "no",
+          "label": {
+            "en": "No."
+          },
+          "width": 6,
+          "align": "center"
+        },
+        {
+          "key": "indicator",
+          "label": {
+            "en": "Reporting Indicator"
+          },
+          "width": 70
+        },
+        {
+          "key": "value",
+          "label": {
+            "en": "Number"
+          },
+          "width": 24
+        }
+      ],
+      "rows": [
+        {
+          "no": "4a",
+          "key": "a4a",
+          "label": {
+            "en": "Investiture services held"
+          },
+          "type": "integer",
+          "required": true,
+          "zero": "allowed",
+          "min": 0
+        },
+        {
+          "no": "4b",
+          "key": "a4b",
+          "label": {
+            "en": "Induction services held"
+          },
+          "type": "integer",
+          "required": true,
+          "zero": "allowed",
+          "min": 0
+        }
+      ]
+    },
+    {
+      "id": "A-4-PERSONS",
+      "key": "a_persons",
+      "title": {
+        "en": "Persons invested and inducted, by club"
+      },
+      "instructions": {
+        "en": "Count the district's own young people, including those invested or inducted at a conference or union event (for example a Master Guide investiture at camp meeting). The conference totals then add up without counting anyone twice."
+      },
+      "layout": "matrix",
+      "rows": [
+        {
+          "key": "adventurers",
+          "label": {
+            "en": "Adventurer"
+          }
+        },
+        {
+          "key": "pathfinders",
+          "label": {
+            "en": "Pathfinder"
+          }
+        },
+        {
+          "key": "ambassadors",
+          "label": {
+            "en": "Ambassador"
+          }
+        },
+        {
+          "key": "mg_syl",
+          "label": {
+            "en": "Master Guide and Senior Youth Leader"
+          }
+        }
+      ],
+      "columns": [
+        {
+          "key": "invested",
+          "label": {
+            "en": "Invested"
+          },
+          "type": "integer",
+          "required": true,
+          "zero": "allowed",
+          "min": 0,
+          "total": "sum"
+        },
+        {
+          "key": "inducted",
+          "label": {
+            "en": "Inducted"
+          },
+          "type": "integer",
+          "required": true,
+          "zero": "allowed",
+          "min": 0,
           "total": "sum"
         }
       ]
@@ -382,7 +483,56 @@
       ]
     }
   ],
-  "checks": [],
+  "checks": [
+    {
+      "id": "yq-4-invested-no-service",
+      "severity": "warning",
+      "expr": "sumcol($a_persons.invested) > 0 and $a4a = 0",
+      "message": {
+        "en": "Persons are invested in item 4, but no investiture service is reported in 4a."
+      }
+    },
+    {
+      "id": "yq-4-inducted-no-service",
+      "severity": "warning",
+      "expr": "sumcol($a_persons.inducted) > 0 and $a4b = 0",
+      "message": {
+        "en": "Persons are inducted in item 4, but no induction service is reported in 4b."
+      }
+    },
+    {
+      "id": "yq-4-adventurer-members",
+      "severity": "warning",
+      "expr": "max($a_persons[adventurers].invested, $a_persons[adventurers].inducted) > $a_membership[adventurer].total",
+      "message": {
+        "en": "More Adventurers are invested or inducted in item 4 than there are Adventurer members in item 3."
+      }
+    },
+    {
+      "id": "yq-4-pathfinder-members",
+      "severity": "warning",
+      "expr": "max($a_persons[pathfinders].invested, $a_persons[pathfinders].inducted) > $a_membership[pathfinder].total",
+      "message": {
+        "en": "More Pathfinders are invested or inducted in item 4 than there are Pathfinder members in item 3."
+      }
+    },
+    {
+      "id": "yq-4-ambassador-members",
+      "severity": "warning",
+      "expr": "max($a_persons[ambassadors].invested, $a_persons[ambassadors].inducted) > $a_membership[ambassador].total",
+      "message": {
+        "en": "More Ambassadors are invested or inducted in item 4 than there are Ambassador members in item 3."
+      }
+    },
+    {
+      "id": "yq-4-mg-syl-leaders",
+      "severity": "warning",
+      "expr": "max($a_persons[mg_syl].invested, $a_persons[mg_syl].inducted) > $a2",
+      "message": {
+        "en": "More Master Guides and Senior Youth Leaders are invested or inducted in item 4 than item 2 reports."
+      }
+    }
+  ],
   "print": {
     "paper": "A4",
     "orientation": "portrait",

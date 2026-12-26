@@ -103,6 +103,10 @@ Forms: `youth_q` (quarterly) and `youth_m` (monthly).
 | 4 | youth_q | `c.c2` | kpi | sum | Baptisms from institutional ministry | The chaplaincy result. |
 | 5 | youth_m | `a.a3` | line | sum | Youth baptisms per month | The monthly view between the quarterly reports. |
 | 6 | youth_m | `a.a2` | line | sum | Young people taking part per month | Participation through the year. |
+| 7 | youth_q | `a_persons.invested` | kpi | sum | Persons invested this quarter | D87: the totals row of item 4's persons by club. Each district counts its own young people, also those invested at a conference or union event, so the conference total counts nobody twice. |
+| 8 | youth_q | `a_persons.inducted` | kpi | sum | Persons inducted this quarter | D87: the same for inductions, the clubs' growth. |
+
+Rows 7 and 8 were suggested for the youth director with D87 (27 December 2026). The investiture rate by club, the third figure suggested, cannot be a card yet: see "Not proposed" and question 5.
 
 ### Departments with no form yet
 Education/PARL (`education_parl`), Ministerial & Family Ministry (`ministerial_family`) and Health Ministries (`health_ministries`) own no form. There is nothing to propose until their forms are built.
@@ -114,9 +118,11 @@ Education/PARL (`education_parl`), Ministerial & Family Ministry (`ministerial_f
 - `church_tithe_q`: `tithe.pct_of_target`, `tithe.prev_total` and `tithe.change_pct` have no totals row. A percentage does not add up across districts.
 - `land_q`: `d.purchase_price` has no totals row.
 - `development_h`: `seminars.attendance` has no totals row.
+- `youth_q`, the investiture rate by club (D87: persons invested ÷ members, per club, against item 3). A card shows one figure per period, zone or district. A rate per club divides two figures of different matrices, row by row (`a_persons[club].invested` ÷ `a_membership[club].total`), and no kind of Home statistic does that (B11). See question 5.
 
 ## Questions for the owner (through the Lead)
 1. **`monthly_financial` remittances.** Every remittance column (tithe, camp offering, combined offering, 13th Sabbath, KAH, Prime, Hope TV, ADRA) is typed `integer`, not `currency`. Only `remittances.total` is `currency`. A card on one of these columns would show no "UGX". Should these columns become money in the next version of the form?
 2. **Camp meeting offering and expense (`church_monthly`).** Does each report hold the quarter's amount or the year's running total? The answer decides `sum` or `latest`, if the President wants them on his Home.
 3. **`stewardship_q`.** Its figures (tithe and offering per church, activities per month) sit in a section repeated per church, so the Home cannot show them yet. Is a conference total of these wanted on the Stewardship Home? That needs a later change to how the metrics are stored.
 4. **Officers' Home.** The design sends `home_stats` on the dashboard's department view only. The President and the Executive Secretary see the conference view, so their rows above would show only in the builder preview and in the review until `home_stats` is extended to that view. Should it be extended?
+5. **Investiture rate by club (`youth_q`, D87).** The youth director would read each club's investiture rate (persons invested ÷ members) and growth (persons inducted ÷ members). Showing it on the Home needs a new kind of statistic: one bar per club, each the ratio of two figures of the conference's reports for the quarter. Is it wanted? If so, the Lead designs the kind and the owner confirms it before it is built.

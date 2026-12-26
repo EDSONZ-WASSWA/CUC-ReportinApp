@@ -54,6 +54,27 @@ const B2_REMOVED = [
     'stewardship_q' => ['church.*.sign.coordinator_name', 'church.*.sign.district_leader_name', 'church.*.sign.treasurer_name'],
 ];
 
+/**
+ * Owner decisions after B2 that change a form's answers on purpose. Each is a new published version
+ * (D45: reports already filled stay on theirs), and the v1 fixture is left as it was. D87 (27 Dec
+ * 2026): youth_q item 4 replaces its two rows with the services held and the persons by club, with
+ * warning checks only.
+ */
+const B2_LATER = [
+    'youth_q' => [
+        'removed' => ['a.a4_held', 'a.a4_persons'],
+        'added' => [
+            'a_services.a4a', 'a_services.a4b',
+            'a_persons.adventurers.invested', 'a_persons.adventurers.inducted', 'a_persons.pathfinders.invested', 'a_persons.pathfinders.inducted',
+            'a_persons.ambassadors.invested', 'a_persons.ambassadors.inducted', 'a_persons.mg_syl.invested', 'a_persons.mg_syl.inducted',
+        ],
+        'checks' => [
+            'form:yq-4-invested-no-service', 'form:yq-4-inducted-no-service', 'form:yq-4-adventurer-members',
+            'form:yq-4-pathfinder-members', 'form:yq-4-ambassador-members', 'form:yq-4-mg-syl-leaders',
+        ],
+    ],
+];
+
 /** Element keys that decide what an answer is and how it is read; labels, notes and layout are free. */
 const B2_MEANING = [
     'type', 'calc', 'prefill', 'source', 'read_only', 'required', 'zero', 'na', 'min', 'max', 'step', 'options',
@@ -175,11 +196,16 @@ test('every v2 definition keeps the answers of its v1 one, path for path (D45, L
     $old = DefinitionUpgrader::toV2(b2Load(B2_FIXTURES."/{$key}.json"));
     $new = b2Load(database_path("forms/{$key}.json"));
 
-    $oldPaths = array_diff_key(b2AnswerPaths($old), array_flip(B2_REMOVED[$key] ?? []));
+    $later = B2_LATER[$key] ?? ['removed' => [], 'added' => [], 'checks' => []];
+    $oldPaths = array_diff_key(b2AnswerPaths($old), array_flip([...(B2_REMOVED[$key] ?? []), ...$later['removed']]));
     $newPaths = b2AnswerPaths($new);
-    foreach (B2_REMOVED[$key] ?? [] as $path) {
+    foreach ([...(B2_REMOVED[$key] ?? []), ...$later['removed']] as $path) {
         expect(b2AnswerPaths($old))->toHaveKey($path); // a listed removal names a real v1 answer
     }
+    foreach ($later['added'] as $path) {
+        expect($newPaths)->toHaveKey($path)->and(b2AnswerPaths($old))->not->toHaveKey($path); // a listed addition is new
+    }
+    $newPaths = array_diff_key($newPaths, array_flip($later['added']));
     expect(array_keys($newPaths))->toBe(array_keys($oldPaths), "{$key}: an answer path was lost, renamed or added");
 
     foreach ($oldPaths as $path => $meaning) {
@@ -193,8 +219,13 @@ test('every v2 definition keeps the answers of its v1 one, path for path (D45, L
         }
     }
 
-    // Checks, cycle and the other document keys that decide how a report is read stay the same.
-    expect(b2Checks($new))->toBe(b2Checks($old));
+    // Checks, cycle and the other document keys that decide how a report is read stay the same;
+    // a later decision's checks are warnings only.
+    $newChecks = b2Checks($new);
+    foreach ($later['checks'] as $check) {
+        expect($newChecks)->toHaveKey($check)->and($newChecks[$check]['severity'])->toBe('warning');
+    }
+    expect(array_diff_key($newChecks, array_flip($later['checks'])))->toBe(b2Checks($old));
     // Phase 5 (L157): the three office forms name their owner office; nothing else of theirs changes.
     $owners = ['church_monthly' => 'president', 'district_monthly' => 'president', 'secretary_stats_q' => 'executive_secretary'];
     if (isset($owners[$key])) {
