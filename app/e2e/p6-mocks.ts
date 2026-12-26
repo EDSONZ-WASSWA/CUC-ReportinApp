@@ -83,14 +83,14 @@ const CHURCHES = [
 const EXTRA = {
   membership_growth: {
     opening: 1790, closing: 1842, net: 52,
-    gains: [{ key: 'baptism', label: 'Baptism', value: 41 }, { key: 'profession', label: 'Profession of faith', value: 7 }, { key: 'letters_in', label: 'Letters in', value: 18 }],
-    losses: [{ key: 'letters_out', label: 'Letters out', value: 9 }, { key: 'deaths', label: 'Deaths', value: 3 }, { key: 'apostasy', label: 'Apostasy', value: 1 }, { key: 'missing', label: 'Missing', value: 1 }],
+    gains: { baptism: 41, profession_of_faith: 7, letters_in: 18, adjustments: 0, total: 66 },
+    losses: { letters_out: 9, deaths: 3, apostasy: 1, missing: 1, adjustments: 0, total: 14 },
   },
   tithe_per_member: {
-    average: 61_400,
-    churches: [{ church_id: 1, name: 'Kasubi', per_member: 71_000 }, { church_id: 2, name: 'Nakulabye', per_member: 48_000 }, { church_id: 3, name: 'Wandegeya', per_member: 82_000 }, { church_id: 4, name: 'Mulago', per_member: 39_000 }, { church_id: 5, name: 'Bwaise', per_member: 66_000 }],
+    level: 'church', average: 61_400,
+    by: [{ id: 1, name: 'Kasubi', per_member: 71_000 }, { id: 2, name: 'Nakulabye', per_member: 48_000 }, { id: 3, name: 'Wandegeya', per_member: 82_000 }, { id: 4, name: 'Mulago', per_member: 39_000 }, { id: 5, name: 'Bwaise', per_member: 66_000 }],
   },
-  tithe_sent: { received: 50_800_000, remitted: 46_800_000, remitted_pct: 92.1, target: 60_000_000, target_pct: 84.7 },
+  tithe_ratios: { received: 50_800_000, remitted: 46_800_000, remitted_pct: 92.1, target: 60_000_000, target_received: 50_800_000, target_pct: 84.7 },
 };
 
 function dashboard(who: P6Who, range: string, trend: string) {

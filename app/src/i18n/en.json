@@ -274,7 +274,16 @@
     "tithe_district_title_nocur": "Tithe received and remitted by district (millions)",
     "tithe_district_title_plain": "Tithe received and remitted by district ({{currency}})",
     "tithe_district_title_plain_nocur": "Tithe received and remitted by district",
-    "membership_district_title": "Membership share by district"
+    "membership_district_title": "Membership share by district",
+    "gain_baptism": "Baptism",
+    "gain_profession_of_faith": "Profession of faith",
+    "gain_letters_in": "Letters in",
+    "gain_adjustments": "Adjustments",
+    "loss_letters_out": "Letters out",
+    "loss_deaths": "Deaths",
+    "loss_apostasy": "Apostasy",
+    "loss_missing": "Missing",
+    "loss_adjustments": "Adjustments"
   },
   "profile": {
     "title": "Profile",

@@ -5,8 +5,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
-import { pickKpi, useDashboard, useKpiRanges, type Kpi } from '../../features/dashboards/api';
-import { DEFAULT_KPI_RANGE, defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
+import { pickKpi, useDashboard, type Kpi } from '../../features/dashboards/api';
+import { defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
 import { RangeMenu } from '../../features/dashboards/RangeMenu';
 import { RemindersCard } from '../../features/dashboards/Reminders';
 import { StatusDonut } from '../../features/dashboards/StatusDonut';
@@ -69,8 +69,7 @@ export default function Dashboard() {
   const { year: nowYear, month: nowMonth } = currentMonth();
   const month = monthParam(nowYear, nowMonth);
   const base = { period: periodId, zone: zoneId, scope: dual ? scope : undefined };
-  const { data, isLoading, error, refetch } = useDashboard({ ...base, trendRange });
-  const rangeKpis = useKpiRanges(base, ranges, month, !!data);
+  const { data, isLoading, error, refetch } = useDashboard({ ...base, trendRange, ranges, month });
   const canBackup = can('backups.manage');
   const { data: backup } = useQuery({
     queryKey: ['backups'],
@@ -110,8 +109,8 @@ export default function Dashboard() {
   const submitted = status ? status.on_time + status.late : 0;
 
   /** The card's figure for its own range: the main response is year so far, other ranges come from their own request. */
-  const kpiOf = (word: string, range: KpiRange): Kpi | undefined =>
-    pickKpi(range === DEFAULT_KPI_RANGE ? data?.kpis : rangeKpis[range], word);
+  const kpiOf = (word: string, _range: KpiRange): Kpi | undefined =>
+    pickKpi(data?.kpis, word);
 
   const pctDelta = (k?: Kpi) => {
     if (!k || k.value == null || k.previous == null || Number(k.previous) === 0) return null;

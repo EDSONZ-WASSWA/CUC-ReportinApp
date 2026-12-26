@@ -21,11 +21,14 @@ export function ExtraCards({ extra }: { extra: DashboardExtra | undefined }) {
   return (
     <>
       {extra.membership_growth ? <GrowthCard g={extra.membership_growth} /> : null}
-      {extra.tithe_per_member && extra.tithe_per_member.churches.length > 0 ? <PerMemberCard m={extra.tithe_per_member} /> : null}
-      {extra.tithe_sent ? <TitheSentCard s={extra.tithe_sent} /> : null}
+      {extra.tithe_per_member && extra.tithe_per_member.by.length > 0 ? <PerMemberCard m={extra.tithe_per_member} /> : null}
+      {extra.tithe_ratios ? <TitheSentCard s={extra.tithe_ratios} /> : null}
     </>
   );
 }
+
+/** The named figures of a gains or losses object, without its total. */
+const rows = (o: Record<string, number>): [string, number][] => Object.entries(o).filter(([k]) => k !== 'total');
 
 function GrowthCard({ g }: { g: NonNullable<DashboardExtra['membership_growth']> }) {
   const { t } = useTranslation();
@@ -46,11 +49,11 @@ function GrowthCard({ g }: { g: NonNullable<DashboardExtra['membership_growth']>
       <View style={styles.cols}>
         <View style={styles.col}>
           <Text style={[styles.colHead, { color: theme.report.pillGood.fg }]}>{t('dashboard.growth_gains')}</Text>
-          {g.gains.map((r) => <Line key={r.key} label={r.label} value={r.value} />)}
+          {rows(g.gains).map(([k, v]) => <Line key={k} label={t(`dashboard.gain_${k}`, k)} value={v} />)}
         </View>
         <View style={styles.col}>
           <Text style={[styles.colHead, { color: theme.report.pillBad.fg }]}>{t('dashboard.growth_losses')}</Text>
-          {g.losses.map((r) => <Line key={r.key} label={r.label} value={r.value} />)}
+          {rows(g.losses).map(([k, v]) => <Line key={k} label={t(`dashboard.loss_${k}`, k)} value={v} />)}
         </View>
       </View>
     </GlassCard>
@@ -76,7 +79,7 @@ function PerMemberCard({ m }: { m: NonNullable<DashboardExtra['tithe_per_member'
       title={t('dashboard.per_member_title')}
       subtitle={m.average != null ? t('dashboard.per_member_average', { value: money(m.average) }) : undefined}
       kind="bar"
-      data={m.churches.map((c) => ({ label: trunc(c.name, 9), value: Math.round(c.per_member) }))}
+      data={m.by.map((c) => ({ label: trunc(c.name, 9), value: Math.round(c.per_member ?? 0) }))}
       footer={m.average != null ? (
         <Text style={[styles.meta, { color: theme.textSoft }]}>{t('dashboard.per_member_hint')}</Text>
       ) : null}
@@ -84,7 +87,7 @@ function PerMemberCard({ m }: { m: NonNullable<DashboardExtra['tithe_per_member'
   );
 }
 
-function TitheSentCard({ s }: { s: NonNullable<DashboardExtra['tithe_sent']> }) {
+function TitheSentCard({ s }: { s: NonNullable<DashboardExtra['tithe_ratios']> }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const { money } = useConfig();
@@ -103,7 +106,7 @@ function TitheSentCard({ s }: { s: NonNullable<DashboardExtra['tithe_sent']> }) 
             <MiniRing pct={Math.min(100, s.target_pct ?? 0)} size={72} color={theme.good} track={theme.skeleton} />
             <Text style={[styles.ringBig, { color: theme.text }]}>{s.target_pct == null ? '—' : `${Math.round(s.target_pct)}%`}</Text>
             <Text style={[styles.meta, { color: theme.textSoft }]}>{t('dashboard.target_label')}</Text>
-            <Text style={[styles.meta, { color: theme.textSoft }]}>{money(s.received)} / {money(s.target)}</Text>
+            <Text style={[styles.meta, { color: theme.textSoft }]}>{money(s.target_received ?? s.received)} / {money(s.target)}</Text>
           </View>
         ) : null}
       </View>
