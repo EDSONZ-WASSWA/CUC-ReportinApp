@@ -8,6 +8,7 @@ use App\Models\Period;
 use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\User;
+use App\Models\Zone;
 use App\Support\CurrentConference;
 use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
@@ -190,4 +191,21 @@ test('F2: the profile counts a late-sent report as sent and the district\'s send
         ->and($tile($associate, 'submitted_ytd'))->toBe(1);
     // Another district's pastor counts nothing of it.
     expect($tile($this->makeUser('district_pastor', $this->district('Wakiso')), 'submitted_ytd'))->toBe(0);
+});
+
+test('/me tells a zone from the station on every zone it names (D38, L177)', function () {
+    $station = Zone::withoutGlobalScope('conference')->where('code', 'SBS')->firstOrFail();
+    $zone = Zone::withoutGlobalScope('conference')->where('code', 'CKZ')->firstOrFail();
+    $director = $this->makeUser('zone_leader');
+    $this->postToZone($director, $station->id);
+    $leader = $this->makeUser('zone_leader', $this->district('Makerere'));
+    $this->postToZone($leader, $zone->id);
+
+    $me = $this->getJson('/api/v1/me', p6sH($director))->assertOk();
+    expect($me->json('user.zone_leaderships'))->toBe([['zone' => ['id' => $station->id, 'code' => 'SBS', 'name' => $station->name, 'type' => 'station'], 'type' => 'station']])
+        ->and(collect($me->json('user.all_postings'))->firstWhere('post_type', 'zone')['zone']['type'])->toBe('station');
+
+    $me = $this->getJson('/api/v1/me', p6sH($leader))->assertOk();
+    expect($me->json('user.zone_leaderships.0.type'))->toBe('zone')
+        ->and($me->json('user.postings.0.zone.type'))->toBe('zone');
 });

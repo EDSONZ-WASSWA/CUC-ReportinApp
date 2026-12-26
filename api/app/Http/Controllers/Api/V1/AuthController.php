@@ -132,7 +132,7 @@ class AuthController extends Controller
                 'post_type' => $p->post_type,
                 'position' => $p->position,
                 'district' => ['id' => $p->district->id, 'name' => $p->district->name],
-                'zone' => ['id' => $p->district->zone->id, 'name' => $p->district->zone->name],
+                'zone' => ['id' => $p->district->zone->id, 'name' => $p->district->zone->name, 'type' => $p->district->zone->type],
                 'church' => $p->church ? ['id' => $p->church->id, 'name' => $p->church->name] : null,
             ])->values(),
             'all_postings' => $postings->map(function ($p) {
@@ -143,16 +143,18 @@ class AuthController extends Controller
                     'post_type' => $p->post_type,
                     'position' => $p->position,
                     'district' => $p->district ? ['id' => $p->district->id, 'name' => $p->district->name] : null,
-                    'zone' => $zone ? ['id' => $zone->id, 'name' => $zone->name] : null,
+                    'zone' => $zone ? ['id' => $zone->id, 'name' => $zone->name, 'type' => $zone->type] : null,
                     'church' => $p->church ? ['id' => $p->church->id, 'name' => $p->church->name] : null,
                     'unit' => $p->unit ? ['id' => $p->unit->id, 'key' => $p->unit->key, 'name' => $p->unit->name, 'kind' => $p->unit->kind] : null,
                     'starts_on' => $p->starts_on?->toDateString(),
                     'ends_on' => $p->ends_on?->toDateString(),
                 ];
             })->values(),
-            // Mirror of the zone postings for one release (old clients read this).
+            // Mirror of the zone postings (old clients read this); `type` tells a zone from the
+            // station (D38): a station director gets the station view only (L177).
             'zone_leaderships' => $leaderships->map(fn ($l) => [
-                'zone' => ['id' => $l->zone->id, 'code' => $l->zone->code, 'name' => $l->zone->name],
+                'zone' => ['id' => $l->zone->id, 'code' => $l->zone->code, 'name' => $l->zone->name, 'type' => $l->zone->type],
+                'type' => $l->zone->type,
             ])->values(),
             'recipient_forms' => $recipientForms,
         ];
