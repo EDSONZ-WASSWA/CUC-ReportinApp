@@ -488,6 +488,23 @@ The draft's open points P5-1 to P5-15 and O1 to O4 are settled here. Reference i
 
 **L159. The first version of a brand-new form applies from the start**, so it can be filled in the current period; later versions follow D45 (next period by default).
 
+**Decided after the review round (26 December 2026):**
+
+**L160. The builder's Home preview always uses sample figures** (P5R-01). The IT admin must never see real report figures through the preview. Real figures appear only in the owner's review (owner members) and on the Home itself. This replaces section 5's "the preview uses real metrics".
+
+**L161. Limits on request scans** (P5R-13). Each request holds at most 10 live files and 20 stored copies, counting removed files. Each user can make 20 uploads a minute, then gets 429. The stored extension comes from the checked content type, never from the file name.
+
+**L162. Publishing needs an approval from the current review round** (P5R-05).
+- An approval from an earlier round on the same checksum gives `409 not_approved`, so a withdraw and resubmit needs a new approval.
+- An approval for the current period given while another period was current gives `409 approval_stale`.
+- Rounds are counted (`review_round`), not timed, because the test clock is frozen (L90).
+
+**L163. The owner and the recipients always count in "Seen by"** (R3). The Settings tab shows them ticked and locked (B8), and the review says the same.
+
+**L164. Removing the giving marker is refused** (R4, D2). If an element keeps its key and its section had `personal_data: "giving"` in the published version, the version cannot go to review or be published without it. The code is `giving_marker_removed`. The app also warns in the change list and asks before turning the marker off.
+
+**L165. A version sent back to draft shows in the review as it was last submitted** (P5R-16), with its diff and paper preview. The review does not go to 404, because the app reloads the review straight after "request changes".
+
 ### Critical files for implementation
 - d:/CUC App/CUCReporting_App/api/app/Http/Controllers/Api/V1/Admin/DesignController.php
 - d:/CUC App/CUCReporting_App/api/app/Forms/DefinitionValidator.php (and its mirror, d:/CUC App/CUCReporting_App/app/src/features/forms/validate.ts)
