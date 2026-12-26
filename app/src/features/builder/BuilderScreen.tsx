@@ -6,6 +6,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type HostInstance, type ScrollViewInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { FontSize } from '../../constants/theme';
 import { ApiError } from '../../lib/api';
@@ -17,9 +18,11 @@ import { NeuButton } from '../../ui/NeuButton';
 import { NeuInput } from '../../ui/NeuInput';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { Screen } from '../../ui/Screen';
+import { useToast } from '../../ui/ToastProvider';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { toV2 } from '../forms/upgrade';
 import { definitionIssues } from '../forms/validate';
+import { definitionWarnings, reviewIssues } from '../forms/validateP5';
 import { label, type FormDefinition } from '../forms/types';
 import { useDesignActions, useTestFormula, type DesignFormDetail, type Issue } from './api';
 import type { BuilderActions } from './actions';
@@ -35,6 +38,8 @@ import {
   canDropPalette, canMove, duplicateItem, insertFromPalette, insertItem, listAt, listKind, moveBy, moveItem, moveToSection, newItemForKind, removeItem,
   targetForPalette, type ItemRef, type PaletteItem, type Path,
 } from './dnd/ops';
+import { issuesFromError } from './issueErrors';
+import { paneLayout } from './paneLayout';
 import { allKeys, describeIssuePath, labelMap } from './keys';
 import { Outline } from './Outline';
 import { Palette } from './Palette';
@@ -52,8 +57,10 @@ export const EDIT_MIN_WIDTH = 1024;
 type Tab = 'build' | 'preview' | 'settings' | 'home' | 'translations' | 'checks' | 'history' | 'json';
 type Detail = DesignFormDetail;
 
-export function BuilderScreen({ formKey, detail, initial }: { formKey: string; detail: Detail; initial: FormDefinition }) {
+export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formKey: string; detail: Detail; initial: FormDefinition; onDiscarded?: () => void }) {
   const { t } = useTranslation();
+  const toast = useToast();
+  const qc = useQueryClient();
   const { theme } = useTheme();
   const { width, height } = useWindowDimensions();
   const actionsApi = useDesignActions(formKey);
@@ -65,9 +72,12 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
   const [tab, setTab] = useState<Tab>('build');
   const [selection, setSelection] = useState<Path>([]);
   const [leftTab, setLeftTab] = useState<'add' | 'outline'>('add');
-  const [serverIssues, setServerIssues] = useState<Issue[] | null>(null);
+  // `rev` counts edits; what the server said is shown while it is still about the current draft (R9).
+  const [rev, setRev] = useState(0);
+  const [serverIssues, setServerIssues] = useState<{ rev: number; issues: Issue[] } | null>(null);
   const [confirm, setConfirm] = useState<'publish' | 'discard' | 'submit' | null>(null);
   const [more, setMore] = useState(false);
+  const [contentW, setContentW] = useState(0);
   const [submitRequest, setSubmitRequest] = useState<string | null>(null);
   const [submitNote, setSubmitNote] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -77,8 +87,16 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
   const inReview = draftState === 'in_review';
   const editable = wide && !inReview && (detail.status !== 'retired');
 
-  const localIssues = useMemo(() => definitionIssues(toV2(definition)), [definition]);
-  const issues: Issue[] = !dirty && serverIssues ? serverIssues : localIssues.map((i) => ({ ...i, severity: 'error' as const }));
+  // Until the departments load, the form's own owner counts as known, so only a missing owner is reported.
+  const unitKeys = useMemo(() => departments.data?.map((d) => d.key) ?? null, [departments.data]);
+  const localIssues = useMemo(() => {
+    const v2 = toV2(definition);
+    const known = unitKeys ?? (typeof v2.owner_department === 'string' ? [v2.owner_department] : []);
+    return [...definitionIssues(v2), ...reviewIssues(v2, known), ...definitionWarnings(v2)];
+  }, [definition, unitKeys]);
+  const issues: Issue[] = serverIssues && serverIssues.rev === rev
+    ? serverIssues.issues
+    : localIssues.map((i) => ({ ...i, severity: i.severity ?? ('error' as const) }));
   const errors = issues.filter((i) => i.severity !== 'warning');
   const warnings = issues.filter((i) => i.severity === 'warning');
 
@@ -100,6 +118,7 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
     if (!next) return;
     setDefinition(next);
     setDirty(true);
+    setRev((r) => r + 1);
     if (select) setSelection(select);
   }, []);
 
@@ -148,12 +167,11 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
     try {
       const res = await actionsApi.saveDraft.mutateAsync(definition);
       setDirty(false);
-      setServerIssues(res.issues ?? []);
-      setNotice(t('admin.draft_saved'));
+      setServerIssues({ rev, issues: res.issues ?? [] });
+      toast.success(t('admin.draft_saved'));
     } catch (e) {
-      if (e instanceof ApiError && e.status === 422 && e.fields) {
-        setServerIssues(Object.entries(e.fields).map(([path, msgs]) => ({ path, message: msgs.join('; '), severity: 'error' as const })));
-      }
+      const found = issuesFromError(e);
+      if (found) setServerIssues({ rev, issues: found });
       setNotice(e instanceof ApiError && e.code === 'draft_in_review' ? t('builder.err.draft_in_review') : e instanceof Error ? e.message : t('admin.save_failed'));
     }
   };
@@ -164,16 +182,21 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
       if (kind === 'submit') {
         const request_id = submitRequest ?? (submitChoices.length === 1 ? submitChoices[0].value : null);
         await actionsApi.submitReview.mutateAsync({ ...(request_id ? { request_id: Number(request_id) } : {}), ...(submitNote.trim() ? { note: submitNote.trim() } : {}) });
-        setNotice(t('builder.submitted_for_review'));
+        toast.success(t('builder.submitted_for_review'));
       }
-      if (kind === 'withdraw') { await actionsApi.withdrawReview.mutateAsync(); setNotice(t('builder.review_withdrawn')); }
-      if (kind === 'discard') { await actionsApi.discardDraft.mutateAsync(); setNotice(t('admin.draft_discarded')); }
+      if (kind === 'withdraw') { await actionsApi.withdrawReview.mutateAsync(); toast.success(t('builder.review_withdrawn')); }
+      if (kind === 'discard') { await actionsApi.discardDraft.mutateAsync();
+        // The screen starts over from the published version, so wait until the route has it.
+        await qc.refetchQueries({ queryKey: ['design-form', formKey] });
+        toast.success(t('admin.draft_discarded')); onDiscarded?.(); }
       if (kind === 'publish') {
         const res = await actionsApi.publish.mutateAsync();
-        setNotice(t('admin.published_version', { v: res.version, extra: res.applies_to ? ` — ${t('admin.applies_from', { label: res.applies_to.label })}` : '' }));
+        toast.success(t('admin.published_version', { v: res.version, extra: res.applies_to ? ` — ${t('admin.applies_from', { label: res.applies_to.label })}` : '' }));
       }
       setDirty(false);
     } catch (e) {
+      const found = issuesFromError(e);
+      if (found) setServerIssues({ rev, issues: found });
       setNotice(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : e instanceof Error ? e.message : t('admin.publish_failed'));
     }
   };
@@ -194,9 +217,11 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
     { value: 'history', label: t('builder.tab_history') },
     { value: 'json', label: 'JSON' },
   ];
+  // The panes are sized from the width of the content (the window less the sidebar and padding), not of the window (R19).
   const paneH = Math.max(520, height - 300);
-  const leftW = width >= 1280 ? 260 : 220;
-  const rightW = width >= 1280 ? 360 : 300;
+  const layout = paneLayout(contentW || width);
+  const leftW = layout.left;
+  const rightW = layout.right;
 
   return (
     <Screen>
@@ -251,7 +276,7 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
 
       <SegmentedControl options={tabs} value={tab} onChange={(v) => setTab(v as Tab)} accessibilityLabel={t('builder.tabs')} />
 
-      <View style={{ marginTop: 12 }}>
+      <View style={{ marginTop: 12 }} onLayout={(e) => setContentW(Math.round(e.nativeEvent.layout.width))}>
         {tab === 'build' && (
           wide ? (
             <DragProvider onDrop={onDrop} accepts={accepts} autoScroll={{ ref: canvasScroll, pane: canvasPane, getY: () => scrollY.current }}>
@@ -279,10 +304,17 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
                     <Canvas definition={definition} selection={selection} actions={builderActions} readOnly={!editable} />
                   </ScrollView>
                 </View>
-                <View style={[styles.right, { width: rightW, borderColor: theme.border, backgroundColor: theme.surface1 }]}>
+                {layout.stacked ? null : (
+                  <View style={[styles.right, { width: rightW, borderColor: theme.border, backgroundColor: theme.surface1 }]}>
+                    <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} onChange={(next) => apply(next)} />
+                  </View>
+                )}
+              </View>
+              {layout.stacked ? (
+                <View style={[styles.rightStacked, { borderColor: theme.border, backgroundColor: theme.surface1 }]}>
                   <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} onChange={(next) => apply(next)} />
                 </View>
-              </View>
+              ) : null}
             </DragProvider>
           ) : (
             <GlassCard>
@@ -367,4 +399,5 @@ const styles = StyleSheet.create({
   centre: { flex: 1, minWidth: 0 },
   centrePad: { paddingBottom: 40 },
   right: { borderWidth: 1, flexGrow: 0, flexShrink: 0 },
+  rightStacked: { borderWidth: 1, height: 360, marginTop: 12 },
 });

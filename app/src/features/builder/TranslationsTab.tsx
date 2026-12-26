@@ -56,7 +56,7 @@ export function TranslationsTab({ definition, readOnly, published, onChange }: P
           </Text>
         ) : null}
         <NeuToggle label={t('builder.tr.missing_only')} value={missingOnly} onChange={(v) => { setMissingOnly(v); setShown(PAGE); }} />
-        <NeuInput label={t('builder.tr.search')} value={search} onChangeText={(v) => { setSearch(v); setShown(PAGE); }} autoCapitalize="none" />
+        <NeuInput label={t('builder.tr.search')} placeholder={t('builder.tr.search_placeholder')} value={search} onChangeText={(v) => { setSearch(v); setShown(PAGE); }} autoCapitalize="none" />
       </GlassCard>
 
       {rows.length === 0 ? <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.tr.none')}</Text> : null}
@@ -71,7 +71,8 @@ export function TranslationsTab({ definition, readOnly, published, onChange }: P
                 label={`${t('builder.english')}`}
                 value={e.en}
                 editable={!readOnly}
-                multiline={e.en.length > 80}
+                multiline
+                style={styles.textInput}
                 onChangeText={(v) => onChange(setLabelText(definition, e.path, 'en', v))}
               />
             </View>
@@ -80,7 +81,8 @@ export function TranslationsTab({ definition, readOnly, published, onChange }: P
                 label={`${t('builder.luganda')}${e.missing ? ` — ${t('builder.tr.missing')}` : ''}`}
                 value={e.lg}
                 editable={!readOnly}
-                multiline={e.en.length > 80}
+                multiline
+                style={styles.textInput}
                 placeholder={e.needs ? e.en : undefined}
                 onChangeText={(v) => onChange(setLabelText(definition, e.path, 'lg', v))}
               />
@@ -99,6 +101,7 @@ export function TranslationsTab({ definition, readOnly, published, onChange }: P
 
 const styles = StyleSheet.create({
   card: { marginBottom: 10 },
+  textInput: { minHeight: 64 },
   title: { fontSize: FontSize.base, fontWeight: '800', marginBottom: 2 },
   hint: { fontSize: FontSize.sm, marginBottom: 8 },
   count: { fontSize: FontSize.sm, fontWeight: '700', marginBottom: 8 },

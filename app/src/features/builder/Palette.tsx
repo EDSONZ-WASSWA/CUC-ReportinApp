@@ -27,7 +27,7 @@ function Tile({ title, hint, item, onAdd }: { title: string; hint: string; item:
           onPress={() => { if (!justDragged()) onAdd(item); }}
           style={({ hovered }: { hovered?: boolean }) => [styles.tile, { borderColor: theme.border, backgroundColor: hovered ? theme.hover : theme.surface1 }]}
         >
-          <Text style={[styles.tileText, { color: theme.text }]} numberOfLines={1}>{title}</Text>
+          <Text style={[styles.tileText, { color: theme.text }]} numberOfLines={2}>{title}</Text>
         </Pressable>
       </View>
     </GestureDetector>

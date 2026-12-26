@@ -5,7 +5,7 @@
  * (WCAG 2.5.7); this file only feeds the same pure functions in `ops.ts`.
  */
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { StyleSheet, Text, View, type HostInstance, type ScrollViewInstance } from 'react-native';
+import { Platform, StyleSheet, Text, View, type HostInstance, type ScrollViewInstance } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
@@ -113,6 +113,20 @@ export function DragProvider({ children, onDrop, accepts, autoScroll }: {
     if (payload && target) onDrop(payload, target);
   }, [onDrop]);
 
+  /** Escape drops the drag without dropping anything (R20). */
+  const cancel = useCallback(() => {
+    payloadRef.current = null;
+    hoverRef.current = null;
+    setDragging(null);
+    setHover(null);
+  }, []);
+  useEffect(() => {
+    if (!dragging || Platform.OS !== 'web') return undefined;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [dragging, cancel]);
+
   const justDragged = useCallback(() => Date.now() - lastDragAt.current < 250, []);
   const value = useMemo(() => ({ dragging, hover, register, begin, move, end, justDragged }), [dragging, hover, register, begin, move, end, justDragged]);
   const ghost = useAnimatedStyle(() => ({ transform: [{ translateX: gx.get() + 12 }, { translateY: gy.get() + 12 }] }));
@@ -197,7 +211,10 @@ export function DragHandle({ payload, disabled, accessibilityLabel }: { payload:
     <GestureDetector gesture={gesture}>
       <View
         collapsable={false}
-        accessibilityLabel={accessibilityLabel}
+        // The toolbar (move up and down, move to) is the accessible way; a bare view must not carry a name (ARIA).
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        aria-hidden
         style={[styles.handle, disabled && { opacity: 0.4 }]}
       >
         <Text style={[styles.dots, { color: theme.textSoft }]}>⠿</Text>

@@ -1,10 +1,11 @@
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Paper } from '../../../constants/theme';
 import { termFor } from '../../../i18n/terms';
 import { buildUnits, contentHeight, exactBoxHeight, fontSizes, sameHeight, marginsPx, mmToPx, pagePx, paginate, type PaperPageLayout, type PaperUnit } from './layout';
+import { sampleMark } from './sampleMark';
 import type { PaperModel } from './types';
 import { PaperFooter, UnitView, usePaperStyles, type PaperCtx } from './Units';
 
@@ -104,6 +105,7 @@ export function PaperPages({ doc, gap = 16, shadow = true }: { doc: PaperDocumen
   const size = pagePx(ctx.paper.page);
   const m = marginsPx(ctx.paper.page);
   const orient = ctx.paper.page.orientation;
+  const mark = sampleMark(ctx.paper, ctx.t('paper.sample'));
   if (!pages) return null;
   return (
     <View style={{ gap }} {...({ dataSet: { paperPages: '1' } } as object)}>
@@ -128,6 +130,11 @@ export function PaperPages({ doc, gap = 16, shadow = true }: { doc: PaperDocumen
             return <UnitView key={ui} unit={u} ctx={ctx} s={s} closing={closing} afterTitle={units[page.units[k - 1]]?.kind === 'section_title'} />;
           })}
           <PaperFooter ctx={ctx} s={s} bottom={mmToPx(3)} left={m.left} right={m.right} />
+          {mark ? (
+            <View pointerEvents="none" style={styles.markBox} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+              <Text style={[styles.mark, { fontSize: Math.round(size.width / 5), transform: [{ rotate: `${mark.angleDeg}deg` }] }]}>{mark.text}</Text>
+            </View>
+          ) : null}
         </View>
       ))}
     </View>
@@ -138,6 +145,9 @@ const styles = StyleSheet.create({
   measureBox: { height: 0, overflow: 'hidden' },
   measureInner: { position: 'absolute', left: 0, top: 0 },
   page: { backgroundColor: Paper.bg, overflow: 'hidden' },
+  // A translucent grey that stays readable behind figures when printed in black and white.
+  markBox: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  mark: { color: 'rgba(71, 80, 102, 0.16)', fontWeight: '900', letterSpacing: 8 },
   // The edge is a shadow ring, not a border: a border would take 1 px of the sheet's content box, which the units are measured in.
   pageShadow: { boxShadow: `0 0 0 1px ${Paper.border}, 0 2px 10px ${Paper.shadow}` },
 });

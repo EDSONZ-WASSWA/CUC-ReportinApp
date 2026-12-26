@@ -3,6 +3,7 @@ import { Alert, Platform } from 'react-native';
 import i18n from '../../i18n';
 
 import { API_BASE, ApiError } from '../../lib/api';
+import { compressPhoto } from '../../lib/image';
 import { getToken } from '../../lib/storage';
 
 /**
@@ -35,13 +36,7 @@ export async function pickAndUploadAttachment(submissionId: number, fieldKey: st
   }
   if (result.canceled || !result.assets[0]) throw new ApiError(0, 'cancelled', 'No photo chosen');
 
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const Manipulator = require('expo-image-manipulator') as typeof import('expo-image-manipulator');
-  const compressed = await Manipulator.manipulateAsync(
-    result.assets[0].uri,
-    [{ resize: { width: 1600 } }],
-    { compress: 0.7, format: Manipulator.SaveFormat.JPEG },
-  );
+  const compressed = await compressPhoto(result.assets[0].uri, 1600, 0.7);
 
   const uri = compressed.uri;
   const name = uri.split('/').pop() ?? 'photo.jpg';

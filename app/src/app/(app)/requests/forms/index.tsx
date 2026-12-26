@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { FontSize } from '../../../../constants/theme';
 import { RequestCard } from '../../../../features/requests/RequestCard';
 import { useFormRequests, useReviews } from '../../../../features/requests/api';
+import { useDay } from '../../../../hooks/use-day';
 import { useAuth } from '../../../../lib/auth';
 import { useTheme } from '../../../../lib/theme';
 import { GlassCard } from '../../../../ui/GlassCard';
@@ -19,6 +20,7 @@ export default function FormRequests() {
   const { theme } = useTheme();
   const { can } = useAuth();
   const router = useRouter();
+  const day = useDay();
   const allowed = can('forms.request');
   const requests = useFormRequests();
   const reviews = useReviews();
@@ -44,7 +46,7 @@ export default function FormRequests() {
           <GlassCard style={styles.card}>
             <Text style={[styles.name, { color: theme.text }]}>{r.form.name} · {t('builder.hist.version', { v: r.version })}</Text>
             <Text style={[styles.hint, { color: theme.textSoft }]}>
-              {r.request ? `${r.request.title} · ` : ''}{r.submitted_at ? t('builder.hist.submitted_on', { date: r.submitted_at.slice(0, 10), name: r.submitted_by?.name ?? '' }) : ''}
+              {r.request ? `${r.request.title} · ` : ''}{r.submitted_at ? t('builder.hist.submitted_on', { date: day(r.submitted_at), name: r.submitted_by?.name ?? '' }) : ''}
             </Text>
             <Text style={[styles.hint, { color: r.approval?.current ? theme.good : theme.warnText, fontWeight: '700' }]}>
               {r.approval?.current ? t('builder.review.approved_waiting') : t('builder.review.needs_decision')}

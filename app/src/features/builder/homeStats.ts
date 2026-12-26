@@ -76,12 +76,17 @@ export function normaliseStats(stats: readonly HomeStat[]): HomeStat[] {
 }
 
 /** The first problem the server would refuse, so the screen can say it before saving. */
-export function homeStatProblem(stats: readonly HomeStat[], fields: readonly HomeFieldOption[]): { index: number; code: 'unknown_field' | 'no_total_row' | 'missing_label' | 'too_many' } | null {
+export function homeStatProblem(
+  stats: readonly HomeStat[],
+  fields: readonly HomeFieldOption[],
+  /** Field keys the server already holds: a field of an older published version is known to it though this screen only sees two versions. */
+  trusted: readonly string[] = [],
+): { index: number; code: 'unknown_field' | 'no_total_row' | 'missing_label' | 'too_many' } | null {
   if (stats.length > MAX_HOME_STATS) return { index: MAX_HOME_STATS, code: 'too_many' };
   for (let i = 0; i < stats.length; i++) {
     const f = fields.find((x) => x.value === stats[i].field_key);
-    if (!f) return { index: i, code: 'unknown_field' };
-    if (f.blocked) return { index: i, code: f.blocked };
+    if (!f && !trusted.includes(stats[i].field_key)) return { index: i, code: 'unknown_field' };
+    if (f?.blocked) return { index: i, code: f.blocked };
     if (stats[i].label.en.trim() === '') return { index: i, code: 'missing_label' };
   }
   return null;

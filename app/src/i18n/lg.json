@@ -930,7 +930,8 @@
     "confirmed": "Confirmed",
     "ticked": "ticked",
     "not_ticked": "not ticked",
-    "qr_label": "QR code to verify this report: {{url}}"
+    "qr_label": "QR code to verify this report: {{url}}",
+    "sample": "Sample"
   },
   "verify": {
     "verified_copy": "Verified copy",
@@ -2106,7 +2107,8 @@
       "unretire_hint": "Put the form back in use.",
       "unretire_explainer": "The form is offered again from the next period.",
       "need_request_unretire": "This needs an open request from the owner. There is none.",
-      "unretired": "The form is offered again."
+      "unretired": "The form is offered again.",
+      "copy_suffix": " (copy)"
     },
     "impact": {
       "title": "What publishing does",
@@ -2184,7 +2186,8 @@
         "instruction": "Instructions",
         "notes": "Notes",
         "totals_label": "Totals label"
-      }
+      },
+      "search_placeholder": "A word of the label"
     },
     "home": {
       "title": "Home statistics",
@@ -2225,7 +2228,10 @@
         "missing_label": "Every card needs a label.",
         "too_many": "At most 20 cards.",
         "validation_failed": "Check the cards and try again."
-      }
+      },
+      "hidden": "hidden",
+      "staged_title": "Waiting for the owner's approval",
+      "staged_hint": "These came with an imported file and apply when the owner approves the version. Saving below changes the live statistics."
     },
     "io": {
       "export": "Export a file",
@@ -2334,7 +2340,11 @@
       },
       "home_waiting_one": "{{count}} form version waits for your approval",
       "home_waiting_other": "{{count}} form versions wait for your approval",
-      "home_hint": "Ask for a new form or a change, and approve what the IT admin builds."
+      "home_hint": "Ask for a new form or a change, and approve what the IT admin builds.",
+      "open_scan": "Open the file {{name}}",
+      "retired_form": "retired",
+      "scan_remove_failed": "The file could not be removed.",
+      "withdraw_confirm": "Withdraw this request? The IT admin stops work on it, and a version in review goes back to draft. This cannot be undone."
     },
     "review": {
       "open": "Open",
@@ -2384,7 +2394,13 @@
         "block_checks": "Block check",
         "column_groups": "Column group",
         "block_sections": "Block section"
-      }
+      },
+      "now": "Now",
+      "after_approval": "After your approval",
+      "staged_home": "Home statistics waiting for your approval",
+      "staged_home_hint": "These replace the department's Home statistics when you approve this version.",
+      "giving_removed": "This removes the marker that keeps members' giving by name hidden (D2). Check that it is meant.",
+      "giving_changed": "This changes who may see members' giving by name (D2)."
     },
     "audit": {
       "open": "Show detail",
@@ -2397,6 +2413,18 @@
       "where": "What",
       "before": "Before",
       "after": "After"
-    }
+    },
+    "staged_ticks_note": "These ticks are staged for the owner's approval. Saving again replaces what is staged.",
+    "giving_marker_hint": "Keeps members' giving by name hidden from everyone outside the roles allowed in D2.",
+    "giving_marker_remove_title": "Remove the giving marker?",
+    "giving_marker_remove": "Without it, new reports of this version show members' giving by name to everyone who sees the form. The owner sees this change in the review.",
+    "giving_marker_remove_yes": "Remove the marker",
+    "remove_section_title": "Remove this section?",
+    "remove_section": "The section and every field in it are removed from the draft.",
+    "remove_section_yes": "Remove the section",
+    "prop_hint": {
+      "offset_days": "Days after the end of the period by which the report is due."
+    },
+    "formula_test_failed": "The server could not test the formula."
   }
 }

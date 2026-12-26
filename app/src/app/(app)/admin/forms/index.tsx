@@ -16,6 +16,7 @@ import {
 import { ImportDialog } from '../../../../features/builder/ImportDialog';
 import { StateBadge } from '../../../../features/builder/StateBadge';
 import { ApiError } from '../../../../lib/api';
+import { RequestScans } from '../../../../features/requests/RequestScans';
 import { useAuth } from '../../../../lib/auth';
 import { useTheme } from '../../../../lib/theme';
 import { GlassCard } from '../../../../ui/GlassCard';
@@ -121,6 +122,7 @@ export default function DesignForms() {
                 {t(`builder.req.kind.${r.kind}`)} · {r.unit.name}{r.form ? ` · ${r.form.name}` : ''} · {t(`builder.req.status.${r.status}`)} · {t('builder.req.scans', { count: r.files.length })}
               </Text>
               {r.details ? <Text style={[styles.details, { color: theme.text }]} numberOfLines={3}>{r.details}</Text> : null}
+              <RequestScans request={r} />
               <View style={styles.rowButtons}>
                 {r.status === 'open' ? <NeuButton title={t('builder.req.accept')} size="sm" onPress={() => decision.accept.mutate(r.id)} loading={decision.accept.isPending} /> : null}
                 {r.kind === 'new' ? <NeuButton title={t('builder.req.create_form')} size="sm" variant="secondary" onPress={() => open(r)} /> : null}

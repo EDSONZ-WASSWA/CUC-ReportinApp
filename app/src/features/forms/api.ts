@@ -4,8 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, API_BASE, ApiError } from '../../lib/api';
 import { getToken } from '../../lib/storage';
 import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
-import { asAnswers } from './answers';
-import { toV2 } from './upgrade';
+import { upgradeSubmission } from './upgradeSubmission';
 import type { MyFormItem, MyFormsMeta, PreviewResult, Submission } from './types';
 
 const myFormsQuery = (includePast: boolean) => ({
@@ -59,16 +58,7 @@ export function useSubmission(id: number | null) {
   });
 }
 
-/** Upgrades the definition inside a submission to schema v2 (L106) and makes the answers an object. Same object when nothing changes. */
-export function upgradeSubmission(submission: Submission): Submission {
-  if (!submission) return submission;
-  const answers = submission.answers;
-  const fixed = Array.isArray(answers) ? { ...submission, answers: asAnswers(answers) } : submission;
-  const def = fixed.definition;
-  if (!def) return fixed;
-  const upgraded = toV2(def);
-  return upgraded === def ? fixed : { ...fixed, definition: upgraded };
-}
+export { upgradeSubmission };
 
 export type PollResult =
   | { notModified: true }

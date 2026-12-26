@@ -145,6 +145,10 @@ test.describe.serial('p5 builder end to end', () => {
     await openAs(page, request, 'admin', '/admin/forms');
     const card = page.getByText(`#${S.requestId} ${S.title}`).locator('xpath=ancestor::*[.//*[@role="button"]][1]');
     await expect(card).toBeVisible();
+    // R1: the IT admin can open the paper scan the director attached (the file is read through the API with the bearer token).
+    const download = page.waitForEvent('download');
+    await card.getByRole('link', { name: /p5-paper-form\.pdf/ }).click();
+    expect((await download).suggestedFilename()).toBe('p5-paper-form.pdf');
     await card.getByRole('button', { name: 'Accept' }).click();
     await expect(card.getByText(/Being built/)).toBeVisible();
     await card.getByRole('button', { name: 'Create the form' }).click();
@@ -182,21 +186,36 @@ test.describe.serial('p5 builder end to end', () => {
     await page.getByLabel('Key', { exact: true }).fill('campers');
     await page.getByLabel('Label (English)').fill('Campers');
 
-    // Keyboard and click path: the palette tile adds after the selected field, the toolbar buttons move it.
+    // Mouse: drag a second "Whole number" tile onto the lower half of Campers; it lands after it.
     await page.waitForTimeout(400);
-    await page.getByRole('button', { name: /^Whole number\. / }).click();
+    await dragTo(page, page.getByRole('button', { name: /^Whole number\. / }), page.getByRole('button', { name: 'Campers', exact: true }).first(), 40);
     await expect(page.getByRole('button', { name: 'New field' })).toHaveCount(1);
     await page.getByLabel('Key', { exact: true }).fill('leaders');
     await page.getByLabel('Label (English)').fill('Leaders');
-    await page.getByRole('button', { name: /^Calculated\. / }).click();
+
+    // Keyboard only: focus the "Calculated" palette tile and press Enter; the field is added after the selected one
+    // and the focus stays on the tile (it does not fall to the page).
+    const calcTile = page.getByRole('button', { name: /^Calculated\. / });
+    await calcTile.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'New field' })).toHaveCount(1);
+    await expect(calcTile).toBeFocused();
     await page.getByLabel('Key', { exact: true }).fill('camp_total');
     await page.getByLabel('Label (English)').fill('Total at camp');
     await page.getByLabel('Formula (calc)').fill('$campers + $leaders');
     await expect(page.getByText(/≈/).first()).toBeVisible();
+    const order = async () => (await page.getByRole('button', { name: /^(Campers|Leaders|Total at camp)/ }).allTextContents()).map((x) => x.split('—')[0]);
+    const focusedName = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+    // The toolbar buttons do what a drag does: "Move up" really moves the field ...
     await page.getByRole('button', { name: 'Move up' }).first().click();
-    await page.getByRole('button', { name: 'Move down' }).first().click();
-    const order = (await page.getByRole('button', { name: /^(Campers|Leaders|Total at camp)/ }).allTextContents()).map((x) => x.split('—')[0]);
-    expect(order).toEqual(['Campers', 'Leaders', 'Total at camp']);
+    expect(await order()).toEqual(['Campers', 'Total at camp', 'Leaders']);
+    // ... and the focus stays on the toolbar of the moved field (R7), so the keyboard can go on: Tab to "Move down", Enter.
+    await expect.poll(focusedName).toBe('Move up');
+    await page.keyboard.press('Tab');
+    await expect.poll(focusedName).toBe('Move down');
+    await page.keyboard.press('Enter');
+    expect(await order()).toEqual(['Campers', 'Leaders', 'Total at camp']);
+    await expect.poll(focusedName).toBe('Move down');
     await shot(page, '05-calc-set');
 
     // Save: the server's structural checks answer with the issues (none here).
@@ -256,7 +275,9 @@ test.describe.serial('p5 builder end to end', () => {
     await page.getByRole('button', { name: 'Publish' }).first().click();
     await shot(page, '12-publish-dialog');
     await page.getByRole('dialog').getByRole('button', { name: 'Publish' }).click();
-    await expect(page.getByText(/Published v1/).first()).toBeVisible({ timeout: 60_000 });
+    // The state, not the toast that flashes: the header says "published v1" and the API holds version 1 (R10).
+    await expect(page.getByText(/published v1/i).first()).toBeVisible({ timeout: 60_000 });
+    await expect.poll(async () => (await api(request, token, `design/forms/${S.key}`)).json.published_version, { timeout: 60_000 }).toBe(1);
     const detail = await api(request, token, `design/forms/${S.key}`);
     expect(detail.json.published_version).toBe(1);
     await shot(page, '13-published');

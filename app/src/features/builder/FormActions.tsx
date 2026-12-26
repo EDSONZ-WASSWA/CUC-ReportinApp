@@ -86,7 +86,7 @@ export function FormActions({ detail, visible, onClose }: { detail: DesignFormDe
       <View>
         {dialog === 'menu' ? (
           <View style={styles.menu}>
-            <NeuButton title={t('builder.actions.duplicate')} variant="secondary" onPress={() => { setCopy({ key: `${key}_copy`.slice(0, 64), title: `${label(detail.draft?.definition.title ?? detail.published?.definition.title)} (copy)` }); sub('duplicate')(); }} />
+            <NeuButton title={t('builder.actions.duplicate')} variant="secondary" onPress={() => { setCopy({ key: `${key}_copy`.slice(0, 64), title: `${label(detail.draft?.definition.title ?? detail.published?.definition.title)}${t('builder.actions.copy_suffix')}` }); sub('duplicate')(); }} />
             <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.actions.duplicate_hint')}</Text>
             <NeuButton title={t('builder.io.export')} variant="secondary" onPress={() => void doExport()} disabled={version === null} />
             <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.io.export_hint')}</Text>

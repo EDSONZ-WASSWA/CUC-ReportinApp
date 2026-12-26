@@ -16,6 +16,7 @@ import { NeuInput } from '../../ui/NeuInput';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { NeuToggle } from '../../ui/NeuToggle';
 import { SegmentedControl } from '../../ui/SegmentedControl';
+import { GivingMarkerField } from './GivingMarkerField';
 import { summarizeFormula } from './formulaSummary';
 import { humanize, labelParts, withLabel } from './labels';
 import { OBJECT_PROPS, type PropertyDef } from './properties';
@@ -61,8 +62,8 @@ export function PropertyField({ def, value, onChange, ctx, disabled }: FieldProp
     const parts = labelParts(value);
     return (
       <View>
-        <NeuInput label={`${label} (${t('builder.english')})`} value={parts.en} editable={!disabled} onChangeText={(v) => onChange(withLabel(value, 'en', v))} />
-        <NeuInput label={`${label} (${t('builder.luganda')})`} value={parts.lg} editable={!disabled} onChangeText={(v) => onChange(withLabel(value, 'lg', v))} />
+        <NeuInput label={`${label} (${t('builder.english')})`} value={parts.en} editable={!disabled} multiline style={styles.labelInput} onChangeText={(v) => onChange(withLabel(value, 'en', v))} />
+        <NeuInput label={`${label} (${t('builder.luganda')})`} value={parts.lg} editable={!disabled} multiline style={styles.labelInput} onChangeText={(v) => onChange(withLabel(value, 'lg', v))} />
       </View>
     );
   }
@@ -82,10 +83,11 @@ export function PropertyField({ def, value, onChange, ctx, disabled }: FieldProp
     return <NeuToggle label={label} value={on} disabled={disabled} onChange={(v) => onChange(def.default === true ? v : v ? true : undefined)} />;
   }
   if (kind === 'number' || kind === 'integer') {
-    return <NumberField label={label} value={value} integer={kind === 'integer'} placeholder={def.default !== undefined ? String(def.default) : undefined} disabled={disabled} onChange={onChange} />;
+    return <NumberField label={label} value={value} integer={kind === 'integer'} placeholder={def.default !== undefined ? String(def.default) : undefined} helper={t(`builder.prop_hint.${def.key}`, { defaultValue: '' }) || undefined} disabled={disabled} onChange={onChange} />;
   }
   if (kind === 'enum') {
     const values = def.values ?? [];
+    if (def.key === 'personal_data') return <GivingMarkerField label={label} value={value} disabled={disabled} onChange={onChange} />;
     if (values.length === 1) {
       return <NeuToggle label={label} value={value === values[0]} disabled={disabled} onChange={(v) => onChange(v ? values[0] : undefined)} />;
     }
@@ -165,7 +167,7 @@ export function PropertyField({ def, value, onChange, ctx, disabled }: FieldProp
   return null;
 }
 
-function NumberField({ label, value, integer, placeholder, disabled, onChange }: { label: string; value: unknown; integer: boolean; placeholder?: string; disabled?: boolean; onChange: (v: unknown) => void }) {
+function NumberField({ label, value, integer, placeholder, helper, disabled, onChange }: { label: string; value: unknown; integer: boolean; placeholder?: string; helper?: string; disabled?: boolean; onChange: (v: unknown) => void }) {
   // Keeps what is typed ("1." on the way to "1.5") until the field is left.
   const [text, setText] = useState<string | null>(null);
   const shown = text ?? (typeof value === 'number' ? String(value) : '');
@@ -174,6 +176,7 @@ function NumberField({ label, value, integer, placeholder, disabled, onChange }:
       label={label}
       value={shown}
       placeholder={placeholder}
+      helper={helper}
       keyboardType={integer ? 'number-pad' : 'decimal-pad'}
       editable={!disabled}
       onChangeText={(v) => {
@@ -203,7 +206,7 @@ function FormulaField({ label, value, ctx, disabled, onChange }: { label: string
       {value ? (
         <Pressable
           accessibilityRole="button"
-          onPress={() => { setResult(null); void ctx.testFormula(value).then((r) => setResult(JSON.stringify((r as { value?: unknown }).value ?? (r as { error?: string }).error))); }}
+          onPress={() => { setResult(null); void ctx.testFormula(value).then((r) => setResult(JSON.stringify((r as { value?: unknown }).value ?? (r as { error?: string }).error))).catch(() => setResult(t('builder.formula_test_failed'))); }}
           style={styles.linkHit}
         >
           <Text style={[styles.link, { color: theme.accent }]}>{t('admin.test_on_server')}</Text>
@@ -289,6 +292,7 @@ function ListField({ label, name, value, ctx, disabled, onChange }: { label: str
 
 const styles = StyleSheet.create({
   block: { marginBottom: 12 },
+  labelInput: { minHeight: 64 },
   caption: { fontSize: FontSize.sm, marginBottom: 4 },
   hint: { fontSize: FontSize.xs, marginTop: 2, marginBottom: 4 },
   link: { fontSize: FontSize.sm, fontWeight: '600' },
