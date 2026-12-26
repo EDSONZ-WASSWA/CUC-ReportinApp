@@ -13,13 +13,13 @@ import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { NeuToggle } from '../../ui/NeuToggle';
 
-export function GivingMarkerField({ label, value, disabled, onChange }: { label: string; value: unknown; disabled?: boolean; onChange: (v: unknown) => void }) {
+export function GivingMarkerField({ label, value, disabled, onChange, marked }: { label: string; value: unknown; disabled?: boolean; onChange: (v: unknown) => void; marked?: boolean }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [asking, setAsking] = useState(false);
   const on = value === 'giving';
   return (
-    <View>
+    <View style={marked ? [styles.marked, { borderColor: theme.danger }] : undefined} testID="giving-marker-field">
       <NeuToggle label={label} value={on} disabled={disabled} onChange={(v) => (v ? onChange('giving') : setAsking(true))} />
       <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.giving_marker_hint')}</Text>
       <Modal visible={asking} onClose={() => setAsking(false)} title={t('builder.giving_marker_remove_title')}>
@@ -34,6 +34,7 @@ export function GivingMarkerField({ label, value, disabled, onChange }: { label:
 }
 
 const styles = StyleSheet.create({
+  marked: { borderWidth: 2, borderRadius: 8, padding: 6 },
   hint: { fontSize: FontSize.sm, marginBottom: 8 },
   text: { fontSize: FontSize.base, marginBottom: 12 },
   buttons: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },

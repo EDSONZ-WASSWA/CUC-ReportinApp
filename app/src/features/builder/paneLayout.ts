@@ -11,7 +11,7 @@ export type PreviewPane = 'phone' | 'pc' | 'paper';
 
 /** L166: phone, computer and paper side by side only when the measured content is at least this wide. */
 export const THREE_PANES_MIN = 1240;
-/** Flex weights of the three panes (phone, computer, paper): the paper gets the most room. */
+/** Weights of the three panes (phone, computer, paper). The phone frame is a fixed 394 px, so its weight is its own width; the computer and paper panes share the rest 1.2 : 1.4. */
 export const PANE_WEIGHTS = { phone: 1, pc: 1.2, paper: 1.4 } as const;
 
 /** Preview panes from the content width: three panes at 1240 px and up, tabs below (without the paper pane, 900 px). */

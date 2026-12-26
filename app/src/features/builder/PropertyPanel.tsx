@@ -17,9 +17,11 @@ type Props = {
   onChange: (next: FormDefinition) => void;
   ctx: Omit<FieldContext, 'ownKey' | 'columnKeys'>;
   disabled?: boolean;
+  /** A property an issue points at (the giving marker), drawn with a border until the next edit. */
+  markedProp?: string | null;
 };
 
-export function PropertyPanel({ definition, selection, onChange, ctx, disabled }: Props) {
+export function PropertyPanel({ definition, selection, onChange, ctx, disabled, markedProp }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const info = nodeInfo(definition, selection);
@@ -51,6 +53,7 @@ export function PropertyPanel({ definition, selection, onChange, ctx, disabled }
               def={p}
               value={info.node[p.key]}
               ctx={fieldCtx}
+              marked={markedProp === p.key}
               disabled={disabled || (info.kind === 'document' && p.key === 'key')}
               onChange={(v) => onChange(setProp(definition, selection, p.key, v))}
             />

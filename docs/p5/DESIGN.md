@@ -510,6 +510,14 @@ The draft's open points P5-1 to P5-15 and O1 to O4 are settled here. Reference i
 - Narrower than 1240 px, one preview shows at a time, with Phone, Computer and Paper tabs. Paper is the default tab on the owner's review.
 - Reason: at 1440 px with the menu open, the paper drew at 41% with its toolbar wrapping onto three rows, and the computer preview cut its tables off (design/p5/final/review-paper_1440_light.png).
 
+**L167. How D87 is built in youth_q.**
+- **Row keys.** The persons matrix rows are `adventurers`, `pathfinders`, `ambassadors` and `mg_syl`. The validator treats matrix row keys as form-wide keys, so they cannot repeat the membership matrix's `adventurer`, `pathfinder` and `ambassador`.
+- **Numbering.** Items 3 and 4 are numbered with `letter`, so their printed titles keep the paper's wording. The services rows are 4a and 4b.
+- **Persons title.** The persons matrix is titled "Persons invested and inducted, by club".
+- **The counting rule prints**, on the PDF as on screen. It is the section's `instructions`. Schema v2 has no screen-only help, and the rule also tells a reader of the printed report what the figures count.
+- **The seeder.** `FormSeeder` refuses a definition file that drops the giving marker (L164), because seeding publishes too.
+- **Home figures.** The investiture rate by club needs a ratio kind of Home statistic, which does not exist yet. It is a question in `docs/p5/HOME_STATS_PROPOSAL.md` for the owner.
+
 ### Critical files for implementation
 - d:/CUC App/CUCReporting_App/api/app/Http/Controllers/Api/V1/Admin/DesignController.php
 - d:/CUC App/CUCReporting_App/api/app/Forms/DefinitionValidator.php (and its mirror, d:/CUC App/CUCReporting_App/app/src/features/forms/validate.ts)

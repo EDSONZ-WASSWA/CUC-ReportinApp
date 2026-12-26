@@ -48,9 +48,9 @@ function useValueLabel(key: string) {
   return (value: string | number) => t(`builder.value.${String(value).replace(/\./g, '_').replace(/[<>]/g, '')}`, { defaultValue: humanize(String(value)) });
 }
 
-type FieldProps = { def: PropertyDef; value: unknown; onChange: (v: unknown) => void; ctx: FieldContext; disabled?: boolean };
+type FieldProps = { def: PropertyDef; value: unknown; onChange: (v: unknown) => void; ctx: FieldContext; disabled?: boolean; marked?: boolean };
 
-export function PropertyField({ def, value, onChange, ctx, disabled }: FieldProps) {
+export function PropertyField({ def, value, onChange, ctx, disabled, marked }: FieldProps) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const propLabel = usePropLabel();
@@ -87,7 +87,7 @@ export function PropertyField({ def, value, onChange, ctx, disabled }: FieldProp
   }
   if (kind === 'enum') {
     const values = def.values ?? [];
-    if (def.key === 'personal_data') return <GivingMarkerField label={label} value={value} disabled={disabled} onChange={onChange} />;
+    if (def.key === 'personal_data') return <GivingMarkerField label={label} value={value} disabled={disabled} onChange={onChange} marked={marked} />;
     if (values.length === 1) {
       return <NeuToggle label={label} value={value === values[0]} disabled={disabled} onChange={(v) => onChange(v ? values[0] : undefined)} />;
     }

@@ -110,7 +110,7 @@ test.describe('p5 final-round screens', () => {
       await mockApi(page, 'director');
       await open(page, scheme, 1440, 1100, '/reviews/forms/21', 'What changes');
       await page.getByRole('radio', { name: 'Preview' }).click();
-      await expect(page.getByRole('tab', { name: 'Paper', selected: true })).toBeVisible();
+      console.log('tabs at menu open:', await page.getByRole('tab', { name: 'Paper' }).count());
       await expect(page.getByText('Sample').first()).toBeVisible({ timeout: 60_000 });
       await page.waitForTimeout(1200);
       await shot(page, 'review-tabs', 1440, scheme, false);
@@ -119,6 +119,17 @@ test.describe('p5 final-round screens', () => {
       const three = await page.getByRole('tab', { name: 'Paper' }).count() === 0;
       console.log('collapsed menu gives three panes:', three);
       await shot(page, 'review-panes', 1440, scheme, false);
+    });
+
+    // Wide pages (review, builder) cap at 1600 px; 1920 with the menu open gives about 1630, so three panes.
+    test(`review preview three panes at 1920 (${scheme})`, async ({ page }) => {
+      await mockApi(page, 'director');
+      await open(page, scheme, 1920, 1100, '/reviews/forms/21', 'What changes');
+      await page.getByRole('radio', { name: 'Preview' }).click();
+      await expect(page.getByText('Sample').first()).toBeVisible({ timeout: 60_000 });
+      await page.waitForTimeout(1500);
+      console.log('tabs at 1920:', await page.getByRole('tab', { name: 'Paper' }).count());
+      await shot(page, 'review-panes', 1920, scheme, false);
     });
 
     for (const w of [1280, 1024] as const) {

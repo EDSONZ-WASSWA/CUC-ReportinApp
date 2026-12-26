@@ -95,7 +95,7 @@ function ReviewBody({ versionId, review }: { versionId: number; review: Review }
   ];
 
   return (
-    <Screen>
+    <Screen style={{ maxWidth: 1600 }}>
       <View style={styles.head}>
         <View style={{ flex: 1, minWidth: 200 }}>
           <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>{name}</Text>

@@ -205,6 +205,38 @@
     {
       "label": "Number of students in associations",
       "reason": "D9 spelling/wording correction #47 (docs/paper-forms/INVENTORY.md)."
+    },
+    {
+      "label": "Investiture services held",
+      "reason": "D87 (DECISIONS.md): youth_q item 4 asks the services held as two numbers; the paper's single line \"Investitures and Inductions held including the number\" has no rows."
+    },
+    {
+      "label": "Induction services held",
+      "reason": "D87 (DECISIONS.md): youth_q item 4 asks the services held as two numbers; the paper's single line \"Investitures and Inductions held including the number\" has no rows."
+    },
+    {
+      "label": "Persons invested and inducted, by club",
+      "reason": "D87 (DECISIONS.md): youth_q item 4's persons by club, a matrix the paper does not draw; the paper's single line has no title, rows or columns for it."
+    },
+    {
+      "label": "Master Guide and Senior Youth Leader",
+      "reason": "D87 (DECISIONS.md): youth_q item 4's persons by club, a matrix the paper does not draw; the paper's single line has no title, rows or columns for it. The paper's item 2 says \"Master guides and Senior Youth Leaders\"; the row names one person."
+    },
+    {
+      "label": "Invested",
+      "reason": "D87 (DECISIONS.md): youth_q item 4's persons by club, a matrix the paper does not draw; the paper's single line has no title, rows or columns for it."
+    },
+    {
+      "label": "Inducted",
+      "reason": "D87 (DECISIONS.md): youth_q item 4's persons by club, a matrix the paper does not draw; the paper's single line has no title, rows or columns for it."
+    },
+    {
+      "label": "Count the investiture and induction services held in the district this quarter.",
+      "reason": "D87 (DECISIONS.md): the counting rule, given as help text under item 4; the paper has no instructions."
+    },
+    {
+      "label": "Count the district's own young people, including those invested or inducted at a conference or union event (for example a Master Guide investiture at camp meeting). The conference totals then add up without counting anyone twice.",
+      "reason": "D87 (DECISIONS.md): the counting rule, given as help text under item 4; the paper has no instructions."
     }
   ],
   "church_monthly": [

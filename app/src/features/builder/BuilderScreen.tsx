@@ -38,7 +38,8 @@ import {
   canDropPalette, canMove, duplicateItem, insertFromPalette, insertItem, listAt, listKind, moveBy, moveItem, movedItemPath, moveToSection, newItemForKind, removeItem,
   targetForPalette, type ItemRef, type PaletteItem, type Path,
 } from './dnd/ops';
-import { issuesFromError } from './issueErrors';
+import { IssueList } from './IssueList';
+import { issuesFromError, type IssueTarget } from './issueErrors';
 import { paneLayout } from './paneLayout';
 import { allKeys, describeIssuePath, labelMap } from './keys';
 import { Outline } from './Outline';
@@ -81,6 +82,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
   const [submitRequest, setSubmitRequest] = useState<string | null>(null);
   const [submitNote, setSubmitNote] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [markedProp, setMarkedProp] = useState<string | null>(null);
 
   const draftState = detail.draft?.state ?? (detail.draft ? 'draft' : null);
   const wide = width >= EDIT_MIN_WIDTH;
@@ -114,11 +116,19 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
     takenKeys,
   }), [labels, units, definition.sections, takenKeys, testFormula]);
 
+  /** An issue's link: select its section on the Build tab and mark the property it names. */
+  const jump = useCallback((target: IssueTarget) => {
+    setTab('build');
+    setSelection(target.select);
+    setMarkedProp(target.prop ?? null);
+  }, []);
+
   const apply = useCallback((next: FormDefinition | null, select?: Path) => {
     if (!next) return;
     setDefinition(next);
     setDirty(true);
     setRev((r) => r + 1);
+    setMarkedProp(null);
     if (select) setSelection(select);
   }, []);
 
@@ -224,7 +234,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
   const rightW = layout.right;
 
   return (
-    <Screen>
+    <Screen style={{ maxWidth: 1600 }}>
       <View style={styles.header}>
         <View style={{ flex: 1, minWidth: 220 }}>
           <Text style={[styles.title, { color: theme.text }]}>{label(definition.title) || definition.key}</Text>
@@ -265,11 +275,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
           <Text style={[styles.issueTitle, { color: errors.length ? theme.danger : theme.warnText }]}>
             {errors.length ? t('builder.issues_errors', { count: errors.length }) : t('builder.issues_warnings', { count: warnings.length })}
           </Text>
-          {[...errors, ...warnings].slice(0, 8).map((i, n) => (
-            <Text key={n} style={[styles.issue, { color: i.severity === 'warning' ? theme.warnText : theme.danger }]}>
-              {i.path ? `${describeIssuePath(i.path, definition)}: ` : ''}{i.message}
-            </Text>
-          ))}
+          <IssueList issues={[...errors, ...warnings]} definition={definition} onJump={jump} />
           {errors.length + warnings.length > 8 ? <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.issues_more', { count: errors.length + warnings.length - 8 })}</Text> : null}
         </GlassCard>
       ) : null}
@@ -306,13 +312,13 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
                 </View>
                 {layout.stacked ? null : (
                   <View style={[styles.right, { width: rightW, borderColor: theme.border, backgroundColor: theme.surface1 }]}>
-                    <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} onChange={(next) => apply(next)} />
+                    <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} markedProp={markedProp} onChange={(next) => apply(next)} />
                   </View>
                 )}
               </View>
               {layout.stacked ? (
                 <View style={[styles.rightStacked, { borderColor: theme.border, backgroundColor: theme.surface1 }]}>
-                  <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} onChange={(next) => apply(next)} />
+                  <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} markedProp={markedProp} onChange={(next) => apply(next)} />
                 </View>
               ) : null}
             </DragProvider>

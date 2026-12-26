@@ -1828,6 +1828,9 @@
     "issues_errors": "{{count}} problems to fix before review",
     "issues_warnings": "{{count}} warnings",
     "issues_more": "{{count}} more",
+    "issue": {
+      "giving_marker_removed": "This section held members' giving in the published form. Keep the giving marker on, or remove its fields."
+    },
     "pane_phone": "Phone",
     "pane_pc": "Computer",
     "pane_paper": "Paper",
@@ -1894,6 +1897,7 @@
     },
     "err": {
       "draft_in_review": "This version is in review and cannot be edited.",
+      "giving_marker_removed": "A section of this form held members' giving in the published version. Keep the giving marker on, or remove its fields.",
       "not_approved": "The owner has not approved this version in its current review. If it was withdrawn and sent again, the owner must approve it again.",
       "approval_stale": "The version changed after the owner approved it. Submit it for review again.",
       "definition_invalid": "The form has errors to fix first.",
