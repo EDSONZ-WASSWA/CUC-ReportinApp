@@ -203,10 +203,17 @@ export function useTestFormula() {
 /** The paper model of a definition filled with sample answers (L151): nothing is stored. */
 export type SamplePaper = PaperModel & { sample?: boolean };
 
-export function usePaperPreview(key: string) {
+/**
+ * With `reviewVersionId` the owner's review draws the version it shows through
+ * `POST form-reviews/{versionId}/paper-preview` (P5R-07): the server uses the
+ * version's own definition, so none is sent.
+ */
+export function usePaperPreview(key: string, reviewVersionId?: number) {
   return useMutation({
     mutationFn: (body: { definition?: FormDefinition; answers?: Record<string, unknown>; locale?: string }) =>
-      api<{ paper: SamplePaper }>(`design/forms/${key}/paper-preview`, { method: 'POST', body }),
+      reviewVersionId !== undefined
+        ? api<{ paper: SamplePaper }>(`form-reviews/${reviewVersionId}/paper-preview`, { method: 'POST', body: { answers: body.answers, locale: body.locale } })
+        : api<{ paper: SamplePaper }>(`design/forms/${key}/paper-preview`, { method: 'POST', body }),
   });
 }
 

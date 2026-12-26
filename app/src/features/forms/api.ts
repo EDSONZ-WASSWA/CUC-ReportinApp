@@ -96,6 +96,8 @@ export type SaveInput = {
   na_flags?: Record<string, unknown>;
   changed_paths?: string[];
   base_version?: number;
+  /** D45, P5R-03: the number of the form version the answers were filled against (online and queued saves). */
+  form_version?: number;
   /** Paths re-sent after the user chose in a draft_conflict (D66). */
   resolved_paths?: string[];
 };

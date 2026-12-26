@@ -34,12 +34,12 @@ const THREE_PANES = 1280;
 
 type Pane = 'phone' | 'pc' | 'paper';
 
-/** `paper: false` leaves the paper pane out: the owner's review has no paper-preview endpoint (it is a /design route). */
-export function PreviewTab({ formKey, definition, paper: withPaper = true }: { formKey: string; definition: FormDefinition; paper?: boolean }) {
+/** The owner's review passes `reviewVersionId`: its paper pane is drawn from `form-reviews/{id}/paper-preview` (the version's own definition). */
+export function PreviewTab({ formKey, definition, paper: withPaper = true, reviewVersionId }: { formKey: string; definition: FormDefinition; paper?: boolean; reviewVersionId?: number }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const { width } = useWindowDimensions();
-  const paperPreview = usePaperPreview(formKey);
+  const paperPreview = usePaperPreview(formKey, reviewVersionId);
   const locale = useLocaleParam();
   const [answers, setAnswers] = useState<Answers>(() => recalculate(definition.sections ?? [], generateSampleAnswers(definition)));
   const [pane, setPane] = useState<Pane>('phone');
