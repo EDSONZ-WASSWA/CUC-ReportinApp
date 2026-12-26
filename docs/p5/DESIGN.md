@@ -505,6 +505,11 @@ The draft's open points P5-1 to P5-15 and O1 to O4 are settled here. Reference i
 
 **L165. A version sent back to draft shows in the review as it was last submitted** (P5R-16), with its diff and paper preview. The review does not go to 404, because the app reloads the review straight after "request changes".
 
+**L166. The three previews sit side by side only when there is room.**
+- The phone, computer and paper previews of the builder and of the owner's review sit in three panes only when the content area is at least 1240 px wide. The paper pane then gets the most room (weights 1 : 1.2 : 1.4), because the paper is what gets approved (D9).
+- Narrower than 1240 px, one preview shows at a time, with Phone, Computer and Paper tabs. Paper is the default tab on the owner's review.
+- Reason: at 1440 px with the menu open, the paper drew at 41% with its toolbar wrapping onto three rows, and the computer preview cut its tables off (design/p5/final/review-paper_1440_light.png).
+
 ### Critical files for implementation
 - d:/CUC App/CUCReporting_App/api/app/Http/Controllers/Api/V1/Admin/DesignController.php
 - d:/CUC App/CUCReporting_App/api/app/Forms/DefinitionValidator.php (and its mirror, d:/CUC App/CUCReporting_App/app/src/features/forms/validate.ts)
