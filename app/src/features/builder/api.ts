@@ -23,7 +23,7 @@ export type Issue = {
   code?: string;
   message: string;
   severity?: 'error' | 'warning';
-  meta?: { ref?: string; cycle?: string[]; locale?: string };
+  meta?: { ref?: string; cycle?: string[]; locale?: string; keys?: string[] };
 };
 
 export type Approval = {

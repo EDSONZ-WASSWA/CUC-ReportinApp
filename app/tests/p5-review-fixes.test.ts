@@ -5,7 +5,9 @@ import { paneLayout } from '../src/features/builder/paneLayout';
 import { canDropPalette, canMove } from '../src/features/builder/dnd/ops';
 import { clearFocusRequest, markFocus, pickTarget, takeFocus } from '../src/features/builder/focusHandoff';
 import { homeStatProblem } from '../src/features/builder/homeStats';
-import { issuesFromError } from '../src/features/builder/issueErrors';
+import { issueTarget, issuesFromError } from '../src/features/builder/issueErrors';
+import en from '../src/i18n/en.json';
+import lg from '../src/i18n/lg.json';
 import { sampleMark } from '../src/features/forms/paper/sampleMark';
 import { upgradeSubmission } from '../src/features/forms/upgradeSubmission';
 import { reviewIssues } from '../src/features/forms/validateP5';
@@ -218,5 +220,24 @@ describe('R21: a Home statistic on an older field is not blocked', () => {
   it('is unknown to this screen but known to the server', () => {
     expect(homeStatProblem([stat], [])?.code).toBe('unknown_field');
     expect(homeStatProblem([stat], [], ['s.old'])).toBeNull();
+  });
+});
+
+describe('L164: giving_marker_removed in the issue list', () => {
+  it('keeps the code and meta.keys of a 422 definition_invalid, and points at the section and its giving marker', () => {
+    const found = issuesFromError(apiError(422, undefined, [{ path: 'sections[2].personal_data', code: 'giving_marker_removed', message: 'x', meta: { keys: ['gv', 'g1'] } }]));
+    expect(found?.[0]).toMatchObject({ path: 'sections[2].personal_data', code: 'giving_marker_removed', severity: 'error', meta: { keys: ['gv', 'g1'] } });
+    expect(issueTarget('sections[2].personal_data')).toEqual({ select: ['sections', 2], prop: 'personal_data' });
+    expect(issueTarget('sections[0].fields[3].calc')).toEqual({ select: ['sections', 0] });
+    expect(issueTarget('title')).toBeNull();
+    expect(issueTarget(null)).toBeNull();
+  });
+  it('has a translated sentence, in the issue list and the error lookup, in both languages', () => {
+    for (const l of [en, lg]) {
+      expect(l.builder.issue.giving_marker_removed).toMatch(/giving/);
+      expect(l.builder.err.giving_marker_removed).toMatch(/giving marker/);
+    }
+    expect(src('features/builder/IssueList.tsx')).toContain("builder.issue.giving_marker_removed");
+    expect(src('features/builder/BuilderScreen.tsx')).toContain('markedProp={markedProp}');
   });
 });

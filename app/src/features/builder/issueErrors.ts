@@ -12,12 +12,23 @@ export function issuesFromError(e: unknown): Issue[] | null {
   if (!isApiError(e) || e.status !== 422) return null;
   if (Array.isArray(e.details)) {
     const rows = e.details
-      .filter((d): d is { path?: string | null; field?: string; code?: string; message: string } => !!d && typeof d === 'object' && typeof (d as { message?: unknown }).message === 'string')
-      .map((d) => ({ path: d.path ?? d.field ?? null, ...(d.code ? { code: d.code } : {}), message: d.message, severity: 'error' as const }));
+      .filter((d): d is { path?: string | null; field?: string; code?: string; message: string; meta?: Issue['meta'] } => !!d && typeof d === 'object' && typeof (d as { message?: unknown }).message === 'string')
+      .map((d) => ({ path: d.path ?? d.field ?? null, ...(d.code ? { code: d.code } : {}), ...(d.meta ? { meta: d.meta } : {}), message: d.message, severity: 'error' as const }));
     if (rows.length > 0) return rows;
   }
   if (e.fields && Object.keys(e.fields).length > 0) {
     return Object.entries(e.fields).map(([path, msgs]) => ({ path: path === '_' ? null : path, message: msgs.join('; '), severity: 'error' as const }));
   }
   return null;
+}
+
+/** Where an issue points: the node to select and, when it is one property, the property to mark. */
+export type IssueTarget = { select: (string | number)[]; prop?: string };
+
+/** `sections[2].personal_data` selects section 2 and marks `personal_data`; other section paths select their section. Null when the path names no section. */
+export function issueTarget(path: string | null | undefined): IssueTarget | null {
+  const m = path?.match(/^sections\[(\d+)\](?:\.([a-z_]+))?/);
+  if (!m) return null;
+  const select: (string | number)[] = ['sections', Number(m[1])];
+  return m[2] === 'personal_data' ? { select, prop: 'personal_data' } : { select };
 }
