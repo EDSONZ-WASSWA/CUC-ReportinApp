@@ -129,7 +129,7 @@ export function PreviewTab({ formKey, definition, paper: withPaper = true, revie
       {report ? <ReportCard report={report} /> : null}
       {three ? (
         <View style={styles.three}>
-          <View style={[styles.paneNarrow, { flexGrow: PANE_WEIGHTS.phone }]}><PaneTitle text={t('builder.pane_phone')} />{phoneFrame}</View>
+          <View style={[styles.paneNarrow, { flexGrow: 0 }]}><PaneTitle text={t('builder.pane_phone')} />{phoneFrame}</View>
           <View style={[styles.paneWide, { flexGrow: PANE_WEIGHTS.pc }]}><PaneTitle text={t('builder.pane_pc')} /><ScrollView style={{ maxHeight: PHONE_HEIGHT }}>{pcPane}</ScrollView></View>
           {withPaper ? <View style={[styles.paneWide, { flexGrow: PANE_WEIGHTS.paper }]}><PaneTitle text={t('builder.pane_paper')} />{paperPane}</View> : null}
         </View>

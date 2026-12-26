@@ -224,7 +224,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
   const rightW = layout.right;
 
   return (
-    <Screen>
+    <Screen style={{ maxWidth: 1600 }}>
       <View style={styles.header}>
         <View style={{ flex: 1, minWidth: 220 }}>
           <Text style={[styles.title, { color: theme.text }]}>{label(definition.title) || definition.key}</Text>
