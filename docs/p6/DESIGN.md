@@ -210,3 +210,57 @@ Their sources are new `dashboard.figures` settings (D81), so other conferences c
 **L180. Charts.** The existing `ChartCard` (react-native-svg) draws every phase 6 chart, so no library is added. The line chart gains point markers and a value axis label, so a reader can see each quarter.
 
 **L181. Reminder ordinals** ("First", "Second") come from i18n, not hard-coded English.
+
+### Decisions after the app review (27 December 2026)
+
+**L182. Editing a sent report when its checks give warnings.**
+- `POST /submissions/{id}/edits` takes `dry_run: true`. It merges and recalculates exactly as a real edit does, and checks completeness and every check. It saves nothing and writes no audit row.
+- The dry run answers 200 with `{missing: [...], errors: [{id, message}], warnings: [{id, message}], changes: [{path, old, new}]}`.
+- The app's "Save changes" first runs the dry run, then shows one sheet with:
+  - what changes, old to new;
+  - each warning with "I have checked this" and the optional note, as at the first send.
+  
+  Only then does it send the edit with `acknowledged_warnings`.
+- The 422 `warnings_unacknowledged` details, on a send and on an edit, also list every unacknowledged warning as `warnings: [{id, message}]`. The old `warning` message stays.
+- Why: an edit is a new version of a sent report, so the pastor confirms its warnings again, the same way as at the first send. Seeing the changes before saving also stops slips.
+
+**L183. The Reports list comes from the server, not from one page.**
+- `GET /submissions` rows carry `period.starts_on` and `period.ends_on`.
+- `?year=` adds `meta.months`: the count of matching reports for each month, by the month the period ends. It counts the whole result, not the page, and follows the same filters.
+- `status` accepts a comma list, such as `submitted,returned`. `month=YYYY-MM` (the month the period ends) and `department=` filter the list.
+- Reports lists only sent and returned reports; drafts stay in My Forms.
+- A returned report shows "Fix and resend". It opens the normal fill screen, not the edit mode.
+- The app never parses a period label.
+
+**L184. Editing after an Ask to edit is granted.**
+- List rows and the full report carry `edit_request {status: pending|granted|refused, requested_at, grant_ends_at}`.
+- `can.edit` is the truth. The app shows Edit when it is true, with the time left until the later of `edit_window_ends_at` and `grant_ends_at`.
+
+**L185. My Forms follows the view.**
+- **District view:** My Forms lists the district and church reports.
+- **Zone view:** My Forms lists only zone-level reports, such as the D65 Women's Ministries zone report. It shows only when that list has an item, so a zone leader with no district posting still reaches that report.
+- **Station view:** never shows My Forms.
+- The phone's continue button follows the same list.
+- The "My district / My zone" switch shows only on Home and Reports.
+- In the district view, Reports asks the server for the pastor's own districts only.
+
+**L186. One rule for a church's status, the server's.**
+- **Which columns count:** required columns that are not calculated and not read-only. Carry-forward columns count.
+- **Status:**
+  - nothing in those columns: not started;
+  - some of them filled: started;
+  - all of them filled: filled.
+- **A table with no required columns:** a row is filled once any writable cell holds a value. Before, such a row could never be filled and would block the send.
+- **Saved and unsaved:** after each save, the app shows the server's `church_rows`. While the user types, it applies the same rule.
+
+**L187. Dates and "today".**
+- Every date and time the app shows is formatted in the app's language and the conference time zone. This covers due dates, sent dates, reminder dates and month names.
+- "Today", the current month and days left come from the conference time zone. The server's `days_left` is used where it is sent. The device clock's time zone never decides a date.
+
+**L188. Home windows.**
+- When the user picks a past period, that period anchors every card: the app sends no `month`, and the server uses the period's last month.
+- The status donut gets the same range menu as the KPI cards (This month / This quarter / Year so far).
+- Every card names its window from `from` and `to`.
+- The tithe-per-member chart marks the district average as a line. A church with no membership figure shows "No figure", not a zero bar.
+
+**L189. "Sent by"** names the latest sender. "First sent by" is added only when it is a different person or date.
