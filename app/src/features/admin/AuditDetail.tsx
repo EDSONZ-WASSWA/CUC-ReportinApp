@@ -3,6 +3,8 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize } from '../../constants/theme';
+import { useConfig } from '../../lib/ConfigProvider';
+import { formatDateTime } from '../../lib/format';
 import { useTheme } from '../../lib/theme';
 import { NeuButton } from '../../ui/NeuButton';
 import { Overlay } from '../../ui/Overlay';
@@ -10,7 +12,8 @@ import { auditDetail, type AuditRow } from './auditMeta';
 import type { AuditLogRow } from './api';
 
 export function AuditDetail({ row, onClose }: { row: AuditLogRow | null; onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { config } = useConfig();
   const { theme } = useTheme();
   const d = auditDetail(row?.meta);
   return (
@@ -19,7 +22,7 @@ export function AuditDetail({ row, onClose }: { row: AuditLogRow | null; onClose
         {row ? (
           <View>
             <Text style={[styles.meta, { color: theme.textSoft }]}>
-              {row.user?.name ?? t('admin.system_actor')} · {row.created_at}{row.subject_type ? ` · ${row.subject_type}#${row.subject_id}` : ''}
+              {row.user?.name ?? t('admin.system_actor')} · {formatDateTime(row.created_at, i18n.language, config.signed_in?.calendar.timezone)}{row.subject_type ? ` · ${row.subject_type}#${row.subject_id}` : ''}
             </Text>
             {d.rows.length > 0 ? <Table title={t('builder.audit.before_after')} rows={d.rows} /> : null}
             {d.changes.length > 0 ? <Table title={t('builder.audit.changes', { count: d.changes.length })} rows={d.changes} /> : null}

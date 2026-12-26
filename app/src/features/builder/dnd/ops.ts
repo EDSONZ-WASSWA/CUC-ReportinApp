@@ -306,6 +306,14 @@ export function dropTarget(areas: readonly DropArea[], x: number, y: number, slo
   return { list: best.list, index: y < mid ? best.index : best.index + 1 };
 }
 
+/** Whether a palette item may be dropped into the list (a section into the section list, an element into an element or column list that allows its type). */
+export function canDropPalette(def: FormDefinition, item: PaletteItem, list: Path): boolean {
+  const kind = listKind(def, list);
+  if (!kind) return false;
+  if ('section' in item) return kind === 'section_list' || kind === 'section';
+  return (kind === 'element' || kind === 'column') && typesFor(kind).includes(item.element);
+}
+
 /** The path of an item as a stable string (for React keys and selection comparison). */
 export function pathId(path: Path): string {
   return path.join('/');

@@ -50,6 +50,8 @@ export function show(v: unknown): string {
   if (typeof v === 'number' || typeof v === 'boolean') return String(v);
   if (Array.isArray(v)) return `${v.length}`;
   const o = v as Record<string, unknown>;
+  // A label as the definition holds it: {en, lg}.
+  if (typeof o.en === 'string' && o.key === undefined) return o.en !== '' ? o.en : typeof o.lg === 'string' ? o.lg : '';
   const text = (x: unknown) => (typeof x === 'string' ? x : typeof (x as { en?: unknown } | null)?.en === 'string' ? ((x as { en: string }).en) : '');
   const named = text(o.label) || text(o.title) || (typeof o.key === 'string' ? o.key : '');
   if (named === '') return '…';

@@ -32,7 +32,7 @@ import { PublishDialog } from './PublishDialog';
 import { TranslationsTab } from './TranslationsTab';
 import { DragProvider, type DragPayload } from './dnd/DragLayer';
 import {
-  duplicateItem, insertFromPalette, insertItem, listAt, listKind, moveBy, moveItem, moveToSection, newItemForKind, removeItem,
+  canDropPalette, canMove, duplicateItem, insertFromPalette, insertItem, listAt, listKind, moveBy, moveItem, moveToSection, newItemForKind, removeItem,
   targetForPalette, type ItemRef, type PaletteItem, type Path,
 } from './dnd/ops';
 import { allKeys, describeIssuePath, labelMap } from './keys';
@@ -137,6 +137,11 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
       apply(insertFromPalette(definition, payload.palette, target), [...target.list, target.index]);
     }
   }, [apply, definition]);
+
+  /** A drop place takes only what fits its list (a section into the section list, a field into a field list). */
+  const accepts = useCallback((payload: DragPayload, list: Path) => (
+    'from' in payload ? canMove(definition, payload.from, { list, index: 0 }) : canDropPalette(definition, payload.palette, list)
+  ), [definition]);
 
   const save = async () => {
     setNotice(null);
@@ -249,7 +254,7 @@ export function BuilderScreen({ formKey, detail, initial }: { formKey: string; d
       <View style={{ marginTop: 12 }}>
         {tab === 'build' && (
           wide ? (
-            <DragProvider onDrop={onDrop} autoScroll={{ ref: canvasScroll, pane: canvasPane, getY: () => scrollY.current }}>
+            <DragProvider onDrop={onDrop} accepts={accepts} autoScroll={{ ref: canvasScroll, pane: canvasPane, getY: () => scrollY.current }}>
               <View style={[styles.panes, { height: paneH }]}>
                 <ScrollView style={[styles.left, { width: leftW, borderColor: theme.border, backgroundColor: theme.surface1 }]} contentContainerStyle={styles.leftPad}>
                   {editable ? (

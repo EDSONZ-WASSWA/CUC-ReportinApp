@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, API_BASE, ApiError } from '../../lib/api';
 import { getToken } from '../../lib/storage';
 import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
+import { asAnswers } from './answers';
 import { toV2 } from './upgrade';
 import type { MyFormItem, MyFormsMeta, PreviewResult, Submission } from './types';
 
@@ -58,12 +59,15 @@ export function useSubmission(id: number | null) {
   });
 }
 
-/** Upgrades the definition inside a submission to schema v2 (L106). Same object when already v2. */
+/** Upgrades the definition inside a submission to schema v2 (L106) and makes the answers an object. Same object when nothing changes. */
 export function upgradeSubmission(submission: Submission): Submission {
-  const def = submission?.definition;
-  if (!def) return submission;
+  if (!submission) return submission;
+  const answers = submission.answers;
+  const fixed = Array.isArray(answers) ? { ...submission, answers: asAnswers(answers) } : submission;
+  const def = fixed.definition;
+  if (!def) return fixed;
   const upgraded = toV2(def);
-  return upgraded === def ? submission : { ...submission, definition: upgraded };
+  return upgraded === def ? fixed : { ...fixed, definition: upgraded };
 }
 
 export type PollResult =
@@ -92,7 +96,7 @@ export function useDraft() {
   return useMutation({
     mutationFn: ({ formKey, periodId }: { formKey: string; periodId: number }) =>
       api<{ submission: Submission }>(`forms/${formKey}/periods/${periodId}/draft`, { method: 'POST', body: {} }),
-    onSuccess: (d) => qc.setQueryData(['submission', d.submission.id], { submission: d.submission }),
+    onSuccess: (d) => qc.setQueryData(['submission', d.submission.id], { submission: upgradeSubmission(d.submission) }),
   });
 }
 
