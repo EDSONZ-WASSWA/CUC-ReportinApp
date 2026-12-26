@@ -621,7 +621,11 @@ test('the routing and policy unique keys refuse duplicates with null columns', f
 test('the PHP dumper leaves generated columns out so the dump restores', function () {
     config(['backup.mysqldump' => PHP_BINARY]); // not mysqldump: forces the PHP dumper
     $backup = BackupService::run();
-    $sql = gzdecode(file_get_contents(storage_path('app/'.$backup->path)));
+    // The dump of the test database is read here only: it never stays in storage/app/backups.
+    $dump = storage_path('app/'.$backup->path);
+    $sql = gzdecode(file_get_contents($dump));
+    unlink($dump);
+    expect(is_file($dump))->toBeFalse();
     expect($sql)->toContain('php dumper')->toContain('INSERT INTO `reporting_policies` (');
 
     $pdo = DB::connection()->getPdo();

@@ -134,3 +134,40 @@ test('the paper preview is the IT admin\'s only', function () {
         $this->postJson('/api/v1/design/forms/youth_q/paper-preview', [], p5ppAs($user))->assertForbidden();
     }
 });
+
+test('the owner\'s review has its paper preview: the version as submitted, never a definition the client sends', function () {
+    $owner = $this->makeUser('departmental_director');
+    $this->postToUnit($owner, 'youth_chaplaincy_music');
+    $definition = $this->getJson('/api/v1/design/forms/youth_q', p5ppAs($this->admin))->assertOk()->json('published.definition');
+    $definition['sections'][0]['rows'][0]['label']['en'] = 'As submitted';
+    $this->putJson('/api/v1/design/forms/youth_q/draft', ['definition' => $definition], p5ppAs($this->admin))->assertOk();
+    $this->postJson('/api/v1/design/forms/youth_q/submit-review', [], p5ppAs($this->admin))->assertOk();
+    $version = p5ppIn(fn () => Form::query()->where('key', 'youth_q')->firstOrFail()->draftVersion());
+
+    $before = p5ppCounts();
+    $other = $definition;
+    $other['sections'][0]['rows'][0]['label']['en'] = 'Sent by the client';
+    $paper = $this->postJson("/api/v1/form-reviews/{$version->id}/paper-preview", [
+        'definition' => $other, 'answers' => ['a' => ['a1' => 12]],
+    ], p5ppAs($owner))->assertOk()->json('paper');
+    $text = json_encode($paper);
+    expect($paper['sample'])->toBeTrue()
+        ->and($paper['form']['version'])->toBe($version->version)
+        ->and($paper['footer']['reference_no'])->toBeNull()
+        ->and($paper['qr'])->toBeNull()
+        ->and($text)->toContain('As submitted')->not->toContain('Sent by the client')
+        ->and(p5ppCounts())->toBe($before);
+
+    // Asked to change it, the owner still sees it as submitted while the IT admin rebuilds it (L148).
+    $this->postJson("/api/v1/form-reviews/{$version->id}/request-changes", ['note' => 'Wording'], p5ppAs($owner))->assertCreated();
+    $definition['sections'][0]['rows'][0]['label']['en'] = 'Being rebuilt';
+    $this->putJson('/api/v1/design/forms/youth_q/draft', ['definition' => $definition], p5ppAs($this->admin))->assertOk();
+    $review = $this->getJson("/api/v1/form-reviews/{$version->id}", p5ppAs($owner))->assertOk();
+    expect($review->json('definition.sections.0.rows.0.label.en'))->toBe('As submitted')
+        ->and($review->json('version.state'))->toBe('draft')
+        ->and(collect($review->json('diff'))->firstWhere('path', 'sections[a].rows[a1].label.en')['after'])->toBe('As submitted');
+    $again = $this->postJson("/api/v1/form-reviews/{$version->id}/paper-preview", [], p5ppAs($owner))->assertOk()->json('paper');
+    expect(json_encode($again))->toContain('As submitted')->not->toContain('Being rebuilt');
+
+    $this->postJson("/api/v1/form-reviews/{$version->id}/paper-preview", ['locale' => 'xx'], p5ppAs($owner))->assertStatus(422);
+});

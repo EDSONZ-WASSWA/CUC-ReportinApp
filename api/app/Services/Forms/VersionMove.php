@@ -297,10 +297,14 @@ final class VersionMove
     /**
      * A save made against an older version (offline, D45): the client's answers and changed paths
      * re-keyed for the version the draft is on now, and the answers to removed fields it sent.
-     * Null when the version is unknown or is the draft's own.
+     * `dropped` lists the giving answers it sent that the version on now has no giving place for
+     * (removed, or moved out of a giving section); the caller keeps them in a revision copy only,
+     * with `old_answers` (the client's answers as the old version keeps them), so nothing typed is
+     * lost (D45) and giving never reaches the stored answers (D2). Null when the version is unknown
+     * or is the draft's own.
      *
      * @param  list<string>|null  $changedPaths
-     * @return array{answers: array<string, mixed>, paths: list<string>, removed: array<string, mixed>, from: int}|null
+     * @return array{answers: array<string, mixed>, paths: list<string>, removed: array<string, mixed>, dropped: list<string>, old_answers: array<string, mixed>, from: int, from_id: int}|null
      */
     public static function mapSave(Submission $submission, int $clientVersion, array $clientAnswers, ?array $changedPaths): ?array
     {
@@ -315,7 +319,8 @@ final class VersionMove
         }
         $old = new Definition($from->definition ?? []);
         $new = new Definition($current->definition ?? []);
-        $carried = self::carry($old, $new, SubmissionService::sanitiseAnswers($old, $clientAnswers, $submission));
+        $oldAnswers = SubmissionService::sanitiseAnswers($old, $clientAnswers, $submission);
+        $carried = self::carry($old, $new, $oldAnswers);
         $map = self::pathMap($old, $new);
 
         $paths = null;
@@ -333,11 +338,50 @@ final class VersionMove
             $paths = self::leafPaths($carried['answers']);
         }
         // The removed answers the client changed (all of them for a full save).
-        $removed = $changedPaths === null ? $carried['removed'] : array_filter($carried['removed'],
-            fn ($path) => collect($changedPaths)->contains(fn ($c) => $c === $path || str_starts_with($path, $c.'.') || str_starts_with((string) $c, $path.'.')),
-            ARRAY_FILTER_USE_KEY);
+        $touched = fn (string $path) => $changedPaths === null
+            || collect($changedPaths)->contains(fn ($c) => $c === $path || str_starts_with($path, $c.'.') || str_starts_with((string) $c, $path.'.'));
+        $removed = array_filter($carried['removed'], fn ($path) => $touched((string) $path), ARRAY_FILTER_USE_KEY);
+        $dropped = array_values(array_filter($carried['dropped'], fn ($path) => $touched((string) $path)));
 
-        return ['answers' => $carried['answers'], 'paths' => array_values(array_unique($paths)), 'removed' => $removed, 'from' => (int) $from->version];
+        return [
+            'answers' => $carried['answers'], 'paths' => array_values(array_unique($paths)), 'removed' => $removed,
+            'dropped' => $dropped, 'old_answers' => $oldAnswers, 'from' => (int) $from->version, 'from_id' => (int) $from->id,
+        ];
+    }
+
+    /**
+     * D45, D2: the giving answers of an offline save that the version on now has no giving place
+     * for are kept in an `offline_merge` revision (the client's answers as the old version keeps
+     * them), never in the stored answers. Written before the merge, in the save's transaction.
+     *
+     * @param  array{dropped: list<string>, old_answers: array<string, mixed>, from: int, from_id: int, removed: array<string, mixed>}  $offline
+     */
+    public static function keepOfflineCopy(Submission $submission, array $offline, ?User $by): SubmissionRevision
+    {
+        $to = $submission->formVersion;
+        $revision = SubmissionRevision::query()->create([
+            'conference_id' => $submission->conference_id,
+            'submission_id' => $submission->id,
+            'version' => ((int) $submission->revisions()->max('version')) + 1,
+            'snapshot' => [
+                'answers' => $offline['old_answers'],
+                'status' => 'draft',
+                'form_version_id' => $offline['from_id'],
+                'form_version' => $offline['from'],
+                'to_version' => (int) $to?->version,
+                'removed' => array_keys($offline['removed']),
+                'removed_giving' => $offline['dropped'],
+            ],
+            'action' => 'offline_merge',
+            'actor_id' => $by?->id,
+        ]);
+        // Paths only: never the figures (or names) themselves.
+        AuditLogger::record('submission.offline_merge', $submission->conference_id, $by?->id, 'submission', $submission->id, [
+            'from_version' => $offline['from'], 'to_version' => (int) $to?->version,
+            'kept_copy_revision_id' => $revision->id, 'removed_giving' => $offline['dropped'],
+        ]);
+
+        return $revision;
     }
 
     /**

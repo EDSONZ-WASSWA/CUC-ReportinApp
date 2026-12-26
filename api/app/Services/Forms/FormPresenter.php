@@ -2,7 +2,6 @@
 
 namespace App\Services\Forms;
 
-use App\Http\Controllers\Api\V1\Admin\FormAudienceController;
 use App\Models\Department;
 use App\Models\Form;
 use App\Models\FormHomeStat;
@@ -47,13 +46,19 @@ final class FormPresenter
         return $form->current_version_id === null ? FormVersion::STATE_DRAFT : FormVersion::STATE_PUBLISHED;
     }
 
-    /** @return array<string, mixed> Summary */
-    public static function summary(Form $form): array
+    /**
+     * @param  array{draft: FormVersion|null, approval: FormVersionApproval|null, open_request_id: int|null}|null  $known
+     *                                                                                                                     what summaries() read for many forms at once; null reads it for this form
+     * @return array<string, mixed> Summary
+     */
+    public static function summary(Form $form, ?array $known = null): array
     {
-        $draft = $form->draftVersion();
-        $latest = $draft?->latestApproval();
-        $openRequest = FormRequest::query()->where('form_id', $form->id)->whereIn('status', self::LIVE_REQUEST)
-            ->orderByDesc('created_at')->orderByDesc('id')->value('id');
+        $draft = $known === null ? $form->draftVersion() : $known['draft'];
+        $latest = $known === null ? $draft?->latestApproval() : $known['approval'];
+        $openRequest = $known === null
+            ? FormRequest::query()->where('form_id', $form->id)->whereIn('status', self::LIVE_REQUEST)
+                ->orderByDesc('created_at')->orderByDesc('id')->value('id')
+            : $known['open_request_id'];
 
         return [
             'key' => $form->key,
@@ -67,7 +72,7 @@ final class FormPresenter
             'published_at' => $form->currentVersion?->published_at?->toIso8601String(),
             'draft_version' => $draft?->version,
             'can_publish' => $draft !== null && $draft->state === FormVersion::STATE_IN_REVIEW
-                && $latest?->decision === FormVersionApproval::APPROVED && $latest->checksum === $draft->checksum,
+                && $latest?->decision === FormVersionApproval::APPROVED && $draft->isCurrentDecision($latest),
             'state' => self::state($form, $draft),
             'draft_state' => $draft?->state === FormVersion::STATE_IN_REVIEW ? FormVersion::STATE_IN_REVIEW : ($draft ? FormVersion::STATE_DRAFT : null),
             'retired_from' => $form->retired_from?->toDateString(),
@@ -76,9 +81,38 @@ final class FormPresenter
                 'decision' => $latest->decision,
                 'at' => $latest->decided_at?->toIso8601String(),
                 'by_unit' => self::unit($latest->unit),
-                'current' => $latest->checksum === $draft->checksum,
+                'current' => $draft->isCurrentDecision($latest),
             ] : null,
         ];
+    }
+
+    /**
+     * Summaries of many forms in a fixed number of queries: the unpublished versions, their latest
+     * decisions and the open requests are read once for all the forms (no query per form).
+     *
+     * @param  iterable<Form>  $forms  with `department` and `currentVersion` loaded
+     * @return list<array<string, mixed>>
+     */
+    public static function summaries(iterable $forms): array
+    {
+        $forms = collect($forms);
+        $ids = $forms->pluck('id')->all();
+        $drafts = FormVersion::query()->whereIn('form_id', $ids)->whereNull('published_at')
+            ->orderByDesc('version')->get()->unique('form_id')->keyBy('form_id');
+        $approvals = FormVersionApproval::query()->with('unit')->whereIn('form_version_id', $drafts->pluck('id')->all())
+            ->orderByDesc('decided_at')->orderByDesc('id')->get()->unique('form_version_id')->keyBy('form_version_id');
+        $open = FormRequest::query()->whereIn('form_id', $ids)->whereIn('status', self::LIVE_REQUEST)
+            ->orderByDesc('created_at')->orderByDesc('id')->get(['id', 'form_id'])->unique('form_id')->keyBy('form_id');
+
+        return $forms->map(function (Form $form) use ($drafts, $approvals, $open) {
+            $draft = $drafts->get($form->id);
+
+            return self::summary($form, [
+                'draft' => $draft,
+                'approval' => $draft ? $approvals->get($draft->id) : null,
+                'open_request_id' => $open->get($form->id)?->id,
+            ]);
+        })->values()->all();
     }
 
     /** @return array<string, mixed> Version row */
@@ -114,7 +148,7 @@ final class FormPresenter
             'decided_by' => self::user($approval->decider),
             'unit' => self::unit($approval->unit),
             'decided_at' => $approval->decided_at?->toIso8601String(),
-            'current' => $version !== null && $approval->checksum === $version->checksum,
+            'current' => $version !== null && $version->isCurrentDecision($approval),
         ];
     }
 
@@ -128,10 +162,17 @@ final class FormPresenter
             ->map(fn (FormVersionApproval $a) => self::approval($a, $versions[$a->form_version_id]))->values()->all();
     }
 
-    /** @return array<string, mixed> Request */
-    public static function request(FormRequest $request): array
+    /**
+     * @param  array{files: iterable<FormRequestFile>, version: FormVersion|null}|null  $known
+     *                                                                                          what requests() read for many requests at once; null reads it for this one
+     * @return array<string, mixed> Request
+     */
+    public static function request(FormRequest $request, ?array $known = null): array
     {
-        $version = FormVersion::query()->where('request_id', $request->id)->orderByDesc('version')->first();
+        $version = $known === null
+            ? FormVersion::query()->where('request_id', $request->id)->orderByDesc('version')->first()
+            : $known['version'];
+        $files = $known === null ? $request->files()->with('uploader')->orderBy('id')->get() : collect($known['files']);
 
         return [
             'id' => $request->id,
@@ -146,9 +187,29 @@ final class FormPresenter
             'decided_by' => self::user($request->decider),
             'decided_at' => $request->decided_at?->toIso8601String(),
             'decision_note' => $request->decision_note,
-            'files' => $request->files()->with('uploader')->orderBy('id')->get()->map(fn (FormRequestFile $f) => self::file($f))->values()->all(),
+            'files' => $files->map(fn (FormRequestFile $f) => self::file($f))->values()->all(),
             'version' => $version ? ['version' => $version->version, 'state' => $version->state] : null,
         ];
+    }
+
+    /**
+     * Requests of a list in a fixed number of queries: their files (with the uploader) and their
+     * newest linked version are read once for the whole list.
+     *
+     * @param  iterable<FormRequest>  $requests  with `unit`, `form`, `requester` and `decider` loaded
+     * @return list<array<string, mixed>>
+     */
+    public static function requests(iterable $requests): array
+    {
+        $requests = collect($requests);
+        $ids = $requests->pluck('id')->all();
+        $files = FormRequestFile::query()->with('uploader')->whereIn('form_request_id', $ids)->orderBy('id')->get()->groupBy('form_request_id');
+        $versions = FormVersion::query()->whereIn('request_id', $ids)->orderByDesc('version')
+            ->get(['id', 'form_id', 'request_id', 'version', 'state'])->unique('request_id')->keyBy('request_id');
+
+        return $requests->map(fn (FormRequest $r) => self::request($r, [
+            'files' => $files->get($r->id, collect()), 'version' => $versions->get($r->id),
+        ]))->values()->all();
     }
 
     /** @return array<string, mixed> RequestFile */
@@ -179,6 +240,6 @@ final class FormPresenter
     /** @return array<string, mixed> the ticks (`GET /admin/forms/{key}/audiences`) */
     public static function audiences(Form $form): array
     {
-        return FormAudienceController::payloadFor($form);
+        return FormAudiences::payload($form);
     }
 }

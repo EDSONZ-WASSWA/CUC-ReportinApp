@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\AppException;
 use App\Models\AppNotification;
 use App\Models\Department;
 use App\Models\Form;
@@ -8,9 +9,13 @@ use App\Models\FormVersion;
 use App\Models\FormVersionApproval;
 use App\Models\Period;
 use App\Models\User;
+use App\Services\Forms\FormRequests;
+use App\Services\Forms\FormReviewFlow;
 use App\Support\CurrentConference;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
 
 /**
  * Phase 5, B3 and B4 (D45, L141-L143, L148, L152, L159): a draft saves on the structural checks,
@@ -285,4 +290,141 @@ test('the builder detail lists versions, approvals, ticks and requests', functio
         ->and($detail['home_stats'])->toBe([])
         ->and($detail['requests'])->toBe([])
         ->and($detail['applies_to']['id'])->toBe(p5lcNext('quarterly')->id);
+});
+
+test('a requested form handed to another unit no longer carries the request: submit is refused (D4)', function () {
+    $youth = p5lcIn(fn () => Department::query()->where('key', 'youth_chaplaincy_music')->firstOrFail());
+    $request = p5lcIn(fn () => FormRequest::query()->create([
+        'kind' => 'new', 'unit_id' => $youth->id, 'title' => 'A youth report', 'details' => 'From the paper', 'requested_by' => $this->owner->id,
+    ]));
+    $this->postJson('/api/v1/design/forms', [
+        'key' => 'p5_handed_q', 'title' => 'HANDED REPORT', 'cycle' => 'quarterly', 'subject_level' => 'district',
+        'template' => 'starter_departmental_q', 'request_id' => $request->id,
+    ], p5lcAs($this->admin))->assertCreated()->assertJsonPath('department_key', 'youth_chaplaincy_music');
+
+    // The draft is handed to another department and submitted with no request named.
+    $definition = $this->getJson('/api/v1/design/forms/p5_handed_q', p5lcAs($this->admin))->assertOk()->json('draft.definition');
+    $definition['owner_department'] = 'women_children';
+    $this->putJson('/api/v1/design/forms/p5_handed_q/draft', ['definition' => $definition], p5lcAs($this->admin))->assertOk();
+    $this->postJson('/api/v1/design/forms/p5_handed_q/submit-review', [], p5lcAs($this->admin))
+        ->assertStatus(422)->assertJsonPath('error.code', 'owner_request_required');
+    $form = p5lcIn(fn () => Form::query()->where('key', 'p5_handed_q')->firstOrFail());
+    expect($request->fresh()->status)->toBe('building')
+        ->and($form->department_id)->toBe($youth->id)
+        ->and(p5lcVersion('p5_handed_q')->state)->toBe('draft');
+
+    // Nobody of the other department can approve it: nothing is in review.
+    $women = $this->makeUser('departmental_director');
+    $this->postToUnit($women, 'women_children');
+    $this->getJson('/api/v1/form-reviews', p5lcAs($women))->assertOk()->assertJsonPath('data', []);
+
+    // Back with its requesting unit, the request carries it.
+    $definition['owner_department'] = 'youth_chaplaincy_music';
+    $this->putJson('/api/v1/design/forms/p5_handed_q/draft', ['definition' => $definition], p5lcAs($this->admin))->assertOk();
+    $this->postJson('/api/v1/design/forms/p5_handed_q/submit-review', [], p5lcAs($this->admin))->assertOk();
+    expect($request->fresh()->status)->toBe('in_review');
+});
+
+test('an approval does not survive a withdrawal: the same version sent again needs a fresh one (L148)', function () {
+    p5lcSaveEdited();
+    $this->postJson('/api/v1/design/forms/youth_q/submit-review', [], p5lcAs($this->admin))->assertOk();
+    p5lcApprove(true);
+
+    // Withdrawn and sent back unchanged: the checksum is the same, the approval is of the last round.
+    $this->postJson('/api/v1/design/forms/youth_q/withdraw-review', [], p5lcAs($this->admin))->assertOk();
+    $this->postJson('/api/v1/design/forms/youth_q/submit-review', [], p5lcAs($this->admin))->assertOk();
+    $this->getJson('/api/v1/design/forms', p5lcAs($this->admin))->assertOk()
+        ->assertJsonFragment(['key' => 'youth_q', 'state' => 'in_review', 'can_publish' => false]);
+    $this->postJson('/api/v1/design/forms/youth_q/publish', [], p5lcAs($this->admin))->assertStatus(409)->assertJsonPath('error.code', 'not_approved');
+    $review = $this->getJson('/api/v1/form-reviews/'.p5lcVersion()->id, p5lcAs($this->owner))->assertOk()->json('approvals');
+    expect(collect($review)->pluck('current')->all())->toBe([false]);
+
+    p5lcApprove(false);
+    $this->postJson('/api/v1/design/forms/youth_q/publish', [], p5lcAs($this->admin))->assertOk()->assertJsonPath('applies_to_current_period', false);
+});
+
+test('a change request the unit withdraws takes its approval with it, also when the version is sent again', function () {
+    $request = $this->postJson('/api/v1/form-requests', [
+        'kind' => 'change', 'unit_key' => 'youth_chaplaincy_music', 'form_key' => 'youth_q', 'title' => 'Fix a label', 'details' => 'Row a1',
+    ], p5lcAs($this->owner))->assertCreated()->json('request.id');
+    p5lcSaveEdited();
+    $this->postJson('/api/v1/design/forms/youth_q/submit-review', ['request_id' => $request], p5lcAs($this->admin))->assertOk();
+    p5lcApprove(true);
+    $this->postJson("/api/v1/form-requests/{$request}/withdraw", [], p5lcAs($this->owner))->assertOk()->assertJsonPath('request.status', 'withdrawn');
+    expect(p5lcVersion()->state)->toBe('draft');
+
+    // A later version needs no request: it goes back in review, but not approved.
+    $this->postJson('/api/v1/design/forms/youth_q/submit-review', [], p5lcAs($this->admin))->assertOk();
+    $this->postJson('/api/v1/design/forms/youth_q/publish', [], p5lcAs($this->admin))->assertStatus(409)->assertJsonPath('error.code', 'not_approved');
+});
+
+test('a current-period approval given in an earlier period is stale (D45)', function () {
+    p5lcSaveEdited();
+    $this->postJson('/api/v1/design/forms/youth_q/submit-review', [], p5lcAs($this->admin))->assertOk();
+    p5lcApprove(true);
+
+    // The next quarter has begun: the owner saw the impact on the quarter that ended.
+    $next = p5lcNext('quarterly');
+    $this->travelTo(CarbonImmutable::parse($next->starts_on->toDateString().' 12:00', TestCase::SUITE_TIMEZONE)->utc());
+    $this->postJson('/api/v1/design/forms/youth_q/publish', [], p5lcAs($this->admin))->assertStatus(409)->assertJsonPath('error.code', 'approval_stale');
+
+    p5lcApprove(true);
+    $this->postJson('/api/v1/design/forms/youth_q/publish', [], p5lcAs($this->admin))->assertOk()
+        ->assertJsonPath('applies_from', $next->starts_on->toDateString())->assertJsonPath('applies_to_current_period', true);
+});
+
+test('each step reads the version again under a lock: a stale copy cannot decide on or withdraw a published version', function () {
+    $request = $this->postJson('/api/v1/form-requests', [
+        'kind' => 'change', 'unit_key' => 'youth_chaplaincy_music', 'form_key' => 'youth_q', 'title' => 'Fix a label', 'details' => 'Row a1',
+    ], p5lcAs($this->owner))->assertCreated()->json('request.id');
+    p5lcSaveEdited();
+    $this->postJson('/api/v1/design/forms/youth_q/submit-review', ['request_id' => $request], p5lcAs($this->admin))->assertOk();
+    p5lcApprove();
+    // Copies read before the publish, as a second request running at the same time holds them.
+    $version = p5lcVersion();
+    $staleRequest = p5lcIn(fn () => FormRequest::query()->findOrFail($request));
+    $this->postJson('/api/v1/design/forms/youth_q/publish', [], p5lcAs($this->admin))->assertOk();
+    $approvals = DB::table('form_version_approvals')->where('form_version_id', $version->id)->count();
+
+    $decide = fn () => p5lcIn(fn () => FormReviewFlow::decide($version->form, $version, $this->owner, FormVersionApproval::APPROVED, true, null, $version->checksum));
+    expect($decide)->toThrow(fn (AppException $e) => expect($e->errorCode)->toBe('not_in_review'));
+    $withdraw = fn () => p5lcIn(fn () => FormRequests::withdraw($staleRequest, $this->owner));
+    expect($withdraw)->toThrow(fn (AppException $e) => expect($e->errorCode)->toBe('request_closed'));
+
+    $published = p5lcIn(fn () => FormVersion::query()->findOrFail($version->id));
+    expect($published->state)->toBe('published')
+        ->and(DB::table('form_version_approvals')->where('form_version_id', $version->id)->count())->toBe($approvals)
+        ->and($staleRequest->fresh()->status)->toBe('published');
+
+    // A second publish finds nothing to publish and changes nothing.
+    $this->postJson('/api/v1/design/forms/youth_q/publish', [], p5lcAs($this->admin))->assertStatus(422)->assertJsonPath('error.code', 'no_draft');
+    expect(p5lcIn(fn () => FormVersion::query()->findOrFail($version->id))->published_at->equalTo($published->published_at))->toBeTrue();
+});
+
+test('the builder list and the review list read in a fixed number of queries, whatever the drafts, approvals and requests', function () {
+    $count = function (string $uri, User $user) {
+        $headers = p5lcAs($user);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->getJson($uri, $headers)->assertOk();
+        $n = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $n;
+    };
+    $inReview = function (string $key) {
+        $request = $this->postJson('/api/v1/form-requests', [
+            'kind' => 'change', 'unit_key' => 'youth_chaplaincy_music', 'form_key' => $key, 'title' => 'Fix a label', 'details' => 'Row 1',
+        ], p5lcAs($this->owner))->assertCreated()->json('request.id');
+        p5lcSaveEdited('Edited', $key);
+        $this->postJson("/api/v1/design/forms/{$key}/submit-review", ['request_id' => $request], p5lcAs($this->admin))->assertOk();
+        p5lcApprove(false, $key);
+    };
+    $inReview('youth_q');
+    $count('/api/v1/design/forms', $this->admin);
+    $before = [$count('/api/v1/design/forms', $this->admin), $count('/api/v1/form-reviews', $this->owner)];
+
+    $inReview('youth_m');
+    expect([$count('/api/v1/design/forms', $this->admin), $count('/api/v1/form-reviews', $this->owner)])->toBe($before)
+        ->and(collect($this->getJson('/api/v1/form-reviews', p5lcAs($this->owner))->json('data'))->pluck('approval.current')->all())->toBe([true, true]);
 });

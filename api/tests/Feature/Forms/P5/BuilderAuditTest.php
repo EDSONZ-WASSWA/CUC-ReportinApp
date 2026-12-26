@@ -94,3 +94,38 @@ test('submit, withdraw, approve, request changes and publish each write one audi
     $create = AuditLog::withoutGlobalScope('conference')->whereIn('action', ['form.review.approve', 'form.publish'])->get();
     expect($create->every(fn ($row) => ! array_key_exists('answers', $row->meta)))->toBeTrue();
 });
+
+test('every status change of a request is audited with before and after, with the step that made it', function () {
+    $admin = $this->makeUser('it_admin');
+    $owner = $this->makeUser('departmental_director');
+    $this->postToUnit($owner, 'youth_chaplaincy_music');
+    $request = $this->postJson('/api/v1/form-requests', [
+        'kind' => 'new', 'unit_key' => 'youth_chaplaincy_music', 'title' => 'Camp report', 'details' => 'From the paper',
+    ], p5auAs($owner))->assertCreated()->json('request.id');
+    $this->postJson('/api/v1/design/forms', [
+        'key' => 'p5_audit_q', 'title' => 'CAMP REPORT', 'cycle' => 'quarterly', 'subject_level' => 'district',
+        'template' => 'starter_departmental_q', 'request_id' => $request,
+    ], p5auAs($admin))->assertCreated();
+    $version = fn () => app(CurrentConference::class)->within($this->cuc()->id, fn () => Form::query()->where('key', 'p5_audit_q')->firstOrFail()->draftVersion());
+    $this->postJson('/api/v1/design/forms/p5_audit_q/submit-review', [], p5auAs($admin))->assertOk();
+    $this->postJson("/api/v1/form-reviews/{$version()->id}/request-changes", ['note' => 'Wording'], p5auAs($owner))->assertCreated();
+    $this->postJson('/api/v1/design/forms/p5_audit_q/submit-review', [], p5auAs($admin))->assertOk();
+    $this->postJson('/api/v1/design/forms/p5_audit_q/withdraw-review', [], p5auAs($admin))->assertOk();
+    $this->postJson('/api/v1/design/forms/p5_audit_q/submit-review', [], p5auAs($admin))->assertOk();
+    $this->postJson("/api/v1/form-reviews/{$version()->id}/approve", ['checksum' => $version()->checksum, 'applies_to_current_period' => false], p5auAs($owner))->assertCreated();
+    $this->postJson('/api/v1/design/forms/p5_audit_q/publish', [], p5auAs($admin))->assertOk();
+
+    $rows = AuditLog::withoutGlobalScope('conference')->where('subject_type', 'form_request')->where('subject_id', (string) $request)->orderBy('id')->get();
+    expect($rows->map(fn ($r) => [$r->action, $r->meta['before']['status'], $r->meta['after']['status'], $r->meta['cause'] ?? null])->all())->toBe([
+        ['form_request.create', null, 'open', null],
+        ['form_request.status', 'open', 'building', 'form.create'],
+        ['form_request.status', 'building', 'in_review', 'form.review.submit'],
+        ['form_request.status', 'in_review', 'building', 'form.review.request_changes'],
+        ['form_request.status', 'building', 'in_review', 'form.review.submit'],
+        ['form_request.status', 'in_review', 'building', 'form.review.withdraw'],
+        ['form_request.status', 'building', 'in_review', 'form.review.submit'],
+        ['form_request.status', 'in_review', 'approved', 'form.review.approve'],
+        ['form_request.status', 'approved', 'published', 'form.publish'],
+    ])
+        ->and($rows->slice(1)->every(fn ($r) => in_array($r->user_id, [$admin->id, $owner->id], true)))->toBeTrue();
+});

@@ -497,6 +497,10 @@ final class SubmissionService
             // by key into the version it is on now, never refused because the form changed.
             $offline = $formVersion !== null ? VersionMove::mapSave($submission, $formVersion, $clientAnswers, $changedPaths) : null;
             if ($offline !== null) {
+                if ($offline['dropped'] !== []) {
+                    // Giving the version on now has no giving place for: a revision copy only (D2).
+                    VersionMove::keepOfflineCopy($submission, $offline, $editor);
+                }
                 $clientAnswers = $offline['answers'];
                 $changedPaths = $offline['paths'];
             }
@@ -1442,18 +1446,18 @@ final class SubmissionService
         return sprintf('%s-%d-%s-%s-%04d', $prefix, $period->year, $cycleCode, substr($subject, 0, 12), $seq);
     }
 
-    /**
-     * Drops anything the definition does not declare, coerces types, clamps lengths.
-     * The structure rows (_church_id/_church_name) pass through untouched.
-     *
-     * @return array<string, mixed>
-     */
     /** The answers as a save keeps them for the definition (undeclared, calculated and read-only values dropped). */
     public static function sanitiseAnswers(Definition $definition, array $clientAnswers, Submission $submission): array
     {
         return self::sanitise($definition, $clientAnswers, $submission);
     }
 
+    /**
+     * Drops anything the definition does not declare, coerces types, clamps lengths.
+     * The structure rows (_church_id/_church_name) pass through untouched.
+     *
+     * @return array<string, mixed>
+     */
     private static function sanitise(Definition $definition, array $clientAnswers, Submission $submission): array
     {
         $out = [];

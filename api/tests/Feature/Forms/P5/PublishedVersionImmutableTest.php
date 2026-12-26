@@ -78,6 +78,42 @@ test('a draft stays editable and deletable, and a published row keeps its other 
     expect((bool) DB::table('form_versions')->where('id', $published->id)->value('applies_to_current_period'))->toBeTrue();
 });
 
+/** Bulk writes to form_versions that bypass the model guard (no `updating` or `deleting` event fires). */
+function p5imBulkPatterns(): array
+{
+    return [
+        '/FormVersion::(?:query\(\)|where|whereKey|whereIn|withoutGlobalScope|withTrashed)[^;]*->(?:update|delete|forceDelete|increment|decrement)\(/s',
+        // Through a relation: $form->versions()->update(...), ->currentVersion()->delete() …
+        '/(?:versions|[cC]urrentVersion|[gG]overningVersion|[fF]ormVersions?)\(\)[^;]*->(?:update|delete|forceDelete|increment|decrement)\(/s',
+        '/DB::table\(\s*[\'"]form_versions[\'"]\s*\)[^;]*->(?:update|delete|increment|decrement)\(/s',
+        '/\b(?:update|delete\s+from)\s+`?form_versions`?/i',
+    ];
+}
+
+test('the bulk-write patterns catch every way around the guard', function () {
+    $caught = fn (string $code) => collect(p5imBulkPatterns())->contains(fn ($p) => preg_match($p, $code) === 1);
+    foreach ([
+        '$form->versions()->update([\'checksum\' => $x]);',
+        '$form->versions()->where(\'version\', 2)->delete();',
+        '$this->versions()->whereNotNull(\'published_at\')->increment(\'version\');',
+        '$form->currentVersion()->update([\'definition\' => []]);',
+        '$approval->formVersion()->forceDelete();',
+        'FormVersion::query()->whereKey($id)->update([\'state\' => \'draft\']);',
+        'FormVersion::where(\'form_id\', 1)->decrement(\'version\');',
+        'DB::table(\'form_versions\')->where(\'id\', 1)->update([]);',
+        'DB::statement(\'update form_versions set state = 1\');',
+    ] as $code) {
+        expect($caught($code))->toBeTrue($code);
+    }
+    foreach ([
+        '$form->versions()->max(\'version\');',
+        '$form->versions()->where(\'version\', 2)->first();',
+        '$draft->update([\'state\' => \'in_review\']);',
+    ] as $code) {
+        expect($caught($code))->toBeFalse($code);
+    }
+});
+
 test('no code in app/ updates form versions in bulk, bypassing the model guard', function () {
     $offenders = [];
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(app_path()));
@@ -86,11 +122,7 @@ test('no code in app/ updates form versions in bulk, bypassing the model guard',
             continue;
         }
         $code = (string) file_get_contents($file->getPathname());
-        $patterns = [
-            '/FormVersion::(?:query\(\)|where|whereKey|whereIn|withoutGlobalScope|withTrashed)[^;]*->(?:update|delete|forceDelete)\(/s',
-            '/DB::table\(\s*[\'"]form_versions[\'"]\s*\)[^;]*->(?:update|delete|increment|decrement)\(/s',
-            '/\b(?:update|delete\s+from)\s+`?form_versions`?/i',
-        ];
+        $patterns = p5imBulkPatterns();
         foreach ($patterns as $pattern) {
             if (preg_match($pattern, $code)) {
                 $offenders[] = str_replace(app_path(), 'app', $file->getPathname());
