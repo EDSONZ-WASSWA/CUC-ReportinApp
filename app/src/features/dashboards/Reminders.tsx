@@ -1,0 +1,67 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useTranslation } from 'react-i18next';
+
+import { FontSize, Fonts } from '../../constants/theme';
+import { isSent, reportTone } from '../../lib/reportTone';
+import { useTheme } from '../../lib/theme';
+import { GlassCard } from '../../ui/GlassCard';
+import { ToneBadge } from '../../ui/ToneBadge';
+import { dueText, shortDate } from '../forms/dueText';
+import type { MyFormItem } from '../forms/types';
+import { reminders } from '../forms/myFormsModel';
+
+/**
+ * L172: every report of the current and open periods that is not yet sent, soonest due first, coloured by the
+ * L173 rule. Tapping a reminder opens the report. Nothing to send: "Everything is sent."
+ */
+export function RemindersCard({ items, onOpen, busy }: { items: MyFormItem[]; onOpen: (item: MyFormItem) => void; busy?: boolean }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const list = reminders(items);
+  return (
+    <GlassCard style={styles.card}>
+      <View style={styles.head}>
+        <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">{t('dashboard.reminders_title')}</Text>
+        {list.length > 0 ? <Text style={[styles.count, { color: theme.textSoft }]}>{t('dashboard.reminders_count', { count: list.length })}</Text> : null}
+      </View>
+      {list.length === 0 ? (
+        <View style={styles.doneRow}>
+          <ToneBadge tone="sent" label={t('dashboard.reminders_done')} />
+        </View>
+      ) : null}
+      {list.map((item) => {
+        const tone = reportTone({ sent: isSent(item.display_status), daysLeft: item.days_left });
+        return (
+          <Pressable
+            key={`${item.form.key}-${item.period.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={`${item.form.title} ${item.period.label}: ${dueText(t, item.days_left)}`}
+            disabled={busy}
+            onPress={() => onOpen(item)}
+            style={({ pressed }) => [styles.row, { borderBottomColor: theme.border }, pressed && { backgroundColor: theme.hover }]}
+          >
+            <View style={styles.rowText}>
+              <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={2}>{item.form.title}</Text>
+              <Text style={[styles.rowMeta, { color: theme.textSoft }]} numberOfLines={1}>
+                {item.period.label} · {t('common.due', { date: shortDate(item.period.due_on) })}
+              </Text>
+            </View>
+            <ToneBadge tone={tone} label={dueText(t, item.days_left)} />
+          </Pressable>
+        );
+      })}
+    </GlassCard>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { marginBottom: 16 },
+  head: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 },
+  title: { fontSize: FontSize.lg, fontFamily: Fonts.heading },
+  count: { fontSize: FontSize.sm, fontFamily: Fonts.body },
+  doneRow: { paddingVertical: 8 },
+  row: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
+  rowText: { flex: 1, minWidth: 0 },
+  rowTitle: { fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
+  rowMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
+});

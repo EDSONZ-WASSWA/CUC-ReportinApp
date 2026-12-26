@@ -29,6 +29,8 @@ type Props = {
   subtitle?: string;
   /** Content rendered under the chart (still inside this card). */
   footer?: ReactNode;
+  /** Controls drawn between the title and the chart (a range menu, department chips). */
+  controls?: ReactNode;
   height?: number;
 };
 
@@ -51,7 +53,7 @@ function pieSlice(cx: number, cy: number, r: number, a0: number, a1: number): st
  * chart ships a data-table alternative so screen readers and colour-blind
  * users get the same figures (7.9).
  */
-export function ChartCard({ title, kind, data = [], series = [], labels = [], progress, centerLabel, centerSub, subtitle, footer, height = 180 }: Props) {
+export function ChartCard({ title, kind, data = [], series = [], labels = [], progress, centerLabel, centerSub, subtitle, footer, controls, height = 180 }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [table, setTable] = useState(false);
@@ -113,20 +115,25 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
           return height - 30 - ((v - lo) / (hi - lo)) * (height - 56);
         };
         const toPts = (vals: number[]) => vals.map((v, i) => `${xAt(i, vals.length)},${yAt(v, vals)}`).join(' ');
-        const endLabel = (vals: number[], color: string, key: string) =>
-          vals.length > 0 ? (
-            <SvgText
-              key={key}
-              x={xAt(vals.length - 1, vals.length) - 4}
-              y={yAt(vals[vals.length - 1], vals) - 8}
-              fontSize={11}
-              fontWeight="600"
-              fill={color}
-              textAnchor="end"
-            >
-              {vals[vals.length - 1].toLocaleString()}
-            </SvgText>
-          ) : null;
+        // L180: a marker on every point and its value, so a reader can see each quarter. The first series
+        // is labelled above its points, the others below, so two lines on their own scales do not collide.
+        const pointMarkers = (vals: number[], color: string, si: number, key: string) => vals.map((v, i) => {
+          const x = xAt(i, vals.length);
+          const y = yAt(v, vals);
+          const above = y - 9;
+          const below = y + 17;
+          // Prefer above for the first series and below for the rest; flip when the label would leave the plot.
+          const ly = si === 0 ? (above < 12 ? below : above) : (below > height - 18 ? above : below);
+          const anchor = i === 0 ? 'start' : i === vals.length - 1 ? 'end' : 'middle';
+          return (
+            <G key={`${key}-${i}`}>
+              <Circle cx={x} cy={y} r={4} fill={theme.card} stroke={color} strokeWidth={2} />
+              <SvgText x={x} y={ly} fontSize={vals.length > 6 ? 9 : 10} fontWeight="600" fill={color === theme.chart[0] ? theme.text : color} textAnchor={anchor}>
+                {v.toLocaleString()}
+              </SvgText>
+            </G>
+          );
+        });
         if (series.length > 0) {
           // multi-series: first solid with an area fill, the rest dashed — with legend
           const area = (vals: number[]) => {
@@ -148,7 +155,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                       strokeLinecap="round"
                       strokeDasharray={si === 0 ? undefined : '6 4'}
                     />
-                    {endLabel(s.data, s.color ?? seriesColor(si), `end-${si}`)}
+                    {pointMarkers(s.data, s.color ?? seriesColor(si), si, `pt-${si}`)}
                   </G>
                 ))}
                 {labels.map((label, i) => (
@@ -183,7 +190,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             <Path d={`M 10 ${height - 30} L ${pts.replace(/ /g, ' L ')} L ${lastX} ${height - 30} Z`} fill={palette(0)} opacity={0.15} />
             <Polyline points={pts} fill="none" stroke={palette(0)} strokeWidth={8} opacity={0.15} strokeLinecap="round" />
             <Polyline points={pts} fill="none" stroke={palette(0)} strokeWidth={2.5} strokeLinecap="round" />
-            {endLabel(data.map((d) => d.value), palette(0), 'end')}
+            {pointMarkers(data.map((d) => d.value), palette(0), 0, 'pt')}
             {data.map((d, i) => (
               <SvgText
                 key={`${d.label}-${i}`}
@@ -396,6 +403,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
         </Pressable>
       </View>
       {subtitle ? <Text style={[styles.subtitle, { color: theme.textSoft }]} numberOfLines={1}>{subtitle}</Text> : null}
+      {controls}
       <View
         accessibilityLabel={`${title} — ${rows.map((r) => `${r.label} ${r.values.join('/')}`).join(', ')}`}
         onLayout={(e) => setCw(Math.round(e.nativeEvent.layout.width))}

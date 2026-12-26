@@ -194,8 +194,8 @@ export type Submission = {
   first_sent?: { by: { id: number; name: string } | null; at: string | null } | null;
   /** D24: everyone who changed answers (needs `changed_paths` on every save). */
   contributors?: { id?: number; name: string }[];
-  /** True once the report was edited after it was first sent. */
-  edited?: boolean;
+  /** Set once the report was edited after it was first sent. */
+  edited?: { count: number; at: string | null; by: { id: number; name: string } | null } | null;
   /** L176: when the edit window (D26, D35) closes; null when never opened or closed. */
   edit_window_ends_at?: string | null;
   /** L176: a request to edit after the window, while one waits. */

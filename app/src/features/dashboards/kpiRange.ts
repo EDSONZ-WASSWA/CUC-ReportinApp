@@ -16,12 +16,9 @@ export function setRange(state: KpiRanges, key: KpiKey, range: KpiRange): KpiRan
   return state[key] === range ? state : { ...state, [key]: range };
 }
 
-/** The query values for GET /dashboard: one range per card, plus the month when any card asks for it. */
-export function rangeQuery(state: KpiRanges, month: string): Record<string, string> {
-  const q: Record<string, string> = {};
-  for (const k of KPI_KEYS) q[`range_${k}`] = state[k];
-  if (KPI_KEYS.some((k) => state[k] === 'month')) q.month = month;
-  return q;
+/** The distinct ranges the cards ask for: the API takes one range per request. */
+export function distinctRanges(state: KpiRanges): KpiRange[] {
+  return KPI_RANGES.filter((r) => Object.values(state).includes(r));
 }
 
 /** Trend ranges (L170): last 4 quarters (default), last 8 quarters, or one year. */

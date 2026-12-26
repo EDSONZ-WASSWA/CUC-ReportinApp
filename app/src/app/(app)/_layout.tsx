@@ -17,6 +17,9 @@ import type { HostInstance } from 'react-native';
 import { NotificationBell } from '../../features/notifications/NotificationBell';
 import { SearchBox } from '../../features/search/SearchBox';
 import { useMyForms } from '../../features/forms/api';
+import { usePendingSignOffs } from '../../features/signoff/api';
+import { ViewScopeProvider, useViewScope } from '../../lib/ViewScopeProvider';
+import { SegmentedControl } from '../../ui/SegmentedControl';
 import { useOnline } from '../../offline/net';
 import { Avatar } from '../../ui/Avatar';
 import { GlassSurface } from '../../ui/GlassSurface';
@@ -39,6 +42,14 @@ const SIDEBAR_SLIM = 68;
  * the size rules from lib/responsive.ts.
  */
 export default function AppLayout() {
+  return (
+    <ViewScopeProvider>
+      <Shell />
+    </ViewScopeProvider>
+  );
+}
+
+function Shell() {
   const { user, loading, can } = useAuth();
   const { t } = useTranslation();
   const { appName } = useConfig();
@@ -52,6 +63,10 @@ export default function AppLayout() {
   const expanded = expandedPref ?? layout.sidebarExpanded;
   const [moreOpen, setMoreOpen] = useState(false);
   const { data: myForms } = useMyForms();
+  const { dual, station, scope, setScope } = useViewScope();
+  const isPastor = user?.roles.some((r) => r === 'district_pastor' || r === 'associate_pastor') ?? false;
+  // L175: the menu entry shows for pastors and associates only while something waits for them.
+  const { data: pendingSignOffs } = usePendingSignOffs(isPastor);
   
   // Tapping a native push notification deep-links to the report (spec 3 push behaviour).
   useEffect(() => {
@@ -70,7 +85,7 @@ export default function AppLayout() {
   const home = homeFor(user);
   if (home !== '/(app)/dashboard') return <Redirect href={home as never} />;
 
-  const visible = navFor({ roles: user.roles, can });
+  const visible = navFor({ roles: user.roles, can, view: scope, station, signOffPending: (pendingSignOffs ?? []).length > 0 });
   // Phone tab bar: the entries when five fit, else the first four plus "More" (Notifications and Profile are in the top bar).
   const { tabs, more } = splitTabs(visible);
   const slot = width / Math.max(1, tabs.length + (more.length > 0 ? 1 : 0));
@@ -155,6 +170,18 @@ export default function AppLayout() {
           <NotificationBell />
           <AvatarMenu name={user.name} />
         </GlassSurface>
+        {dual && /^\/(dashboard|reports|forms)?$/.test(pathname.replace(/\/$/, '')) ? (
+          <View style={styles.scopeBar}>
+            <SegmentedControl
+              options={[
+                { value: 'district', label: t('dashboard.scope_my_district') },
+                { value: 'zone', label: t('dashboard.scope_my_zone') },
+              ]}
+              value={scope}
+              onChange={(v) => setScope(v as 'district' | 'zone')}
+            />
+          </View>
+        ) : null}
         <View style={styles.body} {...({ dataSet: { printFlow: '1' } } as object)}>
           {!online ? <View style={styles.offlineWrap}><OfflineBanner /></View> : null}
           <ScreenTransition routeKey={pathname}>
@@ -317,6 +344,7 @@ const styles = StyleSheet.create({
   tabItem: { flex: 1, minHeight: 56, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'center', gap: 2 },
   tabPill: { width: 56, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   tabText: { fontSize: 11, fontFamily: Fonts.bodySemi, textAlign: 'center' },
+  scopeBar: { paddingHorizontal: 16, paddingTop: 10, maxWidth: 420 },
   offlineWrap: { paddingHorizontal: 16, paddingTop: 8 },
   sheetItem: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 12, borderRadius: Radius.control },
   sheetText: { fontFamily: Fonts.bodySemi, fontSize: FontSize.base },

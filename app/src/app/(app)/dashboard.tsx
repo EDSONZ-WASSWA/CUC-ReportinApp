@@ -5,7 +5,15 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
-import { useDashboard } from '../../features/dashboards/api';
+import { pickKpi, useDashboard, useKpiRanges, type Kpi } from '../../features/dashboards/api';
+import { DEFAULT_KPI_RANGE, defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
+import { RangeMenu } from '../../features/dashboards/RangeMenu';
+import { RemindersCard } from '../../features/dashboards/Reminders';
+import { StatusDonut } from '../../features/dashboards/StatusDonut';
+import { ExtraCards } from '../../features/dashboards/ExtraCards';
+import { ZoneStatusCard } from '../../features/dashboards/ZoneStatus';
+import { currentMonth, monthParam } from '../../features/reports/monthStrip';
+import { useViewScope } from '../../lib/ViewScopeProvider';
 import { useChurches } from '../../features/churches/api';
 import { useDraft, useMyForms } from '../../features/forms/api';
 import { startFailText } from '../../features/structure/model';
@@ -25,9 +33,7 @@ import { KpiCard } from '../../ui/KpiCard';
 import { MiniRing } from '../../ui/MiniRing';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
-import { ProgressBar } from '../../ui/ProgressBar';
 import { Screen } from '../../ui/Screen';
-import { SegmentedControl } from '../../ui/SegmentedControl';
 import { DashboardSkeleton, EmptyState, ErrorState, OfflineBanner } from '../../ui/states';
 import { FilterChip } from '../../ui/FilterChip';
 import { PageHeader } from '../../ui/PageHeader';
@@ -50,12 +56,15 @@ export default function Dashboard() {
   const [periodId, setPeriodId] = useState<number | undefined>();
   const [zoneId, setZoneId] = useState<number | undefined>();
   const [picker, setPicker] = useState<'period' | 'zone' | null>(null);
-  // A zone leader is always a district pastor: with both hats they choose which
-  // scope the home stats cover — defaulting to their district, the daily work.
-  const isDual = (user?.zone_leaderships?.length ?? 0) > 0
-    && (user?.postings ?? []).some((p) => p.position === 'district_pastor' || p.position === 'associate_pastor');
-  const [scope, setScope] = useState<'district' | 'zone'>('district');
-  const { data, isLoading, error, refetch } = useDashboard({ period: periodId, zone: zoneId, scope: isDual ? scope : undefined });
+  // L177: a zone leader who is also a pastor switches between the district and the zone in the shell.
+  const { dual, station, scope } = useViewScope();
+  const [ranges, setRanges] = useState(defaultRanges);
+  const [trendRange, setTrendRange] = useState<TrendRange>(DEFAULT_TREND);
+  const { year: nowYear, month: nowMonth } = currentMonth();
+  const month = monthParam(nowYear, nowMonth);
+  const base = { period: periodId, zone: zoneId, scope: dual ? scope : undefined };
+  const { data, isLoading, error, refetch } = useDashboard({ ...base, trendRange });
+  const rangeKpis = useKpiRanges(base, ranges, month, !!data);
   const canBackup = can('backups.manage');
   const { data: backup } = useQuery({
     queryKey: ['backups'],
@@ -76,10 +85,9 @@ export default function Dashboard() {
   const view = data?.role_view;
   const wide = view === 'conference' || view === 'zone' || view === 'department';
 
-  // District view only — the same list My Forms shows, already attention-sorted.
+  // District view only: the same list My Forms shows, with the days left the server counted (D82).
   const { data: myForms } = useMyForms(view === 'district');
   const draft = useDraft();
-  const dueNow: MyFormItem | undefined = (myForms ?? []).find((i) => i.display_status !== 'submitted');
   const openDueNow = (item: MyFormItem) => {
     if (item.submission_id) {
       router.push(`/(app)/forms/${item.submission_id}` as never);
@@ -92,35 +100,38 @@ export default function Dashboard() {
   };
 
   const ctx = data?.context;
-  const kpi = (key: string) => (data?.kpis ?? []).find((k) => k.key === key);
-  const membershipKpi = kpi('membership');
-  const baptismsKpi = kpi('baptisms_ytd');
-  const titheKpi = kpi('tithe_received_quarter');
   const status = data?.submission_status;
   const submitted = status ? status.on_time + status.late : 0;
 
-  // Previous-quarter label for the "on Qx" delta lines (next item in the picker list).
-  const prevLabel = ctx?.periods?.[ctx.periods.findIndex((p) => p.id === ctx.period?.id) + 1];
+  /** The card's figure for its own range: the main response is year so far, other ranges come from their own request. */
+  const kpiOf = (word: string, range: KpiRange): Kpi | undefined =>
+    pickKpi(range === DEFAULT_KPI_RANGE ? data?.kpis : rangeKpis[range], word);
 
-  const pctDelta = (k?: { value: number | null; previous: number | null }) => {
+  const pctDelta = (k?: Kpi) => {
     if (!k || k.value == null || k.previous == null || Number(k.previous) === 0) return null;
     const pct = ((Number(k.value) - Number(k.previous)) / Number(k.previous)) * 100;
-    return `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(1)}%${prevLabel ? ` ${t('dashboard.delta_on', { period: shortQuarter(prevLabel.label) })}` : ''}`;
+    return `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct).toFixed(1)}% ${t('dashboard.delta_previous')}`;
   };
-  const absDelta = (k?: { value: number | null; previous: number | null }) => {
+  const absDelta = (k?: Kpi, range?: KpiRange) => {
     if (!k || k.value == null || k.previous == null) return null;
     const d = Number(k.value) - Number(k.previous);
-    return `${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toLocaleString()} ${t('dashboard.delta_last_year')}`;
+    return `${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toLocaleString()} ${range === 'ytd' ? t('dashboard.delta_last_year') : t('dashboard.delta_previous')}`;
   };
 
   const trend6 = data?.trend ?? [];
   const hasContent = (data?.kpis ?? []).length > 0 || !!status || trend6.length > 1;
   const trendLabels = trend6.map((p) => shortQuarter(p.label));
+  const trendYears = ctx?.trend_years ?? [nowYear, nowYear - 1];
+  const trendChoices = trendOptions(trendYears).map((v) => ({
+    value: v,
+    label: v === '4q' ? t('dashboard.trend_4q') : v === '8q' ? t('dashboard.trend_8q') : v.slice(5),
+  }));
 
   // Tithe units adapt to the data: millions with 1 decimal once anything reaches a million of the organisation's currency.
   const titheZones = data?.tithe_by_zone ?? [];
   const titheChurches = data?.tithe_by_church ?? [];
-  const titheMax = Math.max(0, ...titheZones.flatMap((z) => [z.received, z.remitted]), ...titheChurches.flatMap((c) => [c.received, c.remitted]));
+  const titheDistricts = data?.tithe_by_district ?? [];
+  const titheMax = Math.max(0, ...titheZones.flatMap((z) => [z.received, z.remitted]), ...titheChurches.flatMap((c) => [c.received, c.remitted]), ...titheDistricts.flatMap((d) => [d.received, d.remitted]));
   const titheMillions = titheMax >= MILLION;
   const titheVal = (v: number) => (titheMillions ? toMillions(v) : v);
 
@@ -149,66 +160,58 @@ export default function Dashboard() {
     </>
   );
 
-  const thisPeriod = (data?.period_summaries ?? []).length > 0 ? (
-    <GlassCard style={{ marginTop: 4 }}>
-      <Text style={[styles.cardHeading, { color: theme.text }]}>{t('dashboard.period_summary_title')}</Text>
-      {data!.period_summaries.map((p, i) => (
-        <View key={`${p.form_key}-${p.period_label}-${i}`} style={styles.summary}>
-          <View style={styles.summaryHead}>
-            <Text style={[styles.summaryTitle, { color: theme.text }]} numberOfLines={1}>{p.form_title} — {p.period_label}</Text>
-            <Text style={[styles.summaryCount, { color: theme.text }]}>{p.submitted}/{p.expected}</Text>
-          </View>
-          <ProgressBar pct={p.expected > 0 ? (p.submitted / p.expected) * 100 : 0} />
-          <Text style={[styles.summaryMeta, { color: theme.textSoft }]}>
-            {t('dashboard.due_on', { date: p.due_on })} · {p.late} {t('dashboard.late').toLowerCase()} · {p.overdue} {t('dashboard.overdue').toLowerCase()}
-          </Text>
-        </View>
-      ))}
-    </GlassCard>
-  ) : null;
-
   // ---- shared pieces (officer/zone/department/district all draw from these) ----
+
+  const rangeOptions = (['month', 'quarter', 'ytd'] as const).map((r) => ({ value: r, label: t(`dashboard.range_${r}`) }));
+  /** One KPI card with its own range menu (L169). A figure collected quarterly says so when a month is chosen. */
+  const kpiCard = (word: KpiKey, label: string, tone: 'blue' | 'green' | 'violet', delta: (k?: Kpi, r?: KpiRange) => string | null) => {
+    const range = ranges[word];
+    const k = kpiOf(word, range);
+    if (!k && !(word === 'reports_submitted' && status)) return null;
+    const fromStatus = !k && word === 'reports_submitted' && status;
+    return (
+      <KpiCard
+        key={word}
+        label={k?.label ?? label}
+        value={fromStatus ? `${submitted} / ${status!.on_time + status!.late + status!.missing}` : k!.value}
+        unit={k?.unit}
+        previous={k?.previous}
+        spark={k?.spark ?? (fromStatus ? status!.spark : undefined)}
+        delta={k ? delta(k, range) : `${status!.late} ${t('dashboard.late').toLowerCase()} · ${status!.missing} ${t('dashboard.missing').toLowerCase()}`}
+        tone={word === 'reports_submitted' && status && status.missing > 0 ? 'red' : tone}
+        onOpen={word === 'reports_submitted' ? () => router.push('/(app)/reports' as never) : undefined}
+        footer={(
+          <View style={styles.kpiFoot}>
+            <RangeMenu options={rangeOptions} value={range} onChange={(r) => setRanges((s0) => setRange(s0, word, r))} title={`${label}: ${t('dashboard.range_title')}`} />
+            {k?.source_cycle === 'quarterly' && range === 'month' ? (
+              <Text style={[styles.statusMeta, { color: theme.textSoft }]}>{t('dashboard.quarterly_figure')}</Text>
+            ) : null}
+          </View>
+        )}
+      />
+    );
+  };
 
   const kpiRow = (
     <View style={styles.kpiRow}>
-      {membershipKpi ? (
-        <KpiCard label={membershipKpi.label} value={membershipKpi.value} previous={membershipKpi.previous}
-          spark={membershipKpi.spark} delta={pctDelta(membershipKpi)} tone="blue" />
-      ) : null}
-      {baptismsKpi ? (
-        <KpiCard label={baptismsKpi.label} value={baptismsKpi.value} previous={baptismsKpi.previous}
-          spark={baptismsKpi.spark} delta={absDelta(baptismsKpi)} tone="green" />
-      ) : null}
-      {titheKpi ? (
-        <KpiCard label={titheKpi.label} value={titheKpi.value} unit={titheKpi.unit}
-          previous={titheKpi.previous} spark={titheKpi.spark} delta={pctDelta(titheKpi)} tone="violet" />
-      ) : null}
-      {status ? (
-        <KpiCard
-          label={t('dashboard.reports_submitted')}
-          value={`${submitted} / ${status.expected}`}
-          previous={submitted}
-          spark={status.spark}
-          tone={status.missing > 0 ? 'red' : 'green'}
-          onOpen={() => router.push('/(app)/reports' as never)}
-          footer={(
-            <View>
-              <Text style={[styles.statusMeta, { color: theme.textSoft }]}>
-                {status.late} {t('dashboard.late').toLowerCase()} · {status.missing} {t('dashboard.missing').toLowerCase()}
-              </Text>
-              <ProgressBar pct={status.expected > 0 ? (submitted / status.expected) * 100 : 0} />
-            </View>
-          )}
-        />
-      ) : null}
+      {kpiCard('membership', t('dashboard.kpi_membership'), 'blue', pctDelta)}
+      {kpiCard('baptisms', t('dashboard.kpi_baptisms'), 'green', absDelta)}
+      {kpiCard('tithe', t('dashboard.kpi_tithe'), 'violet', pctDelta)}
+      {kpiCard('reports_submitted', t('dashboard.reports_submitted'), 'blue', absDelta)}
     </View>
   );
 
   const trendChart = trend6.length > 1 ? (
     <ChartCard
-      title={t('dashboard.trend_mb_title')}
+      title={t('dashboard.trend_mb_title_q')}
       kind="line"
+      height={230}
       labels={trendLabels}
+      controls={(
+        <View style={styles.trendMenu}>
+          <RangeMenu options={trendChoices} value={trendRange} onChange={setTrendRange} title={t('dashboard.trend_range_title')} />
+        </View>
+      )}
       series={[
         { name: t('dashboard.legend_membership'), data: trend6.map((p) => p.membership) },
         { name: t('dashboard.legend_baptisms'), color: theme.warn, data: trend6.map((p) => p.baptisms) },
@@ -238,42 +241,7 @@ export default function Dashboard() {
     </View>
   ) : null;
 
-  /** Per-form submitted/expected rows — the donut footer for views without zones. */
-  const formRows = status?.by_form?.length ? (
-    <View>
-      {status.by_form.map((f, i) => {
-        const fSub = f.on_time + f.late;
-        return (
-          <View key={`${f.form_key}-${i}`} style={styles.summary}>
-            <View style={styles.summaryHead}>
-              <Text style={[styles.summaryTitle, { color: theme.text }]} numberOfLines={1}>{f.form_title}</Text>
-              <Text style={[styles.summaryCount, { color: theme.text }]}>{fSub}/{f.expected}</Text>
-            </View>
-            <ProgressBar pct={f.expected > 0 ? (fSub / f.expected) * 100 : 0} />
-            <Text style={[styles.summaryMeta, { color: theme.textSoft }]}>
-              {f.late} {t('dashboard.late').toLowerCase()} · {f.missing} {t('dashboard.missing').toLowerCase()}
-            </Text>
-          </View>
-        );
-      })}
-    </View>
-  ) : null;
-
-  const statusCard = (footer: React.ReactNode) => (status ? (
-    <ChartCard
-      title={t('dashboard.submission_status_title')}
-      subtitle={`${status.form_title} · ${status.period_label}`}
-      kind="donut"
-      centerLabel={`${submitted}/${status.expected}`}
-      centerSub={t('dashboard.submitted').toLowerCase()}
-      data={[
-        { label: t('dashboard.on_time'), value: status.on_time, color: theme.good },
-        { label: t('dashboard.late'), value: status.late, color: theme.warn },
-        { label: t('dashboard.missing'), value: status.missing, color: theme.bad },
-      ]}
-      footer={footer}
-    />
-  ) : null);
+  const statusCard = (footer: React.ReactNode) => (status ? <StatusDonut status={status} footer={footer} /> : null);
 
   const byFormChart = status?.by_form?.length ? (
     <ChartCard
@@ -319,9 +287,29 @@ export default function Dashboard() {
           data={data!.membership_by_zone!.filter((z) => z.membership > 0).map((z) => ({ label: z.code, value: z.membership }))}
         />
       ) : null}
+
+      {titheDistricts.length > 0 ? (
+        <ChartCard
+          title={titheMillions ? t(currencyKey('dashboard.tithe_district_title', currency.code), { currency: currency.code }) : t(currencyKey('dashboard.tithe_district_title_plain', currency.code), { currency: currency.code })}
+          kind="grouped"
+          labels={titheDistricts.map((d) => trunc(d.name))}
+          series={[
+            { name: t('dashboard.tithe_received'), data: titheDistricts.map((d) => titheVal(d.received)) },
+            { name: t('dashboard.tithe_remitted'), data: titheDistricts.map((d) => titheVal(d.remitted)) },
+          ]}
+        />
+      ) : null}
+
+      {(data?.membership_by_district ?? []).some((d) => d.membership > 0) ? (
+        <ChartCard
+          title={t('dashboard.membership_district_title')}
+          kind="pie"
+          data={data!.membership_by_district!.filter((d) => d.membership > 0).map((d) => ({ label: trunc(d.name), value: d.membership }))}
+        />
+      ) : null}
       </View>
 
-      {thisPeriod}
+      {view === 'zone' ? <ZoneStatusCard rows={data?.district_status ?? []} /> : null}
 
       {view === 'zone' && (data?.districts ?? []).length > 0 ? (
         <ChartCard
@@ -347,33 +335,15 @@ export default function Dashboard() {
 
   const districtBody = (
     <>
-      {dueNow ? (
-        <GlassCard style={styles.dueCard}>
-          <View style={styles.dueRow}>
-            <MiniRing pct={dueNow.completeness_pct} size={64} color={theme.link} track={theme.skeleton} />
-            <View style={{ flex: 1, marginLeft: 12 }}>
-              <Text style={[styles.dueWhen, { color: theme.warnText }]}>
-                {t('dashboard.due_now', { date: dueNow.period.due_on })}
-              </Text>
-              <Text style={[styles.dueTitle, { color: theme.text }]} numberOfLines={2}>
-                {dueNow.form.title} · {dueNow.period.label}
-              </Text>
-            </View>
-          </View>
-          <NeuButton
-            title={draft.isPending ? t('forms.opening') : t('common.continue')}
-            onPress={() => openDueNow(dueNow)}
-          />
-          {draft.error ? <Text accessibilityRole="alert" style={[styles.dueError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
-        </GlassCard>
-      ) : null}
+      <RemindersCard items={myForms ?? []} onOpen={openDueNow} busy={draft.isPending} />
+      {draft.error ? <Text accessibilityRole="alert" style={[styles.dueError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
 
       {kpiRow}
 
       <View style={styles.grid}>
       {trendChart}
 
-      {statusCard(formRows)}
+      {statusCard(null)}
 
       {titheChurches.length > 0 ? (
         <ChartCard
@@ -394,9 +364,9 @@ export default function Dashboard() {
           data={data!.membership_by_church!.filter((c) => c.membership > 0).map((c) => ({ label: trunc(c.name), value: c.membership }))}
         />
       ) : null}
+      <ExtraCards extra={data?.extra} />
       </View>
 
-      {thisPeriod}
     </>
   );
 
@@ -424,8 +394,6 @@ export default function Dashboard() {
         />
       ) : null}
 
-      {thisPeriod}
-
       {(data?.districts ?? []).length > 0 ? (
         <ChartCard
           title={t('dashboard.compliance_title')}
@@ -438,18 +406,6 @@ export default function Dashboard() {
 
   return (
     <Screen>
-      {isDual ? (
-        <View style={styles.scopeSwitch}>
-          <SegmentedControl
-            options={[
-              { value: 'district', label: t('dashboard.scope_my_district') },
-              { value: 'zone', label: t('dashboard.scope_my_zone') },
-            ]}
-            value={scope}
-            onChange={(v) => setScope(v as 'district' | 'zone')}
-          />
-        </View>
-      ) : null}
       {view === 'district' && posting ? (
         <Text style={[styles.scopeLine, { color: theme.textSoft }]}>
           {posting.district.name} · {posting.zone.name}
@@ -458,7 +414,7 @@ export default function Dashboard() {
       <PageHeader
         title={t('dashboard.welcome', { name: user?.name })}
         description={wide
-          ? `${ctx?.zone ? ctx.zone.name : user?.conference?.name ?? ''} · ${ctx?.period?.label ?? ''}`
+          ? `${ctx?.zone?.type === 'station' || station ? `${t('dashboard.station')} · ` : ''}${ctx?.zone ? ctx.zone.name : user?.conference?.name ?? ''} · ${ctx?.period?.label ?? ''}`
           : user?.conference?.name}
       />
       {wide || view === 'district' ? (
@@ -529,6 +485,8 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
+  kpiFoot: { gap: 6, marginTop: 4 },
+  trendMenu: { marginBottom: 10 },
   dueError: { fontFamily: Fonts.bodyMedium, fontSize: FontSize.sm, marginTop: 8 },
   scopeLine: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, marginBottom: 4 },
   scopeSwitch: { marginBottom: 10 },
