@@ -321,7 +321,7 @@ Unchanged: `GET /design/templates`, `POST /design/formula/test`.
 - Nothing is deleted.
 
 **As built (B6):**
-- `GET /forms` lists the forms open today (published, or retired from a later date). `?include_retired=1` lists every readable form instead, for lists of old reports (the Reports filters and the request form should pass it). Each row adds `status` and `retired_from`.
+- `GET /forms` lists the forms open today (published, or retired from a later date). `?include_retired=1` lists every readable form instead, for lists of old reports (the Reports filters and the request form should pass it). Each row adds `status` and `retired_from`, and `department_key` (built 2026-12-27): the key of the owning unit (`departments.key`, as in `unit_key`), or null when the form has no owner, beside the existing `department` name. `?grouped=1` rows carry the same keys.
 - `GET /my/forms`, the district quarter page (`GET /districts/{id}/quarter`) and the "reports due" tile of `GET /me/summary` read the readable forms, then offer a period only when the form is open for it or a report of it was already started (so a draft started before the retirement can be finished, D45).
 - `POST /admin/reminders` for a period the form is not open for: `422 form_retired`. The admin overview's `next_reminder_on` skips such periods; its `forms.published` counts readable forms.
 - `retire` and `unretire` move the request to `published` (audited in `form.retire` / `form.unretire` with `request_id`). The request must be about this form (`form_id`). `unretire` clears `retired_from`, `retired_at`, `retired_by` and `retire_request_id`; the audit keeps the old values.
@@ -495,6 +495,7 @@ The review of phase 5 (P5R-01 to P5R-18) changed these points; each is written i
 - **P5R-16 (L148):** a version back in draft shows the owner the definition as last submitted.
 
 ### Phase 5 finish (2026-12-27, built)
+- **`GET /forms` (R8):** each row adds `department_key`, the owning unit's key (or null), so the request form matches a retired form to the caller's unit by key, not by its display name (see "Retired forms on other endpoints").
 - **L164 (D2, R4):** submit-review and publish refuse a draft that keeps elements of a published giving section in a section without `personal_data: "giving"`: `422 definition_invalid` with `giving_marker_removed` issues at `sections[i].personal_data` (see submit-review). The save's `issues` show it beforehand. FormSeeder refuses such a file.
 
 ## Phase 4: form definition v2, paper model and verification (2026-12-24)
