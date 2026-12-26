@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { movedItemPath, moveToSection } from '../src/features/builder/dnd/ops';
+import type { FormDefinition } from '../src/features/forms/types';
 import en from '../src/i18n/en.json';
 import { isNewPath, newFieldPaths } from '../src/features/forms/newFields';
 import { clearQueue, collapseQueue, enqueue, getQueue } from '../src/offline/queue';
@@ -25,7 +27,7 @@ describe('P5R-03 (D45): form_version on every save', () => {
     expect(screen).toContain('form_version: formVersionRef.current, resolved_paths');
     expect(screen).toContain('base_version: versionRef.current, form_version: formVersionRef.current })');
     // The ref is seeded from the payload and refreshed from every save and quiet poll.
-    expect(screen).toContain('formVersionRef.current = submission.form_version');
+    expect(screen).toContain('formVersionRef.current = serverFormVersion');
     expect(screen).toContain('formVersionRef.current = d.submission.form_version');
     expect(src('features/forms/api.ts')).toContain('form_version?: number');
   });
@@ -93,5 +95,26 @@ describe('new errors have plain messages', () => {
     expect(en.builder.err.too_many_requests).toMatch(/Too many uploads/);
     expect(en.builder.err.not_approved).toMatch(/approve it again/);
     expect(en.builder.err.too_many_files).toMatch(/20/);
+  });
+});
+
+describe('R7: after "Move to section" the selection follows the moved item', () => {
+  const def = (): FormDefinition => ({
+    key: 'k', title: { en: 'K' }, cycle: 'quarterly', subject_level: 'district',
+    sections: [
+      { key: 'a', title: { en: 'A' }, layout: 'fields', fields: [{ key: 'f1', type: 'integer', label: { en: 'F1' } }, { key: 'f2', type: 'integer', label: { en: 'F2' } }] },
+      { key: 'b', title: { en: 'B' }, layout: 'fields', fields: [{ key: 'g1', type: 'integer', label: { en: 'G1' } }] },
+    ],
+  });
+
+  it('is the end of the other section, and the end of its own section when it stays', () => {
+    const from = { list: ['sections', 0, 'fields'], index: 0 };
+    expect(movedItemPath(def(), from, ['sections', 1])).toEqual(['sections', 1, 'fields', 1]);
+    expect(moveToSection(def(), from, ['sections', 1])).not.toBeNull();
+    expect(movedItemPath(def(), from, ['sections', 0])).toEqual(['sections', 0, 'fields', 1]);
+  });
+
+  it('is null when the section cannot hold the item', () => {
+    expect(movedItemPath(def(), { list: ['sections', 0, 'fields'], index: 0 }, ['sections', 9])).toBeNull();
   });
 });

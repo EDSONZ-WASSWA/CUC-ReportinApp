@@ -82,6 +82,7 @@ export default function FillScreen() {
   const fromDraft = useMemo(() => (draftSubmission ? upgradeSubmission(draftSubmission) : undefined), [draftSubmission]);
   const submission: Submission | undefined = fromDraft ?? fetched;
   const definition = submission?.definition;
+  const serverFormVersion = submission?.form_version;
   const editable = submission && (submission.status === 'draft' || submission.status === 'returned');
 
   // Seed local draft from the server copy once it arrives — offline-queued
@@ -100,20 +101,20 @@ export default function FillScreen() {
           else removePath(merged, p);
         }
         changedRef.current = paths;
-        formVersionRef.current = collapsed.form_version ?? submission.form_version;
+        formVersionRef.current = collapsed.form_version ?? serverFormVersion;
         setPendingCount(paths.length);
         setSync('offline');
         answersRef.current = merged;
         setDraftAnswers(merged);
       } else {
-        formVersionRef.current = submission.form_version;
+        formVersionRef.current = serverFormVersion;
         answersRef.current = server;
         setDraftAnswers(server);
       }
       baselineRef.current = server;
       versionRef.current = submission.answers_version ?? 0;
     })();
-  }, [submission?.answers, submission?.answers_version, id]);
+  }, [submission?.answers, submission?.answers_version, serverFormVersion, id]);
 
   // "new?form=X&period=Y" → create/find the draft then deep-link to it.
   useEffect(() => {

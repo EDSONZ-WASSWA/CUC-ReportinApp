@@ -91,8 +91,18 @@ export const REVIEW = {
     { path: 'sections[clubs].columns[clubs].total', kind: 'removed', before: 'sum', after: null },
   ],
   impact: IMPACT,
-  audiences: DETAIL.audiences,
-  staged_settings: null,
+  // P5R-16/R2: ticks and Home statistics staged on the version for the owner's approval ("Now" and "After your approval").
+  audiences: {
+    ...DETAIL.audiences,
+    staged: {
+      recipients: [...DETAIL.audiences.recipients, { unit_key: 'treasury_office', unit: 'Office of the Treasurer', audience: 'unit', section_key: null }],
+      viewers: [],
+    },
+  },
+  staged_settings: {
+    audiences: { recipients: [], viewers: [] },
+    home_stats: [{ id: 9, field_key: 'general.new_clubs', kind: 'kpi', label: L('New clubs'), total: 'sum', sort: 4, active: true }],
+  },
   home_stats: DETAIL_IN_REVIEW.home_stats,
   home_cards: HOME_CARDS.slice(0, 3),
   request: REQUEST_NEW,

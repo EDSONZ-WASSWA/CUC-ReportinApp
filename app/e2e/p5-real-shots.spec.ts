@@ -70,7 +70,7 @@ test.describe('p5 real screenshots', () => {
       await page.waitForTimeout(1200);
       await shot(page, 'canvas', 1440, scheme);
 
-      await page.locator('[aria-label^="Drag "]').nth(3).locator('xpath=following-sibling::*[1]').click().catch(() => undefined);
+      await page.getByTestId('drag-handle').nth(3).locator('xpath=following-sibling::*[1]').click().catch(() => undefined);
       const fieldButton = page.getByRole('button', { name: /^Number of /i }).first();
       if (await fieldButton.count()) await fieldButton.click();
       await page.waitForTimeout(600);
@@ -141,6 +141,11 @@ test.describe('p5 real screenshots', () => {
         await page.getByRole('radio', { name: 'Preview' }).click();
         await page.waitForTimeout(2500);
         await shot(page, 'review-preview', width, scheme, width === 390);
+        if (width === 390) {
+          await page.getByRole('radio', { name: 'Paper' }).click();
+          await page.waitForTimeout(2500);
+          await shot(page, 'review-paper', width, scheme, true);
+        }
       });
     }
 
