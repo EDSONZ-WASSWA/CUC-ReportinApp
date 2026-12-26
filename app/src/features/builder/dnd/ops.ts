@@ -147,20 +147,37 @@ export function duplicateItem(def: FormDefinition, ref: ItemRef): FormDefinition
 }
 
 /** Move an element to the end of another section's element list (the "Move to section..." command). */
-export function moveToSection(def: FormDefinition, from: ItemRef, sectionPath: Path): FormDefinition | null {
+/** The end of the first list of `sectionPath` that can hold the item, or null when the section cannot hold it. */
+function sectionTarget(def: FormDefinition, from: ItemRef, sectionPath: Path): ItemRef | null {
   const section = getAt(def, sectionPath) as Json | undefined;
   if (!section) return null;
   const fk = listKind(def, from.list);
   const target = containersOf(section.layout as string).find((c) => accepts(c.kind, fk as ListKind, listAt(def, from.list)?.[from.index]));
   if (!target) return null;
   const list = listAt(def, [...sectionPath, target.key]);
-  const to: ItemRef = { list: [...sectionPath, target.key], index: list ? list.length : 0 };
-  if (!list) {
+  return { list: [...sectionPath, target.key], index: list ? list.length : 0 };
+}
+
+export function moveToSection(def: FormDefinition, from: ItemRef, sectionPath: Path): FormDefinition | null {
+  const to = sectionTarget(def, from, sectionPath);
+  if (!to) return null;
+  if (!listAt(def, to.list)) {
     const withList = clone(def);
-    (getAt(withList, sectionPath) as Json)[target.key] = [];
+    (getAt(withList, sectionPath) as Json)[to.list[to.list.length - 1] as string] = [];
     return moveItem(withList, from, to);
   }
   return moveItem(def, from, to);
+}
+
+/** Where the item lands after `moveToSection` (R7: the selection follows the moved item, not the section it went to). */
+export function movedItemPath(def: FormDefinition, from: ItemRef, sectionPath: Path): Path | null {
+  const to = sectionTarget(def, from, sectionPath);
+  if (!to) return null;
+  const same = to.list.length === from.list.length && to.list.every((k, i) => k === from.list[i]);
+  const length = (listAt(def, to.list)?.length ?? 0) - (same ? 1 : 0);
+  let at = Math.max(0, Math.min(to.index, length + (same ? 1 : 0)));
+  if (same && from.index < to.index) at -= 1;
+  return [...to.list, Math.max(0, Math.min(at, length))];
 }
 
 // ---- new things ----------------------------------------------------------------------------------

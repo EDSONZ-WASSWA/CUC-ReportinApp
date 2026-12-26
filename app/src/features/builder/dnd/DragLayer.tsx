@@ -211,6 +211,7 @@ export function DragHandle({ payload, disabled, accessibilityLabel }: { payload:
     <GestureDetector gesture={gesture}>
       <View
         collapsable={false}
+        testID="drag-handle" // for the e2e mouse drag; the handle has no accessible name on purpose (below)
         // The toolbar (move up and down, move to) is the accessible way; a bare view must not carry a name (ARIA).
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"

@@ -11,6 +11,8 @@ export type QueuedBatch = {
   values: Record<string, unknown>;
   na_flags?: Record<string, unknown>;
   base_version: number;
+  /** D45, P5R-03: the form version (number) the edits were made against; the server re-keys them when the form moved on. */
+  form_version?: number;
   queued_at: string;
 };
 
@@ -24,7 +26,7 @@ export async function getQueue(submissionId: number): Promise<QueuedBatch[]> {
 export async function enqueue(submissionId: number, batch: Omit<QueuedBatch, 'queued_at'>): Promise<QueuedBatch[]> {
   const queue = await getQueue(submissionId);
   const last = queue[queue.length - 1];
-  if (last && last.base_version === batch.base_version) {
+  if (last && last.base_version === batch.base_version && last.form_version === batch.form_version) {
     // Same base — fold into the tail batch so the queue stays compact.
     last.paths = [...new Set([...last.paths, ...batch.paths])];
     for (const p of batch.paths) {
@@ -53,11 +55,13 @@ export async function queueLength(submissionId: number): Promise<number> {
  * Rebuild one answers document + changed_paths list out of the whole queue —
  * what a replayed PUT sends. Batches apply in order, later writes win.
  */
-export function collapseQueue(queue: QueuedBatch[]): { paths: string[]; values: Record<string, unknown>; na_flags?: Record<string, unknown>; base_version: number } {
+export function collapseQueue(queue: QueuedBatch[]): { paths: string[]; values: Record<string, unknown>; na_flags?: Record<string, unknown>; base_version: number; form_version?: number } {
   const paths: string[] = [];
   const values: Record<string, unknown> = {};
   let naFlags: Record<string, unknown> | undefined;
   let base = 0;
+  // The oldest batch names the form version the queued edits were made on.
+  const formVersion = queue.find((b) => b.form_version !== undefined)?.form_version;
   for (const batch of queue) {
     base = batch.base_version || base;
     naFlags = batch.na_flags ?? naFlags;
@@ -67,5 +71,5 @@ export function collapseQueue(queue: QueuedBatch[]): { paths: string[]; values: 
       else delete values[p];
     }
   }
-  return { paths, values, na_flags: naFlags, base_version: base };
+  return { paths, values, na_flags: naFlags, base_version: base, form_version: formVersion };
 }

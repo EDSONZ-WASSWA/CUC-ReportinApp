@@ -167,7 +167,7 @@ test.describe.serial('p5 builder end to end', () => {
     await expect(page.getByRole('button', { name: 'Save draft' })).toBeVisible({ timeout: 60_000 });
 
     // Mouse: drag the "Fields" section tile onto the Report section; a new section lands before it.
-    const sectionCount = () => page.locator('[aria-label^="Drag "]').count();
+    const sectionCount = () => page.getByTestId('drag-handle').count();
     const before = await sectionCount();
     const tile = page.getByRole('button', { name: /^Fields\. / });
     const target = page.getByRole('button', { name: 'Report', exact: true }).first();
@@ -215,7 +215,20 @@ test.describe.serial('p5 builder end to end', () => {
     await expect.poll(focusedName).toBe('Move down');
     await page.keyboard.press('Enter');
     expect(await order()).toEqual(['Campers', 'Leaders', 'Total at camp']);
-    await expect.poll(focusedName).toBe('Move down');
+    // The field is now last, so "Move down" is disabled and the focus falls back to the nearest enabled button.
+    await expect.poll(focusedName).toBe('Move up');
+    // "Move to section..." opens a picker; when it closes the focus must come back to the moved field's toolbar (R7),
+    // not fall to the page, so the keyboard can move it straight back.
+    const pickSection = async (name: string) => {
+      await page.getByRole('dialog').getByText(new RegExp(`^${name}$`, 'i')).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect.poll(focusedName).toBe('Move to section...');
+    };
+    await page.getByRole('button', { name: 'Move to section...' }).first().click();
+    await pickSection('Report');
+    await page.keyboard.press('Enter'); // the keyboard goes on from where the focus is: back to the first section
+    await pickSection('Camp numbers');
+    expect(await order()).toEqual(['Campers', 'Leaders', 'Total at camp']);
     await shot(page, '05-calc-set');
 
     // Save: the server's structural checks answer with the issues (none here).
@@ -341,7 +354,7 @@ test.describe.serial('p5 builder end to end', () => {
     // No edit controls: no Save draft, Submit, Publish, palette tiles, drag handles or toolbar buttons.
     for (const name of ['Save draft', 'Submit for review', 'Discard', 'Move up', 'Move down']) await expect(page.getByRole('button', { name })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Whole number\. / })).toHaveCount(0);
-    await expect(page.locator('[aria-label^="Drag "]')).toHaveCount(0);
+    await expect(page.getByTestId('drag-handle')).toHaveCount(0);
     await expect(page.getByRole('radio', { name: 'Settings' })).toHaveCount(0);
     await shot(page, '19-phone-builder-readonly');
     await page.getByRole('radio', { name: 'Preview' }).click();

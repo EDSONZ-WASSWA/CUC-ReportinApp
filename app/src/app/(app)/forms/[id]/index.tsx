@@ -10,6 +10,7 @@ import { useFetchSuggestions } from '../../../../features/forms/paper/api';
 import type { Suggestion } from '../../../../features/forms/paper/types';
 import { hasSuggestions, planSuggestions, reportsSummary, sourceReports } from '../../../../features/forms/paper/suggestions';
 import { asAnswers } from '../../../../features/forms/answers';
+import { newFieldPaths } from '../../../../features/forms/newFields';
 import { pollSubmission, upgradeSubmission, useDraft, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
 import { ConflictModal, type ConflictChoice, type DraftConflict } from '../../../../features/forms/ConflictModal';
 import { recalculate } from '../../../../features/forms/calc';
@@ -66,6 +67,7 @@ export default function FillScreen() {
   const changedRef = useRef<string[]>([]);
   const naDirtyRef = useRef(false); // na_flags are save-level state, not answer paths
   const versionRef = useRef(0);
+  const formVersionRef = useRef<number | undefined>(undefined); // D45: the form version the local answers were filled against
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [sync, setSync] = useState<SyncState>('idle');
   const [savedAt, setSavedAt] = useState<Date | null>(null);
@@ -80,6 +82,7 @@ export default function FillScreen() {
   const fromDraft = useMemo(() => (draftSubmission ? upgradeSubmission(draftSubmission) : undefined), [draftSubmission]);
   const submission: Submission | undefined = fromDraft ?? fetched;
   const definition = submission?.definition;
+  const serverFormVersion = submission?.form_version;
   const editable = submission && (submission.status === 'draft' || submission.status === 'returned');
 
   // Seed local draft from the server copy once it arrives — offline-queued
@@ -90,25 +93,28 @@ export default function FillScreen() {
       const server = submission.answers!;
       const queue = await getQueue(id);
       if (queue.length > 0) {
-        const { paths, values } = collapseQueue(queue);
+        const collapsed = collapseQueue(queue);
+        const { paths, values } = collapsed;
         const merged: Answers = JSON.parse(JSON.stringify(server));
         for (const p of paths) {
           if (p in values) writePath(merged, p, values[p]);
           else removePath(merged, p);
         }
         changedRef.current = paths;
+        formVersionRef.current = collapsed.form_version ?? serverFormVersion;
         setPendingCount(paths.length);
         setSync('offline');
         answersRef.current = merged;
         setDraftAnswers(merged);
       } else {
+        formVersionRef.current = serverFormVersion;
         answersRef.current = server;
         setDraftAnswers(server);
       }
       baselineRef.current = server;
       versionRef.current = submission.answers_version ?? 0;
     })();
-  }, [submission?.answers, submission?.answers_version, id]);
+  }, [submission?.answers, submission?.answers_version, serverFormVersion, id]);
 
   // "new?form=X&period=Y" → create/find the draft then deep-link to it.
   useEffect(() => {
@@ -128,13 +134,14 @@ export default function FillScreen() {
     const paths = [...new Set(changedRef.current)];
     setSync('saving');
     save.mutate(
-      { id, answers: current, na_flags: naFlagsRef.current, changed_paths: paths, base_version: versionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined },
+      { id, answers: current, na_flags: naFlagsRef.current, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined },
       {
         onSuccess: (d) => {
           resolvedRef.current = [];
           const server = asAnswers(d.submission.answers);
           baselineRef.current = server;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
+          formVersionRef.current = d.submission.form_version ?? formVersionRef.current;
           // Anything typed while this save was in flight must survive. A path
           // is still dirty when its local value differs from what the server
           // now holds — re-editing a just-saved field mid-flight included.
@@ -169,7 +176,7 @@ export default function FillScreen() {
               const r = readPath(current, p);
               if (r.found) values[p] = r.value;
             }
-            void enqueue(id, { paths, values, na_flags: naFlagsRef.current, base_version: versionRef.current })
+            void enqueue(id, { paths, values, na_flags: naFlagsRef.current, base_version: versionRef.current, form_version: formVersionRef.current })
               .then((q) => setPendingCount(collapseQueue(q).paths.length));
             setSync('offline');
           } else if (e instanceof ApiError && e.status === 409 && e.code === 'draft_conflict' && id) {
@@ -225,6 +232,7 @@ export default function FillScreen() {
       versionRef.current = res.submission.answers_version ?? versionRef.current;
       const pending = changedRef.current;
       if (pending.length === 0) {
+        formVersionRef.current = res.submission.form_version ?? formVersionRef.current;
         answersRef.current = remote;
         setDraftAnswers(remote);
       } else {
@@ -405,6 +413,8 @@ export default function FillScreen() {
   }
 
   const carryLocks = (draftAnswers._meta?.carry ?? {}) as Record<string, boolean>;
+  const newFields = newFieldPaths(submission, draftAnswers);
+  const moved = submission.version_moved ?? (draftAnswers._meta?.version_moved as { from_version: number; to_version: number } | undefined);
   const dueOn = submission.period?.due_on;
   const left = dueOn ? Math.max(0, Math.ceil((new Date(`${dueOn}T00:00:00`).getTime() - now) / 86_400_000)) : null;
 
@@ -453,6 +463,13 @@ export default function FillScreen() {
     </GlassCard>
   ) : null;
 
+  const movedBanner = moved && editable ? (
+    <GlassCard style={[styles.returnBanner, { borderColor: theme.accent }]}>
+      <Text style={[styles.returnTitle, { color: theme.text }]}>{t('fill.version_moved', { from: moved.from_version, to: moved.to_version })}</Text>
+      <Text style={[styles.returnNote, { color: theme.textSoft }]}>{newFields.size > 0 ? t('fill.version_moved_hint') : t('fill.version_moved_none')}</Text>
+    </GlassCard>
+  ) : null;
+
   return (
     <>
       {conflictModal}
@@ -466,6 +483,7 @@ export default function FillScreen() {
           onAddRow: editable ? onAddRow : undefined,
           onRemoveRow: editable ? onRemoveRow : undefined,
           carryLocks,
+          newFields,
           naFlags,
           onToggleNa: editable ? onToggleNa : undefined,
           confirmations: signOffConfirmations(submission),
@@ -479,7 +497,7 @@ export default function FillScreen() {
         subline={`${submission.district ?? submission.zone ?? ''} · ${t('common.due', { date: dueOn })}`}
         chips={chips}
         suggest={suggestButton}
-        banner={returnBanner}
+        banner={movedBanner ? <>{movedBanner}{returnBanner}</> : returnBanner}
         onFinish={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }}
       />
     </>

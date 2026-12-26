@@ -93,19 +93,19 @@ test.describe('p5 builder', () => {
   test('click path adds, keyboard buttons move, drag moves (WCAG 2.5.7)', async ({ page }) => {
     await mockApi(page);
     await open(page, 'light', 1440, 1000);
-    const fields = () => page.locator('[aria-label^="Drag "]').allTextContents().then(() => page.locator('[aria-label^="Drag "]').count());
+    const fields = () => page.getByTestId('drag-handle').allTextContents().then(() => page.getByTestId('drag-handle').count());
     const before = await fields();
     // click-to-add from the palette after the selection
     await page.getByRole('button', { name: /^Short text/ }).first().click();
     expect(await fields()).toBe(before + 2); // once in the outline and once on the canvas
     // move up with the buttons (the new field is selected)
-    const labelOrder = async () => (await page.locator('[aria-label^="Drag "]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))).filter(Boolean);
+    const labelOrder = async () => (await page.getByTestId('drag-handle').evaluateAll((els) => els.map((e) => e.parentElement?.textContent ?? ''))).filter(Boolean);
     const order1 = await labelOrder();
     await page.getByRole('button', { name: 'Move up' }).first().click();
     const order2 = await labelOrder();
     expect(order2).not.toEqual(order1);
     // drag the first canvas handle below the third item with the mouse
-    const handles = page.locator('[aria-label^="Drag "]');
+    const handles = page.getByTestId('drag-handle');
     const total = await handles.count();
     const first = handles.nth(Math.floor(total / 2) + 1); // a canvas field handle
     const target = handles.nth(Math.floor(total / 2) + 4);

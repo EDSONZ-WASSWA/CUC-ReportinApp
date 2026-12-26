@@ -1009,7 +1009,11 @@
     "conflict_someone": "Someone",
     "conflict_mine": "Your value",
     "conflict_apply": "Keep my choices",
-    "jump_to": "Jump to a section"
+    "jump_to": "Jump to a section",
+    "new_mark": "New",
+    "version_moved": "This form changed from version {{from}} to version {{to}} while the report was open. Your answers are kept.",
+    "version_moved_hint": "What the new version added is marked \"New\".",
+    "version_moved_none": "The new version added no fields."
   },
   "settings": {
     "title": "Settings",
@@ -1890,7 +1894,7 @@
     },
     "err": {
       "draft_in_review": "This version is in review and cannot be edited.",
-      "not_approved": "The owner has not approved this version yet.",
+      "not_approved": "The owner has not approved this version in its current review. If it was withdrawn and sent again, the owner must approve it again.",
       "approval_stale": "The version changed after the owner approved it. Submit it for review again.",
       "definition_invalid": "The form has errors to fix first.",
       "owner_request_required": "Link an open request from the owner.",
@@ -1904,7 +1908,7 @@
       "forbidden": "You are not allowed to do that.",
       "not_owner": "Only the owning department or office can ask for that.",
       "form_retired": "This form is retired.",
-      "too_many_files": "At most 10 files for a request.",
+      "too_many_files": "This request cannot take more files: at most 10 at a time, and removed files count towards a total of 20.",
       "file_too_large": "The file is over 5 MB.",
       "invalid_file": "Use a JPEG, PNG or PDF file.",
       "validation_failed": "Check what you entered and try again.",
@@ -1913,7 +1917,8 @@
       "not_retired": "The form is not retired.",
       "invalid_period": "That period cannot be used.",
       "unknown_form": "That form does not exist.",
-      "permission_denied": "The camera is not allowed."
+      "permission_denied": "The camera is not allowed.",
+      "too_many_requests": "Too many uploads in a minute. Wait a moment and add the file again."
     },
     "prop": {
       "schema_version": "Schema version",

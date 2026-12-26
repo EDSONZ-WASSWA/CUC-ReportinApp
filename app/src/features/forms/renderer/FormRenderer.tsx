@@ -15,6 +15,7 @@ import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { groupDigits } from '../numberFormat';
 import { senderPreview, withAutoValue, type AutoValues } from '../autoValues';
 import { fillLayout } from '../fillLayout';
+import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
 import { confirmationText, type Confirmations } from '../signOff';
 import { sectionHeadingText } from '../sectionLabel';
@@ -37,6 +38,7 @@ export type RendererProps = {
   churches?: { id: number; name: string }[]; // for blocks/church_table labelling fallback
   senderName?: string; // the signed-in user: previewed on an auto field the print fills with the sender (a draft has none yet)
   autoValues?: AutoValues; // L135: values the server fills in for read-only auto fields ("<section>.<field>")
+  newFields?: ReadonlySet<string>; // D45: paths the form's new version added to this draft (marked "New")
   confirmations?: Confirmations; // sign_off sections: who confirmed, from the submission (the server stores no answers for them)
 };
 
@@ -64,7 +66,10 @@ function SectionRenderer({ section, ...props }: RendererProps & { section: Secti
 
   return (
     <View style={styles.section}>
-      <Text style={[styles.sectionTitle, { color: theme.accent }]}>{sectionHeadingText(section)}</Text>
+      <View style={styles.titleRow}>
+        <Text style={[styles.sectionTitle, { color: theme.accent }]}>{sectionHeadingText(section)}</Text>
+        {isNewPath(props.newFields, section.key) ? <NewMark /> : null}
+      </View>
       {section.instructions ? <Text style={[styles.instructions, { color: theme.textSoft }]}>{label(section.instructions)}</Text> : null}
       {section.layout === 'blocks' ? (
         <BlocksSection section={section} blockAnswers={answers ?? {}} {...props} />
@@ -86,6 +91,22 @@ function totalShown(v: unknown, lang?: string): string {
   return v === null || v === undefined || v === '' ? '—' : groupDigits(String(v), lang);
 }
 
+/** D45: the small "New" pill beside something the form's new version added. */
+function NewMark() {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  return (
+    <View testID="new-mark" style={[styles.newMark, { backgroundColor: theme.infoBg, borderColor: theme.accent }]}>
+      <Text style={[styles.newMarkText, { color: theme.accent }]}>{t('fill.new_mark')}</Text>
+    </View>
+  );
+}
+
+/** A column or row label, with the "New" word when the new version added it. */
+function newLabel(text: string, isNew: boolean, t: TFunction): string {
+  return isNew ? `${text} · ${t('fill.new_mark')}` : text;
+}
+
 /** Field label + control, shared by every layout. */
 function Field({
   field,
@@ -100,6 +121,7 @@ function Field({
   onToggleNa,
   compact,
   hint,
+  isNew,
 }: {
   field: FieldDef;
   value: unknown;
@@ -111,6 +133,7 @@ function Field({
   onToggleNa?: () => void;
   compact?: boolean;
   hint?: string;
+  isNew?: boolean;
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -118,12 +141,15 @@ function Field({
   const required = field.required === true;
   const isMissing = missing?.has(`${prefix}.${field.key}`) === true;
   return (
-    <View style={styles.field}>
+    <View style={[styles.field, isNew && [styles.newField, { borderLeftColor: theme.accent, backgroundColor: theme.infoBg }]]}>
       {fieldLabel && field.type !== 'static_text' ? (
-        <Text style={[styles.fieldLabel, { color: theme.text }]}>
-          {(field.no ? `${field.no}. ` : '') + fieldLabel}
-          {required ? <Text style={[styles.required, { color: theme.danger }]}> *</Text> : null}
-        </Text>
+        <View style={styles.titleRow}>
+          <Text style={[styles.fieldLabel, { color: theme.text }]}>
+            {(field.no ? `${field.no}. ` : '') + fieldLabel}
+            {required ? <Text style={[styles.required, { color: theme.danger }]}> *</Text> : null}
+          </Text>
+          {isNew ? <NewMark /> : null}
+        </View>
       ) : null}
       <FieldControl
         field={field}
@@ -170,6 +196,7 @@ function SectionBody({
               na={props.naFlags?.[f.key]}
               onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, f.key) : undefined}
               hint={hintFor(f, `${prefix}.${f.key}`)}
+              isNew={isNewPath(props.newFields, `${prefix}.${f.key}`)}
             />
           ))}
         </View>
@@ -197,6 +224,7 @@ function SectionBody({
                   na={props.naFlags?.[f.key]}
                   onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, f.key) : undefined}
                   hint={hintFor(f, `${prefix}.${f.key}`)}
+              isNew={isNewPath(props.newFields, `${prefix}.${f.key}`)}
                 />
               ))}
             </View>
@@ -280,6 +308,7 @@ function TableRow({ row, data, set, prefix, section, ...props }: { row: RowDef; 
           {(row.no ? `${row.no}. ` : '') + label(row.label)}
           {row.required ? <Text style={[styles.required, { color: theme.danger }]}> *</Text> : null}
         </Text>
+        {isNewPath(props.newFields, `${prefix}.${row.key}`) ? <NewMark /> : null}
       </View>
       <View style={styles.tableRowControl}>
         <FieldControl
@@ -376,12 +405,12 @@ function GridTable({ section, data, set, prefix, ...props }: { section: SectionD
         <View style={styles.gridRow}>
           <Text style={[styles.gridHead, styles.gridRowLabel, { color: headColor, borderBottomColor: theme.border }]}>{label(section.row_label_column) || ' '}</Text>
           {columns.map((c) => (
-            <Text key={c.key} style={[styles.gridHead, { color: headColor, borderBottomColor: theme.border }]}>{label(c.label)}</Text>
+            <Text key={c.key} style={[styles.gridHead, { color: headColor, borderBottomColor: theme.border }]}>{newLabel(label(c.label), isNewPath(props.newFields, `${prefix}.${c.key}`), t)}</Text>
           ))}
         </View>
         {visibleItems(rows, undefined, props.answers).map((row) => (
           <View key={row.key} style={styles.gridRow}>
-            <Text style={[styles.gridRowLabel, styles.gridCell, { color: theme.text }]}>{label(row.label)}</Text>
+            <Text style={[styles.gridRowLabel, styles.gridCell, { color: theme.text }]}>{newLabel(label(row.label), isNewPath(props.newFields, `${prefix}.${row.key}`), t)}</Text>
             {columns.map((c) => (
               <View key={c.key} style={styles.gridCellWrap}>{cell(row.key, c)}</View>
             ))}
@@ -511,7 +540,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
         <View style={styles.gridRow}>
           <Text style={[styles.gridHead, styles.gridRowLabel, { color: headColor, borderBottomColor: theme.border }]}>{terms.level('church')}</Text>
           {columns.map((c) => (
-            <Text key={c.key} style={[styles.gridHead, { color: headColor, borderBottomColor: theme.border }]}>{label(c.label)}</Text>
+            <Text key={c.key} style={[styles.gridHead, { color: headColor, borderBottomColor: theme.border }]}>{newLabel(label(c.label), isNewPath(props.newFields, `${prefix}.${c.key}`), t)}</Text>
           ))}
         </View>
         {rowKeys.map((rowKey) => {
@@ -673,7 +702,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
           <View style={styles.gridRow}>
             <Text style={[styles.gridHead, { width: 40, color: headColor, borderBottomColor: theme.border }]}>{t('forms.col_no')}</Text>
             {columns.map((c) => (
-              <Text key={c.key} style={[styles.gridHead, { color: headColor, borderBottomColor: theme.border }]}>{label(c.label)}</Text>
+              <Text key={c.key} style={[styles.gridHead, { color: headColor, borderBottomColor: theme.border }]}>{newLabel(label(c.label), isNewPath(props.newFields, `${prefix}.${c.key}`), t)}</Text>
             ))}
             {!props.readOnly ? <View style={{ width: 44 }} /> : null}
           </View>
@@ -781,6 +810,10 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: FontSize.lg, fontWeight: '800', marginBottom: 4 },
   instructions: { fontSize: FontSize.xs, marginBottom: 10, fontStyle: 'italic' },
   field: { marginBottom: 10 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  newMark: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1, marginBottom: 4 },
+  newMarkText: { fontSize: FontSize.xs, fontWeight: '700' },
+  newField: { borderLeftWidth: 3, paddingLeft: 10, paddingVertical: 6, borderRadius: Radius.control },
   fieldLabel: { fontSize: FontSize.sm, fontWeight: '600', marginBottom: 4 },
   required: { },
   twoCol: { flexDirection: 'row', gap: 16, flexWrap: 'wrap' },

@@ -35,7 +35,7 @@ import { PublishDialog } from './PublishDialog';
 import { TranslationsTab } from './TranslationsTab';
 import { DragProvider, type DragPayload } from './dnd/DragLayer';
 import {
-  canDropPalette, canMove, duplicateItem, insertFromPalette, insertItem, listAt, listKind, moveBy, moveItem, moveToSection, newItemForKind, removeItem,
+  canDropPalette, canMove, duplicateItem, insertFromPalette, insertItem, listAt, listKind, moveBy, moveItem, movedItemPath, moveToSection, newItemForKind, removeItem,
   targetForPalette, type ItemRef, type PaletteItem, type Path,
 } from './dnd/ops';
 import { issuesFromError } from './issueErrors';
@@ -131,7 +131,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
   const builderActions: BuilderActions = useMemo(() => ({
     select: setSelection,
     move: (ref, delta) => apply(moveBy(definition, ref, delta), [...ref.list, ref.index + delta]),
-    moveToSection: (ref, sectionPath) => apply(moveToSection(definition, ref, sectionPath), sectionPath),
+    moveToSection: (ref, sectionPath) => apply(moveToSection(definition, ref, sectionPath), movedItemPath(definition, ref, sectionPath) ?? sectionPath),
     duplicate: (ref) => apply(duplicateItem(definition, ref), [...ref.list, ref.index + 1]),
     remove: (ref) => apply(removeItem(definition, ref), ref.list.length > 1 ? ref.list.slice(0, -1) : []),
     addFromPalette: (item: PaletteItem) => {

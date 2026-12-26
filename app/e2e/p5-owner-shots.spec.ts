@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 
 import { CONFIG, USER } from './p2-mocks';
+import { paperModel } from './p4-mocks';
 import { API, DETAIL, UNITS } from './p5-mocks';
 import {
   AUDIT, DETAIL_IN_REVIEW, HOME_CARDS, IMPACT, REQUEST_DECLINED, REQUEST_NEW, REQUEST_OPEN, REVIEW, REVIEWS, SUMMARIES,
@@ -58,6 +59,7 @@ async function mockApi(page: Page, who: Who, builder: Builder = 'draft') {
     if (p === 'form-requests') return json({ data: [REQUEST_NEW, REQUEST_OPEN, REQUEST_DECLINED] });
     if (p === 'form-reviews') return json({ data: REVIEWS });
     if (p === 'form-reviews/21') return json(REVIEW);
+    if (p === 'form-reviews/21/paper-preview') return json({ paper: { ...paperModel({ rows: 6 }), sample: true, title: 'YOUTH MINISTRIES QUARTERLY REPORT', form: { key: 'youth_q', version: 2, entry_mode: 'district' }, qr: null } });
     if (p === 'forms') return json({ data: [{ key: 'youth_q', name: 'Youth Ministries quarterly report', cycle: 'quarterly', subject_level: 'district', department: 'Youth Ministries', owned: true }] });
     if (req.method() === 'GET') return json({ data: [], meta: { last_page: 1, total: 0 }, count: 0 });
     return json({});
@@ -114,6 +116,13 @@ test.describe('p5 owner and admin screens', () => {
         await page.getByRole('radio', { name: 'Preview' }).click();
         await page.waitForTimeout(1500);
         await shot(page, 'p5-review-preview', w, scheme, false);
+        if (w < 1280) {
+          // Under 1280 px the panes are tabs; the paper pane is the review's own (form-reviews paper-preview).
+          await page.getByRole('radio', { name: 'Paper' }).click();
+          await expect(page.getByText('Sample').first()).toBeVisible({ timeout: 60_000 });
+          await page.waitForTimeout(1200);
+          await shot(page, 'p5-review-paper', w, scheme, true);
+        }
       });
     }
 

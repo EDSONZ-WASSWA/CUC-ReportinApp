@@ -172,6 +172,10 @@ export type Submission = {
   /** L123: who marked the report received (null until then; absent from older payloads). */
   received_by?: { id: number; name: string } | null;
   answers_version: number;
+  /** D45: the number of the form version the report is on. */
+  form_version?: number;
+  /** D45: set when a publish moved this draft to a new version; `new_fields` are the paths to highlight. */
+  version_moved?: { from_version: number; to_version: number; new_fields: string[]; at: string } | null;
   /** L135: server-filled values of read-only `auto` fields, keyed "<section>.<field>" (same as the print). */
   auto_values?: Record<string, string>;
   answers?: Answers;

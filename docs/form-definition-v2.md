@@ -359,15 +359,15 @@ The validator reports every issue it finds, not only the first. Codes:
 | `invalid_check`, `missing_check_id`, `missing_check_severity`, `missing_check_expr`, `invalid_severity` | `checks[k]…` | |
 | `invalid_pages`, `invalid_page`, `duplicate_page_no`, `unknown_page_section`, `section_in_two_pages`, `section_not_in_page` | `pages…` | |
 | `missing_sign_off_entries`, `invalid_sign_off_entry`, `invalid_sign_off_role` | `sections[i].entries…` | |
-| `missing_label` | `title.en`, `sections[i].title`, `….label`, `header[j].label` | **Phase 5 (planned, B2).** An empty English label (section 10.1). |
-| `unknown_reference` | the formula's path (`….calc`, `….default_expr`, `….visible_if`, `checks[k].expr`, `sections[i].row_checks[k].expr`) | **Phase 5 (planned, B2).** A field reference names nothing in the form. `meta: {ref}` (section 10.1). |
-| `circular_formula` | the element path of the cycle's first node (`sections[i].fields[j]`, `sections[i].columns[j]`) | **Phase 5 (planned, B2).** Calculations, starting values and conditions that depend on each other. `meta: {cycle: [node, …]}` (section 10.1). |
-| `missing_owner`, `unknown_owner` | `owner_department` | **Phase 5 (planned, B2).** Review and publish checks only (D27, section 10.1). |
-| `missing_translation` | the label's path (`title`, `….label`, `….text`, `….options[k].label`, `checks[k].message` …) | **Phase 5 (planned, B2). A warning, never an error** (L154). `meta: {locale}`. |
+| `missing_label` | `title.en`, `sections[i].title`, `….label`, `header[j].label` | **Phase 5 (built, B2).** An empty English label (section 10.1). |
+| `unknown_reference` | the formula's path (`….calc`, `….default_expr`, `….visible_if`, `checks[k].expr`, `sections[i].row_checks[k].expr`) | **Phase 5 (built, B2).** A field reference names nothing in the form. `meta: {ref}` (section 10.1). |
+| `circular_formula` | the element path of the cycle's first node (`sections[i].fields[j]`, `sections[i].columns[j]`) | **Phase 5 (built, B2).** Calculations, starting values and conditions that depend on each other. `meta: {cycle: [node, …]}` (section 10.1). |
+| `missing_owner`, `unknown_owner` | `owner_department` | **Phase 5 (built, B2).** Review and publish checks only (D27, section 10.1). |
+| `missing_translation` | the label's path (`title`, `….label`, `….text`, `….options[k].label`, `checks[k].message` …) | **Phase 5 (built, B2). A warning, never an error** (L154). `meta: {locale}`. |
 
 Unknown keys are allowed: the format is open for notes and future additions. Only the removed v1 keys are refused.
 
-### 10.1 Phase 5 checks (planned, B2; L143, L144, L154)
+### 10.1 Phase 5 checks (built in B2; L143, L144, L154)
 
 The validator gains two calls besides `issues()` and `structural()`:
 - **Review and publish checks.** They run when a version is submitted for review, when it is published, and in the builder's `issues` on save. They are the strict checks plus `missing_owner` and `unknown_owner`, given the keys of the conference's existing departments and offices.

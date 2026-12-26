@@ -156,7 +156,7 @@ function ReviewBody({ versionId, review }: { versionId: number; review: Review }
         </View>
       ) : null}
 
-      {tab === 'preview' ? <PreviewTab formKey={review.form.key} definition={definition} paper={false} /> : null}
+      {tab === 'preview' ? <PreviewTab formKey={review.form.key} definition={definition} reviewVersionId={versionId} /> : null}
 
       {tab === 'home' ? (
         <View style={styles.grid}>
