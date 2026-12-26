@@ -1,9 +1,11 @@
 <?php
 
+use App\Models\Backup;
 use App\Models\Church;
 use App\Models\District;
 use App\Models\Form;
 use App\Models\Period;
+use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\User;
 use App\Support\CurrentConference;
@@ -109,4 +111,83 @@ test('F1: the quarter tab follows the roster: a zone leader sees the zone\'s dis
     $this->postToUnit($director, 'personal_ministry_amr_men');
     $keys = collect($this->getJson($uri($outside), p6sH($director))->assertOk()->json('forms'))->pluck('form.key');
     expect($keys)->toContain('sabbath_school_q')->not->toContain('youth_q');
+});
+
+test('F3: the churches list takes another district only for those who see every district', function () {
+    $own = $this->district('Makerere');
+    $other = $this->district('Masaka');
+    p6sChurch($other, 'P6 F3 Church');
+    $pastor = $this->makeUser('district_pastor', $own);
+    $leader = $this->makeUser('zone_leader');
+    $this->postToZone($leader, $other->zone_id);
+    $officer = $this->makeUser('president');
+
+    $this->getJson("/api/v1/churches?district={$other->id}", p6sH($pastor))->assertForbidden();
+    $this->getJson("/api/v1/churches?district={$own->id}", p6sH($pastor))->assertOk();
+    // Without the filter the pastor's own list, unchanged.
+    $names = collect($this->getJson('/api/v1/churches', p6sH($pastor))->assertOk()->json('data'))->pluck('name');
+    expect($names)->not->toContain('P6 F3 Church');
+    // The station director leads the station: its districts' churches are his to list.
+    expect(collect($this->getJson("/api/v1/churches?district={$other->id}", p6sH($leader))->assertOk()->json('data'))->pluck('name'))
+        ->toContain('P6 F3 Church');
+    $this->getJson("/api/v1/churches?district={$own->id}", p6sH($leader))->assertForbidden();
+    $this->getJson("/api/v1/churches?district={$other->id}", p6sH($officer))->assertOk();
+});
+
+test('F4: a pastor cannot run or download a backup, nor approve any registration but a treasurer of the district', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $backup = Backup::query()->create(['conference_id' => $this->cuc()->id, 'path' => 'backups/p6.sql.gz', 'size' => 10]);
+
+    $this->postJson('/api/v1/backups', [], p6sH($pastor))->assertForbidden();
+    $this->get("/api/v1/backups/{$backup->id}/download", p6sH($pastor))->assertForbidden();
+    expect(Backup::query()->count())->toBe(1);
+
+    // A pending pastor registration: the IT admin's to decide (D19, D37, L178).
+    $pending = User::factory()->create(['conference_id' => $this->cuc()->id, 'status' => 'pending']);
+    p6sIn(fn () => Posting::query()->create([
+        'user_id' => $pending->id, 'post_type' => 'district', 'district_id' => $district->id,
+        'position' => 'associate_pastor', 'status' => 'pending', 'starts_on' => now()->toDateString(),
+    ]));
+    $this->postJson("/api/v1/registrations/{$pending->id}/approve", [], p6sH($pastor))->assertForbidden();
+    $this->postJson("/api/v1/registrations/{$pending->id}/reject", ['reason' => 'No'], p6sH($pastor))->assertForbidden();
+    $this->postJson("/api/v1/treasurer-registrations/{$pending->id}/approve", [], p6sH($pastor))->assertNotFound();
+    $this->postJson("/api/v1/treasurer-registrations/{$pending->id}/reject", [], p6sH($pastor))->assertNotFound();
+
+    // A treasurer of another district's church is not theirs either.
+    $otherChurch = p6sChurch($this->district('Masaka'), 'P6 F4 Church');
+    $treasurer = User::factory()->create(['conference_id' => $this->cuc()->id, 'status' => 'pending']);
+    p6sIn(fn () => Posting::query()->create([
+        'user_id' => $treasurer->id, 'post_type' => 'church', 'district_id' => $otherChurch->district_id, 'church_id' => $otherChurch->id,
+        'position' => 'church_treasurer', 'status' => 'pending', 'starts_on' => now()->toDateString(),
+    ]));
+    $this->postJson("/api/v1/treasurer-registrations/{$treasurer->id}/approve", [], p6sH($pastor))->assertForbidden();
+    expect($pending->fresh()->status)->toBe('pending')->and($treasurer->fresh()->status)->toBe('pending');
+});
+
+test('F2: the profile counts a late-sent report as sent and the district\'s sends this year, whoever sent them', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $associate = $this->makeUser('associate_pastor', $district, 'associate_pastor');
+    $tile = fn (User $u, string $key) => collect($this->getJson('/api/v1/me/summary', p6sH($u))->assertOk()->json('tiles'))
+        ->firstWhere('key', $key)['value'] ?? null;
+    $due = $tile($pastor, 'reports_due');
+    expect($tile($pastor, 'submitted_ytd'))->toBe(0);
+
+    // The associate sends this quarter's Sabbath School report, after its due date.
+    p6sIn(function () use ($district, $associate) {
+        $form = Form::query()->where('key', 'sabbath_school_q')->firstOrFail();
+        Submission::query()->create([
+            'form_id' => $form->id, 'form_version_id' => $form->current_version_id, 'period_id' => p6sQuarter()->id,
+            'subject_type' => 'district', 'district_id' => $district->id, 'zone_id' => $district->zone_id,
+            'status' => 'submitted', 'is_late' => true, 'answers' => [], 'submitted_by' => $associate->id,
+            'submitted_at' => now(), 'reference_no' => 'P6S-F2',
+        ]);
+    });
+
+    expect($tile($pastor, 'reports_due'))->toBe($due - 1)
+        ->and($tile($pastor, 'submitted_ytd'))->toBe(1)
+        ->and($tile($associate, 'submitted_ytd'))->toBe(1);
+    // Another district's pastor counts nothing of it.
+    expect($tile($this->makeUser('district_pastor', $this->district('Wakiso')), 'submitted_ytd'))->toBe(0);
 });

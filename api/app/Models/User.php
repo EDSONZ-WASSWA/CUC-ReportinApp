@@ -160,6 +160,21 @@ class User extends Authenticatable
         return self::postingIds($all !== null ? $all->where('post_type', Posting::TYPE_ZONE) : $this->currentPostings(Posting::TYPE_ZONE)->get(['zone_id']), 'zone_id');
     }
 
+    /**
+     * The zones (type `zone`) this user currently leads: where reports.fill.zone takes effect. A
+     * station director leads a station and fills nothing (D38, L177).
+     */
+    public function currentFillZoneIds(): Collection
+    {
+        $ids = $this->currentZoneIds();
+        if ($ids->isEmpty()) {
+            return $ids;
+        }
+
+        return $this->rememberPosting('fill_zones', fn () => Zone::withoutGlobalScope('conference')->where('conference_id', $this->conference_id)->whereIn('id', $ids)->where('type', 'zone')
+            ->pluck('id')->map(fn ($id) => (int) $id)->values());
+    }
+
     /** Districts this user currently pastors (district pastor or associate). */
     public function currentDistrictIds(): Collection
     {

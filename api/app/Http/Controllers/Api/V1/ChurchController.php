@@ -12,6 +12,7 @@ use App\Services\Structure\StructureTimeline;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,6 +29,10 @@ class ChurchController extends Controller
     {
         $request->validate(['district' => ['nullable', 'integer'], 'active' => ['nullable', 'boolean']]);
         $today = StructureTimeline::today();
+        // F3: another district's list only for those who see every district.
+        abort_if($request->filled('district') && ! $this->seesAll($request)
+            && ! $this->ownDistrictIds($request, $today)->contains((int) $request->input('district')),
+            403, 'This district is outside your scope.');
 
         $churches = Church::query()
             ->with('district.zone')
@@ -156,6 +161,21 @@ class ChurchController extends Controller
             $user->hasPermissionTo('reports.view.all') => 'officer',
             default => 'register',
         };
+    }
+
+    /**
+     * The districts a caller without the whole conference may list: those they pastor, those of the
+     * zones or stations they lead (today) and those holding a church they are posted to.
+     */
+    private function ownDistrictIds(Request $request, string $today): Collection
+    {
+        $user = $request->user();
+        $conferenceId = (int) $user->conference_id;
+
+        return $user->currentDistrictIds()
+            ->merge(StructureTimeline::districtIdsOf($user->currentZoneIds(), $today, $conferenceId))
+            ->merge($user->currentChurchIds()->map(fn ($id) => StructureTimeline::districtOf((int) $id, $today, $conferenceId))->filter())
+            ->map(fn ($id) => (int) $id)->unique()->values();
     }
 
     private function seesAll(Request $request): bool
