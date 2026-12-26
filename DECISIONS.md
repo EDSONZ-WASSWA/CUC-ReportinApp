@@ -176,6 +176,14 @@ Copy these into `DECISIONS.md` in phase 0 as D1 to D14. Do not ask them again. A
   - **End of a phase.** Whatever commits remain go in one more pull request.
   - The Lead still never merges its own pull requests.
 
+## Answers, 27 December 2026
+
+- **D89. The Lead decides open questions.** On 27 December 2026 the owner said they will not be watching the development. For every question, the Lead decides the way they would want the system to work, then records the decision as an L-number with its reason, for the owner to review later, instead of asking.
+  - This extends D84 with no end date.
+  - It covers the dev database `cuc_v3`: the Lead backs it up, checks the backup by restoring it, then runs the waiting migrations.
+  - A destructive step on any database other than production needs a verified backup first.
+  - The rest of "Never do" still holds: no production data, no force-push or history rewrite, no new library or paid service without the owner's yes, and the Lead never merges its own pull requests. Work that needs a library is listed in `INTEGRATION_STATUS.md` and the work around it goes on.
+
 ## Lead decisions (D84), pending the owner's review
 
 - **L1–L16 (phase 2).** Recorded with their reasons in `docs/p2/DESIGN.md`: two pull requests (settings, then structure); a typed settings registry with values in the database; wording tokens; fund columns as an empty setting until phase 11; UGX denominations from the paper; one conference clock; fiscal year and week start from the next period; idle timeout read from its setting; dashboard figure sources; one translations overlay table that never creates form versions; translations cached on the device; "missing Luganda" rule; role rights stay in code (D2, D19); build-time brand file for the native app name; a public and a signed-in `GET /config`.
