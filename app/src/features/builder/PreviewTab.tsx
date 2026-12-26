@@ -4,10 +4,10 @@
  *   PC     the form renderer at the pane's width
  *   paper  the L109 paper model from `POST design/forms/{key}/paper-preview`, marked "Sample"
  * The answers are sample data, editable here (test-fill) and never saved; "Regenerate sample" starts over.
- * Below 1280 px the panes are tabs; the phone and tablet read-only builder uses the same tabs (L153).
+ * Below 1240 px of content (L166) one pane shows at a time under Phone, Computer and Paper tabs; the phone and tablet read-only builder uses the same tabs (L153).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize } from '../../constants/theme';
@@ -25,24 +25,24 @@ import { FormRenderer } from '../forms/renderer/FormRenderer';
 import { writePath } from '../forms/paths';
 import { label, type Answers, type FormDefinition } from '../forms/types';
 import { usePaperPreview, type SamplePaper } from './api';
+import { defaultPreviewPane, PANE_WEIGHTS, previewLayout, type PreviewPane } from './paneLayout';
 import { generateSampleAnswers } from './sampleAnswers';
 import { runChecks, type TestFillReport } from './testFill';
 
 const PHONE_WIDTH = 390;
 const PHONE_HEIGHT = 780;
-const THREE_PANES = 1280;
 
-type Pane = 'phone' | 'pc' | 'paper';
+type Pane = PreviewPane;
 
 /** The owner's review passes `reviewVersionId`: its paper pane is drawn from `form-reviews/{id}/paper-preview` (the version's own definition). */
 export function PreviewTab({ formKey, definition, paper: withPaper = true, reviewVersionId }: { formKey: string; definition: FormDefinition; paper?: boolean; reviewVersionId?: number }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const { width } = useWindowDimensions();
+  const [contentW, setContentW] = useState(0);
   const paperPreview = usePaperPreview(formKey, reviewVersionId);
   const locale = useLocaleParam();
   const [answers, setAnswers] = useState<Answers>(() => recalculate(definition.sections ?? [], generateSampleAnswers(definition)));
-  const [pane, setPane] = useState<Pane>('phone');
+  const [pane, setPane] = useState<Pane>(defaultPreviewPane(reviewVersionId != null ? 'review' : 'builder'));
   const [report, setReport] = useState<TestFillReport | null>(null);
 
   const onChange = useCallback((path: string, value: unknown) => {
@@ -67,7 +67,8 @@ export function PreviewTab({ formKey, definition, paper: withPaper = true, revie
     ? (paperPreview.error instanceof ApiError && paperPreview.error.status === 422 ? t('builder.paper_invalid') : paperPreview.error.message)
     : null;
 
-  const showPaper = withPaper && (width >= THREE_PANES || pane === 'paper');
+  const three = contentW > 0 && previewLayout(contentW, withPaper).three;
+  const showPaper = withPaper && contentW > 0 && (three || pane === 'paper');
   useEffect(() => {
     if (showPaper && paperPreview.isIdle) loadPaper();
     // Only the first time the paper pane shows; "Refresh" asks again.
@@ -82,7 +83,6 @@ export function PreviewTab({ formKey, definition, paper: withPaper = true, revie
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [locale]);
 
-  const three = width >= (withPaper ? THREE_PANES : 900);
   const phoneFrame = (
     <View style={[styles.phone, { borderColor: theme.borderStrong, backgroundColor: theme.page }]}>
       <ViewportWidth width={PHONE_WIDTH}>
@@ -118,7 +118,7 @@ export function PreviewTab({ formKey, definition, paper: withPaper = true, revie
   );
 
   return (
-    <View>
+    <View onLayout={(e) => setContentW(Math.round(e.nativeEvent.layout.width))}>
       <View style={styles.bar}>
         <Text style={[styles.note, { color: theme.textSoft }]}>{t('builder.preview_note')}</Text>
         <View style={styles.barButtons}>
@@ -129,9 +129,9 @@ export function PreviewTab({ formKey, definition, paper: withPaper = true, revie
       {report ? <ReportCard report={report} /> : null}
       {three ? (
         <View style={styles.three}>
-          <View style={styles.paneNarrow}><PaneTitle text={t('builder.pane_phone')} />{phoneFrame}</View>
-          <View style={styles.paneWide}><PaneTitle text={t('builder.pane_pc')} /><ScrollView style={{ maxHeight: PHONE_HEIGHT }}>{pcPane}</ScrollView></View>
-          {withPaper ? <View style={styles.paneWide}><PaneTitle text={t('builder.pane_paper')} />{paperPane}</View> : null}
+          <View style={[styles.paneNarrow, { flexGrow: PANE_WEIGHTS.phone }]}><PaneTitle text={t('builder.pane_phone')} />{phoneFrame}</View>
+          <View style={[styles.paneWide, { flexGrow: PANE_WEIGHTS.pc }]}><PaneTitle text={t('builder.pane_pc')} /><ScrollView style={{ maxHeight: PHONE_HEIGHT }}>{pcPane}</ScrollView></View>
+          {withPaper ? <View style={[styles.paneWide, { flexGrow: PANE_WEIGHTS.paper }]}><PaneTitle text={t('builder.pane_paper')} />{paperPane}</View> : null}
         </View>
       ) : (
         <View>
@@ -140,6 +140,7 @@ export function PreviewTab({ formKey, definition, paper: withPaper = true, revie
             value={pane}
             onChange={(v) => setPane(v as Pane)}
             accessibilityLabel={t('builder.preview_panes')}
+            semantics="tabs"
           />
           <View style={{ marginTop: 12, alignItems: pane === 'phone' ? 'center' : 'stretch' }}>
             {pane === 'phone' ? phoneFrame : pane === 'pc' ? pcPane : paperPane}
@@ -182,8 +183,8 @@ const styles = StyleSheet.create({
   barButtons: { flexDirection: 'row', gap: 8 },
   note: { fontSize: FontSize.sm, flex: 1, minWidth: 240 },
   three: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
-  paneNarrow: { width: PHONE_WIDTH + 4 },
-  paneWide: { flex: 1, minWidth: 0 },
+  paneNarrow: { flexBasis: PHONE_WIDTH + 4, flexShrink: 0 },
+  paneWide: { flexBasis: 0, flexShrink: 1, minWidth: 0 },
   paneTitle: { fontSize: FontSize.xs, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 8 },
   phone: { width: PHONE_WIDTH + 4, height: PHONE_HEIGHT, borderWidth: 2, overflow: 'hidden' },
   paperBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },

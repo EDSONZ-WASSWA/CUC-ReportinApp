@@ -19,10 +19,12 @@ type Props = {
   /** A mark kept beside the title and never cut (a chevron), hidden from screen readers. */
   trailing?: string;
   testID?: string;
+  /** Ghost buttons only: pull the label to the left edge of the text above (cancels the horizontal padding). */
+  flushStart?: boolean;
 };
 
 /** Flat rectangular button (O3): primary, secondary, danger, ghost; sizes; loading and disabled states. Focus ring comes from the global :focus-visible rule. */
-export function NeuButton({ title, onPress, variant = 'primary', disabled, loading, size = 'md', fullWidth, accessibilityLabel, maxLines, trailing, testID }: Props) {
+export function NeuButton({ title, onPress, variant = 'primary', disabled, loading, size = 'md', fullWidth, accessibilityLabel, maxLines, trailing, testID, flushStart }: Props) {
   const { theme } = useTheme();
   // The accent is navy on light and the light blue on dark, so the fill stays AA against the page.
   const primaryBg = theme.accent;
@@ -48,6 +50,7 @@ export function NeuButton({ title, onPress, variant = 'primary', disabled, loadi
         { backgroundColor: palette.bg, borderColor: palette.border },
         { minHeight: SIZE[size] },
         fullWidth && styles.full,
+        flushStart && variant === 'ghost' && { marginLeft: -20 },
         pressed && styles.pressed,
         (disabled || loading) && styles.disabled,
       ]}
