@@ -5,14 +5,17 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
 import { useDraft, useMyForms, useMyFormsMeta } from '../../../features/forms/api';
-import { dueText, shortDate } from '../../../features/forms/dueText';
-import { defaultFilter, departmentGroups, filtersFor, inFilter, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
+import { dueText } from '../../../features/forms/dueText';
+import { defaultFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
 import type { MyFormItem } from '../../../features/forms/types';
 import { startFailText } from '../../../features/structure/model';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { isSent, reportTone } from '../../../lib/reportTone';
 import { useTheme } from '../../../lib/theme';
+import { useViewScope } from '../../../lib/ViewScopeProvider';
+import { addDaysYmd } from '../../../lib/confDate';
+import { useConfDate } from '../../../lib/useConfDate';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Icon } from '../../../ui/Icon';
 import { MiniRing } from '../../../ui/MiniRing';
@@ -22,7 +25,6 @@ import { ToneBadge } from '../../../ui/ToneBadge';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
 
 const WIDE = 900;
-const DAY = 86_400_000;
 
 /** My Forms: the next report to finish, a filter by cycle, one card per department and a reminders panel (L173). */
 export default function MyFormsScreen() {
@@ -38,7 +40,10 @@ export default function MyFormsScreen() {
   const [picked, setPicked] = useState<string | null>(null);
   const [openCards, setOpenCards] = useState<Record<string, boolean>>({});
 
-  const items = useMemo(() => data ?? [], [data]);
+  // L185: My Forms follows the view (district and church reports, or zone reports only).
+  const { station, scope } = useViewScope();
+  const cd = useConfDate();
+  const items = useMemo(() => itemsForView(data ?? [], { station, scope }), [data, station, scope]);
   const posting = user?.postings?.[0];
   const scopeLine = posting ? `${posting.district.name} · ${posting.zone.name}` : (user?.conference?.name ?? '');
 
@@ -112,7 +117,7 @@ export default function MyFormsScreen() {
             </View>
             <View style={styles.heroRight}>
               <ToneBadge tone={reportTone({ sent: false, daysLeft: hero.days_left })} label={dueText(t, hero.days_left)} />
-              <Text style={[styles.heroDue, { color: theme.textSoft }]}>{t('common.due', { date: `${hero.period.due_on} 23:59` })}</Text>
+              <Text style={[styles.heroDue, { color: theme.textSoft }]}>{t('common.due', { date: cd.day(hero.period.due_on, true) })}</Text>
               {wide ? (
                 <View style={styles.heroBtn}>
                   <NeuButton title={t('common.continue')} onPress={() => open(hero)} disabled={draft.isPending} />
@@ -198,7 +203,7 @@ function DepartmentCard({ group, open, onToggle, onOpenForm, pending }: {
           <Text style={[styles.deptMeta, { color: theme.textSoft }]}>{t('forms.n_forms', { count: group.items.length })}</Text>
         </View>
         {group.toSend > 0
-          ? <ToneBadge tone="soon" label={t('forms.to_send', { count: group.toSend })} />
+          ? <ToneBadge tone={group.tone} label={t('forms.to_send', { count: group.toSend })} />
           : <ToneBadge tone="sent" label={t('forms.all_sent')} />}
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={20} color={theme.textSoft} />
       </Pressable>
@@ -216,6 +221,7 @@ function DepartmentCard({ group, open, onToggle, onOpenForm, pending }: {
 function FormRow({ item, onOpen, pending }: { item: MyFormItem; onOpen: (i: MyFormItem) => void; pending: boolean }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const cd = useConfDate();
   const sent = isSent(item.display_status);
   const tone = reportTone({ sent, daysLeft: item.days_left });
   const action = sent ? 'view' : item.display_status === 'not_started' ? 'start' : 'continue';
@@ -231,12 +237,15 @@ function FormRow({ item, onOpen, pending }: { item: MyFormItem; onOpen: (i: MyFo
           <ToneBadge
             tone={tone}
             label={sent
-              ? t('forms.sent_on', { date: item.submitted_at ? shortDate(item.submitted_at) : '—' })
+              ? t('forms.sent_on', { date: item.submitted_at ? cd.day(item.submitted_at) : '—' })
               : dueText(t, item.days_left)}
           />
           {item.quarter_end ? <Text style={[styles.qe, { color: theme.textSoft }]}>{t('forms.quarter_end')}</Text> : null}
-          <Text style={[styles.dueText, { color: theme.textSoft }]}>{t('common.due', { date: shortDate(item.period.due_on) })}</Text>
+          <Text style={[styles.dueText, { color: theme.textSoft }]}>{t('common.due', { date: cd.day(item.period.due_on) })}</Text>
         </View>
+        {!sent && item.send_open === false && item.send_opens_on ? (
+          <Text style={[styles.dueText, { color: theme.textSoft }]}>{t('forms.send_opens_on', { date: cd.day(item.send_opens_on, true) })}</Text>
+        ) : null}
       </View>
       <Pressable
         accessibilityRole="button"
@@ -255,25 +264,21 @@ function FormRow({ item, onOpen, pending }: { item: MyFormItem; onOpen: (i: MyFo
 function RemindersPanel({ item, before, after }: { item: MyFormItem; before: number[]; after: number[] }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const due = new Date(`${item.period.due_on}T00:00:00`);
+  const cd = useConfDate();
+  // The date maths runs on Y-m-d strings, so the device's time zone never shifts a day (L187).
+  const due = item.period.due_on.slice(0, 10);
   const rows: { date: string; text: string }[] = [];
 
   [...before].sort((a, b) => b - a).forEach((d, i) => {
     rows.push({
-      date: shortDate(new Date(due.getTime() - d * DAY).toISOString().slice(0, 10)),
-      text: t('forms.reminder_before', { ordinal: t(ordinalKey(i)), days: d }),
+      date: cd.day(addDaysYmd(due, -d)),
+      text: t('forms.reminder_before', { ordinal: t(ordinalKey(i)), count: d }),
     });
   });
-  rows.push({ date: shortDate(item.period.due_on), text: t('forms.due_line') });
-  rows.push({
-    date: shortDate(new Date(due.getTime() + DAY).toISOString().slice(0, 10)),
-    text: t('forms.late_line'),
-  });
+  rows.push({ date: cd.day(due), text: t('forms.due_line') });
+  rows.push({ date: cd.day(addDaysYmd(due, 1)), text: t('forms.late_line') });
   [...after].sort((a, b) => a - b).forEach((d) => {
-    rows.push({
-      date: shortDate(new Date(due.getTime() + d * DAY).toISOString().slice(0, 10)),
-      text: t('forms.reminder_after', { days: d }),
-    });
+    rows.push({ date: cd.day(addDaysYmd(due, d)), text: t('forms.reminder_after', { count: d }) });
   });
 
   return (
@@ -303,11 +308,11 @@ const styles = StyleSheet.create({
   scope: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginBottom: 14 },
   hero: { padding: 16, marginBottom: 16 },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  heroMid: { flex: 1 },
+  heroMid: { flex: 1, minWidth: 0 },
   heroLabel: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, letterSpacing: 1, textTransform: 'uppercase' },
   heroTitle: { fontSize: FontSize.base, fontFamily: Fonts.headingSemi, marginTop: 4 },
   heroGoes: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 4 },
-  heroRight: { alignItems: 'flex-end', gap: 4 },
+  heroRight: { alignItems: 'flex-end', gap: 4, flexShrink: 0 },
   heroDue: { fontSize: FontSize.xs, fontFamily: Fonts.body },
   heroBtn: { marginTop: 4 },
   columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },

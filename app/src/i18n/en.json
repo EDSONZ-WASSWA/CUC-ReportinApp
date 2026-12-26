@@ -283,7 +283,11 @@
     "loss_deaths": "Deaths",
     "loss_apostasy": "Apostasy",
     "loss_missing": "Missing",
-    "loss_adjustments": "Adjustments"
+    "loss_adjustments": "Adjustments",
+    "unit_millions": "M {{unit}}",
+    "window": "{{from}} to {{to}}",
+    "per_member_average_line": "Average {{value}}",
+    "per_member_no_figure": "No figure: {{names}}"
   },
   "profile": {
     "title": "Profile",
@@ -385,10 +389,8 @@
     "sent_on": "Sent {{date}}",
     "reminders_title": "Reminders and countdown",
     "reminders_hint": "The app reminds you and your associate automatically.",
-    "reminder_before": "{{ordinal}} reminder, {{days}} days before the due date",
-    "due_line": "Due at 23:59",
+    "due_line": "Due date",
     "late_line": "If still missing, the report is marked Late and your zone leader, the officers and the department are told, with your phone number.",
-    "reminder_after": "Reminder, {{days}} days after the due date",
     "show_past": "Show past reports",
     "hide_past": "Hide past reports",
     "church_n_of_m": "Church {{index}} of {{total}}",
@@ -415,7 +417,6 @@
     "church_status_not_started": "Not started",
     "church_status_started": "Started",
     "church_status_filled": "Filled",
-    "churches_filled": "{{filled}} of {{total}} churches filled",
     "entry_mode_hint": "Both ways fill the same report. Choose the one that suits the figures you have.",
     "n_forms_one": "{{count}} form",
     "n_forms_other": "{{count}} forms",
@@ -424,7 +425,14 @@
     "days_overdue_one": "{{count}} day overdue",
     "days_overdue_other": "{{count}} days overdue",
     "entry_district": "Whole district",
-    "entry_church": "Church by church"
+    "entry_church": "Church by church",
+    "reminder_before_one": "{{ordinal}} reminder, {{count}} day before the due date",
+    "reminder_before_other": "{{ordinal}} reminder, {{count}} days before the due date",
+    "reminder_after_one": "Reminder, {{count}} day after the due date",
+    "reminder_after_other": "Reminder, {{count}} days after the due date",
+    "churches_filled_one": "{{filled}} of {{total}} church filled",
+    "churches_filled_other": "{{filled}} of {{total}} churches filled",
+    "send_opens_on": "Can be sent from {{date}}"
   },
   "reports": {
     "title": "Reports",

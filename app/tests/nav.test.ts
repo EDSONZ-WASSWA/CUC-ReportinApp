@@ -93,6 +93,13 @@ describe('navFor phase 6 (L175, L177)', () => {
     expect(navFor({ ...who, view: 'district' }).map((i) => i.labelKey)).toContain('nav.my_forms');
     expect(navFor({ ...who, view: 'zone' }).map((i) => i.labelKey)).not.toContain('nav.my_forms');
   });
+  it('the zone view shows My Forms only when a zone-level report is listed (L185)', () => {
+    const who = { roles: ['zone_leader', 'district_pastor'], can: (p: string) => [...PASTOR, ...ZONE].includes(p) };
+    expect(navFor({ ...who, view: 'zone', zoneForms: true }).map((i) => i.labelKey)).toContain('nav.my_forms');
+    expect(navFor({ ...who, view: 'zone', zoneForms: false }).map((i) => i.labelKey)).not.toContain('nav.my_forms');
+    const zoneOnly = { roles: ['zone_leader'], can: (p: string) => ZONE.includes(p), view: 'zone' as const };
+    expect(navFor({ ...zoneOnly, zoneForms: true }).map((i) => i.labelKey)).toContain('nav.my_forms');
+  });
   it('a station director has Home, Reports and Announcements only, never My Forms', () => {
     const l = navFor({ roles: ['zone_leader'], station: true, can: (p) => ZONE.includes(p) }).map((i) => i.labelKey.replace('nav.', ''));
     expect(l).toEqual(['home', 'reports', 'announcements']);

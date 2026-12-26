@@ -6,7 +6,8 @@ import { isSent, reportTone } from '../../lib/reportTone';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { ToneBadge } from '../../ui/ToneBadge';
-import { dueText, shortDate } from '../forms/dueText';
+import { dueText } from '../forms/dueText';
+import { useConfDate } from '../../lib/useConfDate';
 import type { MyFormItem } from '../forms/types';
 import { reminders } from '../forms/myFormsModel';
 
@@ -16,6 +17,7 @@ import { reminders } from '../forms/myFormsModel';
  */
 export function RemindersCard({ items, onOpen, busy }: { items: MyFormItem[]; onOpen: (item: MyFormItem) => void; busy?: boolean }) {
   const { t } = useTranslation();
+  const cd = useConfDate();
   const { theme } = useTheme();
   const list = reminders(items);
   return (
@@ -43,7 +45,7 @@ export function RemindersCard({ items, onOpen, busy }: { items: MyFormItem[]; on
             <View style={styles.rowText}>
               <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={2}>{item.form.title}</Text>
               <Text style={[styles.rowMeta, { color: theme.textSoft }]} numberOfLines={1}>
-                {item.period.label} · {t('common.due', { date: shortDate(item.period.due_on) })}
+                {item.period.label} · {t('common.due', { date: cd.day(item.period.due_on) })}
               </Text>
             </View>
             <ToneBadge tone={tone} label={dueText(t, item.days_left)} />

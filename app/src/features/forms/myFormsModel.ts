@@ -3,7 +3,7 @@
  * hidden) and sends `quarter_end`, `days_left` and `department`; this module only sorts them into the
  * filters and department cards.
  */
-import { isSent } from '../../lib/reportTone';
+import { isSent, reportTone, type ReportTone } from '../../lib/reportTone';
 import type { MyFormItem } from './types';
 
 export const BASE_FILTERS = ['monthly', 'quarterly', 'biannual'] as const;
@@ -30,11 +30,29 @@ export function quarterEndPending(items: MyFormItem[]): boolean {
   return items.some((i) => i.quarter_end === true && !isSent(i.display_status));
 }
 
-/** The filter to open on: Monthly, unless it is empty and another filter holds the unsent work. */
+/** The filter to open on: the one holding the most urgent unsent report; else Monthly, else the first with anything. */
 export function defaultFilter(items: MyFormItem[]): string {
+  const filters = filtersFor(items);
+  const unsent = items.filter((i) => !isSent(i.display_status))
+    .sort((a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999));
+  for (const item of unsent) {
+    // A monthly form that closes a quarter sits under both; Monthly wins the tie.
+    const f = filters.find((x) => inFilter(item, x));
+    if (f) return f;
+  }
   if (items.some((i) => inFilter(i, 'monthly'))) return 'monthly';
-  for (const f of filtersFor(items)) if (items.some((i) => inFilter(i, f))) return f;
+  for (const f of filters) if (items.some((i) => inFilter(i, f))) return f;
   return 'monthly';
+}
+
+/**
+ * My Forms follows the view (L185). District view: district and church reports. Zone view: zone reports only.
+ * Station: none. An item without `subject.type` (an older server) counts as a district report.
+ */
+export function itemsForView(items: MyFormItem[], view: { station: boolean; scope: 'district' | 'zone' }): MyFormItem[] {
+  if (view.station) return [];
+  const type = (i: MyFormItem) => i.subject?.type ?? 'district';
+  return items.filter((i) => (view.scope === 'zone' ? type(i) === 'zone' : type(i) !== 'zone'));
 }
 
 export type DepartmentGroup = {
@@ -42,6 +60,8 @@ export type DepartmentGroup = {
   name: string | null;
   /** Forms still to send in this card. */
   toSend: number;
+  /** The most urgent tone among the unsent forms (L173), or sent when all are. */
+  tone: ReportTone;
   items: MyFormItem[];
 };
 
@@ -52,11 +72,15 @@ export function departmentGroups(items: MyFormItem[]): DepartmentGroup[] {
     const key = item.department?.key ?? 'officers';
     let g = map.get(key);
     if (!g) {
-      g = { key, name: item.department?.name ?? null, toSend: 0, items: [] };
+      g = { key, name: item.department?.name ?? null, toSend: 0, tone: 'sent', items: [] };
       map.set(key, g);
     }
     g.items.push(item);
-    if (!isSent(item.display_status)) g.toSend += 1;
+    if (!isSent(item.display_status)) {
+      g.toSend += 1;
+      const tone = reportTone({ sent: false, daysLeft: item.days_left });
+      if (g.tone === 'sent' || (tone === 'urgent')) g.tone = tone;
+    }
   }
   const list = [...map.values()];
   // Unsent work first inside a card: the soonest due date on top.

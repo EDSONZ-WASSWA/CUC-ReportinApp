@@ -9,6 +9,8 @@ import { DEFAULT_KPI_RANGE, KPI_KEYS, type KpiRange, type KpiRanges, type TrendR
 export type Kpi = {
   key: string; label: string; value: number | null; previous: number | null; unit: string | null; spark?: number[];
   range?: KpiRange;
+  from?: string | null;
+  to?: string | null;
   as_of?: string | null;
   source_cycle?: 'monthly' | 'quarterly' | 'biannual' | string | null;
 };
@@ -63,6 +65,10 @@ export type Dashboard = {
     expected: number; on_time: number; late: number; missing: number;
     /** L171: reports not yet due are left out of the donut and named in a small line. */
     not_due?: number;
+    /** L171, L188: the range and window counted. */
+    range?: KpiRange;
+    from?: string | null;
+    to?: string | null;
     by_zone: { zone_id: number; code: string; name: string; expected: number; on_time: number; late: number; missing: number }[];
     by_form?: { form_key: string; form_title: string; expected: number; on_time: number; late: number; missing: number }[];
     by_department?: ({ key: string; name: string } & Required<StatusCounts>)[];
@@ -99,12 +105,16 @@ function dashboardPath(params: DashboardParams | undefined, locale: string | und
   if (params?.period) qs.set('period', String(params.period));
   if (params?.zone) qs.set('zone', String(params.zone));
   if (params?.scope) qs.set('scope', params.scope);
-  if (params?.range && params.range !== DEFAULT_KPI_RANGE) qs.set('range', params.range);
-  if (params?.range === 'month' && params.month) qs.set('month', params.month);
-  if (params?.ranges) {
-    for (const k of KPI_KEYS) if (params.ranges[k] !== DEFAULT_KPI_RANGE) qs.set(`range_${k}`, params.ranges[k]);
-    if (KPI_KEYS.some((k) => params.ranges![k] === 'month') && params.month) qs.set('month', params.month);
+  // `range` drives the status donut. A card that sits on another range would follow it, so every card
+  // sends its own `range_<kpi>` whenever the donut's range is not the default.
+  const donut = params?.range ?? DEFAULT_KPI_RANGE;
+  if (donut !== DEFAULT_KPI_RANGE) qs.set('range', donut);
+  const cards = params?.ranges;
+  if (cards) {
+    for (const k of KPI_KEYS) if (cards[k] !== DEFAULT_KPI_RANGE || donut !== DEFAULT_KPI_RANGE) qs.set(`range_${k}`, cards[k]);
   }
+  // One anchor month for every range that needs it; none when a past period anchors the cards (L188).
+  if (params?.month && (donut === 'month' || (cards && KPI_KEYS.some((k) => cards[k] === 'month')))) qs.set('month', params.month);
   if (params?.trendRange) qs.set('trend_range', params.trendRange);
   // The Home cards and labels come in the reader's language (D43); a language switch refetches.
   if (locale) qs.set('locale', locale);

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { reportTone, isSent, URGENT_DAYS } from '../src/lib/reportTone';
 import { viewKind } from '../src/lib/viewScope';
 import {
-  defaultFilter, departmentGroups, filtersFor, inFilter, ordinalKey, quarterEndPending, reminders,
+  defaultFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, reminders,
 } from '../src/features/forms/myFormsModel';
 import type { MyFormItem } from '../src/features/forms/types';
 import {
@@ -71,6 +71,9 @@ describe('My Forms filters (L173)', () => {
     expect(defaultFilter([item({ cycle: 'monthly' })])).toBe('monthly');
     expect(defaultFilter([item({ cycle: 'quarterly' })])).toBe('quarterly');
     expect(defaultFilter([])).toBe('monthly');
+    // the most urgent unsent report decides, even when a monthly one is listed
+    expect(defaultFilter([item({ cycle: 'monthly', days_left: 20 }), item({ cycle: 'quarterly', days_left: -2 })])).toBe('quarterly');
+    expect(defaultFilter([item({ cycle: 'monthly', days_left: 3 }), item({ cycle: 'quarterly', days_left: 30 })])).toBe('monthly');
   });
 });
 
@@ -230,6 +233,24 @@ describe('church status on the real definitions (L186)', () => {
       }
     });
   }
+});
+
+describe('My Forms follows the view (L185)', () => {
+  const mk = (type: string) => ({ ...item({ cycle: 'monthly' }), subject: { type } }) as MyFormItem;
+  const all = [mk('church'), mk('district'), mk('zone')];
+  it('district view: district and church reports', () => {
+    expect(itemsForView(all, { station: false, scope: 'district' }).map((i) => i.subject?.type)).toEqual(['church', 'district']);
+  });
+  it('zone view: zone reports only', () => {
+    expect(itemsForView(all, { station: false, scope: 'zone' }).map((i) => i.subject?.type)).toEqual(['zone']);
+  });
+  it('station: nothing', () => {
+    expect(itemsForView(all, { station: true, scope: 'zone' })).toEqual([]);
+  });
+  it('a department card takes the tone of its most urgent unsent item', () => {
+    const g = departmentGroups([item({ cycle: 'monthly', days_left: 20 }), item({ cycle: 'monthly', days_left: 2 })]);
+    expect(g[0].tone).toBe('urgent');
+  });
 });
 
 describe('filled by, sent by (D24)', () => {

@@ -634,7 +634,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   ) : (
     <View>
       <Text style={[styles.churchSummary, { color: theme.textSoft }]}>
-        {t('forms.churches_filled', { filled: summary.filled, total: summary.total })}
+        {t('forms.churches_filled', { filled: summary.filled, total: summary.total, count: summary.total })}
       </Text>
       {rowKeys.map((rk) => (
         <Pressable

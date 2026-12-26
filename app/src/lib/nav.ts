@@ -20,6 +20,8 @@ type Who = {
   station?: boolean;
   /** L175: reports wait for the pastor's confirmation (GET /sign-offs/pending is not empty). */
   signOffPending?: boolean;
+  /** L185: in the zone view My Forms shows only when a zone-level report is listed. */
+  zoneForms?: boolean;
 };
 
 const OFFICERS = ['president', 'executive_secretary', 'executive_treasurer'];
@@ -46,7 +48,7 @@ const REPORT_PERMISSIONS = [
   'reports.fill.district', 'reports.fill.zone', 'reports.fill.church',
 ];
 
-export function navFor({ roles, can, view = 'district', station = false, signOffPending = false }: Who): NavItem[] {
+export function navFor({ roles, can, view = 'district', station = false, signOffPending = false, zoneForms = false }: Who): NavItem[] {
   const has = (r: string) => roles.includes(r);
   const isAdmin = ADMINS.some(has);
   const isOfficer = OFFICERS.some(has);
@@ -91,8 +93,8 @@ export function navFor({ roles, can, view = 'district', station = false, signOff
 
   // Pastors, associates, zone leaders, delegated users: fill forms, see reports, their churches.
   // Church treasurers have no menu of their own until D39's sample screens are approved: Home and Reports.
-  // L177: the zone view has no filling, so My Forms shows only in the district view.
-  if (canFill && view === 'district') out.push(MY_FORMS);
+  // L177, L185: the zone view fills zone-level reports only, so My Forms shows there only when one is listed.
+  if (canFill && (view === 'district' || zoneForms)) out.push(MY_FORMS);
   if (signOffPending && (has('district_pastor') || has('associate_pastor')) && view === 'district') out.push(SIGN_OFF);
   if (canReports) out.push(REPORTS);
   if (can('reports.fill.district') || can('structure.rename')) out.push(CHURCHES);

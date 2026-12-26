@@ -31,6 +31,8 @@ type Props = {
   footer?: ReactNode;
   /** Controls drawn between the title and the chart (a range menu, department chips). */
   controls?: ReactNode;
+  /** bar only: a reference line (the average) drawn across the bars, with its label. */
+  reference?: { value: number; label: string };
   height?: number;
 };
 
@@ -53,7 +55,7 @@ function pieSlice(cx: number, cy: number, r: number, a0: number, a1: number): st
  * chart ships a data-table alternative so screen readers and colour-blind
  * users get the same figures (7.9).
  */
-export function ChartCard({ title, kind, data = [], series = [], labels = [], progress, centerLabel, centerSub, subtitle, footer, controls, height = 180 }: Props) {
+export function ChartCard({ title, kind, data = [], series = [], labels = [], progress, centerLabel, centerSub, subtitle, footer, controls, reference, height = 180 }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [table, setTable] = useState(false);
@@ -72,7 +74,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
 
   const total = Math.max(1, data.reduce((sum, d) => sum + d.value, 0));
   const chart = () => {
-    const max = Math.max(1, ...data.map((d) => d.value), ...series.flatMap((s) => s.data));
+    const max = Math.max(1, ...data.map((d) => d.value), ...series.flatMap((s) => s.data), reference?.value ?? 0);
     switch (kind) {
       case 'bar': {
         const top = 12;
@@ -88,6 +90,14 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                 </SvgText>
               </G>
             ))}
+            {reference ? (
+              <G>
+                <Line x1={34} x2={FW - 4} y1={base - (reference.value / max) * (base - top)} y2={base - (reference.value / max) * (base - top)} stroke={theme.text} strokeWidth={1.5} strokeDasharray="5 4" />
+                <SvgText fontFamily={Fonts.body} x={FW - 6} y={base - (reference.value / max) * (base - top) - 4} fontSize={10} fontWeight="600" fill={theme.text} textAnchor="end">
+                  {reference.label}
+                </SvgText>
+              </G>
+            ) : null}
             {data.map((d, i) => {
               const n = data.length;
               const slot = (FW - 44) / Math.max(1, n);
@@ -175,7 +185,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                 {series.map((s, i) => (
                   <View key={`${s.name}-${i}`} style={styles.legendRow}>
                     <View style={[styles.swatch, { backgroundColor: s.color ?? seriesColor(i) }]} />
-                    <Text style={[styles.legendText, { color: theme.text }]}>{s.name}</Text>
+                    <Text style={[styles.legendText, { color: theme.text }]}>{s.data.length > 1 ? `${s.name} (${Math.min(...s.data).toLocaleString()}–${Math.max(...s.data).toLocaleString()})` : s.name}</Text>
                   </View>
                 ))}
               </View>

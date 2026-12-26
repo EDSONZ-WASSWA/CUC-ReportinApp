@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { pickKpi, useDashboard, type Kpi } from '../../features/dashboards/api';
-import { defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
+import { DEFAULT_KPI_RANGE, defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
 import { RangeMenu } from '../../features/dashboards/RangeMenu';
 import { RemindersCard } from '../../features/dashboards/Reminders';
 import { StatusDonut } from '../../features/dashboards/StatusDonut';
@@ -66,13 +66,14 @@ export default function Dashboard() {
   // L177: a zone leader who is also a pastor switches between the district and the zone in the shell.
   const { dual, station, scope } = useViewScope();
   const [ranges, setRanges] = useState(defaultRanges);
+  const [statusRange, setStatusRange] = useState<KpiRange>(DEFAULT_KPI_RANGE);
   const [trendRange, setTrendRange] = useState<TrendRange>(DEFAULT_TREND);
   const cd = useConfDate();
   const { year: nowYear, month: nowMonth } = cd.currentMonth();
   // L188: the anchor month is sent only when no period is chosen.
   const month = periodId ? undefined : monthParam(nowYear, nowMonth);
   const base = { period: periodId, zone: zoneId, scope: dual ? scope : undefined };
-  const { data, isLoading, error, refetch } = useDashboard({ ...base, trendRange, ranges, month });
+  const { data, isLoading, error, refetch } = useDashboard({ ...base, trendRange, ranges, month, range: statusRange });
   const canBackup = can('backups.manage');
   const { data: backup } = useQuery({
     queryKey: ['backups'],
@@ -109,11 +110,6 @@ export default function Dashboard() {
 
   const ctx = data?.context;
   const status = data?.submission_status;
-  const submitted = status ? status.on_time + status.late : 0;
-
-  /** The card's figure for its own range: the main response is year so far, other ranges come from their own request. */
-  const kpiOf = (word: string, _range: KpiRange): Kpi | undefined =>
-    pickKpi(data?.kpis, word);
 
   const pctDelta = (k?: Kpi) => {
     if (!k || k.value == null || k.previous == null || Number(k.previous) === 0) return null;
@@ -170,28 +166,32 @@ export default function Dashboard() {
 
   // ---- shared pieces (officer/zone/department/district all draw from these) ----
 
+  /** "1 Jan to 30 Nov 2026": the window a card counts, from the server's `from` and `to` (L188). */
+  const windowText = (from?: string | null, to?: string | null) =>
+    from && to ? t('dashboard.window', { from: cd.day(from), to: cd.day(to, true) }) : '';
   const rangeOptions = (['month', 'quarter', 'ytd'] as const).map((r) => ({ value: r, label: t(`dashboard.range_${r}`) }));
   /** One KPI card with its own range menu (L169). A figure collected quarterly says so when a month is chosen. */
   const kpiCard = (word: KpiKey, label: string, tone: 'blue' | 'green' | 'violet', delta: (k?: Kpi, r?: KpiRange) => string | null) => {
     const range = ranges[word];
-    const k = kpiOf(word, range);
-    if (!k && !(word === 'reports_submitted' && status)) return null;
-    const fromStatus = !k && word === 'reports_submitted' && status;
+    const k = pickKpi(data?.kpis, word);
+    if (!k) return null;
+    const millions = k.unit != null && k.value != null && Math.abs(Number(k.value)) >= COMPACT_FROM;
     return (
       <KpiCard
         key={word}
-        label={k?.label ?? label}
-        value={fromStatus ? `${submitted} / ${status!.on_time + status!.late + status!.missing}` : k!.unit ? compactValue(k!.value) : k!.value}
-        unit={k?.unit && k.value != null && Math.abs(Number(k.value)) >= COMPACT_FROM ? `M ${k.unit}` : k?.unit}
-        previous={k?.previous}
-        spark={k?.spark ?? (fromStatus ? status!.spark : undefined)}
-        delta={k ? delta(k, range) : `${status!.late} ${t('dashboard.late').toLowerCase()} · ${status!.missing} ${t('dashboard.missing').toLowerCase()}`}
-        tone={word === 'reports_submitted' && status && status.missing > 0 ? 'red' : tone}
+        label={k.label ?? label}
+        value={k.unit ? compactValue(k.value) : k.value}
+        unit={millions ? t('dashboard.unit_millions', { unit: k.unit }) : k.unit}
+        previous={k.previous}
+        spark={k.spark}
+        delta={delta(k, range)}
+        tone={word === 'reports_submitted' && k.value != null && status && status.missing > 0 ? 'red' : tone}
         onOpen={word === 'reports_submitted' ? () => router.push('/(app)/reports' as never) : undefined}
         footer={(
           <View style={styles.kpiFoot}>
             <RangeMenu options={rangeOptions} value={range} onChange={(r) => setRanges((s0) => setRange(s0, word, r))} title={`${label}: ${t('dashboard.range_title')}`} />
-            {k?.source_cycle === 'quarterly' && range === 'month' ? (
+            {windowText(k.from, k.to) ? <Text style={[styles.statusMeta, { color: theme.textSoft }]}>{windowText(k.from, k.to)}</Text> : null}
+            {k.source_cycle === 'quarterly' && range === 'month' ? (
               <Text style={[styles.statusMeta, { color: theme.textSoft }]}>{t('dashboard.quarterly_figure')}</Text>
             ) : null}
           </View>
@@ -249,7 +249,16 @@ export default function Dashboard() {
     </View>
   ) : null;
 
-  const statusCard = (footer: React.ReactNode) => (status ? <StatusDonut status={status} footer={footer} /> : null);
+  const statusCard = (footer: React.ReactNode) => (status ? (
+    <StatusDonut
+      status={status}
+      footer={footer}
+      range={statusRange}
+      onRange={setStatusRange}
+      rangeOptions={rangeOptions}
+      windowLabel={windowText(status.from, status.to)}
+    />
+  ) : null);
 
   const byFormChart = status?.by_form?.length ? (
     <ChartCard
@@ -499,7 +508,6 @@ const styles = StyleSheet.create({
   trendMenu: { marginBottom: 10 },
   dueError: { fontFamily: Fonts.bodyMedium, fontSize: FontSize.sm, marginTop: 8 },
   scopeLine: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, marginBottom: 4 },
-  scopeSwitch: { marginBottom: 10 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginBottom: 16, alignItems: 'stretch' },
   pickRow: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 8, borderRadius: Radius.control },
@@ -508,22 +516,12 @@ const styles = StyleSheet.create({
   setupTitle: { fontFamily: Fonts.heading, marginBottom: 4 },
   setupBody: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 10, lineHeight: 20 },
   kpiRow: { flexDirection: 'row', gap: 12, flexWrap: 'wrap', marginBottom: 16 },
-  cardHeading: { fontSize: FontSize.base, fontFamily: Fonts.heading, marginBottom: 10 },
   statusMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginBottom: 4 },
   zoneRingTitle: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, marginTop: 8, marginBottom: 6, textTransform: 'uppercase' },
   zoneRingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
   zoneRingItem: { alignItems: 'center', width: 64 },
   zoneRingCode: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, marginTop: 4 },
   zoneRingMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body },
-  dueCard: { marginBottom: 14 },
-  dueRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
-  dueWhen: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, textTransform: 'uppercase', marginBottom: 2 },
-  dueTitle: { fontSize: FontSize.base, fontFamily: Fonts.heading },
-  summary: { marginBottom: 14 },
-  summaryHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  summaryTitle: { flex: 1, fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
-  summaryCount: { fontSize: FontSize.sm, fontFamily: Fonts.heading },
-  summaryMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 4 },
   districtRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1 },
   districtName: { flex: 1, fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
   districtMeta: { fontSize: FontSize.sm, fontFamily: Fonts.body },

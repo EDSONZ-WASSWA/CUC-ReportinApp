@@ -6,6 +6,8 @@ import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useTheme } from '../../lib/theme';
 import { ChartCard } from '../../ui/ChartCard';
 import type { Dashboard } from './api';
+import { RangeMenu } from './RangeMenu';
+import type { KpiRange } from './kpiRange';
 
 type Status = NonNullable<Dashboard['submission_status']>;
 
@@ -19,7 +21,10 @@ export function statusCounts(status: Status, dept: string | null): { on_time: nu
 }
 
 /** The submission donut with department chips (L171). No progress bars. */
-export function StatusDonut({ status, footer }: { status: Status; footer?: React.ReactNode }) {
+export function StatusDonut({ status, footer, range, onRange, rangeOptions, windowLabel }: {
+  status: Status; footer?: React.ReactNode;
+  range: KpiRange; onRange: (r: KpiRange) => void; rangeOptions: { value: KpiRange; label: string }[]; windowLabel?: string;
+}) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [dept, setDept] = useState<string | null>(null);
@@ -31,7 +36,7 @@ export function StatusDonut({ status, footer }: { status: Status; footer?: React
   return (
     <ChartCard
       title={t('dashboard.submission_status_title')}
-      subtitle={`${status.form_title ? `${status.form_title} · ` : ''}${status.period_label}`}
+      subtitle={[status.form_title, windowLabel || status.period_label].filter(Boolean).join(' · ')}
       kind="donut"
       centerLabel={`${sent}/${due}`}
       centerSub={t('dashboard.submitted').toLowerCase()}
@@ -40,7 +45,12 @@ export function StatusDonut({ status, footer }: { status: Status; footer?: React
         { label: t('dashboard.late'), value: c.late, color: theme.warn },
         { label: t('dashboard.missing'), value: c.missing, color: theme.bad },
       ]}
-      controls={departments.length > 0 ? (
+      controls={(
+        <View>
+          <View style={styles.chips}>
+            <RangeMenu options={rangeOptions} value={range} onChange={onRange} title={t('dashboard.submission_status_title')} />
+          </View>
+          {departments.length > 0 ? (
         <View style={styles.chips} accessibilityRole="radiogroup">
           <Chip label={t('dashboard.all_departments')} selected={active === null} onPress={() => setDept(null)} />
           {departments.map((d) => (
@@ -52,7 +62,9 @@ export function StatusDonut({ status, footer }: { status: Status; footer?: React
             />
           ))}
         </View>
-      ) : null}
+          ) : null}
+        </View>
+      )}
       footer={(
         <View>
           {c.not_due > 0 ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('dashboard.not_due_yet', { count: c.not_due })}</Text> : null}
