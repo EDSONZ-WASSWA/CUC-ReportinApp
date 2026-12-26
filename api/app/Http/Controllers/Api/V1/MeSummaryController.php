@@ -2,19 +2,17 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Exceptions\AppException;
 use App\Http\Controllers\Controller;
 use App\Models\Period;
 use App\Models\Submission;
 use App\Models\User;
+use App\Services\MyFormsList;
 use App\Services\RecipientResolver;
 use App\Services\ReportScope;
-use App\Services\SubmissionService;
 use App\Support\ConferenceClock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Collection;
 
 /**
  * GET me/summary — the role-aware stat tiles in the profile hero. Each tile carries an
@@ -55,7 +53,7 @@ class MeSummaryController extends Controller
         if ($fillable->isNotEmpty()) {
             $tiles[] = [
                 'key' => 'reports_due',
-                'value' => self::reportsDue($user, $fillable),
+                'value' => self::reportsDue($user),
                 'label_key' => 'profile.tile_reports_due',
             ];
             $tiles[] = [
@@ -149,60 +147,14 @@ class MeSummaryController extends Controller
     }
 
     /**
-     * Fillable forms whose latest started period has no submitted report yet. The periods of every
-     * cycle and the reports of every form are each read in one query.
+     * The reports of the caller's default My Forms list that are not sent (F2, L173): the current
+     * period of every form they fill and every earlier unsent one up to 4 back. A report sent late is
+     * sent; a returned one is due again. The list is read batched (MyFormsList), without the send gate.
      */
-    private static function reportsDue(User $user, Collection $fillable): int
+    private static function reportsDue(User $user): int
     {
-        $latest = Period::latestStartedByCycle($fillable->pluck('cycle'));
-        $wanted = [];
-        foreach ($fillable as $form) {
-            $period = $latest->get($form->cycle);
-            if (! $period) {
-                continue;
-            }
-            try {
-                $subject = SubmissionService::subjectFor($user, $form);
-            } catch (AppException) {
-                continue;
-            }
-            $wanted[] = [$form, $period, $subject];
-        }
-        if ($wanted === []) {
-            return 0;
-        }
-
-        $first = Submission::query()
-            ->where(function ($q) use ($wanted) {
-                // By subject key, as My Forms: a district that moved zone keeps its report (L17).
-                foreach ($wanted as [$form, $period, $subject]) {
-                    $q->orWhere(fn ($s) => $s
-                        ->where('form_id', $form->id)
-                        ->where('period_id', $period->id)
-                        ->where('subject_key', SubmissionService::subjectKeyOf($subject)));
-                }
-            })
-            ->get()
-            ->groupBy('form_id')
-            ->map(fn ($rows) => $rows->first());
-
-        $due = 0;
-        foreach ($wanted as [$form, $period, $subject]) {
-            $submission = $first->get($form->id);
-            // Not due when nothing can start: the subject is not listed on the period's start (L83).
-            if (! $submission && (! $form->isOpenFor($period)
-                || ! SubmissionService::subjectListed($subject, $period->starts_on->toDateString(), (int) $user->conference_id))) {
-                continue;
-            }
-            if ($submission) {
-                $submission->setRelation('form', $form)->setRelation('period', $period);
-            }
-            // F2: a report sent late is sent; a returned one is due again.
-            if ($submission?->status !== 'submitted') {
-                $due++;
-            }
-        }
-
-        return $due;
+        return collect(MyFormsList::items($user, false, withGate: false))
+            ->filter(fn (array $item) => $item['_submission']?->status !== 'submitted')
+            ->count();
     }
 }

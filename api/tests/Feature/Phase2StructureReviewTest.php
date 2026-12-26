@@ -382,9 +382,17 @@ test('church contacts go to the IT admin, officers, the district\'s pastors and 
     foreach ($sees as $user) {
         expect($row($user))->toMatchArray(['contact_name' => 'Elder P2R', 'contact_phone' => '+256772555111', 'contact_email' => 'elder@example.test']);
     }
-    $hidden = [p2rTreasurer($elsewhere), $this->makeUser('departmental_director'), $this->makeUser('district_pastor', $this->to)];
+    // Those who may list the district's churches but neither maintain nor treasure this one: the
+    // treasurer of another church of the district, and the leader of its zone.
+    $leader = $this->makeUser('zone_leader');
+    $this->postToZone($leader, $this->from->zone_id);
+    $hidden = [p2rTreasurer(p2rChurch($this->from, 'P2R Neighbour Church')), $leader];
     foreach ($hidden as $user) {
         expect($row($user))->toMatchArray(['contact_name' => null, 'contact_phone' => null, 'contact_email' => null, 'location' => 'Hill']);
+    }
+    // Phase 6 F3: with no link to the district at all, the list itself is refused.
+    foreach ([p2rTreasurer($elsewhere), $this->makeUser('departmental_director'), $this->makeUser('district_pastor', $this->to)] as $user) {
+        $this->getJson("/api/v1/churches?district={$this->from->id}", p2rH($user))->assertForbidden();
     }
 });
 
