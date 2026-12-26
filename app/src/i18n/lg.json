@@ -394,7 +394,13 @@
     "ordinal_2": "Third",
     "ordinal_3": "Fourth",
     "ordinal_4": "Fifth",
-    "ordinal_n": "Another"
+    "ordinal_n": "Another",
+    "quarter_end_pending": "a quarter-end report is not sent yet",
+    "quarter_end": "Quarter-end report",
+    "empty_filter": "Nothing in this filter.",
+    "officers_card": "Officers",
+    "to_send": "{{count}} to send",
+    "all_sent": "All sent"
   },
   "reports": {
     "title": "Alipoota",

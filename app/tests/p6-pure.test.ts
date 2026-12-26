@@ -7,7 +7,7 @@ import {
 } from '../src/features/forms/myFormsModel';
 import type { MyFormItem } from '../src/features/forms/types';
 import {
-  DEFAULT_KPI_RANGE, defaultRanges, rangeQuery, setRange, trendOptions,
+  DEFAULT_KPI_RANGE, defaultRanges, distinctRanges, setRange, trendOptions,
 } from '../src/features/dashboards/kpiRange';
 import {
   currentMonth, editState, groupByDepartment, monthParam, periodEnd, reportsInMonth, stripFor, switchYear, timeLeft, yearChoices,
@@ -112,9 +112,9 @@ describe('KPI range state (L169, L170)', () => {
     expect(s.membership).toBe('ytd');
     expect(setRange(s, 'tithe', 'month')).toBe(s);
   });
-  it('sends the month only when a card asks for a month', () => {
-    expect(rangeQuery(defaultRanges(), '2026-12').month).toBeUndefined();
-    expect(rangeQuery(setRange(defaultRanges(), 'baptisms', 'month'), '2026-12')).toMatchObject({ range_baptisms: 'month', month: '2026-12' });
+  it('asks the API once per distinct range', () => {
+    expect(distinctRanges(defaultRanges())).toEqual(['ytd']);
+    expect(distinctRanges(setRange(setRange(defaultRanges(), 'baptisms', 'month'), 'tithe', 'quarter'))).toEqual(['month', 'quarter', 'ytd']);
   });
   it('trend range offers 4q, 8q then the years, newest first', () => {
     expect(trendOptions([2024, 2026, 2025])).toEqual(['4q', '8q', 'year:2026', 'year:2025', 'year:2024']);
