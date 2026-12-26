@@ -164,3 +164,30 @@ export function useRevisions(id: number | null) {
     select: (d) => d.data,
   });
 }
+
+/** L176: edit a sent report inside its edit window (`POST submissions/{id}/edits`); the answers and the paths that changed. */
+export function useEditSent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; answers: Record<string, unknown>; changed_paths: string[]; base_version?: number; note?: string; acknowledged_warnings?: string[] }) =>
+      api<{ submission: Submission }>(`submissions/${id}/edits`, { method: 'POST', body }),
+    onSuccess: (d) => {
+      qc.setQueryData(['submission', d.submission.id], { submission: d.submission });
+      void qc.invalidateQueries({ queryKey: ['submissions'] });
+      void qc.invalidateQueries({ queryKey: ['revisions', d.submission.id] });
+    },
+  });
+}
+
+/** L176: after the window closed, ask for the report to be opened for editing (`POST submissions/{id}/edit-requests`). */
+export function useRequestEdit() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: number; reason: string }) =>
+      api<unknown>(`submissions/${id}/edit-requests`, { method: 'POST', body: { reason } }),
+    onSuccess: (_d, v) => {
+      void qc.invalidateQueries({ queryKey: ['submission', v.id] });
+      void qc.invalidateQueries({ queryKey: ['submissions'] });
+    },
+  });
+}

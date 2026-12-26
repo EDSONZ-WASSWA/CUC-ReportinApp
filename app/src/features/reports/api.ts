@@ -9,6 +9,10 @@ export type ReportFilters = {
   sort?: 'recent';
   period?: number;
   year?: number;
+  /** L176: the month the report's period ends in, YYYY-MM. */
+  month?: string;
+  /** L176: a department key. */
+  department?: string;
   zone?: number;
   district?: number;
   status?: string;
