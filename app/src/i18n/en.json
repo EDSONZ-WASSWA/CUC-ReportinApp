@@ -407,7 +407,15 @@
     "church_status_started": "Started",
     "church_status_filled": "Filled",
     "churches_filled": "{{filled}} of {{total}} churches filled",
-    "entry_mode_hint": "Both ways fill the same report. Choose the one that suits the figures you have."
+    "entry_mode_hint": "Both ways fill the same report. Choose the one that suits the figures you have.",
+    "n_forms_one": "{{count}} form",
+    "n_forms_other": "{{count}} forms",
+    "days_left_one": "{{count}} day left",
+    "days_left_other": "{{count}} days left",
+    "days_overdue_one": "{{count}} day overdue",
+    "days_overdue_other": "{{count}} days overdue",
+    "entry_district": "Whole district",
+    "entry_church": "Church by church"
   },
   "reports": {
     "title": "Reports",
@@ -530,7 +538,9 @@
     "edit_window_closed": "The edit window has closed. Ask to edit instead.",
     "editing_sent": "You are editing a sent report",
     "editing_sent_hint": "Your changes are saved when you choose Save changes at the last step. The first sent version is kept in the history.",
-    "save_changes": "Save changes"
+    "save_changes": "Save changes",
+    "n_reports_one": "{{count}} report",
+    "n_reports_other": "{{count}} reports"
   },
   "notifications": {
     "title": "Notifications",

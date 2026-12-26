@@ -466,8 +466,8 @@ export default function FillScreen() {
     <View style={styles.entrySwitch}>
       <SegmentedControl
         options={[
-          { value: 'district', label: t('forms.scope_district') },
-          { value: 'per_church', label: t('forms.scope_church') },
+          { value: 'district', label: t('forms.entry_district') },
+          { value: 'per_church', label: t('forms.entry_church') },
         ]}
         value={entryMode}
         onChange={pickEntryMode}

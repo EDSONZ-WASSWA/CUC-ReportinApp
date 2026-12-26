@@ -46,6 +46,12 @@ function shortQuarter(label: string): string {
 
 /** Small completeness/submission ring — shared with My Forms (ui/MiniRing). */
 
+/** From ten million, a money figure shows in millions so it fits its card. */
+const COMPACT_FROM = 10_000_000;
+function compactValue(v: number | null): number | null {
+  return v != null && Math.abs(Number(v)) >= COMPACT_FROM ? Math.round(Number(v) / 1_000_000) : v;
+}
+
 /** Home dashboard — role-shaped from GET dashboard (spec 7.8). */
 export default function Dashboard() {
   const { user, can } = useAuth();
@@ -173,8 +179,8 @@ export default function Dashboard() {
       <KpiCard
         key={word}
         label={k?.label ?? label}
-        value={fromStatus ? `${submitted} / ${status!.on_time + status!.late + status!.missing}` : k!.value}
-        unit={k?.unit}
+        value={fromStatus ? `${submitted} / ${status!.on_time + status!.late + status!.missing}` : k!.unit ? compactValue(k!.value) : k!.value}
+        unit={k?.unit && k.value != null && Math.abs(Number(k.value)) >= COMPACT_FROM ? `M ${k.unit}` : k?.unit}
         previous={k?.previous}
         spark={k?.spark ?? (fromStatus ? status!.spark : undefined)}
         delta={k ? delta(k, range) : `${status!.late} ${t('dashboard.late').toLowerCase()} · ${status!.missing} ${t('dashboard.missing').toLowerCase()}`}
@@ -219,7 +225,7 @@ export default function Dashboard() {
     />
   ) : null;
 
-  const zoneRings = status ? (
+  const zoneRings = status && status.by_zone.length > 0 ? (
     <View>
       <Text style={[styles.zoneRingTitle, { color: theme.textSoft }]}>{t('dashboard.by_zone_title')}</Text>
       <View style={styles.zoneRingRow}>
@@ -312,11 +318,13 @@ export default function Dashboard() {
       {view === 'zone' ? <ZoneStatusCard rows={data?.district_status ?? []} /> : null}
 
       {view === 'zone' && (data?.districts ?? []).length > 0 ? (
-        <ChartCard
-          title={t('dashboard.compliance_title')}
-          kind="bar"
-          data={data!.districts!.map((d) => ({ label: d.name, value: d.submitted }))}
-        />
+        <View style={styles.grid}>
+          <ChartCard
+            title={t('dashboard.compliance_title')}
+            kind="bar"
+            data={data!.districts!.map((d) => ({ label: d.name, value: d.submitted }))}
+          />
+        </View>
       ) : null}
       {view === 'zone' && (data?.districts ?? []).length > 0 ? (
         <GlassCard style={{ marginTop: 4 }}>
@@ -485,7 +493,7 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
-  kpiFoot: { gap: 6, marginTop: 4 },
+  kpiFoot: { gap: 6, marginTop: 'auto', paddingTop: 10 },
   trendMenu: { marginBottom: 10 },
   dueError: { fontFamily: Fonts.bodyMedium, fontSize: FontSize.sm, marginTop: 8 },
   scopeLine: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, marginBottom: 4 },

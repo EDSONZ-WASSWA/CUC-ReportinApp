@@ -80,6 +80,7 @@ export default function ReportsScreen() {
 
 function GroupedReportsInbox() {
   const { can } = useAuth();
+  const { station } = useViewScope();
   const { t } = useTranslation();
   const terms = useTerms();
   const { theme } = useTheme();
@@ -179,7 +180,7 @@ function GroupedReportsInbox() {
   return (
     <Screen>
       <View style={styles.page}>
-        <PageHeader title={t('reports.title')} description={subtitle} />
+        <PageHeader title={station ? `${t('dashboard.station')} · ${t('reports.title')}` : t('reports.title')} description={subtitle} />
 
         <RecentSubmissions />
 
