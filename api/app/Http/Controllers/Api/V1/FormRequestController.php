@@ -32,9 +32,8 @@ class FormRequestController extends Controller
     {
         $units = $request->user()->currentUnitIds();
 
-        return response()->json(['data' => FormRequest::query()->with(['unit', 'form', 'requester', 'decider'])
-            ->whereIn('unit_id', $units)->orderByDesc('created_at')->orderByDesc('id')->get()
-            ->map(fn (FormRequest $r) => FormPresenter::request($r))->values()]);
+        return response()->json(['data' => FormPresenter::requests(FormRequest::query()->with(['unit', 'form', 'requester', 'decider'])
+            ->whereIn('unit_id', $units)->orderByDesc('created_at')->orderByDesc('id')->get())]);
     }
 
     public function store(Request $request): JsonResponse

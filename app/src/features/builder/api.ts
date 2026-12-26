@@ -4,6 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useLocaleParam } from '../../hooks/use-locale';
 import { api } from '../../lib/api';
 import type { FormDefinition } from '../forms/types';
 import { toV2 } from '../forms/upgrade';
@@ -324,10 +325,11 @@ export type HomeCard = {
 
 export function useHomeStats(key: string) {
   const qc = useQueryClient();
+  const locale = useLocaleParam();
   return {
     preview: useMutation({
       mutationFn: (stats: HomeStat[]) =>
-        api<{ cards: HomeCard[] }>(`design/forms/${key}/home-preview`, { method: 'POST', body: { stats: stats.map(({ id: _id, ...rest }) => rest) } }),
+        api<{ cards: HomeCard[] }>(`design/forms/${key}/home-preview`, { method: 'POST', body: { stats: stats.map(({ id: _id, ...rest }) => rest), ...(locale ? { locale } : {}) } }),
     }),
     save: useMutation({
       mutationFn: (stats: HomeStat[]) =>

@@ -9,7 +9,8 @@ import { useTheme } from '../../../../lib/theme';
 import { useFetchSuggestions } from '../../../../features/forms/paper/api';
 import type { Suggestion } from '../../../../features/forms/paper/types';
 import { hasSuggestions, planSuggestions, reportsSummary, sourceReports } from '../../../../features/forms/paper/suggestions';
-import { pollSubmission, useDraft, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
+import { asAnswers } from '../../../../features/forms/answers';
+import { pollSubmission, upgradeSubmission, useDraft, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
 import { ConflictModal, type ConflictChoice, type DraftConflict } from '../../../../features/forms/ConflictModal';
 import { recalculate } from '../../../../features/forms/calc';
 import { diffPaths, readPath, removePath, writePath } from '../../../../features/forms/paths';
@@ -75,7 +76,9 @@ export default function FillScreen() {
   const [conflicts, setConflicts] = useState<DraftConflict[] | null>(null);
   const resolvedRef = useRef<string[]>([]); // paths re-sent after a draft_conflict choice (D66)
 
-  const submission: Submission | undefined = draft.data?.submission ?? fetched;
+  const draftSubmission = draft.data?.submission;
+  const fromDraft = useMemo(() => (draftSubmission ? upgradeSubmission(draftSubmission) : undefined), [draftSubmission]);
+  const submission: Submission | undefined = fromDraft ?? fetched;
   const definition = submission?.definition;
   const editable = submission && (submission.status === 'draft' || submission.status === 'returned');
 
@@ -129,7 +132,7 @@ export default function FillScreen() {
       {
         onSuccess: (d) => {
           resolvedRef.current = [];
-          const server = d.submission.answers ?? {};
+          const server = asAnswers(d.submission.answers);
           baselineRef.current = server;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
           // Anything typed while this save was in flight must survive. A path
@@ -179,7 +182,7 @@ export default function FillScreen() {
             void pollSubmission(id, null).then((res) => {
               if (res.notModified) return;
               etagRef.current = res.etag;
-              const remote = res.submission.answers ?? {};
+              const remote = asAnswers(res.submission.answers);
               baselineRef.current = remote;
               versionRef.current = res.submission.answers_version ?? versionRef.current;
               setDraftAnswers((cur) => {
@@ -217,7 +220,7 @@ export default function FillScreen() {
       const res = await pollSubmission(id, etagRef.current);
       if (res.notModified) return;
       etagRef.current = res.etag;
-      const remote = res.submission.answers ?? {};
+      const remote = asAnswers(res.submission.answers);
       baselineRef.current = remote;
       versionRef.current = res.submission.answers_version ?? versionRef.current;
       const pending = changedRef.current;

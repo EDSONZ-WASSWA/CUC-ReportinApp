@@ -14,7 +14,9 @@ import { toV2 } from '../../../../features/forms/upgrade';
 import { label } from '../../../../features/forms/types';
 import { RequestCard } from '../../../../features/requests/RequestCard';
 import { useReview, useReviewDecision, type Review } from '../../../../features/requests/api';
-import { changeLines, type ChangeLine } from '../../../../features/requests/model';
+import { audienceNames, changeLines, givingMarkerChange, seenByNames, splitProperty, type ChangeLine } from '../../../../features/requests/model';
+import type { AudienceRow, HomeStat } from '../../../../features/builder/api';
+import { useDay } from '../../../../hooks/use-day';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { HomeStatCard } from '../../../../ui/HomeStatCard';
 import { InlineMessage } from '../../../../ui/InlineMessage';
@@ -51,6 +53,7 @@ function ReviewBody({ versionId, review }: { versionId: number; review: Review }
   const { t } = useTranslation();
   const { theme } = useTheme();
   const router = useRouter();
+  const day = useDay();
   const { approve, requestChanges } = useReviewDecision(versionId);
   const [tab, setTab] = useState<Tab>('summary');
   const [current, setCurrent] = useState(false);
@@ -64,7 +67,13 @@ function ReviewBody({ versionId, review }: { versionId: number; review: Review }
   const approved = latest?.decision === 'approved' && latest.checksum === review.version.checksum;
   const name = label(definition.title) || review.form.name;
   const lines = changeLines(review.diff);
-  const hasHome = review.home_cards.length > 0 || review.home_stats.length > 0;
+  const stagedStats = Array.isArray(review.staged_settings?.home_stats) ? (review.staged_settings!.home_stats as HomeStat[]) : [];
+  const hasHome = review.home_cards.length > 0 || review.home_stats.length > 0 || stagedStats.length > 0;
+  const zoneWord = t('builder.zone_leaders');
+  const owner = { key: review.form.department_key ?? review.audiences.owner?.key, name: review.audiences.owner?.name ?? review.form.department };
+  const staged = review.audiences.staged ?? null;
+  const now = { recipients: review.audiences.recipients, viewers: review.audiences.viewers };
+  const nobody = t('builder.review.nobody');
 
   const fail = (e: unknown) => setError(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : t('builder.actions.failed'));
   const doApprove = () => {
@@ -92,7 +101,7 @@ function ReviewBody({ versionId, review }: { versionId: number; review: Review }
           <Text accessibilityRole="header" style={[styles.title, { color: theme.text }]}>{name}</Text>
           <Text style={[styles.hint, { color: theme.textSoft }]}>
             {t('builder.hist.version', { v: review.version.version })}
-            {review.version.submitted_at ? ` · ${t('builder.hist.submitted_on', { date: review.version.submitted_at.slice(0, 10), name: review.version.submitted_by?.name ?? '' })}` : ''}
+            {review.version.submitted_at ? ` · ${t('builder.hist.submitted_on', { date: day(review.version.submitted_at), name: review.version.submitted_by?.name ?? '' })}` : ''}
           </Text>
         </View>
         <StateBadge state="in_review" />
@@ -115,10 +124,26 @@ function ReviewBody({ versionId, review }: { versionId: number; review: Review }
 
           <GlassCard style={styles.card}>
             <Text style={[styles.sub, { color: theme.text }]}>{t('builder.review.who')}</Text>
-            <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.review.sent_to')}: {names(review.audiences.recipients) || t('builder.review.nobody')}</Text>
-            <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.review.seen_by')}: {names(review.audiences.viewers) || t('builder.review.nobody')}</Text>
+            <Audience title={staged ? t('builder.review.now') : null} lists={now} owner={owner} zoneWord={zoneWord} nobody={nobody} />
+            {staged ? (
+              <View style={[styles.staged, { borderColor: theme.warnBorder }]}>
+                <Audience title={t('builder.review.after_approval')} lists={staged} owner={owner} zoneWord={zoneWord} nobody={nobody} />
+              </View>
+            ) : null}
             {review.staged_settings?.audiences ? <Text style={[styles.hint, { color: theme.warnText }]}>{t('builder.review.staged_ticks')}</Text> : null}
           </GlassCard>
+
+          {stagedStats.length > 0 ? (
+            <GlassCard style={styles.card}>
+              <Text style={[styles.sub, { color: theme.text }]}>{t('builder.review.staged_home')}</Text>
+              <Text style={[styles.hint, { color: theme.warnText }]}>{t('builder.review.staged_home_hint')}</Text>
+              {stagedStats.map((s, i) => (
+                <Text key={i} style={[styles.hint, { color: theme.text }]}>
+                  {s.label.en} · {t(`builder.home.kinds.${s.kind}`)} · {t(`builder.home.totals.${s.total}`)}{s.active ? '' : ` · ${t('builder.home.hidden')}`}
+                </Text>
+              ))}
+            </GlassCard>
+          ) : null}
 
           <GlassCard style={styles.card}>
             <Text style={[styles.sub, { color: theme.text }]}>{t('builder.impact.title')}</Text>
@@ -169,16 +194,38 @@ function ReviewBody({ versionId, review }: { versionId: number; review: Review }
   );
 }
 
-const names = (rows: { unit?: string | null; unit_key: string | null; audience: string }[]) =>
-  rows.map((r) => r.unit ?? (r.audience === 'zone_leaders' ? 'Zone leaders' : r.unit_key)).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ');
+/** "Sent to" and "Seen by" for one set of lists. Seen by always holds the owner and the recipients (B8). */
+function Audience({ title, lists, owner, zoneWord, nobody }: {
+  title: string | null;
+  lists: { recipients: AudienceRow[]; viewers: AudienceRow[] };
+  owner: { key: string | null | undefined; name?: string | null };
+  zoneWord: string;
+  nobody: string;
+}) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  return (
+    <View>
+      {title ? <Text style={[styles.sub, { color: theme.text }]}>{title}</Text> : null}
+      <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.review.sent_to')}: {audienceNames(lists.recipients, zoneWord).join(', ') || nobody}</Text>
+      <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.review.seen_by')}: {seenByNames(lists, owner, zoneWord).join(', ') || nobody}</Text>
+    </View>
+  );
+}
 
 function ChangeRow({ line }: { line: ChangeLine }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const where = line.where.map((w) => `${t(`builder.review.list.${w.list}`, { defaultValue: w.list })} ${w.id}`).join(' › ');
+  const prop = splitProperty(line.property);
+  const propText = prop.key === ''
+    ? ''
+    : `${t(`builder.prop.${prop.key}`, { defaultValue: prop.key.replace(/_/g, ' ') })}${prop.rest ? ` ${prop.rest}` : ''}${prop.locale ? ` (${t(prop.locale === 'en' ? 'builder.english' : 'builder.luganda')})` : ''}`;
+  const giving = givingMarkerChange(line);
   return (
-    <View style={[styles.change, { borderColor: theme.border }]}>
-      <Text style={[styles.changeWhere, { color: theme.textSoft }]}>{where}{line.property ? ` › ${line.property}` : ''}</Text>
+    <View style={[styles.change, { borderColor: giving ? theme.dangerBorder : theme.border }]}>
+      <Text style={[styles.changeWhere, { color: theme.textSoft }]}>{[where, propText].filter(Boolean).join(' · ')}</Text>
+      {giving ? <Text style={[styles.changeWarn, { color: theme.danger }]} accessibilityRole="alert">{t(giving === 'removed' ? 'builder.review.giving_removed' : 'builder.review.giving_changed')}</Text> : null}
       <Text style={[styles.changeText, { color: theme.text }]}>
         {line.kind === 'added' ? t('builder.review.added', { value: line.after }) : null}
         {line.kind === 'removed' ? t('builder.review.removed', { value: line.before }) : null}
@@ -198,6 +245,8 @@ const styles = StyleSheet.create({
   change: { borderTopWidth: 1, paddingVertical: 6 },
   changeWhere: { fontSize: FontSize.xs, fontWeight: '700' },
   changeText: { fontSize: FontSize.sm },
+  changeWarn: { fontSize: FontSize.sm, fontWeight: '800', marginVertical: 2 },
+  staged: { borderLeftWidth: 3, paddingLeft: 10, marginTop: 6 },
   buttons: { gap: 8, marginTop: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, alignItems: 'stretch' },
 });

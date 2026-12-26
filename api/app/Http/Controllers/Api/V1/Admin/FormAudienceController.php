@@ -10,6 +10,7 @@ use App\Models\FormRequest;
 use App\Models\FormVersion;
 use App\Services\AuditLogger;
 use App\Services\Forms\FormAudiences;
+use App\Services\Forms\FormRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +26,7 @@ class FormAudienceController extends Controller
 {
     public function show(Form $form): JsonResponse
     {
-        return response()->json(self::payloadFor($form));
+        return response()->json(FormAudiences::payload($form));
     }
 
     public function update(Request $request, Form $form): JsonResponse
@@ -59,38 +60,30 @@ class FormAudienceController extends Controller
                 throw AppException::conflict('draft_in_review');
             }
             $staged = FormAudiences::present(FormAudiences::rows($form, $input['recipients'], $input['viewers'], $draft));
-            $before = self::payloadFor($form);
+            $before = FormAudiences::payload($form);
             $draft->update(['staged_settings' => ['audiences' => $staged] + ($draft->staged_settings ?? [])]);
             AuditLogger::record('form_audiences.update', $form->conference_id, $user->id, 'form', $form->id, [
                 'before' => $before, 'after' => $staged, 'staged' => true, 'version' => $draft->version,
             ]);
 
-            return response()->json(self::payloadFor($form));
+            return response()->json(FormAudiences::payload($form));
         }
 
         $formRequest = FormAudiences::usableRequest($form, $requestId);
         $rows = FormAudiences::rows($form, $input['recipients'], $input['viewers'], $draft);
-        $before = self::payloadFor($form);
-        DB::transaction(function () use ($form, $rows, $formRequest) {
+        $before = FormAudiences::payload($form);
+        DB::transaction(function () use ($form, $rows, $formRequest, $user) {
             FormAudiences::replace($form, $rows);
             // A ticks request is done once its change is applied; a change request goes on to a version.
             if ($formRequest->kind === 'settings') {
-                $formRequest->update(['status' => FormRequest::PUBLISHED]);
+                FormRequests::follow($formRequest, FormRequest::PUBLISHED, $user, 'form_audiences.update');
             }
         });
-        $after = self::payloadFor($form);
+        $after = FormAudiences::payload($form);
         AuditLogger::record('form_audiences.update', $form->conference_id, $user->id, 'form', $form->id, [
             'before' => $before, 'after' => $after, 'request_id' => $formRequest->id,
         ]);
 
         return response()->json($after);
-    }
-
-    /** @return array<string, mixed> the ticks of a form: owner, Sent to, Seen by, and what is staged for approval */
-    public static function payloadFor(Form $form): array
-    {
-        $draft = $form->draftVersion();
-
-        return FormAudiences::live($form) + ['staged' => $draft?->staged_settings['audiences'] ?? null];
     }
 }

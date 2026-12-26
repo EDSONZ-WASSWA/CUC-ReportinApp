@@ -7,6 +7,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize } from '../../constants/theme';
+import { useDay } from '../../hooks/use-day';
 import { useTheme } from '../../lib/theme';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
@@ -28,6 +29,7 @@ type Props = {
 export function PublishDialog({ visible, onClose, formKey, version, approval, busy, onPublish }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const day = useDay();
   const impact = useImpact(formKey, visible, version ?? undefined);
   const current = approval?.applies_to_current_period ?? false;
   return (
@@ -35,7 +37,7 @@ export function PublishDialog({ visible, onClose, formKey, version, approval, bu
       <View>
         {approval ? (
           <Text style={[styles.line, { color: theme.text }]}>
-            {t('builder.publish.approved_by', { unit: approval.unit.name, name: approval.decided_by.name, date: approval.decided_at.slice(0, 10) })}
+            {t('builder.publish.approved_by', { unit: approval.unit.name, name: approval.decided_by.name, date: day(approval.decided_at) })}
           </Text>
         ) : (
           <InlineMessage kind="error">{t('builder.err.not_approved')}</InlineMessage>

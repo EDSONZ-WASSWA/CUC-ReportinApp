@@ -80,7 +80,7 @@ function OutlineRow({ list, index, count, node, depth, sections, definition, sel
           {sections && typeof node.layout === 'string' ? <Text style={[styles.kind, { color: theme.textSoft }]}>{t(`layouts.${node.layout}`, { defaultValue: node.layout })}</Text> : typeof node.type === 'string' ? <Text style={[styles.kind, { color: theme.textSoft }]}>{t(`field_types.${node.type}`, { defaultValue: node.type })}</Text> : null}
         </Pressable>
       </View>
-      {selected && !readOnly ? <View style={{ paddingLeft: depth * 14 + 8 }}><ItemToolbar definition={definition} item={{ list, index }} actions={actions} compact /></View> : null}
+      {selected && !readOnly ? <View style={{ paddingLeft: depth * 14 + 8 }}><ItemToolbar definition={definition} item={{ list, index }} actions={actions} compact surface="outline" /></View> : null}
       {line.after ? <DropLine /> : null}
       {sections ? (
         <View>

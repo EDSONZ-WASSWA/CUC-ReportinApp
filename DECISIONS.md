@@ -167,6 +167,15 @@ Copy these into `DECISIONS.md` in phase 0 as D1 to D14. Do not ask them again. A
   - **Why:** with persons by club, the department can read each club's investiture rate (persons invested ÷ members) and growth (persons inducted ÷ members) against item 3, follow the Master Guide pipeline against item 2, and compile its returns to the union.
   - **Order:** the membership matrix moves to item 3, as on the paper. This ends L131. The keys `a4_held` and `a4_persons` are replaced.
 
+## Answers, 26 December 2026
+
+- **D88. A pull request every five commits.** From 26 December 2026 the Lead opens a pull request each time five new commits are on the working branch, instead of one per phase.
+  - **Its own branch.** At the fifth commit the Lead pushes that commit as a branch of its own (`<working branch>-pr<n>`) and opens the pull request from it to `main`.
+  - **What it says.** The pull request lists its commits, what was tested and what is unfinished. It names any earlier open pull request that has to be merged first.
+  - **Work goes on** while it waits for review.
+  - **End of a phase.** Whatever commits remain go in one more pull request.
+  - The Lead still never merges its own pull requests.
+
 ## Lead decisions (D84), pending the owner's review
 
 - **L1–L16 (phase 2).** Recorded with their reasons in `docs/p2/DESIGN.md`: two pull requests (settings, then structure); a typed settings registry with values in the database; wording tokens; fund columns as an empty setting until phase 11; UGX denominations from the paper; one conference clock; fiscal year and week start from the next period; idle timeout read from its setting; dashboard figure sources; one translations overlay table that never creates form versions; translations cached on the device; "missing Luganda" rule; role rights stay in code (D2, D19); build-time brand file for the native app name; a public and a signed-in `GET /config`.

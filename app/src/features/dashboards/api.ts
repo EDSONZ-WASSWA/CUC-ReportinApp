@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { useLocaleParam } from '../../hooks/use-locale';
 import { api } from '../../lib/api';
 import type { HomeCard } from '../builder/api';
 
@@ -40,9 +41,12 @@ export function useDashboard(params?: { period?: number; zone?: number; scope?: 
   if (params?.period) qs.set('period', String(params.period));
   if (params?.zone) qs.set('zone', String(params.zone));
   if (params?.scope) qs.set('scope', params.scope);
+  // The department Home cards come labelled in the reader's language (D43); a language switch refetches.
+  const locale = useLocaleParam();
+  if (locale) qs.set('locale', locale);
   const path = qs.size ? `dashboard?${qs.toString()}` : 'dashboard';
   return useQuery({
-    queryKey: ['dashboard', params?.period ?? null, params?.zone ?? null, params?.scope ?? null],
+    queryKey: ['dashboard', params?.period ?? null, params?.zone ?? null, params?.scope ?? null, locale ?? null],
     queryFn: () => api<Dashboard>(path),
   });
 }

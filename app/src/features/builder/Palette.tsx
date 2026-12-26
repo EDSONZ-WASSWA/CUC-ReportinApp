@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { FontSize } from '../../constants/theme';
 import { useTheme } from '../../lib/theme';
 import { LAYOUTS } from './containers';
-import { useDragGesture, type DragPayload } from './dnd/DragLayer';
+import { useDragGesture, useJustDragged, type DragPayload } from './dnd/DragLayer';
 import type { PaletteItem } from './dnd/ops';
 import { ELEMENT_TYPES } from './properties';
 
@@ -17,16 +17,17 @@ function Tile({ title, hint, item, onAdd }: { title: string; hint: string; item:
   const { theme } = useTheme();
   const payload: DragPayload = { palette: item, label: title };
   const gesture = useDragGesture(payload);
+  const justDragged = useJustDragged();
   return (
     <GestureDetector gesture={gesture}>
       <View collapsable={false} style={styles.cell}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${title}. ${hint}`}
-          onPress={() => onAdd(item)}
+          onPress={() => { if (!justDragged()) onAdd(item); }}
           style={({ hovered }: { hovered?: boolean }) => [styles.tile, { borderColor: theme.border, backgroundColor: hovered ? theme.hover : theme.surface1 }]}
         >
-          <Text style={[styles.tileText, { color: theme.text }]} numberOfLines={1}>{title}</Text>
+          <Text style={[styles.tileText, { color: theme.text }]} numberOfLines={2}>{title}</Text>
         </Pressable>
       </View>
     </GestureDetector>

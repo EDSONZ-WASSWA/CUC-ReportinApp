@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { containersOf, itemsOf, LAYOUTS, primaryContainer } from '../src/features/builder/containers';
 import {
-  canMove, dropTarget, duplicateItem, getAt, insertFromPalette, listKind, moveBy, moveItem, moveToSection, newSection, removeItem, targetForPalette,
+  canDropPalette, canMove, dropTarget, duplicateItem, getAt, insertFromPalette, listKind, moveBy, moveItem, moveToSection, newSection, removeItem, targetForPalette,
   type DropArea,
 } from '../src/features/builder/dnd/ops';
 import { allKeys } from '../src/features/builder/keys';
@@ -268,5 +268,15 @@ describe('ticks (D27, L147)', () => {
 
   it('an emptied section follows the form again', () => {
     expect(compact({ form: ['a'], sections: { x: [], y: ['b'] } })).toEqual({ form: ['a'], sections: { y: ['b'] } });
+  });
+});
+
+describe('canDropPalette', () => {
+  it('lets a section into the section list only and an element into an element list only', () => {
+    const d = def();
+    expect(canDropPalette(d, { section: 'fields' }, ['sections'])).toBe(true);
+    expect(canDropPalette(d, { section: 'fields' }, ['sections', 0, 'fields'])).toBe(false);
+    expect(canDropPalette(d, { element: 'integer' }, ['sections', 0, 'fields'])).toBe(true);
+    expect(canDropPalette(d, { element: 'integer' }, ['sections'])).toBe(false);
   });
 });

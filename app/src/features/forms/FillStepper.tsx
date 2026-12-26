@@ -82,7 +82,8 @@ export function FillStepper(p: FillStepperProps) {
       : name.kind === 'title' ? t('fill.step_titled_of', { title: name.text, n: current + 1, total: totalSections })
       : stepText(name);
   const fixItems = section && editable ? missingFields(section, answers[section.key], 3, answers) : [];
-  const nextSection = current < sections.length - 1 ? sections[current + 1] : null;
+  // The wide layout shows every section at once: there is no next step, only Preview & submit.
+  const nextSection = !wide && current < sections.length - 1 ? sections[current + 1] : null;
   const nextLabel = nextSection
     ? nextSectionLabel(nextSection, current + 1) || stepText(stepName(nextSection, current + 1, sections.length))
     : '';

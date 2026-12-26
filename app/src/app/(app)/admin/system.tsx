@@ -9,6 +9,8 @@ import { AuditDetail } from '../../../features/admin/AuditDetail';
 import { pickFileWeb, postFile } from '../../../features/admin/upload';
 import { importRowMessages } from '../../../features/structure/model';
 import { api } from '../../../lib/api';
+import { useConfig } from '../../../lib/ConfigProvider';
+import { formatDateTime } from '../../../lib/format';
 import { useAuth } from '../../../lib/auth';
 import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
@@ -45,7 +47,8 @@ export default function AdminSystem() {
 }
 
 function AuditTab() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const { config } = useConfig();
   const { theme } = useTheme();
   const [action, setAction] = useState('');
   const [page, setPage] = useState(1);
@@ -67,7 +70,7 @@ function AuditTab() {
         <Pressable key={l.id} accessibilityRole="button" accessibilityLabel={`${l.action}: ${t('builder.audit.open')}`} onPress={() => setOpen(l)}>
           <GlassCard style={styles.row}>
             <Text style={[styles.name, { color: theme.text }]}>{l.action}</Text>
-            <Text style={[styles.meta, { color: theme.textSoft }]}>{l.user?.name ?? t('admin.system_actor')}{l.subject_type ? ` · ${l.subject_type}#${l.subject_id}` : ''} · {l.created_at}</Text>
+            <Text style={[styles.meta, { color: theme.textSoft }]}>{l.user?.name ?? t('admin.system_actor')}{l.subject_type ? ` · ${l.subject_type}#${l.subject_id}` : ''} · {formatDateTime(l.created_at, i18n.language, config.signed_in?.calendar.timezone)}</Text>
           </GlassCard>
         </Pressable>
       ))}

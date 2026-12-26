@@ -110,15 +110,24 @@ export type PublishedForm = {
   cycle: Cycle | string;
   subject_level: 'district' | 'zone' | string;
   department: string | null;
+  /** The owning department's key, when the API sends it (the display name is not a key). */
+  department_key?: string | null;
   /** The caller belongs to the owning department. */
   owned?: boolean;
+  /** `published` or `retired` (B6). */
+  status?: string;
+  retired_from?: string | null;
 };
 
-/** Published forms (GET /forms). */
-export function usePublishedForms() {
+/**
+ * Published forms (GET /forms): the forms open today. `includeRetired` lists every readable form, retired
+ * ones too (B6), which a request to unretire a form needs.
+ */
+export function usePublishedForms(opts: { includeRetired?: boolean } = {}) {
+  const retired = opts.includeRetired === true;
   return useQuery({
-    queryKey: ['forms'],
-    queryFn: () => api<{ data: PublishedForm[] }>('forms'),
+    queryKey: retired ? ['forms', 'with-retired'] : ['forms'],
+    queryFn: () => api<{ data: PublishedForm[] }>(retired ? 'forms?include_retired=1' : 'forms'),
     select: (d) => d.data,
     staleTime: 300_000,
   });

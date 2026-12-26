@@ -51,6 +51,7 @@ class FormVersion extends Model
             'applies_to_current_period' => 'boolean',
             'submitted_at' => 'datetime',
             'staged_settings' => 'array',
+            'review_round' => 'integer',
         ];
     }
 
@@ -117,5 +118,16 @@ class FormVersion extends Model
     public function latestApproval(): ?FormVersionApproval
     {
         return $this->hasMany(FormVersionApproval::class)->orderByDesc('decided_at')->orderByDesc('id')->first();
+    }
+
+    /**
+     * Does the decision bind this version as it is now: given in the current review round
+     * (`review_round`, one more at each submit) on this very definition (L148)? An approval of an
+     * earlier round, for example before a withdraw and resubmit, no longer counts.
+     */
+    public function isCurrentDecision(?FormVersionApproval $approval): bool
+    {
+        return $approval !== null && $approval->checksum === $this->checksum
+            && (int) $approval->review_round === (int) $this->review_round;
     }
 }

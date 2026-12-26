@@ -43,14 +43,17 @@ final class HomeCards
     private const SCALE = 4;
 
     /**
-     * Cards for statistics of one form, as the builder's Home tab and the owner's review show them:
-     * the conference's real metrics when the form has submitted reports, else a sample series
-     * marked `sample`. Statistics the checks refuse are left out.
+     * Cards for statistics of one form, as the builder's Home tab and the owner's review show them.
+     * With `$realFigures` (the owner's review: members of the owner unit, who see these figures on
+     * their Home anyway) the conference's real metrics when the form has submitted reports; else,
+     * and always for the builder's preview, a sample series marked `sample`: the IT admin never
+     * reads report figures outside an audited intervention (D19). Statistics the checks refuse are
+     * left out.
      *
      * @param  list<array<string, mixed>>  $stats  HomeStat rows (with or without `id`)
      * @return list<array<string, mixed>>
      */
-    public static function forForm(Form $form, array $stats, string $locale = 'en'): array
+    public static function forForm(Form $form, array $stats, string $locale = 'en', bool $realFigures = false): array
     {
         $conferenceId = (int) $form->conference_id;
         $items = self::items([$form->id => $form], [$form->id => HomeStats::fields($form)], array_map(fn ($s) => ['form_id' => $form->id] + $s, $stats));
@@ -59,7 +62,7 @@ final class HomeCards
         }
         $today = ConferenceClock::today($conferenceId);
         [$districts, $zones] = self::conferenceScope($conferenceId, $today);
-        $real = Submission::query()->where('form_id', $form->id)->where('status', 'submitted')->exists();
+        $real = $realFigures && Submission::query()->where('form_id', $form->id)->where('status', 'submitted')->exists();
 
         return $real
             ? self::build($items, $districts, $zones, $today, $locale, $conferenceId)

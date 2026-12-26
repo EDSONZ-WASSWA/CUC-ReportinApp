@@ -185,6 +185,58 @@ test('an offline save against the old version is merged by key, never refused (D
     $this->postJson("/api/v1/submissions/{$id}/submit", [], p5mvAs($this->pastor))->assertOk()->assertJsonPath('submission.status', 'submitted');
 });
 
+/** Publish the youth_m definition as a later version that applies to the current period. */
+function p5mvPublishNow(array $definition): int
+{
+    test()->putJson('/api/v1/design/forms/youth_m/draft', ['definition' => $definition], p5mvAs(test()->admin))->assertOk();
+    test()->postJson('/api/v1/design/forms/youth_m/submit-review', [], p5mvAs(test()->admin))->assertOk();
+    p5mvApprove(true);
+
+    return test()->postJson('/api/v1/design/forms/youth_m/publish', [], p5mvAs(test()->admin))->assertOk()->json('version');
+}
+
+test('an offline answer to a giving field the new version removed is kept in a revision copy, never in the answers (D45, D2)', function () {
+    // A version with a giving section, for the current month.
+    $definition = $this->getJson('/api/v1/design/forms/youth_m', p5mvAs($this->admin))->assertOk()->json('published.definition');
+    $definition['sections'][] = ['key' => 'gv', 'title' => ['en' => 'MEMBERS GIVING'], 'layout' => 'fields', 'personal_data' => 'giving', 'fields' => [
+        ['key' => 'g1', 'type' => 'integer', 'label' => ['en' => 'Pledged']], ['key' => 'g2', 'type' => 'integer', 'label' => ['en' => 'Given']]]];
+    $withGiving = p5mvPublishNow($definition);
+    $id = p5mvDraft($this->pastor);
+    $this->putJson("/api/v1/submissions/{$id}", ['answers' => ['gv' => ['g1' => 10]], 'changed_paths' => ['gv.g1']], p5mvAs($this->pastor))->assertOk();
+    expect(p5mvStored($id)->formVersion->version)->toBe($withGiving);
+
+    // The owner lets a version without g2 apply now: the draft moves before the phone syncs.
+    $definition['sections'][array_key_last($definition['sections'])]['fields'] = [['key' => 'g1', 'type' => 'integer', 'label' => ['en' => 'Pledged']]];
+    $withoutG2 = p5mvPublishNow($definition);
+    expect(p5mvStored($id)->formVersion->version)->toBe($withoutG2);
+
+    // The phone was offline on the old version and typed g2: accepted, and kept.
+    $old = p5mvAnswers() + ['gv' => ['g1' => 10, 'g2' => 50000]];
+    $this->putJson("/api/v1/submissions/{$id}", [
+        'answers' => $old, 'changed_paths' => ['gv.g2'], 'form_version' => $withGiving,
+    ], p5mvAs($this->pastor))->assertOk();
+
+    $copy = p5mvIn(fn () => SubmissionRevision::query()->where('submission_id', $id)->where('action', 'offline_merge')->sole());
+    expect($copy->snapshot['answers']['gv'])->toBe(['g1' => 10, 'g2' => 50000])
+        ->and($copy->snapshot['form_version'])->toBe($withGiving)
+        ->and($copy->snapshot['to_version'])->toBe($withoutG2)
+        ->and($copy->snapshot['removed_giving'])->toBe(['gv.g2'])
+        ->and($copy->actor_id)->toBe($this->pastor->id);
+    // Never in the stored answers (not even under `_meta.removed`), nor in the audit.
+    $stored = p5mvStored($id)->answers;
+    expect($stored['gv'])->toBe(['g1' => 10])
+        ->and(json_encode($stored))->not->toContain('50000');
+    $audit = AuditLog::withoutGlobalScope('conference')->where('action', 'submission.offline_merge')->sole();
+    expect($audit->meta)->toBe(['from_version' => $withGiving, 'to_version' => $withoutG2, 'kept_copy_revision_id' => $copy->id, 'removed_giving' => ['gv.g2']])
+        ->and(json_encode($audit->meta))->not->toContain('50000');
+
+    // A save that does not touch a dropped giving answer leaves no further copy.
+    $this->putJson("/api/v1/submissions/{$id}", [
+        'answers' => $old, 'changed_paths' => ['a.a1'], 'form_version' => $withGiving,
+    ], p5mvAs($this->pastor))->assertOk();
+    expect(p5mvIn(fn () => SubmissionRevision::query()->where('submission_id', $id)->where('action', 'offline_merge')->count()))->toBe(1);
+});
+
 test('without the owner\'s choice, or when the version applies later, nothing moves and the impact says so', function () {
     $id = p5mvDraft($this->pastor);
     $old = p5mvStored($id)->form_version_id;

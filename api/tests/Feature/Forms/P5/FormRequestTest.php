@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\CurrentConference;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 
@@ -255,4 +256,72 @@ test('withdrawing a request sends its version in review back to draft, and a fir
         ->and(p5rqIn(fn () => FormRequest::query()->findOrFail($request['id']))->status)->toBe('withdrawn');
     $this->postJson('/api/v1/design/forms/p5_rq_wd/submit-review', [], p5rqAs($this->admin))
         ->assertStatus(422)->assertJsonPath('error.code', 'owner_request_required');
+});
+
+test('a scan is stored with the extension of its checked type, removed scans count towards a cap, and uploads are throttled', function () {
+    $request = p5rqMake();
+    // The stored name never takes the client's extension: a PDF called x.html is a .pdf on disk
+    // (a .php name is refused by the framework's upload rule before that).
+    p5rqUpload($request['id'], UploadedFile::fake()->create('x.php', 10, 'application/pdf'))
+        ->assertStatus(422)->assertJsonPath('error.code', 'validation_failed');
+    $file = p5rqUpload($request['id'], UploadedFile::fake()->create('x.html', 10, 'application/pdf'))->assertCreated()->json('file');
+    $row = p5rqIn(fn () => FormRequestFile::query()->findOrFail($file['id']));
+    expect($row->path)->toEndWith('.pdf')->not->toContain('.html')
+        ->and($row->mime)->toBe('application/pdf')
+        ->and($file['name'])->toBe('x.html');
+    $jpeg = p5rqUpload($request['id'], UploadedFile::fake()->create('page.jpeg', 10, 'image/jpeg'))->assertCreated()->json('file');
+    expect(p5rqIn(fn () => FormRequestFile::query()->findOrFail($jpeg['id']))->path)->toEndWith('.jpg');
+
+    // Removed scans stay on disk, so a request stores at most 20, removed ones included.
+    $removeAll = function () use ($request) {
+        foreach ($this->getJson('/api/v1/form-requests', p5rqAs($this->director))->json('data.0.files') as $f) {
+            $this->deleteJson("/api/v1/form-requests/{$request['id']}/files/{$f['id']}", [], p5rqAs($this->director))->assertOk();
+        }
+    };
+    for ($n = 3; $n <= 10; $n++) {
+        p5rqUpload($request['id'], UploadedFile::fake()->create("page{$n}.pdf", 10, 'application/pdf'))->assertCreated();
+    }
+    $removeAll();
+    $this->travel(2)->minutes();
+    for ($n = 11; $n <= 20; $n++) {
+        p5rqUpload($request['id'], UploadedFile::fake()->create("page{$n}.pdf", 10, 'application/pdf'))->assertCreated();
+    }
+    $removeAll();
+    $this->travel(2)->minutes();
+    p5rqUpload($request['id'], UploadedFile::fake()->create('page21.pdf', 10, 'application/pdf'))
+        ->assertStatus(422)->assertJsonPath('error.code', 'too_many_files');
+    expect(p5rqIn(fn () => FormRequestFile::withTrashed()->where('form_request_id', $request['id'])->count()))->toBe(20);
+
+    // 20 uploads a minute per user, whatever their outcome.
+    $this->travel(2)->minutes();
+    $second = p5rqMake(['title' => 'Second']);
+    for ($n = 1; $n <= 20; $n++) {
+        p5rqUpload($second['id'], UploadedFile::fake()->create('notes.txt', 1, 'text/plain'))->assertStatus(422);
+    }
+    p5rqUpload($second['id'], UploadedFile::fake()->create('one.pdf', 10, 'application/pdf'))->assertStatus(429);
+});
+
+test('the request lists read their files and versions in a fixed number of queries', function () {
+    $count = function (string $uri, User $user) {
+        $headers = p5rqAs($user);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->getJson($uri, $headers)->assertOk();
+        $n = count(DB::getQueryLog());
+        DB::disableQueryLog();
+
+        return $n;
+    };
+    $first = p5rqMake();
+    p5rqUpload($first['id'], UploadedFile::fake()->create('one.pdf', 10, 'application/pdf'))->assertCreated();
+    $count('/api/v1/design/requests', $this->admin);
+    $before = [$count('/api/v1/design/requests', $this->admin), $count('/api/v1/form-requests', $this->director)];
+
+    foreach ([1, 2, 3] as $n) {
+        $more = p5rqMake(['title' => "More {$n}"]);
+        p5rqUpload($more['id'], UploadedFile::fake()->create("a{$n}.pdf", 10, 'application/pdf'))->assertCreated();
+        p5rqUpload($more['id'], UploadedFile::fake()->create("b{$n}.png", 10, 'image/png'))->assertCreated();
+    }
+    expect([$count('/api/v1/design/requests', $this->admin), $count('/api/v1/form-requests', $this->director)])->toBe($before)
+        ->and($this->getJson('/api/v1/design/requests', p5rqAs($this->admin))->json('data.0.files'))->toHaveCount(2);
 });

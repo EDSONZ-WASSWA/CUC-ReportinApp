@@ -4,6 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useLocaleParam } from '../../hooks/use-locale';
 import { api } from '../../lib/api';
 import type { FormDefinition } from '../forms/types';
 import type { Approval, Audiences, FormRequest, HomeCard, HomeStat, Impact, Unit, UserRef, VersionRow, DesignFormSummary } from '../builder/api';
@@ -87,10 +88,11 @@ export type Review = {
 };
 
 export function useReview(versionId: number | null) {
+  const locale = useLocaleParam();
   return useQuery({
-    queryKey: ['form-review', versionId],
+    queryKey: ['form-review', versionId, locale ?? null],
     enabled: versionId !== null,
-    queryFn: () => api<Review>(`form-reviews/${versionId}`),
+    queryFn: () => api<Review>(`form-reviews/${versionId}${locale ? `?locale=${locale}` : ''}`),
   });
 }
 

@@ -11,7 +11,7 @@ import { homeFields, homeStatProblem, newHomeStat, normaliseStats } from '../src
 import { importReport } from '../src/features/builder/importReport';
 import { filterEntries, labelEntries, missingCount, parseLabelPath, setLabelText } from '../src/features/builder/translations';
 import { homeCardView, pctChange } from '../src/features/dashboards/homeCard';
-import { changeLine, myUnits, timeline, canAddScans, isClosed } from '../src/features/requests/model';
+import { changeLine, myUnits, show, timeline, canAddScans, isClosed } from '../src/features/requests/model';
 import { scanProblem } from '../src/features/requests/scanRules';
 import { definitionWarnings } from '../src/features/forms/validateP5';
 import type { FormDefinition } from '../src/features/forms/types';
@@ -249,5 +249,13 @@ describe('F10 audit detail', () => {
   });
   it('an old row without meta has no detail', () => {
     expect(auditDetail(null)).toEqual({ rows: [], changes: [], facts: [], truncated: false });
+  });
+});
+
+describe('change lines show a label as its text', () => {
+  it('shows the English text of an added label, not an ellipsis', () => {
+    expect(show({ en: 'Phone review change', lg: null })).toBe('Phone review change');
+    expect(show({ en: '', lg: 'Ekitundu' })).toBe('Ekitundu');
+    expect(show({ key: 'a', type: 'integer', label: { en: 'Campers' } })).toBe('Campers (integer)');
   });
 });

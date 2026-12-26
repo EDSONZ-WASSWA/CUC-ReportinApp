@@ -60,8 +60,11 @@ export function SettingsTab({ formKey, detail, definition, onChange, readOnly, d
   const [requestChoice, setRequestChoice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loaded = audiences.data;
-  const recipients = edits?.recipients ?? rowsToTicks(loaded?.recipients ?? []);
-  const viewers = edits?.viewers ?? rowsToTicks(loaded?.viewers ?? []);
+  // Ticks already staged for the owner's approval are the starting point: re-staging from the live lists would drop them.
+  const staged = loaded?.staged ?? null;
+  const base = staged ?? loaded;
+  const recipients = edits?.recipients ?? rowsToTicks(base?.recipients ?? []);
+  const viewers = edits?.viewers ?? rowsToTicks(base?.viewers ?? []);
   const touched = edits !== null;
 
   const sections = (definition.sections ?? []).filter((s) => !s.review_panel);
@@ -114,14 +117,15 @@ export function SettingsTab({ formKey, detail, definition, onChange, readOnly, d
         <Text style={[styles.title, { color: theme.text }]}>{t('builder.sent_to')}</Text>
         <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.sent_to_hint')}</Text>
         {departments.isLoading || audiences.isLoading ? <Text style={{ color: theme.textSoft }}>{t('common.loading')}</Text> : null}
-        <SelectPane label={t('builder.sent_to')} options={units} selected={recipients.form} maxHeight={220} onChange={(v) => !readOnly && editRecipients((c) => ({ ...c, form: v }))} />
+        {staged && edits === null ? <Text style={[styles.hint, { color: theme.warnText, fontWeight: '700' }]}>{t('builder.staged_ticks_note')}</Text> : null}
+        <SelectPane label={t('builder.sent_to')} options={units} selected={recipients.form} maxHeight={220} disabled={readOnly} onChange={(v) => !readOnly && editRecipients((c) => ({ ...c, form: v }))} />
         <PerSection sections={sections} value={recipients} options={units} disabled={readOnly} labelText={t('builder.sent_to')} onChange={(next) => editRecipients(() => next)} />
       </GlassCard>
 
       <GlassCard style={styles.card}>
         <Text style={[styles.title, { color: theme.text }]}>{t('builder.seen_by')}</Text>
         <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.seen_by_hint')}</Text>
-        <SelectPane label={t('builder.seen_by')} options={viewerOptions} selected={viewerTicks} maxHeight={220} onChange={(v) => !readOnly && editViewers((c) => ({ ...c, form: withLocked(v, locked) }))} />
+        <SelectPane label={t('builder.seen_by')} options={viewerOptions} selected={viewerTicks} maxHeight={220} disabled={readOnly} onChange={(v) => !readOnly && editViewers((c) => ({ ...c, form: withLocked(v, locked) }))} />
         <PerSection sections={sections} value={viewers} options={viewerOptions} disabled={readOnly} labelText={t('builder.seen_by')} locked={locked} onChange={(next) => editViewers(() => next)} />
       </GlassCard>
 

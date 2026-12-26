@@ -27,7 +27,7 @@ class FormVersionApproval extends Model
 
     protected function casts(): array
     {
-        return ['applies_to_current_period' => 'boolean', 'decided_at' => 'datetime'];
+        return ['applies_to_current_period' => 'boolean', 'decided_at' => 'datetime', 'review_round' => 'integer'];
     }
 
     protected static function booted(): void

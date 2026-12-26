@@ -34,6 +34,8 @@ export function HomeTab({ formKey, detail, definition, readOnly }: Props) {
   const toast = useToast();
   const { preview, save } = useHomeStats(formKey);
   const [stats, setStats] = useState<HomeStat[]>(() => normaliseStats(detail.home_stats ?? []));
+  const staged = detail.draft?.staged_settings?.home_stats;
+  const stagedStats: HomeStat[] = Array.isArray(staged) ? (staged as HomeStat[]) : [];
   const [changed, setChanged] = useState(false);
   const [cards, setCards] = useState<HomeCard[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +58,7 @@ export function HomeTab({ formKey, detail, definition, readOnly }: Props) {
 
   const edit = (next: HomeStat[]) => { setStats(next); setChanged(true); setCards(null); setError(null); };
   const update = (i: number, patch: Partial<HomeStat>) => edit(stats.map((s, n) => (n === i ? { ...s, ...patch } : s)));
-  const problem = homeStatProblem(stats, fields);
+  const problem = homeStatProblem(stats, fields, (detail.home_stats ?? []).map((s) => s.field_key));
 
   const fail = (e: unknown) => {
     const where = e instanceof ApiError && e.details && typeof e.details === 'object' && 'index' in (e.details as object) ? ` (#${Number((e.details as { index: number }).index) + 1})` : '';
@@ -85,6 +87,18 @@ export function HomeTab({ formKey, detail, definition, readOnly }: Props) {
           />
         )}
       </GlassCard>
+
+      {stagedStats.length > 0 ? (
+        <GlassCard style={styles.card}>
+          <Text style={[styles.name, { color: theme.text }]}>{t('builder.home.staged_title')}</Text>
+          <Text style={[styles.hint, { color: theme.warnText }]}>{t('builder.home.staged_hint')}</Text>
+          {stagedStats.map((s, i) => (
+            <Text key={i} style={[styles.hint, { color: theme.text }]}>
+              {s.label.en} · {t(`builder.home.kinds.${s.kind}`)} · {t(`builder.home.totals.${s.total}`)}{s.active === false ? ` · ${t('builder.home.hidden')}` : ''}
+            </Text>
+          ))}
+        </GlassCard>
+      ) : null}
 
       {stats.length === 0 ? <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.home.none')}</Text> : null}
       {stats.map((s, i) => {

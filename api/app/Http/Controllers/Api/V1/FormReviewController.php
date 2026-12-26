@@ -4,16 +4,21 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Exceptions\AppException;
 use App\Forms\DefinitionDiff;
+use App\Forms\DefinitionUpgrader;
 use App\Http\Controllers\Controller;
 use App\Models\Form;
+use App\Models\FormDraftSave;
 use App\Models\FormVersion;
 use App\Models\FormVersionApproval;
 use App\Models\User;
+use App\Services\Forms\FormChecks;
+use App\Services\Forms\FormFile;
 use App\Services\Forms\FormImpact;
 use App\Services\Forms\FormPresenter;
 use App\Services\Forms\FormReviewFlow;
 use App\Services\Forms\HomeCards;
 use App\Services\Forms\HomeStats;
+use App\Services\Forms\PaperPreview;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -37,10 +42,13 @@ class FormReviewController extends Controller
         $versions = FormVersion::query()->with(['submitter', 'request'])->whereIn('form_id', $forms->keys())
             ->whereNull('published_at')->where('state', FormVersion::STATE_IN_REVIEW)
             ->orderBy('submitted_at')->orderBy('id')->get();
+        // The latest decision of each version, read in one query (no query per row).
+        $latestOf = FormVersionApproval::query()->with(['decider', 'unit'])->whereIn('form_version_id', $versions->pluck('id'))
+            ->orderByDesc('decided_at')->orderByDesc('id')->get()->unique('form_version_id')->keyBy('form_version_id');
 
-        return response()->json(['data' => $versions->map(function (FormVersion $v) use ($forms) {
+        return response()->json(['data' => $versions->map(function (FormVersion $v) use ($forms, $latestOf) {
             $form = $forms[$v->form_id];
-            $latest = $v->latestApproval();
+            $latest = $latestOf->get($v->id);
 
             return [
                 'version_id' => $v->id,
@@ -62,7 +70,7 @@ class FormReviewController extends Controller
         $locale = $request->validate([
             'locale' => ['nullable', 'string', Rule::in(ConfigController::languages((int) $request->user()->conference_id)['enabled'])],
         ])['locale'] ?? 'en';
-        [$form, $version] = $this->reviewable($request->user(), $versionId);
+        [$form, $version, $definition] = $this->reviewable($request->user(), $versionId);
         $previous = $form->governingVersion();
         $previous = $previous && $previous->id !== $version->id ? $previous : null;
         $homeStats = FormPresenter::homeStats($form);
@@ -70,19 +78,45 @@ class FormReviewController extends Controller
         return response()->json([
             'form' => FormPresenter::summary($form),
             'version' => FormPresenter::version($version),
-            'definition' => $version->definition,
+            'definition' => $definition,
             'previous_definition' => $previous?->definition,
-            'diff' => $previous ? DefinitionDiff::paths($previous->definition ?? [], $version->definition ?? []) : [],
+            'diff' => $previous ? DefinitionDiff::paths($previous->definition ?? [], $definition) : [],
             'impact' => FormImpact::of($form, $version),
             'audiences' => FormPresenter::audiences($form),
             'staged_settings' => $version->staged_settings,
             'home_stats' => $homeStats,
-            // The Home as it will look: the staged statistics when the version carries some, else the live ones.
-            'home_cards' => HomeCards::forForm($form, self::shownStats($version->staged_settings['home_stats'] ?? null, $homeStats), $locale),
+            // The Home as it will look: the staged statistics when the version carries some, else the
+            // live ones, over the real figures the owner unit's own Home shows (never to the IT admin).
+            'home_cards' => HomeCards::forForm($form, self::shownStats($version->staged_settings['home_stats'] ?? null, $homeStats), $locale, realFigures: true),
             'request' => $version->request ? FormPresenter::request($version->request) : null,
             'approvals' => $version->approvals()->with(['decider', 'unit'])->get()->reverse()
                 ->map(fn (FormVersionApproval $a) => FormPresenter::approval($a, $version))->values(),
         ]);
+    }
+
+    /**
+     * The owner's paper preview (design section 4.3): the paper model of the definition the
+     * review shows, never one the client sends, with the sample answers of the test-fill, as the
+     * builder's paper preview draws it (L151). Nothing is stored and nothing is audited.
+     */
+    public function paperPreview(Request $request, int $versionId): JsonResponse
+    {
+        [$form, $version, $definition] = $this->reviewable($request->user(), $versionId);
+        if (strlen((string) $request->getContent()) > FormFile::MAX_BYTES) {
+            throw AppException::invalid('validation_failed', 'answers');
+        }
+        $input = $request->validate([
+            'answers' => ['nullable', 'array'],
+            'locale' => ['nullable', 'string', Rule::in(ConfigController::languages((int) $form->conference_id)['enabled'])],
+        ]);
+        $definition = DefinitionUpgrader::toV2($definition);
+        $definition['key'] = $form->key;
+        $blocking = FormChecks::structural($definition);
+        if ($blocking !== []) {
+            return FormChecks::invalid($blocking);
+        }
+
+        return response()->json(['paper' => PaperPreview::draw($form, $version, $definition, $input['answers'] ?? [], $input['locale'] ?? 'en')]);
     }
 
     public function approve(Request $request, int $versionId): JsonResponse
@@ -127,10 +161,11 @@ class FormReviewController extends Controller
     }
 
     /**
-     * A version the caller may read as an owner member: 403 for a form their units do not own,
-     * 404 for a version never submitted for review (L148: the owner does not see it being built).
+     * A version the caller may read as an owner member, with the definition they see: 403 for a
+     * form their units do not own, 404 for a version never submitted for review (L148: the owner
+     * does not see it being built).
      *
-     * @return array{0: Form, 1: FormVersion}
+     * @return array{0: Form, 1: FormVersion, 2: array<string, mixed>}
      */
     private function reviewable(User $user, int $versionId): array
     {
@@ -142,8 +177,31 @@ class FormReviewController extends Controller
         if ($version->submitted_at === null && $version->state !== FormVersion::STATE_IN_REVIEW) {
             throw AppException::notFound();
         }
+        $definition = self::shownDefinition($version) ?? throw AppException::notFound();
 
-        return [$form, $version];
+        return [$form, $version, $definition];
+    }
+
+    /**
+     * The definition the owner sees (L148): the version's own while it is in review or once it is
+     * published; back in draft (changes asked for, or withdrawn) the definition as it was last
+     * submitted for review, never the one the IT admin is rebuilding. Each builder save keeps the
+     * definition it replaces (form_draft_saves), so the submitted one is found by its checksum.
+     */
+    private static function shownDefinition(FormVersion $version): ?array
+    {
+        if ($version->published_at !== null || $version->state === FormVersion::STATE_IN_REVIEW) {
+            return $version->definition ?? [];
+        }
+        if ($version->submitted_checksum === null) {
+            return null;
+        }
+        if ($version->submitted_checksum === $version->checksum) {
+            return $version->definition ?? [];
+        }
+
+        return FormDraftSave::query()->where('form_version_id', $version->id)->where('checksum', $version->submitted_checksum)
+            ->orderByDesc('seq')->value('definition');
     }
 
     /** @return array{0: Form, 1: FormVersion} a version the caller may decide on (L141) */

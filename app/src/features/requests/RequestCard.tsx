@@ -12,7 +12,9 @@ import { ApiError } from '../../lib/api';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { InlineMessage } from '../../ui/InlineMessage';
+import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
+import { useDay } from '../../hooks/use-day';
 import { downloadExport } from '../reports/download';
 import type { FormRequest } from '../builder/api';
 import { useRemoveRequestFile, useWithdrawRequest } from './api';
@@ -28,7 +30,9 @@ export function RequestCard({ request: r }: { request: FormRequest }) {
   const qc = useQueryClient();
   const withdraw = useWithdrawRequest();
   const removeFile = useRemoveRequestFile();
+  const day = useDay();
   const [busy, setBusy] = useState(false);
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const closed = isClosed(r.status);
   const steps = timeline(r.status);
@@ -58,7 +62,7 @@ export function RequestCard({ request: r }: { request: FormRequest }) {
         <Text style={[styles.kind, { color: theme.accent, borderColor: theme.accent }]}>{t(`builder.req.kind.${r.kind}`)}</Text>
       </View>
       <Text style={[styles.meta, { color: theme.textSoft }]}>
-        {r.unit.name}{r.form ? ` · ${r.form.name}` : ''} · {r.created_at.slice(0, 10)}
+        {r.unit.name}{r.form ? ` · ${r.form.name}` : ''} · {day(r.created_at)}
       </Text>
       {r.details ? <Text style={[styles.details, { color: theme.text }]}>{r.details}</Text> : null}
 
@@ -82,15 +86,33 @@ export function RequestCard({ request: r }: { request: FormRequest }) {
         <View key={f.id} style={styles.file}>
           <Text style={[styles.fileName, { color: theme.link }]} numberOfLines={1} accessibilityRole="link" onPress={() => void openFile(f.id, f.name)}>{f.name}</Text>
           <Text style={[styles.meta, { color: theme.textSoft }]}>{kb(f.size)}</Text>
-          {r.status === 'open' ? <NeuButton title={t('common.delete')} variant="ghost" size="sm" onPress={() => removeFile.mutate({ id: r.id, file: f.id })} /> : null}
+          {r.status === 'open' ? <NeuButton title={t('common.delete')} variant="ghost" size="sm" onPress={() => { setError(null); removeFile.mutate({ id: r.id, file: f.id }, { onError: () => setError(t('builder.req.scan_remove_failed')) }); }} /> : null}
         </View>
       ))}
       {error ? <InlineMessage kind="error">{error}</InlineMessage> : null}
       <View style={styles.buttons}>
         {canAddScans(r.status) ? <NeuButton title={t('builder.req.add_scan')} variant="secondary" onPress={() => void addScan()} loading={busy} disabled={r.files.length >= MAX_SCANS} /> : null}
-        {!closed ? <NeuButton title={t('builder.req.withdraw')} variant="ghost" onPress={() => withdraw.mutate(r.id)} loading={withdraw.isPending} /> : null}
+        {!closed ? <NeuButton title={t('builder.req.withdraw')} variant="ghost" onPress={() => setConfirmWithdraw(true)} loading={withdraw.isPending} /> : null}
       </View>
       {canAddScans(r.status) ? <Text style={[styles.meta, { color: theme.textSoft }]}>{t('builder.req.scan_hint', { max: MAX_SCANS })}</Text> : null}
+      <Modal visible={confirmWithdraw} onClose={() => setConfirmWithdraw(false)} title={t('builder.req.withdraw')}>
+        <Text style={[styles.details, { color: theme.text }]}>{t('builder.req.withdraw_confirm')}</Text>
+        <View style={styles.buttons}>
+          <NeuButton
+            title={t('builder.req.withdraw')}
+            variant="danger"
+            loading={withdraw.isPending}
+            onPress={() => {
+              setError(null);
+              withdraw.mutate(r.id, {
+                onSuccess: () => setConfirmWithdraw(false),
+                onError: (e) => { setConfirmWithdraw(false); setError(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : t('builder.actions.failed')); },
+              });
+            }}
+          />
+          <NeuButton title={t('common.cancel')} variant="secondary" onPress={() => setConfirmWithdraw(false)} />
+        </View>
+      </Modal>
     </GlassCard>
   );
 }

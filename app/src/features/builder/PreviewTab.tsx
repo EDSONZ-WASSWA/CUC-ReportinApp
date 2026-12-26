@@ -6,11 +6,12 @@
  * The answers are sample data, editable here (test-fill) and never saved; "Regenerate sample" starts over.
  * Below 1280 px the panes are tabs; the phone and tablet read-only builder uses the same tabs (L153).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize } from '../../constants/theme';
+import { useLocaleParam } from '../../hooks/use-locale';
 import { ApiError } from '../../lib/api';
 import { useTheme } from '../../lib/theme';
 import { ViewportWidth } from '../../lib/viewport';
@@ -39,6 +40,7 @@ export function PreviewTab({ formKey, definition, paper: withPaper = true }: { f
   const { theme } = useTheme();
   const { width } = useWindowDimensions();
   const paperPreview = usePaperPreview(formKey);
+  const locale = useLocaleParam();
   const [answers, setAnswers] = useState<Answers>(() => recalculate(definition.sections ?? [], generateSampleAnswers(definition)));
   const [pane, setPane] = useState<Pane>('phone');
   const [report, setReport] = useState<TestFillReport | null>(null);
@@ -59,7 +61,7 @@ export function PreviewTab({ formKey, definition, paper: withPaper = true }: { f
 
   // The paper is drawn on request and on first view, not on every keystroke of the test-fill.
   const { mutate: requestPaper } = paperPreview;
-  const loadPaper = useCallback(() => requestPaper({ definition, answers }), [requestPaper, definition, answers]);
+  const loadPaper = useCallback(() => requestPaper({ definition, answers, ...(locale ? { locale } : {}) }), [requestPaper, definition, answers, locale]);
   const paper: SamplePaper | null = paperPreview.data?.paper ?? null;
   const paperError = paperPreview.error
     ? (paperPreview.error instanceof ApiError && paperPreview.error.status === 422 ? t('builder.paper_invalid') : paperPreview.error.message)
@@ -71,6 +73,14 @@ export function PreviewTab({ formKey, definition, paper: withPaper = true }: { f
     // Only the first time the paper pane shows; "Refresh" asks again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showPaper]);
+  // A language switch draws the paper again in that language (D43).
+  const drawnIn = useRef(locale);
+  useEffect(() => {
+    if (drawnIn.current === locale) return;
+    drawnIn.current = locale;
+    if (showPaper) loadPaper();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
 
   const three = width >= (withPaper ? THREE_PANES : 900);
   const phoneFrame = (

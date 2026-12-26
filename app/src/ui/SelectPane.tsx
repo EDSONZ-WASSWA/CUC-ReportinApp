@@ -23,6 +23,8 @@ type Props = {
   label: string;
   /** Tallest the list grows before it scrolls. */
   maxHeight?: number;
+  /** Read-only: the ticks show but cannot change, and the rows say so. */
+  disabled?: boolean;
 };
 
 /**
@@ -30,7 +32,7 @@ type Props = {
  * Select all and none act on what the search shows, so a filtered clear never drops hidden ticks.
  * Used as the body of a sheet or dialog, and by the combobox on phones.
  */
-export function SelectPane({ options, selected, onChange, multiple = true, searchable = true, label, maxHeight = 360 }: Props) {
+export function SelectPane({ options, selected, onChange, multiple = true, searchable = true, label, maxHeight = 360, disabled = false }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [query, setQuery] = useState('');
@@ -63,8 +65,8 @@ export function SelectPane({ options, selected, onChange, multiple = true, searc
           <Text accessibilityLiveRegion="polite" style={[styles.count, { color: theme.textSoft }]}>
             {t('ui.selected_count', { count: selected.length })}
           </Text>
-          <NeuButton title={t('ui.select_all')} variant="ghost" size="sm" disabled={state === 'all'} onPress={() => onChange(selectAll(selected, options, query))} />
-          <NeuButton title={t('ui.select_none')} variant="ghost" size="sm" disabled={state === 'none'} onPress={() => onChange(selectNone(selected, options, query))} />
+          <NeuButton title={t('ui.select_all')} variant="ghost" size="sm" disabled={disabled || state === 'all'} onPress={() => onChange(selectAll(selected, options, query))} />
+          <NeuButton title={t('ui.select_none')} variant="ghost" size="sm" disabled={disabled || state === 'none'} onPress={() => onChange(selectNone(selected, options, query))} />
         </View>
       ) : null}
       <FlatList
@@ -77,7 +79,7 @@ export function SelectPane({ options, selected, onChange, multiple = true, searc
           <OptionRow
             label={item.label}
             hint={item.hint}
-            disabled={item.disabled}
+            disabled={disabled || item.disabled}
             mode={multiple ? 'check' : 'radio'}
             selected={selected.includes(item.value)}
             onPress={() => onChange(multiple ? toggleValue(selected, item.value) : [item.value])}

@@ -157,6 +157,19 @@ final class FormAudiences
         ]);
     }
 
+    /**
+     * The ticks of a form as `GET /admin/forms/{key}/audiences` answers: owner, Sent to, Seen by,
+     * and what is staged on the unpublished version for the owner's approval.
+     *
+     * @return array<string, mixed>
+     */
+    public static function payload(Form $form, ?FormVersion $draft = null): array
+    {
+        $draft ??= $form->draftVersion();
+
+        return self::live($form) + ['staged' => $draft?->staged_settings['audiences'] ?? null];
+    }
+
     /** @return array<string, mixed> the live ticks of the form */
     public static function live(Form $form): array
     {

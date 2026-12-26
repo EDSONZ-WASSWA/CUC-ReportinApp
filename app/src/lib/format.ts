@@ -13,3 +13,19 @@ export function formatDateTime(iso: string | null | undefined, lang?: string, ti
     return d.toLocaleString(localeFor(lang), opts); // an unknown zone name falls back to the device zone
   }
 }
+
+/**
+ * "2026-12-26": the calendar day of an ISO timestamp in the conference's time zone (not the UTC day, so a
+ * report sent at 01:00 EAT shows its own date). A value that is not a timestamp (a plain date) is returned as is.
+ */
+export function formatDay(iso: string | null | undefined, timeZone?: string): string {
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  try {
+    return new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', ...(timeZone ? { timeZone } : {}) }).format(d);
+  } catch {
+    return d.toISOString().slice(0, 10);
+  }
+}

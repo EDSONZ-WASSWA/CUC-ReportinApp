@@ -29,21 +29,41 @@ final class FormReviewFlow
     private const LINKABLE = [FormRequest::OPEN, FormRequest::BUILDING];
 
     /**
+     * Lock the form row, the lock every step on a form's unpublished version takes first (the
+     * draft save, submit, withdraw, decide, publish, discard), and read the form and its
+     * unpublished version afresh under it, so two steps at once (a double click, a retry) never
+     * both pass their checks on stale rows.
+     *
+     * @return array{0: Form, 1: FormVersion|null}
+     */
+    public static function lockDraft(Form $form): array
+    {
+        $locked = Form::query()->whereKey($form->id)->lockForUpdate()->first() ?? throw AppException::notFound();
+        $draft = FormVersion::query()->where('form_id', $locked->id)->whereNull('published_at')
+            ->orderByDesc('version')->lockForUpdate()->first();
+
+        return [$locked, $draft];
+    }
+
+    /**
      * draft → in_review. Runs the review checks (strict plus owner); the first version of a new
-     * form needs a linked `new` request (L142).
+     * form needs a linked `new` request of its owner (L142, D4). Each submit opens a new review
+     * round: an approval of an earlier round no longer counts.
      */
     public static function submit(Form $form, User $user, ?int $requestId, ?string $note): FormVersion
     {
-        $draft = $form->draftVersion() ?? throw AppException::invalid('no_draft', 'form');
-        if ($draft->state === FormVersion::STATE_IN_REVIEW) {
-            throw AppException::conflict('draft_in_review');
-        }
-        $errors = FormChecks::errors($draft->definition ?? []);
-        if ($errors !== []) {
-            throw new AppException(422, 'definition_invalid', details: $errors);
-        }
-
-        return DB::transaction(function () use ($form, $draft, $user, $requestId, $note) {
+        return DB::transaction(function () use ($form, $user, $requestId, $note) {
+            [$form, $draft] = self::lockDraft($form);
+            if ($draft === null) {
+                throw AppException::invalid('no_draft', 'form');
+            }
+            if ($draft->state === FormVersion::STATE_IN_REVIEW) {
+                throw AppException::conflict('draft_in_review');
+            }
+            $errors = FormChecks::errors($draft->definition ?? []);
+            if ($errors !== []) {
+                throw new AppException(422, 'definition_invalid', details: $errors);
+            }
             $first = FormImpact::isFirstVersion($form, $draft);
             // The owner of a form never published follows its draft; a published form keeps its
             // owner until the version is published, so the current owner approves a hand-over.
@@ -59,9 +79,11 @@ final class FormReviewFlow
                 'submitted_at' => now(),
                 'submitted_by' => $user->id,
                 'request_id' => $request?->id ?? $draft->request_id,
+                'review_round' => (int) $draft->review_round + 1,
+                'submitted_checksum' => $draft->checksum,
             ]);
             if ($request && in_array($request->status, self::LINKABLE, true)) {
-                $request->update(['status' => FormRequest::IN_REVIEW, 'form_id' => $request->form_id ?? $form->id]);
+                FormRequests::follow($request, FormRequest::IN_REVIEW, $user, 'form.review.submit', ['form_id' => $request->form_id ?? $form->id]);
             }
             AuditLogger::record('form.review.submit', $form->conference_id, $user->id, 'form', $form->id, array_filter([
                 'version' => $draft->version, 'checksum' => $draft->checksum,
@@ -80,14 +102,16 @@ final class FormReviewFlow
     /** in_review → draft, by the IT admin. */
     public static function withdraw(Form $form, User $user): FormVersion
     {
-        $draft = $form->draftVersion() ?? throw AppException::invalid('no_draft', 'form');
-        if ($draft->state !== FormVersion::STATE_IN_REVIEW) {
-            throw AppException::conflict('not_in_review');
-        }
-
-        return DB::transaction(function () use ($form, $draft, $user) {
+        return DB::transaction(function () use ($form, $user) {
+            [$form, $draft] = self::lockDraft($form);
+            if ($draft === null) {
+                throw AppException::invalid('no_draft', 'form');
+            }
+            if ($draft->state !== FormVersion::STATE_IN_REVIEW) {
+                throw AppException::conflict('not_in_review');
+            }
             $draft->update(['state' => FormVersion::STATE_DRAFT]);
-            self::requestBack($draft);
+            self::requestBack($draft, $user, 'form.review.withdraw');
             AuditLogger::record('form.review.withdraw', $form->conference_id, $user->id, 'form', $form->id, array_filter([
                 'version' => $draft->version, 'checksum' => $draft->checksum,
                 'before' => ['state' => FormVersion::STATE_IN_REVIEW], 'after' => ['state' => FormVersion::STATE_DRAFT],
@@ -99,40 +123,45 @@ final class FormReviewFlow
     }
 
     /**
-     * The owner's decision. `approved` keeps the version in review with a current approval;
-     * `changes_requested` sends it back to draft. The caller has checked the policy (L141).
+     * The owner's decision. `approved` keeps the version in review with a current approval, bound
+     * to its checksum, its review round and today's period of its cycle; `changes_requested`
+     * sends it back to draft. The caller has checked the policy (L141); the state is checked
+     * again here on the locked row.
      */
     public static function decide(Form $form, FormVersion $version, User $user, string $decision, bool $currentPeriod, ?string $note, ?string $checksum = null): FormVersionApproval
     {
-        if ($version->state !== FormVersion::STATE_IN_REVIEW || $version->published_at !== null) {
-            throw AppException::conflict('not_in_review');
-        }
-        if ($decision === FormVersionApproval::APPROVED && $checksum !== $version->checksum) {
-            throw AppException::conflict('approval_stale');
-        }
-
-        return DB::transaction(function () use ($form, $version, $user, $decision, $currentPeriod, $note) {
+        return DB::transaction(function () use ($form, $version, $user, $decision, $currentPeriod, $note, $checksum) {
+            $form = Form::query()->whereKey($form->id)->lockForUpdate()->first() ?? throw AppException::notFound();
+            $version = FormVersion::query()->whereKey($version->id)->lockForUpdate()->first() ?? throw AppException::notFound();
+            if ($version->state !== FormVersion::STATE_IN_REVIEW || $version->published_at !== null) {
+                throw AppException::conflict('not_in_review');
+            }
+            if ($decision === FormVersionApproval::APPROVED && $checksum !== $version->checksum) {
+                throw AppException::conflict('approval_stale');
+            }
             $approval = FormVersionApproval::query()->create([
                 'form_version_id' => $version->id,
                 'checksum' => $version->checksum,
+                'review_round' => (int) $version->review_round,
                 'decision' => $decision,
                 'applies_to_current_period' => $decision === FormVersionApproval::APPROVED && $currentPeriod,
                 'note' => $note,
                 'decided_by' => $user->id,
                 'decided_unit_id' => $form->department_id,
                 'decided_at' => now(),
+                'current_period_id' => FormImpact::currentPeriod(FormImpact::cycleOf($version, $form), $form->conference_id)?->id,
             ]);
             $request = $version->request;
             if ($decision === FormVersionApproval::APPROVED) {
                 if ($request && ! $request->isClosed()) {
-                    $request->update(['status' => FormRequest::APPROVED]);
+                    FormRequests::follow($request, FormRequest::APPROVED, $user, 'form.review.approve');
                 }
                 // L147: ticks and Home statistics staged on the version apply once its owner approves it.
                 FormAudiences::applyStaged($form, $version, $approval, $user);
                 HomeStats::applyStaged($form, $version, $approval, $user);
             } else {
                 $version->update(['state' => FormVersion::STATE_DRAFT]);
-                self::requestBack($version);
+                self::requestBack($version, $user, 'form.review.request_changes');
             }
             $action = $decision === FormVersionApproval::APPROVED ? 'form.review.approve' : 'form.review.request_changes';
             AuditLogger::record($action, $form->conference_id, $user->id, 'form', $form->id, [
@@ -151,10 +180,14 @@ final class FormReviewFlow
     }
 
     /**
-     * The publish gate (L148): in review, with a latest approval `approved` whose checksum is the
-     * version's. Otherwise `not_approved` or `approval_stale`.
+     * The publish gate (L148): in review, with a latest approval `approved`, else `not_approved`;
+     * on the version's checksum, else `approval_stale` (approved, then changed); given in the
+     * current review round, else `not_approved` (withdrawn and sent again unchanged: a fresh
+     * approval is needed). An approval with the current-period choice (D45) given while another
+     * period of the version's cycle was current is `approval_stale`: the owner saw another
+     * period's impact.
      */
-    public static function assertApproved(FormVersion $draft): FormVersionApproval
+    public static function assertApproved(FormVersion $draft, Form $form): FormVersionApproval
     {
         $latest = $draft->latestApproval();
         if ($draft->state !== FormVersion::STATE_IN_REVIEW || $latest === null || $latest->decision !== FormVersionApproval::APPROVED) {
@@ -163,28 +196,38 @@ final class FormReviewFlow
         if ($latest->checksum !== $draft->checksum) {
             throw AppException::conflict('approval_stale');
         }
+        if ((int) $latest->review_round !== (int) $draft->review_round) {
+            throw AppException::conflict('not_approved');
+        }
+        if ($latest->applies_to_current_period && $latest->current_period_id !== null && ! FormImpact::isFirstVersion($form, $draft)) {
+            $now = FormImpact::currentPeriod(FormImpact::cycleOf($draft, $form), $form->conference_id);
+            if ($now === null || (int) $now->id !== (int) $latest->current_period_id) {
+                throw AppException::conflict('approval_stale');
+            }
+        }
 
         return $latest;
     }
 
-    /** A request linked to a version that goes back to draft returns to `building`. */
-    public static function requestBack(FormVersion $version): void
+    /** A request linked to a version that goes back to draft returns to `building` (audited). */
+    public static function requestBack(FormVersion $version, User $by, string $cause): void
     {
         $request = $version->request;
         if ($request && in_array($request->status, [FormRequest::IN_REVIEW, FormRequest::APPROVED], true)) {
-            $request->update(['status' => FormRequest::BUILDING]);
+            FormRequests::follow($request, FormRequest::BUILDING, $by, $cause);
         }
     }
 
     /**
      * The request a submitted version is linked to: the one given (an owner request of kind `new`
      * or `change`, still open or building), else the one already linked, else the form's open `new`
-     * request. The first version of a form must have a `new` one (L142).
+     * request. The first version of a form must have a `new` one (L142). Read under a lock (after
+     * the form and the version), so a unit withdrawing it at the same time is never overwritten.
      */
     private static function linkedRequest(Form $form, FormVersion $draft, ?int $requestId, bool $first): ?FormRequest
     {
         if ($requestId !== null) {
-            $request = FormRequest::query()->whereKey($requestId)->first();
+            $request = FormRequest::query()->whereKey($requestId)->lockForUpdate()->first();
             $usable = $request !== null && in_array($request->kind, ['new', 'change'], true)
                 && in_array($request->status, self::LINKABLE, true)
                 && (int) $request->unit_id === (int) $form->department_id
@@ -193,18 +236,23 @@ final class FormReviewFlow
                 throw AppException::invalid('owner_request_required', 'request_id');
             }
         } else {
-            $request = $draft->request_id ? FormRequest::query()->whereKey($draft->request_id)->first() : null;
+            $request = $draft->request_id ? FormRequest::query()->whereKey($draft->request_id)->lockForUpdate()->first() : null;
             // A request the unit withdrew (or the IT admin declined) no longer carries the version.
             if ($request?->isClosed()) {
                 $request = null;
             }
             if ($request === null && $first) {
                 $request = FormRequest::query()->where('form_id', $form->id)->where('kind', 'new')
-                    ->whereIn('status', self::LINKABLE)->orderByDesc('id')->first();
+                    ->whereIn('status', self::LINKABLE)->orderByDesc('id')->lockForUpdate()->first();
             }
         }
         if ($first && ($request === null || $request->kind !== 'new' || $request->isClosed())) {
             throw AppException::invalid('owner_request_required', 'request_id');
+        }
+        // D4: a version is reviewed by the unit that asked for it. A first version's owner follows
+        // its draft, so a draft handed to another unit no longer carries the request it came from.
+        if ($request !== null && (int) $request->unit_id !== (int) $form->department_id) {
+            throw AppException::invalid('owner_request_required', 'request_id', [], 'The linked request is not of the form\'s owner');
         }
 
         return $request;

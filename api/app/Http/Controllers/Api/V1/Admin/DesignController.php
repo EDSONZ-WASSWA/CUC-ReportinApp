@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Exceptions\AppException;
-use App\Forms\Calculator;
 use App\Forms\Definition;
 use App\Forms\DefinitionDiff;
 use App\Forms\DefinitionUpgrader;
@@ -22,16 +21,17 @@ use App\Models\ReportingPolicy;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\AuditLogger;
-use App\Services\Export\PaperData;
 use App\Services\Forms\FormChecks;
 use App\Services\Forms\FormFile;
 use App\Services\Forms\FormImpact;
 use App\Services\Forms\FormPresenter;
+use App\Services\Forms\FormRequests;
 use App\Services\Forms\FormRetirement;
 use App\Services\Forms\FormReviewFlow;
 use App\Services\Forms\FormTransfer;
 use App\Services\Forms\HomeCards;
 use App\Services\Forms\HomeStats;
+use App\Services\Forms\PaperPreview;
 use App\Services\Forms\VersionMove;
 use App\Services\ReportingRules;
 use Illuminate\Http\JsonResponse;
@@ -39,8 +39,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use InvalidArgumentException;
-use TypeError;
 
 /**
  * Form builder (forms.design: the IT admin, D19; N12, recommended: directors no longer design their
@@ -55,10 +53,9 @@ class DesignController extends Controller
     {
         $user = $request->user();
 
-        return response()->json(['data' => Form::query()->with(['department', 'currentVersion'])
+        return response()->json(['data' => FormPresenter::summaries(Form::query()->with(['department', 'currentVersion'])
             ->orderBy('key')->get()
-            ->filter(fn (Form $f) => $this->canDesign($user, $f))
-            ->map(fn (Form $f) => $this->summary($f))->values()]);
+            ->filter(fn (Form $f) => $this->canDesign($user, $f)))]);
     }
 
     public function storeForm(Request $request): JsonResponse
@@ -120,7 +117,9 @@ class DesignController extends Controller
                 'created_by' => $user->id,
                 'request_id' => $formRequest?->id,
             ]);
-            $formRequest?->update(['form_id' => $form->id, 'status' => FormRequest::BUILDING]);
+            if ($formRequest) {
+                FormRequests::follow($formRequest, FormRequest::BUILDING, $user, 'form.create', ['form_id' => $form->id]);
+            }
             AuditLogger::record('form.create', $form->conference_id, $user->id, 'form', $form->id, array_filter([
                 'after' => ['key' => $form->key, 'owner' => $department?->key, 'version' => 1, 'checksum' => $checksum],
                 'template' => $input['template'] ?? null,
@@ -166,8 +165,7 @@ class DesignController extends Controller
 
         $user = $request->user();
         [$draft, $seq] = DB::transaction(function () use ($form, $definition, $user) {
-            Form::query()->whereKey($form->id)->lockForUpdate()->first();
-            $draft = $form->draftVersion();
+            [$form, $draft] = FormReviewFlow::lockDraft($form);
             if ($draft?->state === FormVersion::STATE_IN_REVIEW) {
                 throw AppException::conflict('draft_in_review');
             }
@@ -256,28 +254,33 @@ class DesignController extends Controller
     public function publish(Request $request, Form $form): JsonResponse
     {
         $this->mustDesign($request->user(), $form);
-        $draft = $form->draftVersion()
-            ?? throw AppException::invalid('no_draft', 'form', [], 'No draft version to publish');
-        $approval = FormReviewFlow::assertApproved($draft);
-
-        $issues = FormChecks::errors($draft->definition ?? []);
-        if ($issues !== []) {
-            return FormChecks::invalid($issues);
-        }
-
-        $cycle = FormImpact::cycleOf($draft, $form);
-        $own = $draft->definition['applies_from'] ?? null;
-        $currentStart = FormImpact::currentPeriod($cycle, $form->conference_id)?->starts_on?->toDateString();
-        if (is_string($own) && $currentStart !== null && $own < $currentStart) {
-            // D45: a version never reaches back into a period that is already over.
-            throw AppException::invalid('invalid_applies_from', 'applies_from');
-        }
-        $first = FormImpact::isFirstVersion($form, $draft);
-        $toCurrent = ! $first && $approval->applies_to_current_period;
-        $appliesFrom = FormImpact::appliesFrom($form, $draft, $toCurrent);
-
         $user = $request->user();
-        $moved = DB::transaction(function () use ($form, $draft, $user, $appliesFrom, $toCurrent) {
+
+        // Every check runs again on the rows locked for the write (P5R-06): of two publishes at
+        // once, the second finds no version in review and is refused.
+        $result = DB::transaction(function () use ($form, $user) {
+            [$form, $draft] = FormReviewFlow::lockDraft($form);
+            if ($draft === null) {
+                throw AppException::invalid('no_draft', 'form', [], 'No draft version to publish');
+            }
+            $approval = FormReviewFlow::assertApproved($draft, $form);
+
+            $issues = FormChecks::errors($draft->definition ?? []);
+            if ($issues !== []) {
+                throw new AppException(422, 'definition_invalid', details: array_values($issues));
+            }
+
+            $cycle = FormImpact::cycleOf($draft, $form);
+            $own = $draft->definition['applies_from'] ?? null;
+            $currentStart = FormImpact::currentPeriod($cycle, $form->conference_id)?->starts_on?->toDateString();
+            if (is_string($own) && $currentStart !== null && $own < $currentStart) {
+                // D45: a version never reaches back into a period that is already over.
+                throw AppException::invalid('invalid_applies_from', 'applies_from');
+            }
+            $first = FormImpact::isFirstVersion($form, $draft);
+            $toCurrent = ! $first && $approval->applies_to_current_period;
+            $appliesFrom = FormImpact::appliesFrom($form, $draft, $toCurrent);
+
             $previous = $form->currentVersion;
             $before = ['current_version' => $previous?->version, 'status' => $form->status];
             $def = $draft->definition;
@@ -305,7 +308,7 @@ class DesignController extends Controller
             $this->syncDueRule($form->fresh(), $def, $user);
             $linked = $draft->request;
             if ($linked && ! $linked->isClosed()) {
-                $linked->update(['status' => FormRequest::PUBLISHED]);
+                FormRequests::follow($linked, FormRequest::PUBLISHED, $user, 'form.publish');
             }
             // D45, L146: with the owner's current-period choice, the period's open drafts move.
             $moved = $toCurrent ? VersionMove::moveDrafts($form, $draft->fresh(), $user) : 0;
@@ -318,8 +321,10 @@ class DesignController extends Controller
                 'moved_drafts' => $moved,
             ] + ($capped['truncated'] ? ['truncated' => true] : []));
 
-            return $moved;
+            return compact('form', 'draft', 'cycle', 'first', 'toCurrent', 'appliesFrom', 'moved');
         });
+        ['form' => $form, 'draft' => $draft, 'cycle' => $cycle, 'first' => $first, 'toCurrent' => $toCurrent,
+            'appliesFrom' => $appliesFrom, 'moved' => $moved] = $result;
 
         $appliesTo = FormImpact::firstPeriodFrom($cycle, $appliesFrom);
         if ($first || $toCurrent) {
@@ -434,11 +439,10 @@ class DesignController extends Controller
         if (strlen((string) $request->getContent()) > FormFile::MAX_BYTES) {
             throw AppException::invalid('validation_failed', 'definition');
         }
-        $conferenceId = (int) $form->conference_id;
         $input = $request->validate([
             'definition' => ['nullable', 'array'],
             'answers' => ['nullable', 'array'],
-            'locale' => ['nullable', 'string', Rule::in(ConfigController::languages($conferenceId)['enabled'])],
+            'locale' => ['nullable', 'string', Rule::in(ConfigController::languages((int) $form->conference_id)['enabled'])],
         ]);
         $version = $form->draftVersion() ?? $form->currentVersion ?? throw AppException::invalid('no_draft', 'definition');
         $definition = DefinitionUpgrader::toV2($input['definition'] ?? $version->definition ?? []);
@@ -447,16 +451,8 @@ class DesignController extends Controller
         if ($blocking !== []) {
             return FormChecks::invalid($blocking);
         }
-        $cycle = in_array($definition['cycle'] ?? null, ReportingRules::CYCLES, true) ? $definition['cycle'] : $form->cycle;
 
-        return response()->json(['paper' => PaperData::fromDefinition($definition, self::sampleAnswers($definition, $input['answers'] ?? []), [
-            'form_key' => $form->key,
-            'conference_id' => $conferenceId,
-            'version' => (int) $version->version,
-            'locale' => $input['locale'] ?? 'en',
-            // Label tokens ({m}, {y}, {qs} …) print the current period of the definition's cycle.
-            'period' => FormImpact::currentPeriod($cycle, $conferenceId),
-        ])]);
+        return response()->json(['paper' => PaperPreview::draw($form, $version, $definition, $input['answers'] ?? [], $input['locale'] ?? 'en')]);
     }
 
     /** B11 (D41, L149): the list replaces the form's Home statistics; audited with before and after. */
@@ -469,7 +465,10 @@ class DesignController extends Controller
         return response()->json(['stats' => HomeStats::replace($form, $rows, $request->user())]);
     }
 
-    /** B11: the cards the statistics would draw, from real metrics or a sample. Nothing is stored. */
+    /**
+     * B11: the cards the statistics would draw, always over a sample: the IT admin never reads
+     * report figures outside an audited intervention (D19, RBAC_MATRIX). Nothing is stored.
+     */
     public function homePreview(Request $request, Form $form): JsonResponse
     {
         $this->mustDesign($request->user(), $form);
@@ -478,20 +477,25 @@ class DesignController extends Controller
         ]);
         $rows = HomeStats::validated($form, $input['stats']);
 
-        return response()->json(['cards' => HomeCards::forForm($form, $rows, $input['locale'] ?? 'en')]);
+        return response()->json(['cards' => HomeCards::forForm($form, $rows, $input['locale'] ?? 'en', realFigures: false)]);
     }
 
     public function discardDraft(Request $request, Form $form): JsonResponse
     {
         $this->mustDesign($request->user(), $form);
-        $draft = $form->draftVersion()
-            ?? throw AppException::invalid('no_draft', 'form', [], 'No draft version to discard');
-        if ($draft->state === FormVersion::STATE_IN_REVIEW) {
-            throw AppException::conflict('draft_in_review');
-        }
-        $version = $draft->version;
-        $draft->delete();
-        AuditLogger::record('form.draft.discard', $form->conference_id, $request->user()->id, 'form', $form->id, ['version' => $version]);
+        $version = DB::transaction(function () use ($form, $request) {
+            [$form, $draft] = FormReviewFlow::lockDraft($form);
+            if ($draft === null) {
+                throw AppException::invalid('no_draft', 'form', [], 'No draft version to discard');
+            }
+            if ($draft->state === FormVersion::STATE_IN_REVIEW) {
+                throw AppException::conflict('draft_in_review');
+            }
+            $draft->delete();
+            AuditLogger::record('form.draft.discard', $form->conference_id, $request->user()->id, 'form', $form->id, ['version' => $draft->version]);
+
+            return $draft->version;
+        });
 
         return response()->json(['discarded' => $version]);
     }
@@ -531,19 +535,6 @@ class DesignController extends Controller
         }
 
         return response()->json(['value' => $value, 'error' => null]);
-    }
-
-    /**
-     * Sample answers with the calculated fields worked out, as a save does (the client is never
-     * trusted). Answers the engine cannot read are previewed as they were typed.
-     */
-    private static function sampleAnswers(array $definition, array $answers): array
-    {
-        try {
-            return Calculator::recalculate(new Definition($definition), $answers);
-        } catch (InvalidArgumentException|FormulaException|TypeError) {
-            return $answers;
-        }
     }
 
     private function mustDesign(User $user, Form $form): void
@@ -598,9 +589,8 @@ class DesignController extends Controller
             ] : null,
             'home_stats' => FormPresenter::homeStats($form),
             'audiences' => FormPresenter::audiences($form),
-            'requests' => FormRequest::query()->with(['unit', 'form', 'requester', 'decider'])->where('form_id', $form->id)
-                ->orderByDesc('created_at')->orderByDesc('id')->get()
-                ->map(fn (FormRequest $r) => FormPresenter::request($r))->values(),
+            'requests' => FormPresenter::requests(FormRequest::query()->with(['unit', 'form', 'requester', 'decider'])->where('form_id', $form->id)
+                ->orderByDesc('created_at')->orderByDesc('id')->get()),
         ];
     }
 

@@ -7,6 +7,7 @@ import { Alert, Platform } from 'react-native';
 
 import i18n from '../../i18n';
 import { ApiError } from '../../lib/api';
+import { compressPhoto } from '../../lib/image';
 import { pickFileWeb, postFile } from '../admin/upload';
 import type { RequestFile } from '../builder/api';
 import { SCAN_TYPES, scanProblem } from './scanRules';
@@ -53,10 +54,8 @@ export async function pickAndUploadScan(requestId: number): Promise<RequestFile>
     result = await ImagePicker.launchImageLibraryAsync(options);
   }
   if (result.canceled || !result.assets[0]) throw new ApiError(0, 'cancelled', 'No photo chosen');
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const Manipulator = require('expo-image-manipulator') as typeof import('expo-image-manipulator');
   // A page of paper is read at 2000 px; the 5 MB limit is kept with room to spare.
-  const photo = await Manipulator.manipulateAsync(result.assets[0].uri, [{ resize: { width: 2000 } }], { compress: 0.75, format: Manipulator.SaveFormat.JPEG });
+  const photo = await compressPhoto(result.assets[0].uri, 2000, 0.75);
   const name = photo.uri.split('/').pop() ?? 'scan.jpg';
   return (await postFile<{ file: RequestFile }>(path, 'file', { uri: photo.uri, name, type: 'image/jpeg' })).file;
 }

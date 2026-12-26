@@ -9,6 +9,7 @@ use App\Models\Period;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\Forms\HomeCards;
+use App\Services\Forms\HomeStats;
 use App\Services\ReportingRules;
 use App\Services\Structure\StructureTimeline;
 use App\Support\CurrentConference;
@@ -80,6 +81,27 @@ function p5hsQuarters(): array
 
         return [$started->last(), $started[$started->count() - 2], $old];
     });
+}
+
+/** The real cards of the form's statistics, as the owner's review and the Home send them (JSON). */
+function p5hsReal(string $formKey, array $stats): array
+{
+    $cards = p5hsIn(function () use ($formKey, $stats) {
+        $form = Form::query()->where('key', $formKey)->firstOrFail();
+
+        return HomeCards::forForm($form, HomeStats::validated($form, $stats), 'en', realFigures: true);
+    });
+
+    return json_decode(json_encode($cards), true);
+}
+
+/** The youth director (an owner member of youth_q and youth_m). */
+function p5hsOwner(): User
+{
+    $owner = test()->makeUser('departmental_director');
+    test()->postToUnit($owner, 'youth_chaplaincy_music');
+
+    return $owner;
 }
 
 /** A card's `by` as name => value. */
@@ -191,9 +213,11 @@ test('figures: sum, average and latest from the metrics of submitted reports, by
         p5hsStat('a.a2', 'bars_zone', 'sum', 'Leaders by zone'),
         p5hsStat('b.b1', 'kpi', 'latest', 'PCM associations'),
     ];
-    $cards = collect($this->postJson('/api/v1/design/forms/youth_q/home-preview', ['stats' => $stats], p5hsAs($this->admin))->assertOk()->json('cards'));
+    // Read where real figures are shown: the owner unit's Home (the IT admin's preview never shows them).
+    $this->putJson('/api/v1/design/forms/youth_q/home-stats', ['stats' => $stats], p5hsAs($this->admin))->assertOk();
+    $cards = collect($this->getJson('/api/v1/dashboard', p5hsAs(p5hsOwner()))->assertOk()->json('home_stats'));
     expect($cards)->toHaveCount(8)
-        ->and($cards->every(fn ($c) => $c['sample'] === false && $c['id'] === null && $c['form_key'] === 'youth_q' && $c['unit'] === null))->toBeTrue();
+        ->and($cards->every(fn ($c) => $c['sample'] === false && $c['id'] !== null && $c['form_key'] === 'youth_q' && $c['unit'] === null))->toBeTrue();
     [$kpi, $line, $zones, $districts, $donut, $members, $leaders, $empty] = $cards->all();
 
     expect($kpi)->toMatchArray(['label' => 'Clubs', 'period' => ['id' => $current->id, 'label' => $current->label], 'series' => [], 'by' => []])
@@ -228,11 +252,12 @@ test('figures: sum, average and latest from the metrics of submitted reports, by
     // No report has the figure: no value, the period still named.
     expect($empty)->toMatchArray(['value' => null, 'previous' => null, 'period' => ['id' => $current->id, 'label' => $current->label]]);
 
-    // Nothing was stored by the preview.
-    expect(p5hsIn(fn () => FormHomeStat::query()->withTrashed()->count()))->toBe(0);
+    // The same figures as the owner's review draws them.
+    expect(collect(p5hsReal('youth_q', $stats))->map(fn ($c) => array_diff_key($c, ['id' => 1]))->all())
+        ->toBe($cards->map(fn ($c) => array_diff_key($c, ['id' => 1]))->all());
 });
 
-test('the department dashboard shows its forms\' active statistics as the preview draws them; other views have none', function () {
+test('the department dashboard shows its forms\' active statistics as the owner\'s review draws them; other views have none', function () {
     [$current, $previous] = p5hsQuarters();
     p5hsReport('youth_q', $previous, 'Makerere', ['a.a1' => '4.0000']);
     p5hsReport('youth_q', $current, 'Makerere', ['a.a1' => '6.0000', 'b.b1' => '2.0000']);
@@ -242,10 +267,9 @@ test('the department dashboard shows its forms\' active statistics as the previe
         p5hsStat('a.a1', 'line', 'average', 'Hidden', ['sort' => 3, 'active' => false]),
     ];
     $saved = $this->putJson('/api/v1/design/forms/youth_q/home-stats', ['stats' => $stats], p5hsAs($this->admin))->assertOk()->json('stats');
-    $preview = $this->postJson('/api/v1/design/forms/youth_q/home-preview', ['stats' => [$stats[1], $stats[0]]], p5hsAs($this->admin))->assertOk()->json('cards');
+    $preview = p5hsReal('youth_q', [$stats[1], $stats[0]]);
 
-    $director = $this->makeUser('departmental_director');
-    $this->postToUnit($director, 'youth_chaplaincy_music');
+    $director = p5hsOwner();
     $dashboard = $this->getJson('/api/v1/dashboard', p5hsAs($director))->assertOk();
     expect($dashboard->json('role_view'))->toBe('department');
     $cards = $dashboard->json('home_stats');
@@ -315,14 +339,41 @@ test('with no submitted report the preview draws a sample of the same shape; mon
         ->and($cards[2]['by'])->toHaveCount($zones)
         ->and($cards[3]['by'])->toHaveCount($districts);
 
-    // The same shape as the real cards.
+    // The same shape as the real cards (the owner's review and Home); the IT admin's preview stays the sample.
     [$current] = p5hsQuarters();
     p5hsReport('church_tithe_q', $current, 'Makerere', ['tithe.total_received@_totals' => '1500000.5000']);
-    $real = $this->postJson('/api/v1/design/forms/church_tithe_q/home-preview', ['stats' => $stats], p5hsAs($this->admin))->assertOk()->json('cards');
+    $real = p5hsReal('church_tithe_q', $stats);
     expect(array_keys($real[0]))->toBe(array_keys($cards[0]))
         ->and($real[0]['sample'])->toBeFalse()
         ->and($real[0]['value'])->toEqual(1500000.5)
         ->and($real[0]['unit'])->toBe($currency);
+    $this->postJson('/api/v1/design/forms/church_tithe_q/home-preview', ['stats' => $stats], p5hsAs($this->admin))->assertOk()
+        ->assertExactJson(['cards' => $cards]);
+});
+
+test('the IT admin\'s preview never shows report figures; the owner\'s review draws them (D19)', function () {
+    $stats = [p5hsStat('a.a1', 'kpi', 'sum', 'Clubs'), p5hsStat('a.a1', 'bars_district', 'sum', 'Clubs by district')];
+    $before = $this->postJson('/api/v1/design/forms/youth_q/home-preview', ['stats' => $stats], p5hsAs($this->admin))->assertOk()->json('cards');
+    [$current, $previous] = p5hsQuarters();
+    p5hsReport('youth_q', $current, 'Makerere', ['a.a1' => '20.0000']);
+    p5hsReport('youth_q', $previous, 'Wakiso', ['a.a1' => '5.0000']);
+
+    // With submitted reports: the same made-up sample as before, nothing of the reports.
+    $after = $this->postJson('/api/v1/design/forms/youth_q/home-preview', ['stats' => $stats], p5hsAs($this->admin))->assertOk()->json('cards');
+    expect($after)->toBe($before)
+        ->and(collect($after)->every(fn ($c) => $c['sample'] === true))->toBeTrue();
+
+    // The owner's review of a version in review draws the real figures.
+    $this->putJson('/api/v1/design/forms/youth_q/home-stats', ['stats' => $stats], p5hsAs($this->admin))->assertOk();
+    $definition = $this->getJson('/api/v1/design/forms/youth_q', p5hsAs($this->admin))->json('published.definition');
+    $definition['sections'][0]['rows'][0]['label']['en'] = 'Reviewed';
+    $this->putJson('/api/v1/design/forms/youth_q/draft', ['definition' => $definition], p5hsAs($this->admin))->assertOk();
+    $this->postJson('/api/v1/design/forms/youth_q/submit-review', [], p5hsAs($this->admin))->assertOk();
+    $version = p5hsIn(fn () => Form::query()->where('key', 'youth_q')->firstOrFail()->draftVersion());
+    $review = $this->getJson("/api/v1/form-reviews/{$version->id}", p5hsAs(p5hsOwner()))->assertOk()->json('home_cards');
+    expect(collect($review)->every(fn ($c) => $c['sample'] === false))->toBeTrue()
+        ->and($review[0]['value'])->toEqual(20)->and($review[0]['previous'])->toEqual(5)
+        ->and(p5hsByNonZero($review[1]))->toEqual(['Makerere' => 20.0]);
 });
 
 test('statistics staged by an import show in the owner\'s review and apply when the owner approves', function () {
@@ -338,8 +389,7 @@ test('statistics staged by an import show in the owner\'s review and apply when 
     $this->postJson('/api/v1/design/forms/youth_q/submit-review', [], p5hsAs($this->admin))->assertOk();
     $version = p5hsIn(fn () => Form::query()->where('key', 'youth_q')->firstOrFail()->draftVersion());
 
-    $owner = $this->makeUser('departmental_director');
-    $this->postToUnit($owner, 'youth_chaplaincy_music');
+    $owner = p5hsOwner();
     $review = $this->getJson("/api/v1/form-reviews/{$version->id}", p5hsAs($owner))->assertOk();
     expect($review->json('home_stats'))->toBe([])
         ->and(collect($review->json('home_cards'))->pluck('label')->all())->toBe(['Clubs'])

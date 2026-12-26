@@ -29,7 +29,7 @@ export default function NewFormRequest() {
   const { user, can } = useAuth();
   const router = useRouter();
   const create = useCreateRequest();
-  const forms = usePublishedForms();
+  const forms = usePublishedForms({ includeRetired: true });
   const units = useMemo(() => myUnits(user), [user]);
 
   const [kind, setKind] = useState<RequestKind>('new');
@@ -47,7 +47,12 @@ export default function NewFormRequest() {
 
   const unit = units.find((u) => u.key === (unitKey ?? (units.length === 1 ? units[0].key : null))) ?? null;
   // L155: only the owner unit asks about an existing form. The list shows this unit's forms.
-  const ownForms = (forms.data ?? []).filter((f) => f.owned && unit !== null && f.department === unit.name);
+  // The owner may ask to change or retire a retired form too: that is how it comes back (B6). The unit is matched by key when the API sends it.
+  const ownForms = (forms.data ?? []).filter((f) => (
+    f.owned && unit !== null
+    && (f.department_key != null ? f.department_key === unit.key : f.department === unit.name)
+    && (f.status !== 'retired' || kind === 'change' || kind === 'retire')
+  ));
   const needsForm = kind !== 'new';
   const ready = unit !== null && title.trim() !== '' && details.trim() !== '' && (!needsForm || formKey !== null);
 
@@ -110,7 +115,7 @@ export default function NewFormRequest() {
           <NeuSelect
             label={t('builder.req.form')}
             value={formKey}
-            options={ownForms.map((f) => ({ value: f.key, label: f.name }))}
+            options={ownForms.map((f) => ({ value: f.key, label: f.status === 'retired' ? `${f.name} (${t('builder.req.retired_form')})` : f.name }))}
             placeholder={ownForms.length === 0 ? t('builder.req.no_forms') : t('builder.req.pick_form')}
             disabled={createdId !== null}
             onChange={setFormKey}

@@ -4,7 +4,7 @@
  * on it for the owner's approval. Web only, like the church CSV import (editing is a desktop job, L153).
  */
 import { useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 
@@ -94,12 +94,14 @@ export function ImportDialog({ visible, onClose, mode, formKey, onOpen }: Props)
           <View>
             <InlineMessage kind="ok">{t('builder.io.created', { key: result!.form.key })}</InlineMessage>
             <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.io.never_publishes')}</Text>
+            <ScrollView style={styles.list} nestedScrollEnabled>
             <Text style={[styles.head, { color: report.errors.length ? theme.danger : theme.text }]}>{t('builder.io.issues', { count: report.errors.length })}</Text>
             {report.errors.map((i, n) => <Text key={`e${n}`} style={[styles.line, { color: theme.danger }]}>{i.path ? `${i.path}: ` : ''}{i.message}</Text>)}
             {report.warnings.length ? <Text style={[styles.head, { color: theme.warnText }]}>{t('builder.io.warnings', { count: report.warnings.length })}</Text> : null}
             {report.warnings.map((i, n) => <Text key={`w${n}`} style={[styles.line, { color: theme.warnText }]}>{i.path ? `${i.path}: ` : ''}{i.message}</Text>)}
             {report.dropped.length ? <Text style={[styles.head, { color: theme.warnText }]}>{t('builder.io.dropped', { count: report.dropped.length })}</Text> : null}
             {report.dropped.map((w, n) => <Text key={`d${n}`} style={[styles.line, { color: theme.warnText }]}>{t(`builder.io.warn.${w.code}`, { defaultValue: w.code, what: w.key ?? w.field_key ?? '' })}</Text>)}
+            </ScrollView>
             <View style={styles.buttons}>
               <NeuButton title={t('builder.io.open_draft')} onPress={() => { const k = result!.form.key; close(); onOpen(k); }} />
               <NeuButton title={t('common.close')} variant="secondary" onPress={close} />
@@ -113,6 +115,7 @@ export function ImportDialog({ visible, onClose, mode, formKey, onOpen }: Props)
 
 const styles = StyleSheet.create({
   hint: { fontSize: FontSize.sm, marginBottom: 8 },
+  list: { maxHeight: 280 },
   file: { fontSize: FontSize.sm, fontWeight: '700', marginVertical: 8 },
   head: { fontSize: FontSize.sm, fontWeight: '800', marginTop: 10 },
   line: { fontSize: FontSize.sm, marginVertical: 2 },

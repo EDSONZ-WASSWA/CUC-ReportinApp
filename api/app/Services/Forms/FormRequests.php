@@ -31,6 +31,12 @@ final class FormRequests
     /** At most this many files on one request (design section 1.1, M4). */
     public const MAX_FILES = 10;
 
+    /** At most this many stored copies on one request, removed files included (they stay on disk). */
+    public const MAX_STORED = 20;
+
+    /** The content types a scan may have and the extension each is stored with. */
+    public const EXTENSIONS = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'application/pdf' => 'pdf'];
+
     /** Statuses a file may be added in. */
     public const FILES_OPEN = [FormRequest::OPEN, FormRequest::BUILDING];
 
@@ -61,6 +67,25 @@ final class FormRequests
         });
     }
 
+    /**
+     * A status change a form step makes on its linked request (a version created, submitted,
+     * approved, sent back to draft or published; a retirement; a ticks change): audited as
+     * `form_request.status` with before, after and the step (`cause`). `extra` adds columns. No
+     * audit row when the status stays the same.
+     */
+    public static function follow(FormRequest $request, string $to, User $by, string $cause, array $extra = []): FormRequest
+    {
+        if ($request->status === $to) {
+            if ($extra !== []) {
+                $request->update($extra);
+            }
+
+            return $request;
+        }
+
+        return self::move($request, $to, $by, 'form_request.status', $extra, ['cause' => $cause]);
+    }
+
     /** The unit withdraws its request; a linked version in review goes back to draft. */
     public static function withdraw(FormRequest $request, User $by): FormRequest
     {
@@ -69,8 +94,15 @@ final class FormRequests
         }
 
         return DB::transaction(function () use ($request, $by) {
+            // Locked in the order publish takes them (the version, then the request), and read
+            // afresh: a version published meanwhile is no longer unpublished, and a request it
+            // closed is no longer withdrawable.
             $linked = FormVersion::query()->where('request_id', $request->id)->whereNull('published_at')
-                ->where('state', FormVersion::STATE_IN_REVIEW)->get();
+                ->where('state', FormVersion::STATE_IN_REVIEW)->lockForUpdate()->get();
+            $request = FormRequest::query()->whereKey($request->id)->lockForUpdate()->first() ?? throw AppException::notFound();
+            if (! in_array($request->status, self::WITHDRAWABLE, true)) {
+                throw AppException::conflict('request_closed');
+            }
             foreach ($linked as $version) {
                 $version->update(['state' => FormVersion::STATE_DRAFT]);
                 AuditLogger::record('form.review.withdraw', $request->conference_id, $by->id, 'form', $version->form_id, [
@@ -90,18 +122,24 @@ final class FormRequests
         return DB::transaction(function () use ($request, $file, $by) {
             // Count under a lock on the request so two uploads cannot both be the tenth.
             FormRequest::query()->whereKey($request->id)->lockForUpdate()->first();
-            if (FormRequestFile::query()->where('form_request_id', $request->id)->count() >= self::MAX_FILES) {
+            // Removed files stay on disk (nothing is deleted), so they count towards a second cap.
+            $files = FormRequestFile::query()->withTrashed()->where('form_request_id', $request->id)
+                ->selectRaw('count(*) as stored, sum(case when deleted_at is null then 1 else 0 end) as live')->first();
+            if ((int) $files->live >= self::MAX_FILES || (int) $files->stored >= self::MAX_STORED) {
                 throw AppException::invalid('too_many_files', 'file');
             }
-            $extension = strtolower((string) $file->getClientOriginalExtension()) ?: ($file->guessExtension() ?? 'bin');
-            $path = 'form-requests/'.$request->id.'/'.Str::uuid().'.'.preg_replace('/[^a-z0-9]/', '', $extension);
+            // The stored name's extension comes from the checked content type, never from the
+            // client's file name (a PDF called x.php is stored as .pdf).
+            $mime = (string) $file->getMimeType();
+            $extension = self::EXTENSIONS[$mime] ?? throw AppException::invalid('validation_failed', 'file');
+            $path = 'form-requests/'.$request->id.'/'.Str::uuid().'.'.$extension;
             Storage::put($path, $file->getContent());
             $checksum = hash_file('sha256', $file->getRealPath());
             $row = FormRequestFile::query()->create([
                 'form_request_id' => $request->id,
                 'name' => self::cleanName($file->getClientOriginalName(), $extension),
                 'path' => $path,
-                'mime' => $file->getMimeType() ?: $file->getClientMimeType(),
+                'mime' => $mime,
                 'size' => (int) $file->getSize(),
                 'checksum' => $checksum,
                 'uploaded_by' => $by->id,

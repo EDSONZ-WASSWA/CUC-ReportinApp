@@ -74,7 +74,7 @@ function ItemList({ list, items, kind, ...common }: Common & { list: Path; items
           <Text style={[styles.emptyText, { color: theme.textSoft }]}>{t('builder.drop_here')}</Text>
         </View>
       ) : null}
-      {items.length > 0 && !common.readOnly && kind !== 'section_list' ? (
+      {!common.readOnly && kind !== 'section_list' ? (
         <Pressable accessibilityRole="button" onPress={() => common.actions.addTo(list)} style={styles.addRow}>
           <Text style={[styles.addText, { color: theme.accent }]}>+ {kind === 'section' ? t('builder.add_section') : t('admin.add_element')}</Text>
         </Pressable>

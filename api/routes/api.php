@@ -250,12 +250,14 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::middleware('permission:forms.request')->group(function () {
             Route::get('form-reviews', [FormReviewController::class, 'index']);
             Route::get('form-reviews/{versionId}', [FormReviewController::class, 'show'])->whereNumber('versionId');
+            // The owner's paper preview (design section 4.3): the version's own definition, sample answers.
+            Route::post('form-reviews/{versionId}/paper-preview', [FormReviewController::class, 'paperPreview'])->whereNumber('versionId');
             Route::post('form-reviews/{versionId}/approve', [FormReviewController::class, 'approve'])->whereNumber('versionId');
             Route::post('form-reviews/{versionId}/request-changes', [FormReviewController::class, 'requestChanges'])->whereNumber('versionId');
             // B5 (D4, L155): the unit's requests to the IT admin, with paper scans.
             Route::get('form-requests', [FormRequestController::class, 'index']);
             Route::post('form-requests', [FormRequestController::class, 'store']);
-            Route::post('form-requests/{id}/files', [FormRequestController::class, 'storeFile'])->whereNumber('id');
+            Route::post('form-requests/{id}/files', [FormRequestController::class, 'storeFile'])->whereNumber('id')->middleware('throttle:request-files');
             Route::delete('form-requests/{id}/files/{file}', [FormRequestController::class, 'destroyFile'])->whereNumber(['id', 'file']);
             Route::post('form-requests/{id}/withdraw', [FormRequestController::class, 'withdraw'])->whereNumber('id');
         });

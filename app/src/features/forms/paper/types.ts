@@ -73,6 +73,8 @@ export type PaperPageSpec = {
 
 export type PaperModel = {
   model: number;
+  /** True on the builder's preview paper (sample figures, never a report): every page carries a Sample mark. */
+  sample?: boolean;
   locale?: string;
   form: { key: string; version: number; entry_mode?: string };
   submission: { id: number; status: string; revision: number | null; latest_revision: number | null };

@@ -8,16 +8,17 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize } from '../../constants/theme';
+import { useDay } from '../../hooks/use-day';
+import { RequestScans } from '../requests/RequestScans';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import type { DesignFormDetail } from './api';
 import { StateBadge } from './StateBadge';
 
-const day = (iso: string | null | undefined) => (iso ? iso.slice(0, 10) : '');
-
 export function HistoryTab({ detail }: { detail: DesignFormDetail }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const day = useDay();
   const versions = detail.versions ?? [];
   const approvals = detail.approvals ?? [];
   const requests = detail.requests ?? [];
@@ -70,6 +71,7 @@ export function HistoryTab({ detail }: { detail: DesignFormDetail }) {
             <Text style={[styles.meta, { color: theme.textSoft }]}>
               {t(`builder.req.kind.${r.kind}`)} · {t(`builder.req.status.${r.status}`)} · {r.unit.name} · {day(r.created_at)}
             </Text>
+            <RequestScans request={r} />
           </View>
         ))}
       </GlassCard>

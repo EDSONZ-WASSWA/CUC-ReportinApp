@@ -43,7 +43,7 @@ final class FormRetirement
                 'retired_by' => $by->id,
                 'retire_request_id' => $request->id,
             ]);
-            $request->update(['status' => FormRequest::PUBLISHED]);
+            FormRequests::follow($request, FormRequest::PUBLISHED, $by, 'form.retire');
             AuditLogger::record('form.retire', $form->conference_id, $by->id, 'form', $form->id, [
                 'before' => $before, 'after' => self::state($form), 'request_id' => $request->id,
             ]);
@@ -69,7 +69,7 @@ final class FormRetirement
                 'retired_by' => null,
                 'retire_request_id' => null,
             ]);
-            $request->update(['status' => FormRequest::PUBLISHED]);
+            FormRequests::follow($request, FormRequest::PUBLISHED, $by, 'form.unretire');
             AuditLogger::record('form.unretire', $form->conference_id, $by->id, 'form', $form->id, [
                 'before' => $before, 'after' => self::state($form), 'request_id' => $request->id,
             ]);

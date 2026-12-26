@@ -5,7 +5,7 @@
  * (WCAG 2.5.7); this file only feeds the same pure functions in `ops.ts`.
  */
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { StyleSheet, Text, View, type HostInstance, type ScrollViewInstance } from 'react-native';
+import { Platform, StyleSheet, Text, View, type HostInstance, type ScrollViewInstance } from 'react-native';
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
@@ -23,6 +23,8 @@ type DragContextValue = {
   begin: (payload: DragPayload) => void;
   move: (x: number, y: number) => void;
   end: () => void;
+  /** True for a moment after a drag ends: the release that ends a drag is not a press on a palette tile. */
+  justDragged: () => boolean;
 };
 
 const DragContext = createContext<DragContextValue | null>(null);
@@ -33,7 +35,13 @@ const REMEASURE_MS = 120;
 
 export type AutoScroll = { ref: RefObject<ScrollViewInstance | null>; pane: RefObject<HostInstance | null>; getY: () => number };
 
-export function DragProvider({ children, onDrop, autoScroll }: { children: ReactNode; onDrop: (payload: DragPayload, target: ItemRef) => void; autoScroll?: AutoScroll }) {
+export function DragProvider({ children, onDrop, accepts, autoScroll }: {
+  children: ReactNode;
+  onDrop: (payload: DragPayload, target: ItemRef) => void;
+  /** Whether the dragged thing may go into the list: places that refuse it show no drop line and take no drop. */
+  accepts?: (payload: DragPayload, list: Path) => boolean;
+  autoScroll?: AutoScroll;
+}) {
   const { theme } = useTheme();
   const [dragging, setDragging] = useState<DragPayload | null>(null);
   const [hover, setHover] = useState<ItemRef | null>(null);
@@ -45,6 +53,7 @@ export function DragProvider({ children, onDrop, autoScroll }: { children: React
   const lastMeasure = useRef(0);
   const hoverRef = useRef<ItemRef | null>(null);
   const payloadRef = useRef<DragPayload | null>(null);
+  const lastDragAt = useRef(0);
   const gx = useSharedValue(0);
   const gy = useSharedValue(0);
 
@@ -65,6 +74,7 @@ export function DragProvider({ children, onDrop, autoScroll }: { children: React
 
   const begin = useCallback((payload: DragPayload) => {
     payloadRef.current = payload;
+    lastDragAt.current = Date.now();
     rects.current.clear();
     rootRef.current?.measureInWindow((x, y) => { rootOffset.current = { x, y }; });
     measureAll();
@@ -82,17 +92,20 @@ export function DragProvider({ children, onDrop, autoScroll }: { children: React
       if (y < top && y > pane.y - EDGE) autoScroll.ref.current?.scrollTo({ y: Math.max(0, autoScroll.getY() - SCROLL_STEP), animated: false });
       else if (y > bottom && y < pane.y + pane.height + EDGE) autoScroll.ref.current?.scrollTo({ y: autoScroll.getY() + SCROLL_STEP, animated: false });
     }
-    const next = dropTarget([...rects.current.values()], x, y);
+    const payload = payloadRef.current;
+    const open = [...rects.current.values()].filter((a) => !payload || !accepts || accepts(payload, a.list));
+    const next = dropTarget(open, x, y);
     const prev = hoverRef.current;
     if ((next === null) !== (prev === null) || (next && prev && (!samePath(next.list, prev.list) || next.index !== prev.index))) {
       hoverRef.current = next;
       setHover(next);
     }
-  }, [autoScroll, gx, gy, measureAll]);
+  }, [accepts, autoScroll, gx, gy, measureAll]);
 
   const end = useCallback(() => {
     const payload = payloadRef.current;
     const target = hoverRef.current;
+    if (payload) lastDragAt.current = Date.now();
     payloadRef.current = null;
     hoverRef.current = null;
     setDragging(null);
@@ -100,7 +113,22 @@ export function DragProvider({ children, onDrop, autoScroll }: { children: React
     if (payload && target) onDrop(payload, target);
   }, [onDrop]);
 
-  const value = useMemo(() => ({ dragging, hover, register, begin, move, end }), [dragging, hover, register, begin, move, end]);
+  /** Escape drops the drag without dropping anything (R20). */
+  const cancel = useCallback(() => {
+    payloadRef.current = null;
+    hoverRef.current = null;
+    setDragging(null);
+    setHover(null);
+  }, []);
+  useEffect(() => {
+    if (!dragging || Platform.OS !== 'web') return undefined;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') cancel(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [dragging, cancel]);
+
+  const justDragged = useCallback(() => Date.now() - lastDragAt.current < 250, []);
+  const value = useMemo(() => ({ dragging, hover, register, begin, move, end, justDragged }), [dragging, hover, register, begin, move, end, justDragged]);
   const ghost = useAnimatedStyle(() => ({ transform: [{ translateX: gx.get() + 12 }, { translateY: gy.get() + 12 }] }));
 
   return (
@@ -152,6 +180,12 @@ export function useEmptyHover(list: Path): boolean {
   return !!ctx?.dragging && !!ctx.hover && samePath(ctx.hover.list, list);
 }
 
+/** For a tile that is both pressable and draggable: its press handler skips the release that ends a drag. */
+export function useJustDragged(): () => boolean {
+  const ctx = useContext(DragContext);
+  return ctx?.justDragged ?? (() => false);
+}
+
 export function useIsDragging(): boolean {
   return !!useContext(DragContext)?.dragging;
 }
@@ -177,7 +211,10 @@ export function DragHandle({ payload, disabled, accessibilityLabel }: { payload:
     <GestureDetector gesture={gesture}>
       <View
         collapsable={false}
-        accessibilityLabel={accessibilityLabel}
+        // The toolbar (move up and down, move to) is the accessible way; a bare view must not carry a name (ARIA).
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        aria-hidden
         style={[styles.handle, disabled && { opacity: 0.4 }]}
       >
         <Text style={[styles.dots, { color: theme.textSoft }]}>⠿</Text>

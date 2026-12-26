@@ -60,5 +60,7 @@ class AppServiceProvider extends ServiceProvider
         // Opening a printed report by its verify code (L112): 30 a minute per user.
         RateLimiter::for('verify', fn (Request $request) => Limit::perMinute(30)->by('verify:'.($request->user()?->id ?? $request->ip())));
         RateLimiter::for('password-change', fn (Request $request) => Limit::perMinute(6)->by('password-change:'.($request->user()?->id ?? $request->ip())));
+        // Paper scans on a form request (phase 5, B5): 20 uploads a minute per user.
+        RateLimiter::for('request-files', fn (Request $request) => Limit::perMinute(20)->by('request-files:'.($request->user()?->id ?? $request->ip())));
     }
 }

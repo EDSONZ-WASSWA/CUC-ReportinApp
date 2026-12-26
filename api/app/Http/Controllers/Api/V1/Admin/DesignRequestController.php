@@ -29,11 +29,10 @@ class DesignRequestController extends Controller
             'kind' => ['nullable', Rule::in(FormRequest::KINDS)],
         ]);
 
-        return response()->json(['data' => FormRequest::query()->with(['unit', 'form', 'requester', 'decider'])
+        return response()->json(['data' => FormPresenter::requests(FormRequest::query()->with(['unit', 'form', 'requester', 'decider'])
             ->when($input['status'] ?? null, fn ($q, $status) => $q->where('status', $status))
             ->when($input['kind'] ?? null, fn ($q, $kind) => $q->where('kind', $kind))
-            ->orderByDesc('created_at')->orderByDesc('id')->get()
-            ->map(fn (FormRequest $r) => FormPresenter::request($r))->values()]);
+            ->orderByDesc('created_at')->orderByDesc('id')->get())]);
     }
 
     public function accept(Request $request, int $id): JsonResponse
