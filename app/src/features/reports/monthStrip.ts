@@ -2,29 +2,13 @@
  * Month strip rules (L176), pure. A report sits under the month its period ends: a quarter under its
  * last month, a half-year under June or December, a year under December.
  */
-export type PeriodLike = { label: string; ends_on?: string | null };
+export type PeriodLike = { label?: string; ends_on?: string | null };
 
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-
-/** The year and month (1-12) a period ends in, or null when it cannot be told. `ends_on` wins over the label. */
+/** The year and month (1-12) a period ends in, from the server's `period.ends_on`. The app never parses a label (L183). */
 export function periodEnd(period: PeriodLike | null | undefined): { year: number; month: number } | null {
-  if (!period) return null;
-  if (period.ends_on && /^\d{4}-\d{2}/.test(period.ends_on)) {
-    return { year: Number(period.ends_on.slice(0, 4)), month: Number(period.ends_on.slice(5, 7)) };
-  }
-  const label = period.label.trim();
-  const year = /(\d{4})/.exec(label)?.[1];
-  if (!year) return null;
-  const y = Number(year);
-  const q = /^Q([1-4])\b/i.exec(label);
-  if (q) return { year: y, month: Number(q[1]) * 3 };
-  const h = /^H([12])\b/i.exec(label);
-  if (h) return { year: y, month: Number(h[1]) * 6 };
-  const m = MONTHS.findIndex((name) => label.toLowerCase().startsWith(name) || label.toLowerCase().startsWith(name.slice(0, 3)));
-  if (m !== -1) return { year: y, month: m + 1 };
-  // A bare year is an annual report.
-  if (/^\d{4}$/.test(label)) return { year: y, month: 12 };
-  return null;
+  const e = period?.ends_on;
+  if (!e || !/^\d{4}-\d{2}/.test(e)) return null;
+  return { year: Number(e.slice(0, 4)), month: Number(e.slice(5, 7)) };
 }
 
 /** "YYYY-MM" for the `month=` filter. */
@@ -32,38 +16,19 @@ export function monthParam(year: number, month: number): string {
   return `${year}-${String(month).padStart(2, '0')}`;
 }
 
-export function currentMonth(now: Date = new Date()): { year: number; month: number } {
-  return { year: now.getFullYear(), month: now.getMonth() + 1 };
-}
-
 export type StripMonth = { month: number; param: string; count: number; empty: boolean };
 
-/** The twelve months of a year, each with the number of reports ending in it. */
-export function stripFor<T extends { period: PeriodLike | null }>(year: number, reports: T[]): StripMonth[] {
-  const counts = new Array<number>(12).fill(0);
-  for (const r of reports) {
-    const end = periodEnd(r.period);
-    if (end && end.year === year) counts[end.month - 1] += 1;
-  }
-  return counts.map((count, i) => ({ month: i + 1, param: monthParam(year, i + 1), count, empty: count === 0 }));
-}
-
-/** The reports under one month of one year. */
-export function reportsInMonth<T extends { period: PeriodLike | null }>(year: number, month: number, reports: T[]): T[] {
-  return reports.filter((r) => {
-    const end = periodEnd(r.period);
-    return end != null && end.year === year && end.month === month;
+/** The twelve months of a year, each with the server's count (`meta.months`, keys "1".."12") of reports ending in it. */
+export function stripFromMonths(year: number, months: Record<string, number> | undefined | null): StripMonth[] {
+  return Array.from({ length: 12 }, (_, i) => {
+    const count = Number(months?.[String(i + 1)] ?? months?.[String(i + 1).padStart(2, '0')] ?? 0) || 0;
+    return { month: i + 1, param: monthParam(year, i + 1), count, empty: count === 0 };
   });
 }
 
-/** Years offered by the year chip: this year and the two before, plus any year a report is in. */
-export function yearChoices<T extends { period: PeriodLike | null }>(nowYear: number, reports: T[]): number[] {
-  const set = new Set<number>([nowYear, nowYear - 1, nowYear - 2]);
-  for (const r of reports) {
-    const end = periodEnd(r.period);
-    if (end) set.add(end.year);
-  }
-  return [...set].sort((a, b) => b - a);
+/** Years offered by the year chip: this year and the four before. */
+export function yearChoices(nowYear: number): number[] {
+  return Array.from({ length: 5 }, (_, i) => nowYear - i);
 }
 
 /** Switching the year keeps the month, so the reader stays in the same place of the calendar. */
@@ -85,9 +50,9 @@ export function groupByDepartment<T extends { department: { key?: string; name: 
   return [...map.values()].sort((a, b) => (a.key === 'officers' ? 1 : 0) - (b.key === 'officers' ? 1 : 0) || (a.name ?? '').localeCompare(b.name ?? ''));
 }
 
-/** Edit-window state of one report row (L176). */
+/** Edit-window state of one report row (L176, L184). `can.edit` is the truth; the time left runs to the later of the window and a grant. */
 export type EditState =
-  | { kind: 'edit'; msLeft: number }
+  | { kind: 'edit'; msLeft: number | null }
   | { kind: 'requested'; at: string }
   | { kind: 'ask' }
   | { kind: 'read_only' };
@@ -95,11 +60,16 @@ export type EditState =
 export function editState(row: {
   edit_window_ends_at?: string | null;
   can?: { edit?: boolean; request_edit?: boolean };
-  edit_request?: { status: string; requested_at: string } | null;
+  edit_request?: { status: string; requested_at: string; grant_ends_at?: string | null } | null;
 }, now: number = Date.now()): EditState {
-  const end = row.edit_window_ends_at ? new Date(row.edit_window_ends_at).getTime() : null;
-  if (row.can?.edit && end != null && end > now) return { kind: 'edit', msLeft: end - now };
-  if (row.edit_request && row.edit_request.status === 'pending') return { kind: 'requested', at: row.edit_request.requested_at };
+  if (row.can?.edit) {
+    const ends = [row.edit_window_ends_at, row.edit_request?.status === 'granted' ? row.edit_request.grant_ends_at : null]
+      .map((v) => (v ? new Date(v).getTime() : NaN))
+      .filter((t) => !Number.isNaN(t));
+    const latest = ends.length ? Math.max(...ends) : null;
+    return { kind: 'edit', msLeft: latest != null && latest > now ? latest - now : null };
+  }
+  if (row.edit_request?.status === 'pending') return { kind: 'requested', at: row.edit_request.requested_at };
   if (row.can?.request_edit) return { kind: 'ask' };
   return { kind: 'read_only' };
 }

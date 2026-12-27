@@ -20,11 +20,6 @@ export function ToneBadge({ tone, label }: { tone: ReportTone; label: string }) 
   );
 }
 
-/** The text colour of a tone, for a date or count shown next to the badge. */
-export function toneColor(tone: ReportTone, theme: ReturnType<typeof useTheme>['theme']): string {
-  return tone === 'sent' ? theme.report.pillGood.fg : tone === 'urgent' ? theme.report.pillBad.fg : theme.report.pillWarn.fg;
-}
-
 const styles = StyleSheet.create({
   pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill, alignSelf: 'flex-start' },
   text: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },

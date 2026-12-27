@@ -83,7 +83,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             {ticks.map((tk) => (
               <G key={tk}>
                 <Line x1={34} x2={FW - 4} y1={base - tk * (base - top)} y2={base - tk * (base - top)} stroke={theme.border} strokeWidth={1} />
-                <SvgText x={28} y={base - tk * (base - top) + 4} fontSize={10} fill={theme.textSoft} textAnchor="end">
+                <SvgText fontFamily={Fonts.body} x={28} y={base - tk * (base - top) + 4} fontSize={10} fill={theme.textSoft} textAnchor="end">
                   {Math.round(max * tk).toLocaleString()}
                 </SvgText>
               </G>
@@ -97,7 +97,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
               return (
                 <G key={`${d.label}-${i}`}>
                   <Rect x={x} y={base - bh} width={bw} height={bh} rx={3} fill={palette(0, d)} />
-                  <SvgText x={x + bw / 2} y={height - 10} fontSize={10} fill={theme.textSoft} textAnchor="middle">
+                  <SvgText fontFamily={Fonts.body} x={x + bw / 2} y={height - 10} fontSize={10} fill={theme.textSoft} textAnchor="middle">
                     {d.label.length > 9 ? `${d.label.slice(0, 8)}…` : d.label}
                   </SvgText>
                 </G>
@@ -128,7 +128,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
           return (
             <G key={`${key}-${i}`}>
               <Circle cx={x} cy={y} r={4} fill={theme.card} stroke={color} strokeWidth={2} />
-              <SvgText x={x} y={ly} fontSize={vals.length > 6 ? 9 : 10} fontWeight="600" fill={color === theme.chart[0] ? theme.text : color} textAnchor={anchor}>
+              <SvgText fontFamily={Fonts.body} x={x} y={ly} fontSize={vals.length > 6 ? 9 : 10} fontWeight="600" fill={color === theme.chart[0] ? theme.text : color} textAnchor={anchor}>
                 {v.toLocaleString()}
               </SvgText>
             </G>
@@ -159,7 +159,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                   </G>
                 ))}
                 {labels.map((label, i) => (
-                  <SvgText
+                  <SvgText fontFamily={Fonts.body}
                     key={`${label}-${i}`}
                     x={10 + (i / Math.max(1, labels.length - 1)) * (FW - 20)}
                     y={height - 8}
@@ -192,7 +192,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             <Polyline points={pts} fill="none" stroke={palette(0)} strokeWidth={2.5} strokeLinecap="round" />
             {pointMarkers(data.map((d) => d.value), palette(0), 0, 'pt')}
             {data.map((d, i) => (
-              <SvgText
+              <SvgText fontFamily={Fonts.body}
                 key={`${d.label}-${i}`}
                 x={10 + (i / Math.max(1, data.length - 1)) * (FW - 20)}
                 y={height - 8}
@@ -241,7 +241,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                 </SvgText>
               ) : null}
               {centerSub ? (
-                <SvgText x={cx} y={cy + 16} fontSize={11} fill={theme.textSoft} textAnchor="middle">
+                <SvgText fontFamily={Fonts.body} x={cx} y={cy + 16} fontSize={11} fill={theme.textSoft} textAnchor="middle">
                   {centerSub}
                 </SvgText>
               ) : null}
@@ -277,7 +277,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                     y -= bh;
                     return <Rect key={`${s.name}-${si}`} x={x} y={y} width={bw} height={bh} fill={s.color ?? seriesColor(si)} />;
                   })}
-                  <SvgText x={x + bw / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
+                  <SvgText fontFamily={Fonts.body} x={x + bw / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
                     {label.length > 8 ? `${label.slice(0, 7)}…` : label}
                   </SvgText>
                 </G>
@@ -312,7 +312,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                       const x = gx + si * (bw + 2);
                       return <Rect key={`${s.name}-${si}`} x={x} y={height - 26 - bh} width={bw} height={bh} rx={3} fill={s.color ?? seriesColor(si)} />;
                     })}
-                    <SvgText x={10 + i * groupW + groupW / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
+                    <SvgText fontFamily={Fonts.body} x={10 + i * groupW + groupW / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
                       {label.length > 8 ? `${label.slice(0, 7)}…` : label}
                     </SvgText>
                   </G>

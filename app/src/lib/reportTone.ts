@@ -20,8 +20,3 @@ export function reportTone(input: { sent: boolean; daysLeft: number | null | und
 export function isSent(displayStatus: string): boolean {
   return displayStatus === 'submitted' || displayStatus === 'late';
 }
-
-/** Overdue means the due date has passed (days left below zero). */
-export function isOverdue(daysLeft: number | null | undefined): boolean {
-  return daysLeft != null && daysLeft < 0;
-}

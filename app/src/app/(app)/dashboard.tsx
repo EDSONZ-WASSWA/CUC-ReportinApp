@@ -5,14 +5,15 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
-import { pickKpi, useDashboard, useKpiRanges, type Kpi } from '../../features/dashboards/api';
-import { DEFAULT_KPI_RANGE, defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
+import { pickKpi, useDashboard, type Kpi } from '../../features/dashboards/api';
+import { defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
 import { RangeMenu } from '../../features/dashboards/RangeMenu';
 import { RemindersCard } from '../../features/dashboards/Reminders';
 import { StatusDonut } from '../../features/dashboards/StatusDonut';
 import { ExtraCards } from '../../features/dashboards/ExtraCards';
 import { ZoneStatusCard } from '../../features/dashboards/ZoneStatus';
-import { currentMonth, monthParam } from '../../features/reports/monthStrip';
+import { monthParam } from '../../features/reports/monthStrip';
+import { useConfDate } from '../../lib/useConfDate';
 import { useViewScope } from '../../lib/ViewScopeProvider';
 import { useChurches } from '../../features/churches/api';
 import { useDraft, useMyForms } from '../../features/forms/api';
@@ -46,6 +47,12 @@ function shortQuarter(label: string): string {
 
 /** Small completeness/submission ring — shared with My Forms (ui/MiniRing). */
 
+/** From ten million, a money figure shows in millions so it fits its card. */
+const COMPACT_FROM = 10_000_000;
+function compactValue(v: number | null): number | null {
+  return v != null && Math.abs(Number(v)) >= COMPACT_FROM ? Math.round(Number(v) / 1_000_000) : v;
+}
+
 /** Home dashboard — role-shaped from GET dashboard (spec 7.8). */
 export default function Dashboard() {
   const { user, can } = useAuth();
@@ -60,11 +67,12 @@ export default function Dashboard() {
   const { dual, station, scope } = useViewScope();
   const [ranges, setRanges] = useState(defaultRanges);
   const [trendRange, setTrendRange] = useState<TrendRange>(DEFAULT_TREND);
-  const { year: nowYear, month: nowMonth } = currentMonth();
-  const month = monthParam(nowYear, nowMonth);
+  const cd = useConfDate();
+  const { year: nowYear, month: nowMonth } = cd.currentMonth();
+  // L188: the anchor month is sent only when no period is chosen.
+  const month = periodId ? undefined : monthParam(nowYear, nowMonth);
   const base = { period: periodId, zone: zoneId, scope: dual ? scope : undefined };
-  const { data, isLoading, error, refetch } = useDashboard({ ...base, trendRange });
-  const rangeKpis = useKpiRanges(base, ranges, month, !!data);
+  const { data, isLoading, error, refetch } = useDashboard({ ...base, trendRange, ranges, month });
   const canBackup = can('backups.manage');
   const { data: backup } = useQuery({
     queryKey: ['backups'],
@@ -104,8 +112,8 @@ export default function Dashboard() {
   const submitted = status ? status.on_time + status.late : 0;
 
   /** The card's figure for its own range: the main response is year so far, other ranges come from their own request. */
-  const kpiOf = (word: string, range: KpiRange): Kpi | undefined =>
-    pickKpi(range === DEFAULT_KPI_RANGE ? data?.kpis : rangeKpis[range], word);
+  const kpiOf = (word: string, _range: KpiRange): Kpi | undefined =>
+    pickKpi(data?.kpis, word);
 
   const pctDelta = (k?: Kpi) => {
     if (!k || k.value == null || k.previous == null || Number(k.previous) === 0) return null;
@@ -173,8 +181,8 @@ export default function Dashboard() {
       <KpiCard
         key={word}
         label={k?.label ?? label}
-        value={fromStatus ? `${submitted} / ${status!.on_time + status!.late + status!.missing}` : k!.value}
-        unit={k?.unit}
+        value={fromStatus ? `${submitted} / ${status!.on_time + status!.late + status!.missing}` : k!.unit ? compactValue(k!.value) : k!.value}
+        unit={k?.unit && k.value != null && Math.abs(Number(k.value)) >= COMPACT_FROM ? `M ${k.unit}` : k?.unit}
         previous={k?.previous}
         spark={k?.spark ?? (fromStatus ? status!.spark : undefined)}
         delta={k ? delta(k, range) : `${status!.late} ${t('dashboard.late').toLowerCase()} · ${status!.missing} ${t('dashboard.missing').toLowerCase()}`}
@@ -219,7 +227,7 @@ export default function Dashboard() {
     />
   ) : null;
 
-  const zoneRings = status ? (
+  const zoneRings = status && status.by_zone.length > 0 ? (
     <View>
       <Text style={[styles.zoneRingTitle, { color: theme.textSoft }]}>{t('dashboard.by_zone_title')}</Text>
       <View style={styles.zoneRingRow}>
@@ -312,11 +320,13 @@ export default function Dashboard() {
       {view === 'zone' ? <ZoneStatusCard rows={data?.district_status ?? []} /> : null}
 
       {view === 'zone' && (data?.districts ?? []).length > 0 ? (
-        <ChartCard
-          title={t('dashboard.compliance_title')}
-          kind="bar"
-          data={data!.districts!.map((d) => ({ label: d.name, value: d.submitted }))}
-        />
+        <View style={styles.grid}>
+          <ChartCard
+            title={t('dashboard.compliance_title')}
+            kind="bar"
+            data={data!.districts!.map((d) => ({ label: d.name, value: d.submitted }))}
+          />
+        </View>
       ) : null}
       {view === 'zone' && (data?.districts ?? []).length > 0 ? (
         <GlassCard style={{ marginTop: 4 }}>
@@ -485,7 +495,7 @@ export default function Dashboard() {
 }
 
 const styles = StyleSheet.create({
-  kpiFoot: { gap: 6, marginTop: 4 },
+  kpiFoot: { gap: 6, marginTop: 'auto', paddingTop: 10 },
   trendMenu: { marginBottom: 10 },
   dueError: { fontFamily: Fonts.bodyMedium, fontSize: FontSize.sm, marginTop: 8 },
   scopeLine: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, marginBottom: 4 },

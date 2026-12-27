@@ -274,7 +274,16 @@
     "tithe_district_title_nocur": "Tithe received and remitted by district (millions)",
     "tithe_district_title_plain": "Tithe received and remitted by district ({{currency}})",
     "tithe_district_title_plain_nocur": "Tithe received and remitted by district",
-    "membership_district_title": "Membership share by district"
+    "membership_district_title": "Membership share by district",
+    "gain_baptism": "Baptism",
+    "gain_profession_of_faith": "Profession of faith",
+    "gain_letters_in": "Letters in",
+    "gain_adjustments": "Adjustments",
+    "loss_letters_out": "Letters out",
+    "loss_deaths": "Deaths",
+    "loss_apostasy": "Apostasy",
+    "loss_missing": "Missing",
+    "loss_adjustments": "Adjustments"
   },
   "profile": {
     "title": "Profile",
@@ -407,7 +416,15 @@
     "church_status_started": "Started",
     "church_status_filled": "Filled",
     "churches_filled": "{{filled}} of {{total}} churches filled",
-    "entry_mode_hint": "Both ways fill the same report. Choose the one that suits the figures you have."
+    "entry_mode_hint": "Both ways fill the same report. Choose the one that suits the figures you have.",
+    "n_forms_one": "{{count}} form",
+    "n_forms_other": "{{count}} forms",
+    "days_left_one": "{{count}} day left",
+    "days_left_other": "{{count}} days left",
+    "days_overdue_one": "{{count}} day overdue",
+    "days_overdue_other": "{{count}} days overdue",
+    "entry_district": "Whole district",
+    "entry_church": "Church by church"
   },
   "reports": {
     "title": "Reports",
@@ -530,7 +547,12 @@
     "edit_window_closed": "The edit window has closed. Ask to edit instead.",
     "editing_sent": "You are editing a sent report",
     "editing_sent_hint": "Your changes are saved when you choose Save changes at the last step. The first sent version is kept in the history.",
-    "save_changes": "Save changes"
+    "save_changes": "Save changes",
+    "n_reports_one": "{{count}} report",
+    "n_reports_other": "{{count}} reports",
+    "returned_note": "Returned for correction",
+    "fix_and_resend": "Fix and resend",
+    "edit_open": "Open for editing"
   },
   "notifications": {
     "title": "Notifications",
@@ -1055,7 +1077,8 @@
     "sent_by": "Sent by {{name}} on {{date}}",
     "edited_by": "Edited by {{name}} on {{date}}",
     "show_key_figures": "Show key figures",
-    "hide_key_figures": "Hide key figures"
+    "hide_key_figures": "Hide key figures",
+    "first_sent_by": "First sent by {{name}} on {{date}}"
   },
   "settings": {
     "title": "Settings",

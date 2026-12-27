@@ -14,7 +14,9 @@ export type ReportFilters = {
   /** L176: a department key. */
   department?: string;
   zone?: number;
-  district?: number;
+  /** One district id, or a comma list (the pastor's own districts, L185). */
+  district?: number | string;
+  /** One status or a comma list, e.g. submitted,returned (L183). */
   status?: string;
   late?: boolean;
 };
@@ -38,7 +40,7 @@ export function useSubmissions(filters: ReportFilters, page = 1, enabled = true)
     enabled,
     placeholderData: keepPreviousData,
     queryFn: () =>
-      api<{ data: Submission[]; meta: { current_page: number; last_page: number; total: number } }>(
+      api<{ data: Submission[]; meta: { current_page: number; last_page: number; total: number; months?: Record<string, number> } }>(
         `submissions?${params.toString()}`,
       ),
   });

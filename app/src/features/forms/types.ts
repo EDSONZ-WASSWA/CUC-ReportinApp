@@ -199,7 +199,7 @@ export type Submission = {
   /** L176: when the edit window (D26, D35) closes; null when never opened or closed. */
   edit_window_ends_at?: string | null;
   /** L176: a request to edit after the window, while one waits. */
-  edit_request?: { status: 'pending' | 'granted' | 'declined' | string; requested_at: string } | null;
+  edit_request?: { status: 'pending' | 'granted' | 'refused' | string; requested_at: string; grant_ends_at?: string | null } | null;
   /** Who filled it, per paper row of the list (L176). */
   filled_by?: { id?: number; name: string }[];
   /** D3: the treasurer and pastor confirmations of a treasury report. */
