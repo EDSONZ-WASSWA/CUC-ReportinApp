@@ -10,7 +10,7 @@ namespace App\Forms;
  *  - repeating-table cell:     field_key = column key, row_key = 'row<index>'
  *  - totals rows:              row_key '_totals'
  * Text values are kept in value_text (dashboards mostly read numbers, but a few
- * indicators are textual).
+ * indicators are textual). A section marked `personal_data: "giving"` is never flattened (G9, D2).
  */
 final class MetricsFlattener
 {
@@ -27,6 +27,9 @@ final class MetricsFlattener
         foreach ($definition->sections() as $section) {
             if (! empty($section['review_panel'])) {
                 continue; // office-use panels are not report metrics
+            }
+            if (($section['personal_data'] ?? null) === 'giving') {
+                continue; // G9, D2: members' giving never reaches an aggregate (inner block sections too)
             }
             $sectionKey = $section['key'];
             $layout = $section['layout'];

@@ -13,7 +13,7 @@ use App\Models\Period;
 use App\Models\Submission;
 use App\Models\User;
 use App\Models\Zone;
-use App\Services\Export\AssembledWomens;
+use App\Services\Export\Compiler;
 use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionService;
 use App\Support\ConferenceClock;
@@ -24,6 +24,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 /**
@@ -737,11 +738,17 @@ test('reminders, the overdue sweep and POST /admin/reminders follow the period\'
     expect($manual($pastor))->toBe(1)->and($manual($gonePastor))->toBe(0);
 });
 
-test('the assembled zone export lists the zones listed on the period\'s start', function () {
+test('the compiled zone report lists the zones listed on the period\'s start (L197)', function () {
     $quarter = p2rQuarter();
     $zoneId = p2rNewZone('P2RX', 'P2R Export Zone');
-    $names = fn () => collect(paperTableRows(p2rIn(fn () => AssembledWomens::build(p2rForm('womens_ministries_q'), $quarter))))
-        ->map(fn ($row) => str_replace(' (not submitted)', '', $row[0]))->all();
+    $president = $this->makeUser('president');
+    // Called outside a request: the president's permissions are read in the conference's team.
+    $names = function () use ($president, $quarter) {
+        app(PermissionRegistrar::class)->setPermissionsTeamId(test()->cuc()->id);
+
+        return collect(p2rIn(fn () => Compiler::build($president, p2rForm('womens_ministries_q'), $quarter))['districts'])
+            ->pluck('zone.name')->all();
+    };
     expect($names())->toContain('P2R Export Zone');
 
     p2rAdmin('POST', "admin/structure/zones/{$zoneId}/retire", ['retired_on' => $quarter->starts_on->toDateString()])->assertOk();

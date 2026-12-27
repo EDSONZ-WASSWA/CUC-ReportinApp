@@ -63,6 +63,8 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::get('submissions', [SubmissionController::class, 'index']);
         Route::get('reports/church-figures', [ChurchFiguresController::class, 'index']);
         Route::get('submissions/mine', [SubmissionController::class, 'mine']);
+        // Phase 7 (L199): a department's reports across its forms, zone › district › form.
+        Route::get('submissions/roster', [SubmissionController::class, 'roster']);
         Route::get('submissions/{submission}', [SubmissionController::class, 'show'])->whereNumber('submission');
         Route::get('submissions/{submission}/revisions', [SubmissionController::class, 'revisions'])->whereNumber('submission');
         // Phase 4 (L109, L112, D72): the paper model, verification by the printed code, fill from other reports.
@@ -115,8 +117,11 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::get('submissions/export.xlsx', [ExportController::class, 'listXlsx']);
             Route::get('submissions/{submission}/pdf', [ExportController::class, 'pdf'])->whereNumber('submission');
             Route::get('submissions/{submission}/xlsx', [ExportController::class, 'xlsx'])->whereNumber('submission');
-            // Assembled zone exports: the forms listed in setting exports.assembled_forms (D81).
-            Route::get('forms/{form:key}/periods/{period}/assembled.{format}', [ExportController::class, 'assembled'])
+            // L197: the compiled zone summary and Union report; `assembled` stays as its alias.
+            Route::get('forms/{form:key}/periods/{period}/compiled', [ExportController::class, 'compiled'])->whereNumber('period');
+            Route::get('forms/{form:key}/periods/{period}/compiled.{format}', [ExportController::class, 'compiledFile'])
+                ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx']);
+            Route::get('forms/{form:key}/periods/{period}/assembled.{format}', [ExportController::class, 'compiledFile'])
                 ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx']);
         });
 

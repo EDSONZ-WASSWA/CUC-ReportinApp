@@ -411,8 +411,8 @@ test('the settings screen offers exactly the figure sources and assembled forms 
         p2Put($this, $this->admin, ['dashboard.figures' => [$figure => ['form_key' => $field['form_key'], 'field_key' => $field['field_key']]]])->assertOk();
     }
 
-    $assembled = collect($items['exports.assembled_forms']['options']['forms'])->pluck('form_key');
-    expect($assembled)->toContain('womens_ministries_q')->not->toContain('youth_q');
+    // L197: every form compiles, so the assembled forms setting left the registry.
+    expect($items)->not->toHaveKey('exports.assembled_forms');
 });
 
 test('the dashboard money unit is the conference currency', function () {
@@ -421,17 +421,14 @@ test('the dashboard money unit is the conference currency', function () {
     expect($kpi['unit'])->toBe('UGX');
 });
 
-test('the assembled export follows exports.assembled_forms', function () {
+test('the assembled export is the compiled one for every form; its setting is gone (L197)', function () {
     $period = Period::withoutGlobalScope('conference')->where('conference_id', $this->cuc()->id)->where('cycle', 'quarterly')->firstOrFail();
     p2Fresh();
     $this->get("/api/v1/forms/womens_ministries_q/periods/{$period->id}/assembled.xlsx", $this->tokenHeaders($this->president))->assertOk();
     p2Fresh();
-    $this->get("/api/v1/forms/youth_q/periods/{$period->id}/assembled.xlsx", $this->tokenHeaders($this->president))->assertNotFound();
+    $this->get("/api/v1/forms/youth_q/periods/{$period->id}/assembled.xlsx", $this->tokenHeaders($this->president))->assertOk();
 
-    p2Put($this, $this->admin, ['exports.assembled_forms' => ['youth_q']])->assertStatus(422); // a district form
-    p2Put($this, $this->admin, ['exports.assembled_forms' => []])->assertOk();
-    p2Fresh();
-    $this->get("/api/v1/forms/womens_ministries_q/periods/{$period->id}/assembled.pdf", $this->tokenHeaders($this->president))->assertNotFound();
+    p2Put($this, $this->admin, ['exports.assembled_forms' => ['youth_q']])->assertStatus(422); // no such setting any more
 });
 
 // ---------------------------------------------------------------- money

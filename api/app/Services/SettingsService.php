@@ -204,7 +204,6 @@ final class SettingsService
             'currencies' => self::denominations($conferenceId, $value),
             'fund_columns' => self::fundColumns($value),
             'figures' => self::figures($conferenceId, $value),
-            'form_keys' => self::assembledForms($conferenceId, $value),
             default => [null, 'This setting cannot be changed here.'],
         };
     }
@@ -299,6 +298,10 @@ final class SettingsService
             if ($meta === null) {
                 return [null, "{$figure}: the form {$source['form_key']} has no field ".(is_string($field) ? $field : '').'.'];
             }
+            // G9, D2: a figure never reads members' giving.
+            if (in_array(strstr($field, '.', true), GivingAccess::givingSections($definition), true)) {
+                return [null, "{$figure}: {$field} is in a members' giving section."];
+            }
             $type = $meta['type'];
             if ($kind === 'money' && $type !== 'currency') {
                 return [null, "{$figure}: a money figure needs a money field ({$field} is {$type})."];
@@ -320,27 +323,6 @@ final class SettingsService
         }
 
         return [$out, null];
-    }
-
-    /** @return array{0: mixed, 1: ?string} */
-    private static function assembledForms(int $conferenceId, mixed $value): array
-    {
-        if (! array_is_list($value)) {
-            return [null, 'Give a list of form keys.'];
-        }
-        foreach ($value as $key) {
-            $form = is_string($key) ? self::form($conferenceId, $key) : null;
-            if (! $form || self::publishedDefinition($conferenceId, $key) === null) {
-                return [null, 'The form '.(is_string($key) ? $key : '').' does not exist or has no published version.'];
-            }
-            // A form that is, or was, filled per zone (the Women's report keeps its assembled sheet
-            // after it moved to districts, L118).
-            if (! $form->hasZoneVersion()) {
-                return [null, "The form {$key} is not filled per zone, so it has no assembled export."];
-            }
-        }
-
-        return [array_values(array_unique($value)), null];
     }
 
     private static function form(int $conferenceId, string $key): ?Form
@@ -425,10 +407,6 @@ final class SettingsService
             'money.default_currency' => Currency::withoutGlobalScope('conference')->where('conference_id', $conferenceId)
                 ->where('active', true)->orderBy('code')->pluck('code')->all(),
             'dashboard.figures' => self::figureOptions($conferenceId),
-            'exports.assembled_forms' => ['forms' => array_values(array_map(
-                fn (array $s) => ['form_key' => $s['form']->key, 'form_name' => $s['name']],
-                array_filter(self::sourceForms($conferenceId), fn (array $s) => $s['form']->hasZoneVersion()),
-            ))],
             default => $entry['options'],
         };
     }
@@ -448,8 +426,10 @@ final class SettingsService
         $kinds = array_values(array_unique(array_filter(Registry::FIGURES, fn (string $k) => $k !== 'report')));
         $fields = [];
         foreach ($sources as $s) {
+            // G9, D2: a field of a members' giving section is never offered.
+            $giving = GivingAccess::givingSections($s['definition']);
             foreach ($s['fields'] as $fieldKey => $meta) {
-                if ($meta['read'] === null) {
+                if ($meta['read'] === null || in_array(strstr($fieldKey, '.', true), $giving, true)) {
                     continue;
                 }
                 $fits = array_values(array_filter($kinds, fn (string $kind) => MetricFields::fits($kind, $meta['type'])));
