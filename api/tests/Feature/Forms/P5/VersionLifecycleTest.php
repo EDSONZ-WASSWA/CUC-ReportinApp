@@ -4,6 +4,7 @@ use App\Exceptions\AppException;
 use App\Models\AppNotification;
 use App\Models\Department;
 use App\Models\Form;
+use App\Models\FormHomeStat;
 use App\Models\FormRequest;
 use App\Models\FormVersion;
 use App\Models\FormVersionApproval;
@@ -23,6 +24,8 @@ use Tests\TestCase;
  */
 beforeEach(function () {
     $this->admin = $this->makeUser('it_admin');
+    // These tests start from forms with no Home statistics; the seeded proposal (L198) is tested in Phase7HomeTest.
+    FormHomeStat::withoutGlobalScope('conference')->withTrashed()->forceDelete();
     $this->owner = $this->makeUser('departmental_director');
     $this->postToUnit($this->owner, 'youth_chaplaincy_music'); // owns youth_q and youth_m
 });

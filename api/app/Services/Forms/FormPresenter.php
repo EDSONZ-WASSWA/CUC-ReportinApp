@@ -225,7 +225,7 @@ final class FormPresenter
     public static function homeStat(FormHomeStat $stat): array
     {
         return [
-            'id' => $stat->id, 'field_key' => $stat->field_key, 'kind' => $stat->kind, 'label' => $stat->label,
+            'id' => $stat->id, 'field_key' => $stat->field_key, 'denominator_key' => $stat->denominator_key, 'kind' => $stat->kind, 'label' => $stat->label,
             'total' => $stat->total, 'sort' => $stat->sort, 'active' => $stat->active,
         ];
     }

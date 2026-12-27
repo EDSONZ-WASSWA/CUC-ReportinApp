@@ -79,6 +79,8 @@ class DatabaseSeeder extends Seeder
 
         $this->call(FormSeeder::class);
         $this->call(ReportingPolicySeeder::class);
+        // L198, D41: the proposed Home statistics, only for forms that never had any.
+        $this->call(HomeStatsProposalSeeder::class);
 
         // Reporting periods one year ahead — idempotent, safe in every environment.
         PeriodService::generate($conference->id);

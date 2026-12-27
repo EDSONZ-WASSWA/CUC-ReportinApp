@@ -74,6 +74,8 @@ final class FormFile
                         ->map(fn (FormHomeStat $s) => [
                             'field_key' => $s->field_key, 'kind' => $s->kind, 'label' => $s->label,
                             'total' => $s->total, 'sort' => $s->sort, 'active' => $s->active,
+                            // L198: a ratio carries its denominator.
+                            ...($s->denominator_key !== null ? ['denominator_key' => $s->denominator_key] : []),
                         ])->values()->all(),
                 'translations' => self::translations($form, $definition),
             ],

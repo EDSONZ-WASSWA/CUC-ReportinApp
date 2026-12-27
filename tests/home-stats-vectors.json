@@ -1,0 +1,518 @@
+{
+  "description": "Home statistics checks shared by the API (App\\\\Services\\\\Forms\\\\HomeStats::problem over fieldsFrom([definition])) and the app (L198, API_CONTRACT.md \"Phase 7\", the ratio kind). Each case lists `stats` rows as PUT /design/forms/{key}/home-stats takes them; `expect` is null when every row may be shown, else the first refusal: {index, code, field_key}. Order: a malformed row (validation_failed: a ratio without denominator_key or with a total other than sum, a denominator_key on another kind), then the field (and, for a ratio, the denominator: unknown_field, giving_not_allowed, no_total_row; a matrix cell <section>.<row>.<column> only on a ratio), then a repeated (field_key, kind, denominator_key).",
+  "definition": {
+    "schema_version": 2,
+    "key": "hs_vectors",
+    "title": {
+      "en": "HOME STATS VECTORS"
+    },
+    "cycle": "quarterly",
+    "subject_level": "district",
+    "sections": [
+      {
+        "key": "a",
+        "layout": "fields",
+        "title": {
+          "en": "A"
+        },
+        "fields": [
+          {
+            "key": "a1",
+            "type": "integer",
+            "label": {
+              "en": "Meetings"
+            }
+          },
+          {
+            "key": "a2",
+            "type": "text",
+            "label": {
+              "en": "Remarks"
+            }
+          },
+          {
+            "key": "a3",
+            "type": "currency",
+            "label": {
+              "en": "Offering"
+            }
+          },
+          {
+            "key": "a4",
+            "type": "integer",
+            "label": {
+              "en": "Members"
+            }
+          }
+        ]
+      },
+      {
+        "key": "m",
+        "layout": "matrix",
+        "title": {
+          "en": "M"
+        },
+        "columns": [
+          {
+            "key": "n",
+            "type": "integer",
+            "label": {
+              "en": "Number"
+            },
+            "total": "sum"
+          },
+          {
+            "key": "x",
+            "type": "integer",
+            "label": {
+              "en": "Extra"
+            }
+          },
+          {
+            "key": "t",
+            "type": "text",
+            "label": {
+              "en": "Note"
+            }
+          }
+        ],
+        "rows": [
+          {
+            "key": "r1",
+            "label": {
+              "en": "Row 1"
+            }
+          },
+          {
+            "key": "r2",
+            "label": {
+              "en": "Row 2"
+            }
+          }
+        ]
+      },
+      {
+        "key": "c",
+        "layout": "church_table",
+        "title": {
+          "en": "C"
+        },
+        "columns": [
+          {
+            "key": "members",
+            "type": "integer",
+            "label": {
+              "en": "Members"
+            },
+            "total": "sum"
+          },
+          {
+            "key": "plain",
+            "type": "integer",
+            "label": {
+              "en": "Plain"
+            }
+          }
+        ]
+      },
+      {
+        "key": "gv",
+        "layout": "fields",
+        "title": {
+          "en": "GIVING"
+        },
+        "personal_data": "giving",
+        "fields": [
+          {
+            "key": "gv1",
+            "type": "integer",
+            "label": {
+              "en": "Gifts"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "a kpi on a scalar field",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "kpi",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          }
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "a ratio of two scalar fields",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.a4"
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "a ratio of two matrix cells",
+      "stats": [
+        {
+          "field_key": "m.r1.n",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "m.r2.n"
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "a matrix cell needs no totals row",
+      "stats": [
+        {
+          "field_key": "m.r1.x",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "m.r1.n"
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "a ratio over a table column with a totals row",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "c.members"
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "two ratios of one numerator over different denominators",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.a4"
+        },
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "m.r1.n"
+        }
+      ],
+      "expect": null
+    },
+    {
+      "name": "a ratio without a denominator",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          }
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "validation_failed",
+        "field_key": "a.a1"
+      }
+    },
+    {
+      "name": "a ratio whose total is not sum",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "latest",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.a4"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "validation_failed",
+        "field_key": "a.a1"
+      }
+    },
+    {
+      "name": "a denominator on another kind",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "kpi",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.a4"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "validation_failed",
+        "field_key": "a.a1"
+      }
+    },
+    {
+      "name": "a matrix cell on a kind other than ratio",
+      "stats": [
+        {
+          "field_key": "m.r1.n",
+          "kind": "kpi",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          }
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "unknown_field",
+        "field_key": "m.r1.n"
+      }
+    },
+    {
+      "name": "a text denominator",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.a2"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "unknown_field",
+        "field_key": "a.a2"
+      }
+    },
+    {
+      "name": "a giving numerator",
+      "stats": [
+        {
+          "field_key": "gv.gv1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.a4"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "giving_not_allowed",
+        "field_key": "gv.gv1"
+      }
+    },
+    {
+      "name": "a giving denominator",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "gv.gv1"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "giving_not_allowed",
+        "field_key": "gv.gv1"
+      }
+    },
+    {
+      "name": "a table column without a totals row",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "c.plain"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "no_total_row",
+        "field_key": "c.plain"
+      }
+    },
+    {
+      "name": "a matrix cell of a row the definition does not list",
+      "stats": [
+        {
+          "field_key": "m.r9.n",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.a4"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "unknown_field",
+        "field_key": "m.r9.n"
+      }
+    },
+    {
+      "name": "a matrix cell of a text column",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "m.r1.t"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "unknown_field",
+        "field_key": "m.r1.t"
+      }
+    },
+    {
+      "name": "a church table cell is not a matrix cell",
+      "stats": [
+        {
+          "field_key": "c.church_1.members",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.a4"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "unknown_field",
+        "field_key": "c.church_1.members"
+      }
+    },
+    {
+      "name": "an unknown numerator is named before the denominator",
+      "stats": [
+        {
+          "field_key": "a.nope",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.zip"
+        }
+      ],
+      "expect": {
+        "index": 0,
+        "code": "unknown_field",
+        "field_key": "a.nope"
+      }
+    },
+    {
+      "name": "the same ratio twice",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "a.a4"
+        },
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Again"
+          },
+          "denominator_key": "a.a4"
+        }
+      ],
+      "expect": {
+        "index": 1,
+        "code": "validation_failed",
+        "field_key": "a.a1"
+      }
+    },
+    {
+      "name": "the second row is the first refused",
+      "stats": [
+        {
+          "field_key": "a.a1",
+          "kind": "kpi",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          }
+        },
+        {
+          "field_key": "a.a1",
+          "kind": "ratio",
+          "total": "sum",
+          "label": {
+            "en": "Card"
+          },
+          "denominator_key": "gv.gv1"
+        }
+      ],
+      "expect": {
+        "index": 1,
+        "code": "giving_not_allowed",
+        "field_key": "gv.gv1"
+      }
+    }
+  ]
+}

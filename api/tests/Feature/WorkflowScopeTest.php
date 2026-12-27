@@ -1037,10 +1037,12 @@ test('dashboard: department view is wide, scoped to owned forms; zone filter app
     makeDepartmental($dept, 'personal_ministry_amr_men'); // owns sabbath_school_q + personal_ministries_q
 
     $res = $this->getJson('/api/v1/dashboard', be($dept))->assertOk();
+    // L198: the conference tithe and membership charts come only from forms the department may see;
+    // this one sees neither the statistics form nor the tithe form.
     expect($res->json('role_view'))->toBe('department')
         ->and($res->json('context.zones'))->not->toBeEmpty()
-        ->and($res->json('tithe_by_zone'))->not->toBeNull()
-        ->and($res->json('membership_by_zone'))->not->toBeNull();
+        ->and($res->json('tithe_by_zone'))->toBeNull()
+        ->and($res->json('membership_by_zone'))->toBeNull();
 
     $status = $res->json('submission_status');
     $districts = District::withoutGlobalScope('conference')->whereNull('retired_on')->count();
@@ -1048,13 +1050,17 @@ test('dashboard: department view is wide, scoped to owned forms; zone filter app
         ->where(fn ($q) => $q->where('year', '<', $period->year)
             ->orWhere(fn ($qq) => $qq->where('year', $period->year)->where('number', '<=', $period->number)))
         ->count());
-    // Two owned quarterly district forms → expected = 2 × active districts; stats_q never counts.
-    expect($status['expected'])->toBe(2 * $districts)
+    // Two owned quarterly district forms → 2 × active districts, plus (L198, D68) the form whose
+    // sections it receives (district_monthly); stats_q never counts.
+    $byForm = collect($status['by_form'])->keyBy('form_key');
+    expect($status['expected'])->toBe(2 * $districts + $byForm['district_monthly']['expected'])
+        ->and($status['expected'])->toBe($byForm->sum('expected'))
         ->and($status['on_time'] + $status['late'])->toBe(1)
         ->and(collect($status['by_zone'])->sum('expected'))->toBe($status['expected'])
         ->and($status['spark'])->toHaveCount($quarters);
-    $byForm = collect($status['by_form'])->keyBy('form_key');
-    expect($byForm->keys()->all())->toEqualCanonicalizing(['sabbath_school_q', 'personal_ministries_q'])
+    expect($byForm->keys()->all())->toEqualCanonicalizing(['sabbath_school_q', 'personal_ministries_q', 'district_monthly'])
+        ->and($byForm['sabbath_school_q']['expected'])->toBe($districts)
+        ->and($byForm['personal_ministries_q']['expected'])->toBe($districts)
         ->and($byForm['sabbath_school_q']['on_time'] + $byForm['sabbath_school_q']['late'])->toBe(1)
         // Phase 6 (L171): the quarter is not due yet, so its unsent reports are not missing.
         ->and($byForm['personal_ministries_q']['missing'])->toBe(0)
@@ -1063,7 +1069,10 @@ test('dashboard: department view is wide, scoped to owned forms; zone filter app
     // ?zone narrows the department scope just like the conference view.
     $zoneDistricts = District::withoutGlobalScope('conference')->where('zone_id', $district->zone_id)->whereNull('retired_on')->count();
     $zoned = $this->getJson('/api/v1/dashboard?zone='.$district->zone_id, be($dept))->assertOk();
-    expect($zoned->json('submission_status.expected'))->toBe(2 * $zoneDistricts)
+    $zonedByForm = collect($zoned->json('submission_status.by_form'))->keyBy('form_key');
+    expect($zonedByForm['sabbath_school_q']['expected'])->toBe($zoneDistricts)
+        ->and($zonedByForm['personal_ministries_q']['expected'])->toBe($zoneDistricts)
+        ->and($zoned->json('submission_status.expected'))->toBe($zonedByForm->sum('expected'))
         ->and($zoned->json('context.zone.id'))->toBe($district->zone_id);
 });
 
@@ -1095,9 +1104,11 @@ test('dashboard: department zone-level and monthly forms count subjects and peri
     $monthlyPeriods = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')
         ->whereBetween('ends_on', [$period->starts_on->toDateString(), $period->ends_on->toDateString()])
         ->count();
+    // L198, D68: the department's status also counts the forms whose sections it receives.
     expect($byForm['youth_m']['expected'])->toBe($monthlyPeriods * $districts)
         ->and($byForm['youth_q']['expected'])->toBe($districts)
-        ->and($res->json('submission_status.expected'))->toBe(($monthlyPeriods + 1) * $districts);
+        ->and($byForm->keys()->all())->toEqualCanonicalizing(['youth_q', 'youth_m', 'district_monthly'])
+        ->and($res->json('submission_status.expected'))->toBe(($monthlyPeriods + 1) * $districts + $byForm['district_monthly']['expected']);
 });
 
 test('dashboard: pastor gets multi-form status plus per-church tithe and membership', function () {
