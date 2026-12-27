@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import { ApiError } from '../../../../lib/api';
 import { usePublishedForms } from '../../../../features/reports/api';
 import { useCreateRequest, type RequestKind } from '../../../../features/requests/api';
 import { myUnits } from '../../../../features/requests/model';
+import { requestPreset } from '../../../../features/reports/departmentModel';
 import { pickAndUploadScan } from '../../../../features/requests/scans';
 import { useAuth } from '../../../../lib/auth';
 import { useTheme } from '../../../../lib/theme';
@@ -32,9 +33,12 @@ export default function NewFormRequest() {
   const forms = usePublishedForms({ includeRetired: true });
   const units = useMemo(() => myUnits(user), [user]);
 
-  const [kind, setKind] = useState<RequestKind>('new');
+  // L199: My Reports opens this screen preset to "change" with the chosen form, else "new".
+  const params = useLocalSearchParams<{ kind?: string; form?: string }>();
+  const [preset] = useState(() => requestPreset(params));
+  const [kind, setKind] = useState<RequestKind>(preset.kind);
   const [unitKey, setUnitKey] = useState<string | null>(null);
-  const [formKey, setFormKey] = useState<string | null>(null);
+  const [chosenForm, setFormKey] = useState<string | null>(preset.formKey);
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +49,9 @@ export default function NewFormRequest() {
   if (!can('forms.request')) return <Screen><EmptyState title={t('admin.no_access')} hint={t('builder.req.no_access_hint')} /></Screen>;
   if (units.length === 0) return <Screen><EmptyState title={t('builder.req.no_unit')} hint={t('builder.req.no_unit_hint')} /></Screen>;
 
-  const unit = units.find((u) => u.key === (unitKey ?? (units.length === 1 ? units[0].key : null))) ?? null;
+  // A preset form chooses its owner unit when the caller holds it.
+  const presetUnit = (forms.data ?? []).find((f) => f.key === preset.formKey)?.department_key ?? null;
+  const unit = units.find((u) => u.key === (unitKey ?? (units.length === 1 ? units[0].key : presetUnit))) ?? null;
   // L155: only the owner unit asks about an existing form. The list shows this unit's forms.
   // The owner may ask to change or retire a retired form too: that is how it comes back (B6). The unit is matched by key when the API sends it.
   const ownForms = (forms.data ?? []).filter((f) => (
@@ -53,6 +59,8 @@ export default function NewFormRequest() {
     && (f.department_key != null ? f.department_key === unit.key : f.department === unit.name)
     && (f.status !== 'retired' || kind === 'change' || kind === 'retire')
   ));
+  // A preset form the unit does not own stays unchosen.
+  const formKey = ownForms.some((f) => f.key === chosenForm) ? chosenForm : null;
   const needsForm = kind !== 'new';
   const ready = unit !== null && title.trim() !== '' && details.trim() !== '' && (!needsForm || formKey !== null);
 

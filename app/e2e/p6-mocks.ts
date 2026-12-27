@@ -25,14 +25,14 @@ function userFor(who: P6Who) {
   if (who === 'zone') {
     return {
       ...base, name: 'Zed Zone', email: 'zed@example.test', roles: ['district_pastor', 'zone_leader'],
-      permissions: [...PASTOR_PERMS, 'reports.fill.zone', 'reports.view.zone', 'announcements.send'],
+      permissions: [...PASTOR_PERMS, 'reports.fill.zone', 'reports.view.zone'],
       postings: [{ position: 'district_pastor', district: DISTRICT, zone: ZONE }],
       zone_leaderships: [{ zone: { id: 1, code: 'CZ', name: 'Central Zone' }, type: 'zone' }],
     };
   }
   return {
     ...base, name: 'Sara Station', email: 'sara@example.test', roles: ['zone_leader'],
-    permissions: ['reports.view.zone', 'reports.export', 'announcements.send'],
+    permissions: ['reports.view.zone', 'reports.export'],
     postings: [], zone_leaderships: [{ zone: { id: 9, code: 'KS', name: 'Kampala Station' }, type: 'station' }],
   };
 }

@@ -303,11 +303,13 @@ export function useDuplicateForm(key: string) {
 
 // ---- Home statistics (D41, L149) ----------------------------------------------------------------------
 
-export type HomeKind = 'kpi' | 'line' | 'bars_zone' | 'bars_district' | 'donut';
+export type HomeKind = 'kpi' | 'line' | 'bars_zone' | 'bars_district' | 'donut' | 'ratio';
 export type HomeTotal = 'sum' | 'average' | 'latest';
 export type HomeStat = {
   id?: number;
   field_key: string;
+  /** L198: a `ratio` divides `field_key` by this; absent on every other kind. */
+  denominator_key?: string | null;
   kind: HomeKind;
   label: { en: string; lg?: string };
   total: HomeTotal;
@@ -318,6 +320,7 @@ export type HomeCard = {
   id: number | null;
   form_key: string;
   field_key: string;
+  denominator_key?: string | null;
   kind: HomeKind;
   label: string;
   total: HomeTotal;
@@ -328,6 +331,11 @@ export type HomeCard = {
   series: { label: string; value: number }[];
   by: { name: string; value: number }[];
   sample: boolean;
+  /** `ratio` cards only: the summed figures behind the percentage, this period and the one before. */
+  numerator?: number | null;
+  denominator?: number | null;
+  previous_numerator?: number | null;
+  previous_denominator?: number | null;
 };
 
 export function useHomeStats(key: string) {

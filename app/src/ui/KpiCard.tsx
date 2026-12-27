@@ -22,6 +22,8 @@ type Props = {
   footer?: ReactNode;
   /** Surface tint: colour carries meaning (blue neutral, green good, amber/red needs attention). */
   tone?: KpiTone;
+  /** Places the figure keeps while counting up (a ratio shows one). */
+  decimals?: number;
   /** When set, an "open" arrow button appears top right. */
   onOpen?: () => void;
 };
@@ -31,7 +33,7 @@ type Props = {
  * number, an "open" arrow and a delta/sparkline footer. Count-up stops under
  * reduce-motion.
  */
-export function KpiCard({ label, value, unit, previous, spark, delta, footer, tone = 'blue', onOpen }: Props) {
+export function KpiCard({ label, value, unit, previous, spark, delta, footer, tone = 'blue', onOpen, decimals = 0 }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const c = kpiTone(tone, theme);
@@ -54,7 +56,8 @@ export function KpiCard({ label, value, unit, previous, spark, delta, footer, to
   useEffect(() => {
     if (numeric == null || reduceMotion) return undefined;
     const anim = new Animated.Value(0);
-    const id = anim.addListener(({ value: v }) => setDisplay(Math.round(v)));
+    const places = 10 ** decimals;
+    const id = anim.addListener(({ value: v }) => setDisplay(Math.round(v * places) / places));
     Animated.timing(anim, { toValue: numeric, duration: countUpMs, useNativeDriver: false }).start();
     return () => {
       // Never leave a half-counted figure behind: stop and show the real value.
@@ -62,7 +65,7 @@ export function KpiCard({ label, value, unit, previous, spark, delta, footer, to
       anim.removeListener(id);
       setDisplay(numeric);
     };
-  }, [numeric, reduceMotion, countUpMs]);
+  }, [numeric, reduceMotion, countUpMs, decimals]);
 
   const up = numeric != null && previous != null && numeric >= Number(previous);
   const trendColor = up ? c.fg : theme.danger;
@@ -93,7 +96,7 @@ export function KpiCard({ label, value, unit, previous, spark, delta, footer, to
       </View>
       <Text style={[styles.value, phone && styles.valuePhone, { color: c.fg }]}>
         {numeric == null ? (value ?? '—') : display.toLocaleString()}
-        {unit ? <Text style={styles.unit}> {unit}</Text> : null}
+        {unit ? <Text style={styles.unit}>{unit === '%' ? unit : ` ${unit}`}</Text> : null}
       </Text>
       <View style={styles.footer}>
         {delta ? (

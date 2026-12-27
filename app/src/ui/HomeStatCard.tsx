@@ -34,6 +34,27 @@ export function HomeStatCard({ card }: { card: HomeCard }) {
       />
     );
   }
+  if (v.shape === 'ratio') {
+    const delta = v.points === null ? null : `${v.points >= 0 ? '▲' : '▼'} ${t('dashboard.ratio_points', { count: Math.abs(v.points) })}`;
+    return (
+      <KpiCard
+        label={v.title}
+        value={v.value}
+        unit="%"
+        decimals={1}
+        delta={delta}
+        tone={v.points !== null && v.points < 0 ? 'red' : 'blue'}
+        footer={(
+          <View>
+            {v.numerator !== null && v.denominator !== null ? (
+              <Text style={[styles.empty, { color: theme.textSoft }]}>{t('dashboard.ratio_of', { part: v.numerator.toLocaleString(), whole: v.denominator.toLocaleString() })}</Text>
+            ) : null}
+            {mark}
+          </View>
+        )}
+      />
+    );
+  }
   if (v.empty) {
     return (
       <ChartCard title={v.title} kind="bar" subtitle={subtitle} data={[]} footer={<Text style={[styles.empty, { color: theme.textSoft }]}>{t('builder.home.no_data')}</Text>} />

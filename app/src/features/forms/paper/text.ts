@@ -23,7 +23,8 @@ export function metaLines(paper: Pick<PaperModel, 'meta' | 'footer' | 'submissio
   first.push({ label: t('paper.reference'), value: paper.footer.reference_no ?? '—' });
 
   const second: MetaPart[] = [];
-  if (paper.submission.status !== 'assembled') {
+  // A compiled report (zone summary, Union report) has no sender or receiver, like the old assembled sheet.
+  if (paper.submission.status !== 'assembled' && paper.submission.status !== 'compiled') {
     const sent = printDateTime(meta.submitted_at);
     second.push({
       label: t('paper.submitted'),

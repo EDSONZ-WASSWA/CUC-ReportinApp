@@ -48,6 +48,8 @@ export type Dashboard = {
     zone: { id: number; code: string; name: string; type?: 'zone' | 'station' } | null;
     periods: { id: number; label: string }[];
     zones: { id: number; code: string; name: string }[];
+    /** L198: the views the caller may switch between. */
+    views?: string[];
     /** L170: years the trend can show, newest first. */
     trend_years?: number[];
   };
@@ -59,7 +61,8 @@ export type Dashboard = {
   districts?: { id: number; name: string; submitted: number; expected: number; overdue: number }[];
 
   membership_trend?: { period_id: number; label: string; value: number }[];
-  trend?: { period_id: number; label: string; membership: number; baptisms: number }[];
+  /** On the department view a figure whose form the caller may not see is null (L198). */
+  trend?: { period_id: number; label: string; membership: number | null; baptisms: number | null }[];
   submission_status?: {
     form_key: string; form_title: string; period_label: string; due_on: string;
     expected: number; on_time: number; late: number; missing: number;
@@ -84,12 +87,28 @@ export type Dashboard = {
   extra?: DashboardExtra;
   /** D41: the department's chosen Home statistics, only for role_view 'department'. */
   home_stats?: HomeCard[];
+  /** L198, department view: none of the caller's units owns a published form. */
+  empty?: boolean;
+  /** L198: the five latest sent reports of the own unit. */
+  latest?: LatestReport[];
+};
+
+export type LatestReport = {
+  id: number;
+  reference_no: string | null;
+  form: { key: string; title: string };
+  period: { id: number; label: string; ends_on: string };
+  subject: { type: 'district' | 'zone' | 'church'; id: number; name: string };
+  zone: { id: number; name: string; type: string } | null;
+  submitted_at: string | null;
+  /** App only (D53). */
+  display_status: 'submitted' | 'late';
 };
 
 export type DashboardParams = {
   period?: number;
   zone?: number;
-  scope?: 'district' | 'zone';
+  scope?: 'district' | 'zone' | 'department';
   /** L169: the range of the KPI cards in this response (default year so far). */
   range?: KpiRange;
   /** YYYY-MM, used with range=month. */

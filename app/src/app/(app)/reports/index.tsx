@@ -18,6 +18,7 @@ import {
 import { periodLabelKey, periodShort } from '../../../features/reports/periods';
 import { downloadExport } from '../../../features/reports/download';
 import { GroupedReports } from '../../../features/reports/GroupedReports';
+import { DepartmentReports } from '../../../features/reports/DepartmentReports';
 import { DistrictReports } from '../../../features/reports/DistrictReports';
 import { useViewScope } from '../../../lib/ViewScopeProvider';
 import { ReportChip } from '../../../features/reports/ReportChip';
@@ -27,6 +28,9 @@ import { useAuth } from '../../../lib/auth';
 import { useTheme } from '../../../lib/theme';
 import { DataTable, type DataColumn } from '../../../ui/DataTable';
 import { GlassCard } from '../../../ui/GlassCard';
+import { InlineMessage } from '../../../ui/InlineMessage';
+import { NeuButton } from '../../../ui/NeuButton';
+import { useConfDate } from '../../../lib/useConfDate';
 import { NeuSelect } from '../../../ui/NeuSelect';
 import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
@@ -67,6 +71,14 @@ export default function ReportsScreen() {
   // switch, or a station director) and for officers and departments the roster inbox stays.
   const { scope, station } = useViewScope();
   const officerLike = can('reports.view.all') || can('reports.view.seen_by');
+  // L198, L199: a department's view has its own screen (a director, or a dual-role user on "My department").
+  if (!can('reports.view.all') && scope === 'department') {
+    return (
+      <Screen>
+        <DepartmentReports />
+      </Screen>
+    );
+  }
   if (!officerLike && !station && scope === 'district' && user?.postings?.length) {
     return (
       <Screen>
@@ -80,6 +92,7 @@ export default function ReportsScreen() {
 
 function GroupedReportsInbox() {
   const { can } = useAuth();
+  const cd = useConfDate();
   const { station } = useViewScope();
   const { t } = useTranslation();
   const terms = useTerms();
@@ -139,9 +152,9 @@ function GroupedReportsInbox() {
   const years = useMemo(() => {
     const fromPeriods = [...new Set((periods.data ?? []).map((p) => p.year))];
     if (fromPeriods.length) return fromPeriods;
-    const now = new Date().getFullYear();
+    const now = cd.currentMonth().year;
     return [now, now - 1, now - 2, now - 3];
-  }, [periods.data]);
+  }, [periods.data, cd]);
   const periodOptions = (periods.data ?? []).filter((p) => !filters.year || p.year === filters.year);
 
   const statusOptions = [
@@ -166,7 +179,7 @@ function GroupedReportsInbox() {
   const contextLine = [
     selectedForm?.name,
     filters.year ?? chosenPeriod?.year,
-    chosenPeriod && selectedForm?.cycle !== 'annual' ? periodShort(selectedForm?.cycle, chosenPeriod) : null,
+    chosenPeriod && selectedForm?.cycle !== 'annual' ? periodShort(selectedForm?.cycle, chosenPeriod, cd.lang) : null,
     zoneFilterName ?? t('reports.all_zones', { zones: terms.level('zone', 2).toLowerCase() }),
   ].filter(Boolean).join(' · ');
   const drillCrumbs = isGrouped && crumbs.length ? ` › ${crumbs.join(' › ')}` : '';
@@ -180,7 +193,13 @@ function GroupedReportsInbox() {
   return (
     <Screen>
       <View style={styles.page}>
-        <PageHeader title={station ? `${t('dashboard.station')} · ${t('reports.title')}` : t('reports.title')} description={subtitle} />
+        <PageHeader
+          title={station ? `${t('dashboard.station')} · ${t('reports.title')}` : t('reports.title')}
+          description={subtitle}
+          actions={can('reports.export') && (isOfficer || isDeptUser)
+            ? <NeuButton title={t('nav.union_reports')} variant="secondary" onPress={() => router.push('/(app)/union-reports' as never)} />
+            : undefined}
+        />
 
         <RecentSubmissions />
 
@@ -210,7 +229,7 @@ function GroupedReportsInbox() {
             disabled={!filters.form}
             options={[
               { value: '', label: t('common.all') },
-              ...periodOptions.map((p) => ({ value: String(p.id), label: filters.year ? periodShort(selectedForm?.cycle, p) : p.label })),
+              ...periodOptions.map((p) => ({ value: String(p.id), label: filters.year ? periodShort(selectedForm?.cycle, p, cd.lang) : p.label })),
             ]}
             onChange={(v) => {
               const period = periods.data?.find((p) => String(p.id) === v);
@@ -255,6 +274,9 @@ function GroupedReportsInbox() {
           <Text style={[styles.small, styles.hint, { color: theme.textSoft }]}>{t('reports.missing_needs_grouped')}</Text>
         ) : null}
 
+        {isGrouped && grouped.data?.meta?.truncated ? (
+          <InlineMessage kind="error">{t('reports.truncated', { limit: grouped.data.meta.limit })}</InlineMessage>
+        ) : null}
         {roster ? <RosterStatCards roster={roster} /> : null}
 
         {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}

@@ -6,11 +6,13 @@
  *   bars_zone      bars, one per zone, for the latest period
  *   bars_district  bars, one per district, for the latest period
  *   donut          a donut by zone
+ *   ratio          a percentage KPI tile: one summed field over another (L198)
  */
 import type { HomeCard } from '../builder/api';
 
 export type HomeCardView =
   | { shape: 'kpi'; title: string; value: number | null; previous: number | null; unit: string | null; deltaPct: number | null; sample: boolean }
+  | { shape: 'ratio'; title: string; value: number | null; previous: number | null; points: number | null; numerator: number | null; denominator: number | null; sample: boolean }
   | { shape: 'line'; title: string; labels: string[]; data: number[]; sample: boolean; empty: boolean }
   | { shape: 'bar'; title: string; data: { label: string; value: number }[]; sample: boolean; empty: boolean }
   | { shape: 'donut'; title: string; data: { label: string; value: number }[]; total: number; sample: boolean; empty: boolean };
@@ -26,6 +28,11 @@ export function homeCardView(card: HomeCard): HomeCardView {
   switch (card.kind) {
     case 'kpi':
       return { shape: 'kpi', title, value: card.value, previous: card.previous, unit: card.unit, deltaPct: pctChange(card.value, card.previous), sample };
+    case 'ratio': {
+      // A change between percentages is told in points, not as a percentage of a percentage.
+      const points = card.value === null || card.previous === null ? null : Math.round((card.value - card.previous) * 10) / 10;
+      return { shape: 'ratio', title, value: card.value, previous: card.previous, points, numerator: card.numerator ?? null, denominator: card.denominator ?? null, sample };
+    }
     case 'line':
       return { shape: 'line', title, labels: card.series.map((p) => p.label), data: card.series.map((p) => p.value), sample, empty: card.series.length < 2 };
     case 'bars_zone':

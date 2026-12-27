@@ -204,22 +204,6 @@ export function useAuditLogs(params: { action?: string; user_id?: number; page?:
   });
 }
 
-export function useAdminAnnouncements() {
-  return useQuery({
-    queryKey: ['admin-announcements'],
-    queryFn: () => api<{ data: { id: number; title: string; body: string; published_at: string | null; reads_count: number }[] }>('admin/announcements'),
-    select: (d) => d.data,
-  });
-}
-
-export function useAnnouncements() {
-  return useQuery({
-    queryKey: ['announcements'],
-    queryFn: () => api<{ data: { id: number; title: string; body: string; author: string | null; published_at: string; read: boolean }[] }>('announcements'),
-    select: (d) => d.data,
-  });
-}
-
 export type CsvPreviewRow = {
   line: number; ok: boolean; errors: string[]; error_codes?: string[]; district: string | null;
   church_name: string; type: string; active: boolean; action: 'create' | 'update';

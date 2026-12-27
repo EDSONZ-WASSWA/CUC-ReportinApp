@@ -14,8 +14,8 @@ export type NavItem = { href: string; labelKey: string; icon: IconName };
 type Who = {
   roles: readonly string[];
   can: (permission: string) => boolean;
-  /** L177: the zone view of a zone leader hides My Forms (no filling in the zone). */
-  view?: 'district' | 'zone';
+  /** L177: the zone view of a zone leader hides My Forms (no filling in the zone). L198: the department view is the director's menu. */
+  view?: 'district' | 'zone' | 'department';
   /** L177: a station director sees Home, Reports and Announcements only. */
   station?: boolean;
   /** L175: reports wait for the pastor's confirmation (GET /sign-offs/pending is not empty). */
@@ -31,6 +31,7 @@ const HOME: NavItem = { href: '/(app)/dashboard', labelKey: 'nav.home', icon: 'h
 const MY_FORMS: NavItem = { href: '/(app)/forms', labelKey: 'nav.my_forms', icon: 'forms' };
 const REPORTS: NavItem = { href: '/(app)/reports', labelKey: 'nav.reports', icon: 'reports' };
 const MY_REPORTS: NavItem = { href: '/(app)/reports', labelKey: 'nav.my_reports', icon: 'reports' };
+const UNION_REPORTS: NavItem = { href: '/(app)/union-reports', labelKey: 'nav.union_reports', icon: 'union' };
 const CHURCHES: NavItem = { href: '/(app)/churches', labelKey: 'nav.churches', icon: 'churches' };
 const STAFF: NavItem = { href: '/(app)/staff', labelKey: 'nav.staff', icon: 'user' };
 const APPROVALS: NavItem = { href: '/(app)/approvals', labelKey: 'nav.approvals', icon: 'approvals' };
@@ -78,8 +79,11 @@ export function navFor({ roles, can, view = 'district', station = false, signOff
     return out;
   }
 
-  if (has('departmental_director')) {
+  // L198: a director who also pastors or leads a zone sees that menu in the district or zone view.
+  const otherPost = has('district_pastor') || has('associate_pastor') || has('zone_leader');
+  if (has('departmental_director') && (view === 'department' || !otherPost)) {
     if (canReports) out.push(MY_REPORTS);
+    if (canReports && can('reports.export')) out.push(UNION_REPORTS);
     if (canAnnounce) out.push(ANNOUNCEMENTS);
     return out;
   }

@@ -7,7 +7,7 @@ import { FontSize, Fonts } from '../../constants/theme';
 import { AnnouncementInbox } from '../../features/announcements/Inbox';
 import { notificationHref, useMarkAllRead, useMarkRead, useNotifications, type AppNotification } from '../../features/notifications/api';
 import { ApiError } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { NeuButton } from '../../ui/NeuButton';
@@ -18,8 +18,9 @@ import { SegmentedControl } from '../../ui/SegmentedControl';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
 
 export default function NotificationsScreen() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { theme } = useTheme();
+  const cd = useConfDate();
   const [tab, setTab] = useState('notifications');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const { data, isLoading, error, refetch } = useNotifications(unreadOnly);
@@ -86,7 +87,7 @@ export default function NotificationsScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={[styles.itemTitle, { color: theme.text }, !n.read_at && styles.itemTitleUnread]}>{shown.title}</Text>
                 {shown.body ? <Text style={[styles.itemBody, { color: theme.textSoft }]}>{shown.body}</Text> : null}
-                <Text style={[styles.itemTime, { color: theme.textSoft }]}>{formatDateTime(n.created_at, i18n.language)}</Text>
+                <Text style={[styles.itemTime, { color: theme.textSoft }]}>{cd.dateTime(n.created_at)}</Text>
               </View>
             </View>
           </GlassCard>

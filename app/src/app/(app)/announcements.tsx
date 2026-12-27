@@ -1,22 +1,21 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { FontSize } from '../../constants/theme';
-import { useAdminAnnouncements, useAdminMutation, useOrgDirectory } from '../../features/admin/api';
+import { useAdminMutation } from '../../features/admin/api';
+import { ComposeForm } from '../../features/announcements/Compose';
 import { AnnouncementInbox } from '../../features/announcements/Inbox';
+import { SentList } from '../../features/announcements/Sent';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { InlineMessage } from '../../ui/InlineMessage';
 import { NeuButton } from '../../ui/NeuButton';
-import { Chip } from '../../ui/Chip';
 import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
 import { SegmentedControl } from '../../ui/SegmentedControl';
-import { SkeletonBlock } from '../../ui/states';
 
 /** Announcements hub: everyone's inbox; senders also get compose, sent and reminder tabs. */
 export default function AnnouncementsScreen() {
@@ -28,96 +27,27 @@ export default function AnnouncementsScreen() {
     { value: 'sent', label: t('announcements.sent'), show: can('announcements.send') },
     { value: 'reminders', label: t('admin.reminders'), show: can('reminders.send') },
   ].filter((tb) => tb.show);
-  const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState(() =>
+  const params = useLocalSearchParams<{ tab?: string; id?: string }>();
+  const [chosen, setTab] = useState(() =>
     tabs.some((tb) => tb.value === params.tab) ? (params.tab as string) : 'inbox');
+  // A notification opens its announcement (L200): the id wins over the tab until it is closed.
+  const openId = Number(params.id) > 0 ? Number(params.id) : undefined;
+  const tab = openId ? 'inbox' : chosen;
 
   return (
     <Screen>
-      <PageHeader title={t('announcements.title')} description={t('announcements.description')} />
+      <PageHeader title={t('announcements.title')} description={t(can('announcements.send') ? 'announcements.description_sender' : 'announcements.description_reader')} />
       {tabs.length > 1 ? (
         <>
           <SegmentedControl options={tabs} value={tab} onChange={setTab} />
           <View style={{ height: 12 }} />
         </>
       ) : null}
-      {tab === 'inbox' ? <AnnouncementInbox /> : null}
-      {tab === 'new' ? <ComposeTab /> : null}
-      {tab === 'sent' ? <SentTab /> : null}
+      {tab === 'inbox' ? <AnnouncementInbox openId={openId} onClose={() => router.setParams({ id: undefined })} /> : null}
+      {tab === 'new' ? <GlassCard style={styles.card}><ComposeForm /></GlassCard> : null}
+      {tab === 'sent' ? <SentList /> : null}
       {tab === 'reminders' ? <RemindersTab /> : null}
     </Screen>
-  );
-}
-
-function ComposeTab() {
-  const { t } = useTranslation();
-  const { theme } = useTheme();
-  const zones = useOrgDirectory().data ?? [];
-  const [form, setForm] = useState({ title: '', body: '', audience: 'all' });
-  const [zoneIds, setZoneIds] = useState<number[]>([]);
-  const create = useAdminMutation((b: Record<string, unknown>) => api('admin/announcements', { method: 'POST', body: b }), ['admin-announcements']);
-  const [err, setErr] = useState<string | null>(null);
-  const [msg, setMsg] = useState<string | null>(null);
-
-  const audience = form.audience === 'all' ? {} : form.audience === 'pastors'
-    ? { roles: ['district_pastor', 'associate_pastor'] } : { zone_ids: zoneIds };
-
-  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.borderStrong }];
-
-  return (
-    <GlassCard style={styles.card}>
-      <TextInput value={form.title} onChangeText={(v) => setForm((f) => ({ ...f, title: v }))} placeholder={t('admin.announcement_title')} placeholderTextColor={theme.textSoft} style={inputStyle} accessibilityLabel={t('admin.announcement_title')} />
-      <TextInput value={form.body} onChangeText={(v) => setForm((f) => ({ ...f, body: v }))} placeholder={t('admin.announcement_body')} placeholderTextColor={theme.textSoft} style={[inputStyle, { minHeight: 80 }]} multiline accessibilityLabel={t('admin.announcement_body')} />
-      <SegmentedControl
-        options={[{ value: 'all', label: t('admin.audience_all') }, { value: 'pastors', label: t('admin.audience_pastors') }, { value: 'zones', label: t('admin.audience_zones') }]}
-        value={form.audience}
-        onChange={(v) => setForm((f) => ({ ...f, audience: v }))}
-      />
-      {form.audience === 'zones' ? (
-        <View style={[styles.chips, { marginTop: 8 }]}>
-          {zones.map((z) => (
-            <Chip key={z.id} label={z.name} selected={zoneIds.includes(z.id)} onPress={() => setZoneIds((c) => (c.includes(z.id) ? c.filter((x) => x !== z.id) : [...c, z.id]))} />
-          ))}
-        </View>
-      ) : null}
-      <View style={{ height: 10 }} />
-      <NeuButton title={t('common.publish')} disabled={!form.title || !form.body} onPress={() => {
-        setErr(null);
-        create.mutateAsync({ title: form.title, body: form.body, audience, publish: true })
-          .then(() => { setForm({ title: '', body: '', audience: 'all' }); setMsg(t('admin.published_done')); })
-          .catch((e) => setErr(e.message));
-      }} />
-      {msg ? <InlineMessage kind="ok">{msg}</InlineMessage> : null}
-      {err ? <InlineMessage kind="error">{err}</InlineMessage> : null}
-    </GlassCard>
-  );
-}
-
-function SentTab() {
-  const { t } = useTranslation();
-  const { theme } = useTheme();
-  const { data, isLoading } = useAdminAnnouncements();
-  const publish = useAdminMutation((id: number) => api(`admin/announcements/${id}/publish`, { method: 'POST' }), ['admin-announcements']);
-  const [err, setErr] = useState<string | null>(null);
-
-  return (
-    <>
-      {isLoading ? <SkeletonBlock lines={3} /> : null}
-      {(data ?? []).map((a) => (
-        <GlassCard key={a.id} style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.name, { color: theme.text }]}>{a.title}</Text>
-            <Text style={[styles.meta, { color: theme.textSoft }]}>
-              {a.published_at ? t('admin.published_on', { date: a.published_at.slice(0, 10) }) : t('status.draft').toLowerCase()} · {t('admin.reads', { count: a.reads_count })}
-            </Text>
-          </View>
-          {!a.published_at ? (
-            <Pressable onPress={() => publish.mutateAsync(a.id).catch((e) => setErr(e.message))} accessibilityRole="button" style={styles.publish}><Text style={[styles.ok, { color: theme.good }]}>{t('common.publish')}</Text></Pressable>
-          ) : null}
-        </GlassCard>
-      ))}
-      {err ? <InlineMessage kind="error">{err}</InlineMessage> : null}
-    </>
   );
 }
 
@@ -156,10 +86,4 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderRadius: 8, paddingHorizontal: 12,
     paddingVertical: 10, marginBottom: 10, minHeight: 48,
   },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  row: { marginBottom: 8, flexDirection: 'row', alignItems: 'center' },
-  name: { fontWeight: '700' },
-  meta: { fontSize: FontSize.sm, marginTop: 2 },
-  ok: { fontWeight: '700' },
-  publish: { minHeight: 44, justifyContent: 'center', marginTop: 4 },
 });

@@ -77,6 +77,7 @@ export type PaperModel = {
   sample?: boolean;
   locale?: string;
   form: { key: string; version: number; entry_mode?: string };
+  /** A compiled report has no submission: its id is null and its status `compiled`. */
   submission: { id: number; status: string; revision: number | null; latest_revision: number | null };
   page: PaperPageSpec;
   letterhead: { conference: string; lines: string[]; logo_url: string | null; office_use_label: string | null };
@@ -86,7 +87,7 @@ export type PaperModel = {
   meta: {
     period: string | null;
     subject: string | null;
-    subject_level: 'district' | 'zone' | 'church' | null;
+    subject_level: 'district' | 'zone' | 'church' | 'conference' | null;
     submitted_by: string | null;
     submitted_at: string | null;
     received_at: string | null;

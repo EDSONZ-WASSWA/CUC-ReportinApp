@@ -1,7 +1,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
+import type { PaperModel } from '../forms/paper/types';
 import type { Submission } from '../forms/types';
+import type { CompiledDistrict, Roster } from './departmentModel';
 import type { Cycle } from './periods';
 
 export type ReportFilters = {
@@ -13,6 +15,10 @@ export type ReportFilters = {
   month?: string;
   /** L176: a department key. */
   department?: string;
+  /** L199: only the forms the caller's own units own, receive or see. */
+  unit?: 'mine';
+  /** L199: the calendar quarter the period ends in, YYYY-Qn (never with `month`). */
+  quarter?: string;
   zone?: number;
   /** One district id, or a comma list (the pastor's own districts, L185). */
   district?: number | string;
@@ -77,6 +83,10 @@ export type ReportGroup = {
   reference?: string | null;
   submitted_at?: string | null;
   submission_id?: number | null;
+  /** Zone nodes: zone or station (D38). */
+  type?: 'zone' | 'station' | string;
+  /** District nodes: whether the caller may see any church figure's form (G7). */
+  can?: { church_figures?: boolean };
 };
 
 export type RosterSummary = {
@@ -107,7 +117,7 @@ export function useGroupedSubmissions(filters: ReportFilters, enabled = true, gr
     enabled,
     placeholderData: keepPreviousData,
     queryFn: () =>
-      api<{ groups: ReportGroup[]; total: number; roster: RosterSummary | null }>(`submissions?${params.toString()}`),
+      api<{ groups: ReportGroup[]; total: number; roster: RosterSummary | null; meta?: { truncated: boolean; limit: number } }>(`submissions?${params.toString()}`),
   });
 }
 
@@ -166,16 +176,18 @@ export type ChurchFigureRow = {
   church_id: number;
   name: string;
   type: string;
-  members: number;
-  baptisms: number;
-  tithe_received: number;
-  tithe_remitted: number;
-  seventh_sabbath: number;
+  /** A column whose form the caller may not see is null and named in `hidden` (G10). */
+  members: number | null;
+  baptisms: number | null;
+  tithe_received: number | null;
+  tithe_remitted: number | null;
+  seventh_sabbath: number | null;
 };
 
 export type ChurchFigures = {
   data: ChurchFigureRow[];
   totals: Omit<ChurchFigureRow, 'church_id' | 'name' | 'type'>;
+  hidden?: string[];
 };
 
 /** Per-church figures of one district and period — fetched only when a district is expanded. */
@@ -185,5 +197,35 @@ export function useChurchFigures(districtId: number | null, periodId: number | u
     enabled: enabled && districtId != null && periodId != null,
     queryFn: () => api<ChurchFigures>(`reports/church-figures?district_id=${districtId}&period_id=${periodId}`),
     staleTime: 60_000,
+  });
+}
+
+/** The department's reports across its forms (L199). `path` comes from `rosterPath`. */
+export function useRoster(path: string, enabled = true) {
+  return useQuery({
+    queryKey: ['roster', path],
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: () => api<Roster>(path),
+  });
+}
+
+export type Compiled = {
+  paper: PaperModel;
+  sent: number;
+  expected: number;
+  subject_level: 'district' | 'zone';
+  scope: { type: 'conference' | 'zone' | 'station'; id: number | null; name: string };
+  districts: CompiledDistrict[];
+};
+
+/** The zone summary or Union report of one period (L197). `422 not_compilable` is final: no retry. */
+export function useCompiled(path: string | null) {
+  return useQuery({
+    queryKey: ['compiled', path],
+    enabled: path !== null,
+    retry: false,
+    staleTime: 0,
+    queryFn: () => api<Compiled>(path!),
   });
 }
