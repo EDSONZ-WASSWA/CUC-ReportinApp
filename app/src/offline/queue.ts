@@ -33,7 +33,7 @@ export async function enqueue(submissionId: number, batch: Omit<QueuedBatch, 'qu
       if (p in batch.values) last.values[p] = batch.values[p];
       else delete last.values[p];
     }
-    last.na_flags = batch.na_flags ?? last.na_flags;
+    last.na_flags = batch.na_flags || last.na_flags ? { ...last.na_flags, ...batch.na_flags } : undefined;
     last.queued_at = new Date().toISOString();
   } else {
     queue.push({ ...batch, queued_at: new Date().toISOString() });
@@ -64,7 +64,7 @@ export function collapseQueue(queue: QueuedBatch[]): { paths: string[]; values: 
   const formVersion = queue.find((b) => b.form_version !== undefined)?.form_version;
   for (const batch of queue) {
     base = batch.base_version || base;
-    naFlags = batch.na_flags ?? naFlags;
+    naFlags = batch.na_flags || naFlags ? { ...naFlags, ...batch.na_flags } : undefined;
     for (const p of batch.paths) {
       if (!paths.includes(p)) paths.push(p);
       if (p in batch.values) values[p] = batch.values[p];

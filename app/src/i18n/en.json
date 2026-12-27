@@ -575,7 +575,11 @@
     "of_districts_one": "of {{count}} district",
     "of_districts_other": "of {{count}} districts",
     "edit_na_to_answered": "{{field}}: not applicable → answered",
-    "edit_answered_to_na": "{{field}}: answered → not applicable"
+    "edit_answered_to_na": "{{field}}: answered → not applicable",
+    "edit_derived": "Worked out from your changes",
+    "edit_total": "{{field}} (total)",
+    "edit_conflict_recheck": "Someone changed this report while you were editing. Check the changes again before you save.",
+    "pill_not_due": "○ Not due yet · due {{date}}"
   },
   "notifications": {
     "title": "Notifications",

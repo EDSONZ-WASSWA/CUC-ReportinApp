@@ -85,12 +85,26 @@ export function departmentGroups(items: MyFormItem[]): DepartmentGroup[] {
   const list = [...map.values()];
   // Unsent work first inside a card: the soonest due date on top.
   for (const g of list) {
-    g.items.sort((a, b) => Number(isSent(a.display_status)) - Number(isSent(b.display_status))
-      || (a.days_left ?? 9999) - (b.days_left ?? 9999));
+    g.items = [...attentionOrder(g.items), ...g.items.filter((i) => isSent(i.display_status))];
   }
   return list.sort((a, b) => (a.key === 'officers' ? 1 : 0) - (b.key === 'officers' ? 1 : 0)
     || b.toSend - a.toSend || (a.name ?? '').localeCompare(b.name ?? ''));
 }
+
+/**
+ * The order to work through unsent reports (L194.8): the one due now (soonest, not yet overdue) first, then the
+ * overdue ones, the oldest first, then the rest by date. One form can appear for several periods, so the key of an
+ * item is its form and period, never the form alone.
+ */
+export function attentionOrder(items: MyFormItem[]): MyFormItem[] {
+  const d = (i: MyFormItem) => i.days_left ?? 9999;
+  const unsent = items.filter((i) => !isSent(i.display_status));
+  const current = unsent.filter((i) => d(i) >= 0).sort((a, b) => d(a) - d(b) || a.period.due_on.localeCompare(b.period.due_on));
+  const overdue = unsent.filter((i) => d(i) < 0).sort((a, b) => d(a) - d(b) || a.period.due_on.localeCompare(b.period.due_on));
+  return [...current.slice(0, 1), ...overdue, ...current.slice(1)];
+}
+
+export const itemKey = (i: MyFormItem): string => `${i.form.key}-${i.period.id}`;
 
 /** Reminders list for Home (L172): every unsent report, soonest first. */
 export function reminders(items: MyFormItem[]): MyFormItem[] {

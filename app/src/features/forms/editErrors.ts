@@ -9,6 +9,7 @@ export function editErrorText(e: unknown, t: TFunction): string {
     switch (e.code) {
       case 'edit_window_closed': return t('reports.edit_window_closed');
       case 'warnings_unacknowledged': return t('reports.edit_warnings_unacknowledged');
+      case 'edit_conflict':
       case 'version_conflict':
       case 'draft_conflict':
       case 'stale_version': return t('reports.edit_conflict');
