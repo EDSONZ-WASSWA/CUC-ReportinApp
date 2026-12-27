@@ -19,6 +19,7 @@ export function ProvenanceLine({ submission }: { submission: Submission }) {
   const parts: string[] = [];
   if (p.filledBy.length > 0) parts.push(t('fill.filled_by', { names: p.filledBy.join(', ') }));
   if (p.sentBy) parts.push(t('fill.sent_by', { name: p.sentBy, date: formatDateTime(p.sentAt, i18n.language, tz) }));
+  if (p.firstBy) parts.push(t('fill.first_sent_by', { name: p.firstBy, date: formatDateTime(p.firstAt, i18n.language, tz) }));
   if (p.editedBy) parts.push(t('fill.edited_by', { name: p.editedBy, date: formatDateTime(p.editedAt, i18n.language, tz) }));
   return <Text style={[styles.line, { color: theme.textSoft }]} testID="provenance">{parts.join(' · ')}</Text>;
 }
