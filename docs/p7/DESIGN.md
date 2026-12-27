@@ -203,6 +203,20 @@ The work is mostly:
    - The settings screen skips any group with no items, so an empty group never shows as a bare heading.
    - Stored values stay in the database, unread (as L197 says).
 2. **`/me` carries the user's views.** The list is `views` and comes from the same server function that fills the dashboard's `context.views`.
-   - The app shell reads the views from `/me` (cached offline like the rest of `/me`). It makes no extra `GET /dashboard` call just to learn them.
+   - The app shell reads the views from `/me` (offline, from the stored `/me` of L205). It makes no extra `GET /dashboard` call just to learn them.
    - The Home keeps reading `context.views` from the dashboard it loads anyway.
    - Reason: on shared hosting, building a whole dashboard on every page load for a short list is waste. The server still decides the views (L203.6).
+
+**L205. The app opens offline with the last signed-in user.**
+- Found in phase 7: `app/src/lib/auth.tsx` set the user to null when `GET /me` failed for want of a connection (status 0). An offline start with a valid token therefore landed on the sign-in screen.
+- **The rule:**
+  - The app keeps the last `/me` answer in the offline cache (`app/src/offline/cache.ts`, the store the drafts and the send queue use). It follows whatever protection that store gets later (AGENT_PROMPT: local drafts encrypted on the device).
+  - **Offline start, token present:** the app opens with the stored user and shows that it is offline. It refreshes `/me` when the connection returns.
+  - **What clears both the token and the stored user:**
+    - a `401`;
+    - signing out;
+    - a `/me` answer whose account is not approved (deactivated, rejected or pending);
+    - signing in as another person.
+  - **No stored user** (first sign-in on the device, or after clearing): the sign-in screen, with a "no connection" note.
+  - **Permissions:** the stored user's permissions only decide what the app shows. The server still checks every request when it is sent.
+- Reason: offline first, from AGENT_PROMPT's performance rules: everything needed to fill and preview a report works with no connection. A pastor opening the app with no signal must reach their drafts. The views of L204.2 then work offline as well.
