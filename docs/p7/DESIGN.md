@@ -1,0 +1,162 @@
+# Phase 7 design: departmental screens, Union reports and announcements
+
+Branch `p7/departments`, stacked on `p6/district`. Requirement: `docs/AGENT_PROMPT.md` phase 7, with D2, D7, D23, D27, D36, D38, D40, D41, D52, D64, D65, D68, D74, D75 and D87. Under D89 the Lead decides every open point, Q30 included (section 9). Two read-only gap maps, one for the API and one for the app, came first; their findings are summarised here.
+
+## 1. What exists and what changes
+Much of phase 7 exists from phases 1–6:
+- a director already has a menu;
+- the Home has a department view with the D41 cards;
+- there is a grouped Reports tree, the paper view and the form-request flow;
+- announcements have four audience kinds.
+
+The work is mostly:
+- making each screen the department's own;
+- one compiling engine for the zone summary and the Union report;
+- a roster across a department's forms;
+- the announcement screens;
+- two announcement security fixes.
+
+| Area | Exists | Phase 7 work |
+|---|---|---|
+| Department Home | Conference membership, baptisms and tithe KPIs and trend; status donut; by-form bars; D41 cards (none seeded); tithe and membership by zone | Only the department's own figures: its submission status, its D41 cards (seeded from the phase 5 proposal), a ratio kind, the empty state (L198). |
+| My Reports | Grouped tree zone › district › reports; a one-form, one-period roster; no department, month or quarter filter | Five latest of the own unit, filters department/year/month/quarter/status, a roster across the department's forms, the paper view per district, the zone summary, the request button (L199). |
+| Zone summary | Women's only, PDF/Excel, flat fields only, counts returned reports | The compiling engine for every form and layout, on screen and in PDF/Excel (L197). |
+| Union report | Nothing | The same engine over the whole conference, with a sheet per zone and district (L197). |
+| Announcements | Inbox; compose with All/Pastors/Zones on the old `audience`; Sent with Publish only; the API lists everyone's drafts | The four audience kinds, attachment, edit, hide, delete, own Sent list, notifications withdrawn, the security fixes (L200). |
+
+## 2. Fixes found by the gap maps (bugs, not decisions)
+- **G1. Security:** `GET /admin/announcements` shows any sender every author's drafts, hidden posts and posts for other audiences, with the raw audience and attachment path. Senders see only their own; the IT admin sees all.
+- **G2. Security:** `POST /admin/announcements/{id}/publish` has no author check. Only the author or the IT admin may publish.
+- **G3.** Announcement management checks a role name, not a permission (`CommsAdminController::mayManage`). Build the planned `AnnouncementPolicy` on permissions.
+- **G4.** The inbox paginates and then drops legacy rows in PHP, so the page counts are wrong. Filter in SQL.
+- **G5.** A hidden, deleted or edited announcement keeps its old text in the recipients' notifications (L200).
+- **G6.** The zone sums count returned reports and ignore `visible_if` and section ticks. The new engine counts sent reports only, trims hidden items and cuts sections (L197).
+- **G7.** `ChurchTable` in the roster calls `reports/church-figures` for a director who may not see the statistics form and shows "Could not load". Hide it when the caller may not see that form.
+- **G8.** The grouped list is silently capped at 5000. It says so (`meta.truncated`) and the app asks to narrow the filters.
+- **G9.** `MetricsFlattener` writes giving-section values into metrics, and the `dashboard.figures` options offer giving fields. Giving sections are never flattened, so no aggregate can carry members' giving (D2).
+- **G10.** `reports/church-figures` returns church tithe from `church_tithe_q` once the caller may see `secretary_stats_q`. Each figure needs the caller to see the form it comes from.
+- **G11.** App: dates outside L187 (Inbox, Sent, GroupedReports, periods, the Reports year); the stale smoke route `/admin/comms`; zone leaders' mocks carry `announcements.send`, which the API does not grant; the fixed description "Send messages and reminders to pastors" shows for every role.
+
+## 9. Lead decisions (D89: decided by the Lead, for the owner's review)
+
+**L197. One compiling engine for the zone summary and the Union report (answers Q30).**
+- **The layout.** No Union layout exists. The paper forms hold only CUC's own forms; the one Union file is the development form, whose heading says Central Uganda Conference. So a compiled report is the department's own form in its own paper layout:
+  - the figures are summed over the chosen districts' sent reports;
+  - it is headed "Compiled from N of M district reports" and names the scope (the conference, or a zone or station) and the period;
+  - like every print, it never says "late" (D53).
+  - When the Union sends its own layout, it is added as a print layout of that form, through the builder, without code.
+- **What is summed.** Numbers in fields and items sections; tables by row key; matrices by cell; church tables summed to one row per district (on the district sheet) and to one total row. Text, choice and date answers are not summed. They print "—", with the note "Text answers are in the district reports".
+- **Giving sections are never compiled** (D2), for any caller.
+- **Only sent reports count** (`submitted`). Drafts and returned reports do not. A district without a sent report counts in M and not in N.
+- **Hidden items are trimmed** (`visible_if`), and the caller's section cut applies.
+- **Excel:**
+  - the first sheet is the paper layout with the totals;
+  - a "Districts" sheet has one row per district (zone or station, district, then each numeric field), with zone subtotals and a conference total;
+  - a district without a sent report shows "not submitted".
+  - This sheet is what D36 needs for Women's, for every department.
+- **One period of the form's own cycle.** A quarterly form compiles a quarter, and a monthly form a month. Several months are not added up in phase 7. Some numbers are counts over time and others are standing numbers (members, churches), the definitions do not say which, and a wrong sum is worse than none. When the builder can mark a field `aggregate: sum|latest|average` (as D41 cards already have totals), a multi-period compile can follow.
+- **Who:** anyone who may see the form's reports in that scope (ReportScope) and holds `reports.export`. That means the department's directors and members for their forms, and the officers. No new permission.
+- **Endpoints:**
+  - `GET /forms/{key}/periods/{period}/compiled` gives the paper model (JSON) plus `{sent, expected, districts[...]}`;
+  - `.pdf` and `.xlsx` give the files;
+  - `?zone=` limits it to a zone or station (the zone summary). Without it, the whole conference (the Union report).
+- **The old route.** `assembled.{pdf|xlsx}` stays as an alias of `compiled` for Women's. The `exports.assembled_forms` setting is no longer read and leaves the registry, because every form compiles.
+- **Acceptance:** the compiled totals equal the sum of the district reports, in a test with tables, matrices and a church table; a giving section never appears; returned and draft reports are not counted.
+
+**L198. The department Home shows the department's own figures.**
+- **Shown:** the department's submission status for the current period (donut and by form), its D41 cards, and the five latest reports (the same list as My Reports).
+- **Removed:** the conference membership, baptisms and tithe KPIs, the trend, and tithe and membership by zone, unless the department may see the form they come from (for example Stewardship). A director sees only figures from reports they may see (D41, and the acceptance rule "sees only permitted reports").
+- **The D41 proposal** (`docs/p5/HOME_STATS_PROPOSAL.md`) is seeded as each form's Home statistics:
+  - by an idempotent seeder that writes only where a form has none, so builder changes are never overwritten;
+  - the owner changes them in the builder.
+- **A `ratio` kind** joins the D41 kinds: two number fields of one form, each summed over the scope, shown as a percentage on a KPI card. Example: the investiture rate by club, persons invested ÷ members (L167). The builder offers it. The validator checks both fields exist and are numbers, in PHP and TypeScript with shared vectors.
+- **The requirement's example** "Youth baptisms from retreats and Youth for Christ" has no field in the youth forms. The youth cards use the baptism fields that exist (`youth_m` a3; `youth_q` b3 and c2). A retreats or Youth for Christ field is a form change the owner requests through the builder (phase 5 flow).
+- **Empty state (D23, D52):** a department with no published form sees "No forms are set up for your department yet" and the request button. Ministerial is in this state until `pastoral_evaluation_q` is published.
+- **Dual roles:** a director who is also a pastor or zone leader gets "My department" in the scope switch on Home and My Reports (`scope=department`).
+
+**L199. My Reports for a department.**
+- **The top:** the five latest sent reports of the own unit: the forms it owns and the sections routed to it (D68).
+  - The API gains `unit=mine`: forms the caller's own unit owns, receives or is ticked on.
+  - `department=<key>` keeps its meaning: forms that department owns, still within the caller's scope.
+- **Filters:**
+  - department, default the own unit;
+  - year;
+  - month, or quarter;
+  - status: submitted, or not submitted.
+  - The API gains `quarter=YYYY-Qn`: periods whose `ends_on` falls in that quarter, the same rule as `month=` (L193).
+- **The roster** is grouped by zone or station (labelled, D38), then district, then that district's forms for the chosen month or quarter. Each form shows its sent report or "not submitted" ("not due yet" before the due date, L194).
+  - The API gains one roster for several forms and periods: `GET /submissions/roster?unit=mine|department=&year=&month=|quarter=`. It reuses the zone view's district status (L177).
+  - The one-form roster stays.
+- **The paper view per district:** at 1440 px, a report opens beside the tree in a side panel. At 390 px it opens the report page.
+- **The zone summary:** choosing a zone offers "Zone summary" for each form, the L197 compile with `?zone=`, on screen with PDF and Excel.
+- **"Request a new form or a change"** opens the phase 5 request, preset to "change" and that form when a form is chosen, else to "new".
+- **Viewers never see drafts.** Someone who sees reports without filling them (Seen by, view all, recipients, zone leaders reading districts) sees sent and returned reports, never drafts. A draft is the district's working copy, not a report yet. A returned report stays visible because it was sent, and its return matters.
+- **No giving by name (D2).** The server already cuts it. Tests prove it for every list, the roster, the compile and the Home.
+
+**L200. Announcements.**
+- **Compose:**
+  - the four phase 1 audiences on `audience_kind`: everyone, departmentals, pastors, officers;
+  - an optional attachment (the API accepts one);
+  - Save draft, or Publish.
+  - The old Pastors/Zones picker on `audience` goes. Old rows stay readable as "legacy".
+- **Sent:** only the caller's own announcements (the IT admin sees everyone's, marked with the author). Each shows its audience, draft/published/hidden and "edited".
+  - **Edit** changes title and body and marks it edited.
+  - **Hide** hides it for every recipient; unhide restores it.
+  - **Delete** is soft, after a confirmation.
+  - Only the author or the IT admin may act (G2, G3).
+- **Hide means for everyone.** A recipient can mark an announcement read, but not hide it for themselves in phase 7.
+- **Notifications follow the announcement.** Hide and delete withdraw the recipients' notifications for it; unhide brings them back; edit updates their title and body. A notification opens its announcement.
+- **Inbox:** paginated properly (G4), with the attachment shown, and dates in the app language and conference timezone (L187).
+- **Who may send:** `announcements.send`, which directors, officers and the IT admin hold today. Zone leaders do not hold it, and the mocks are corrected (G11).
+- **Tests:** each of the four audiences reaches exactly its users, in delivery and in the inbox.
+
+## 5. Tests the acceptance needs
+- **Pest:**
+  - a director sees only permitted forms across the list, grouped list, roster, search, Home, compile and Union export;
+  - no giving in any of them, nor in metrics;
+  - the compiled totals equal the district reports (tables, matrices, church tables), counting sent reports only;
+  - the roster across forms with `month=` and `quarter=`;
+  - viewers never get drafts;
+  - the ratio kind;
+  - the seeded Home statistics never overwrite builder changes;
+  - the four audiences;
+  - the announcement security fixes;
+  - notifications withdrawn and updated.
+- **Vitest:**
+  - the department filters and their defaults;
+  - the roster model;
+  - the zone summary model;
+  - the ratio card;
+  - the audience picker;
+  - the Sent actions;
+  - nav for a director (and a dual-role director).
+- **Playwright:**
+  - mocked shots at 1440 and 390, light and dark: department Home, My Reports with the roster, the zone summary, the Union report, Announcements (inbox, compose, sent);
+  - one real-API pass on a scratch database: a director's Home, My Reports, a zone summary and the Union PDF and Excel, and an announcement to departmentals reaching a director and not a pastor.
+
+## 6. Work order
+1. Backend, contract first:
+   - G1–G4, G6–G10;
+   - the compiling engine and its endpoints (L197);
+   - `unit=mine`, `quarter=` and the roster across forms (L199);
+   - viewers without drafts (L199);
+   - the department Home (L198): seeded statistics, the ratio kind with the shared vectors, the empty state, `scope=department`;
+   - announcements (L200), with notifications following.
+2. Frontend, in parallel against the contract:
+   - Home;
+   - My Reports with the roster, the side panel and the zone summary;
+   - the Union report;
+   - Announcements;
+   - the request preset;
+   - nav;
+   - G7, G11;
+   - Vitest and mocks.
+3. Prove: real-API pass and screenshots.
+4. Review, verify and fixes.
+5. Status, then the last pull request (D88: a pull request every five commits along the way).
+
+**L201. Carried over from phase 6.**
+- **Home reminders are capped.** The pastor's reminders card shows the five most urgent items (overdue first, then due soonest) and "See all (N)", which opens My Forms.
+  - Reason: the final phase 6 check on real data found 72 owed reports pushing the Home figures off a phone screen, now that My Forms lists every period still owed (L194.8).
+- **A form version with no `applies_from` has always applied.** My Forms' earlier-period bound (L194.8) then comes from the user's posting start alone.
+  - Reason: version 1 of a seeded form carries no date. Reading that as "from the seed date" hid every earlier period owed on the demo data, while those periods' reports exist.
