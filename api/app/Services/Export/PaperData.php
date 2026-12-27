@@ -1320,15 +1320,17 @@ final class PaperData
         return self::value($field, $stored);
     }
 
-    /** Whether a field carries an N/A mark: by its key, or inside a block by the block's path (L190). */
+    /**
+     * Whether a field carries an N/A mark (L190): outside blocks by its key; inside a block only by
+     * the block's path (L196: a bare key never marks a field inside blocks).
+     */
     private static function markedNa(string $key, array $context): bool
     {
         $flags = is_array($context['na_flags'] ?? null) ? $context['na_flags'] : [];
-        if (($flags[$key] ?? false) === true) {
-            return true;
-        }
 
-        return isset($context['na_block']) && ($flags[$context['na_block'].'.'.$key] ?? false) === true;
+        return isset($context['na_block'])
+            ? ($flags[$context['na_block'].'.'.$key] ?? false) === true
+            : ($flags[$key] ?? false) === true;
     }
 
     /**

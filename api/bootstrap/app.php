@@ -71,10 +71,11 @@ return Application::configure(basePath: dirname(__DIR__))
             401,
         ));
         $exceptions->render(fn (AuthorizationException|UnauthorizedException|AccessDeniedHttpException $e) => $error('forbidden', 403));
-        // L193: every other 403 (`abort(403, …)`) uses the same envelope, with its own message when
-        // it has one. A more specific code (an AppException) renders itself before this.
+        // L193: every other 403 (`abort(403, …)`) under the API uses the same envelope, with its own
+        // message when it has one (L196: only under api/*, like the 404 one). A more specific code
+        // (an AppException) renders itself before this.
         $exceptions->render(function (HttpExceptionInterface $e, Request $request) use ($error) {
-            if ($e->getStatusCode() !== 403) {
+            if ($e->getStatusCode() !== 403 || ! $request->is('api/*')) {
                 return null;
             }
             $response = $error('forbidden', 403);

@@ -114,17 +114,6 @@ class Form extends Model
     }
 
     /**
-     * Effective due date for this form in a period (D33, D34): the period end plus the `due_rule`
-     * reporting policy in force at the period's start, the form's own row first, then the cycle's;
-     * with no stored row, the generated periods.due_on (which uses the code default). The old
-     * forms.due_rule column is no longer read: migration 000013 copied it into form policy rows and
-     * the form builder now writes policy rows, so a change is effective-dated like any other.
-     *
-     * Anchored in the conference timezone (D82): deadlines mean "end of that day there", so callers
-     * doing ->endOfDay()->isPast() compare against the right absolute moment regardless of
-     * the app timezone. toDateString() still yields the same calendar date.
-     */
-    /**
      * Is the report of $period past its due day? The due day has ended when the conference's today
      * (its timezone, L187) is after it; never the server clock.
      */
@@ -133,6 +122,17 @@ class Form extends Model
         return $this->dueOn($period)->toDateString() < ConferenceClock::today($this->conference_id);
     }
 
+    /**
+     * Effective due date for this form in a period (D33, D34): the period end plus the `due_rule`
+     * reporting policy in force at the period's start, the form's own row first, then the cycle's;
+     * with no stored row, the generated periods.due_on (which uses the code default). The old
+     * forms.due_rule column is no longer read: migration 000013 copied it into form policy rows and
+     * the form builder now writes policy rows, so a change is effective-dated like any other.
+     *
+     * Anchored in the conference timezone (D82): deadlines mean "end of that day there". To ask
+     * whether it has passed, use pastDue() (the conference's today, L187). toDateString() still
+     * yields the same calendar date.
+     */
     public function dueOn(Period $period): Carbon
     {
         $rules = ReportingRules::instance();

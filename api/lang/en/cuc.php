@@ -44,6 +44,7 @@ return [
         'someone' => 'someone else',
         'draft_conflict' => 'Someone else changed the same fields while you were editing. Choose which values to keep.',
         'edit_conflict' => 'This report was changed after you opened it. Reload it to see the latest figures, then make your edit again.',
+        'hidden_problems' => 'This edit would raise problems in parts of the report you cannot see. Someone who can see those parts must make it.',
         'posting_warnings' => 'This posting breaks the usual pattern. Check the warnings and confirm to save it.',
         'send_gate_closed' => 'This report cannot be sent yet: :reason',
         'period_in_use' => 'A later period already has a report, so this calendar change cannot be applied.',

@@ -68,9 +68,11 @@ class FormController extends Controller
         // ?started=1 (Reports filters): the last periods that have begun, so a monthly
         // cycle generated far ahead still offers the months people report on.
         $started = $request->boolean('started');
+        // L187, L196: "started" and `open` by the conference's today, never the server clock.
+        $today = ConferenceClock::today($form->conference_id);
         $periods = Period::query()
             ->where('cycle', $form->cycle)
-            ->when($started, fn ($q) => $q->where('starts_on', '<=', ConferenceClock::today($form->conference_id)))
+            ->when($started, fn ($q) => $q->where('starts_on', '<=', $today))
             ->orderByDesc('year')->orderByDesc('number')
             ->limit($started ? 16 : 8)
             ->get();
@@ -95,7 +97,7 @@ class FormController extends Controller
                 'starts_on' => $p->starts_on->toDateString(),
                 'ends_on' => $p->ends_on->toDateString(),
                 'due_on' => $form->dueOn($p)->toDateString(),
-                'open' => $p->ends_on->isPast() || $p->starts_on->isPast(),
+                'open' => $p->starts_on->toDateString() <= $today,
             ])->values(),
         ]);
     }

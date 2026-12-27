@@ -107,7 +107,9 @@ test('a dry run answers what an edit would change and find, and saves nothing (L
 
     $res = $this->postJson($url, ['answers' => ['b' => ['b1' => 5]], 'changed_paths' => ['b.b1'], 'dry_run' => true], p6eH($pastor))->assertOk();
     $changes = collect($res->json('changes'))->keyBy('path');
-    expect(array_keys($res->json()))->toBe(['missing', 'errors', 'warnings', 'changes'])
+    expect(array_keys($res->json()))->toBe(['missing', 'errors', 'warnings', 'changes', 'hidden'])
+        // L196: the pastor sees every section, so nothing is hidden.
+        ->and($res->json('hidden'))->toBe(['missing' => 0, 'errors' => 0, 'warnings' => 0])
         ->and($res->json('missing'))->toBe([])
         ->and($res->json('errors'))->toBe([])
         ->and(collect($res->json('warnings'))->pluck('id')->all())->toBe(['ss-b-total'])

@@ -8,6 +8,7 @@ use App\Models\AuditLog;
 use App\Models\Church;
 use App\Models\Delegation;
 use App\Models\District;
+use App\Models\DraftFieldEdit;
 use App\Models\EditRequest;
 use App\Models\Form;
 use App\Models\FormVersion;
@@ -28,6 +29,7 @@ use App\Support\Settings\Settings;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -37,6 +39,9 @@ use Tests\TestCase;
  * edit from an old version answers 409 edit_conflict; warning notes are checked; giving shown in
  * an action's response is audited; the dry run keeps to the sections the editor sees; one 403
  * envelope; past due by the conference's today; My Forms over 12 months; and the smaller fixes.
+ * Then the review fixes (L196): marks inside blocks name the block, a mark against a typed value is
+ * a conflict, giving in a conflict follows D2, hidden sections and the edit, edit conflict versions
+ * from the revision rows, and the smaller fixes.
  */
 
 function p6xH(User $user): array
@@ -66,9 +71,9 @@ function p6xLiveAllYear(): void
 /**
  * A test definition on sabbath_school_q: a fields section with a calculated total and a field that
  * may be marked N/A; with $giving, a members' giving section (D2) with a required field and a
- * minimum, and a warning that reads it.
+ * minimum, and a warning that reads it; with $ratio too, a warning that reads both sections.
  */
-function p6xDefinition(bool $giving = false, bool $hallsNa = true): array
+function p6xDefinition(bool $giving = false, bool $hallsNa = true, bool $ratio = false): array
 {
     $halls = ['key' => 'halls', 'type' => 'integer', 'label' => ['en' => 'Halls'], 'required' => true];
     $sections = [
@@ -86,6 +91,10 @@ function p6xDefinition(bool $giving = false, bool $hallsNa = true): array
             ['key' => 'gv4', 'type' => 'integer', 'label' => ['en' => 'Gifts'], 'min' => 10],
         ]];
         $checks[] = ['id' => 'gv-low', 'severity' => 'warning', 'expr' => '$gv4 < 50', 'message' => ['en' => 'Few gifts.']];
+        if ($ratio) {
+            // A warning about both sections: hidden from anyone who cannot see the giving.
+            $checks[] = ['id' => 'gv-ratio', 'severity' => 'warning', 'expr' => '$gv3 > $members', 'message' => ['en' => 'More givers than members.']];
+        }
     }
 
     return [
@@ -160,6 +169,23 @@ function p6xDelegate(District $for): User
     ]));
 
     return $delegate;
+}
+
+/** A sent report whose send kept these warnings and notes: what its latest version had (L196). */
+function p6xSentWithWarnings(District $district, array $definition, array $answers, User $by, array $warnings, array $notes = []): Submission
+{
+    $sent = p6xSent($district, $definition, $answers);
+    p6xIn(fn () => SubmissionRevision::query()->create([
+        'conference_id' => $sent->conference_id, 'submission_id' => $sent->id, 'version' => 1,
+        'snapshot' => [
+            'answers' => $sent->answers, 'na_flags' => [], 'status' => 'submitted',
+            'warnings' => array_map(fn (string $id) => ['id' => $id, 'message' => 'Kept.', 'severity' => 'warning'], $warnings),
+            'warning_notes' => $notes,
+        ],
+        'action' => 'submit', 'actor_id' => $by->id,
+    ]));
+
+    return $sent;
 }
 
 // ------------------------------------------------------------------ L192
@@ -428,7 +454,10 @@ test('the dry run keeps to the sections the editor sees, its findings in the pre
     expect($outside->json('missing'))->toBe([])
         ->and($outside->json('errors'))->toBe([])
         ->and(collect($outside->json('warnings'))->pluck('id')->all())->toBe(['na-few'])
-        ->and(collect($outside->json('changes'))->pluck('path')->all())->toBe(['main.members', 'main.attendance']);
+        ->and(collect($outside->json('changes'))->pluck('path')->all())->toBe(['main.members', 'main.attendance'])
+        // L196: what blocks the edit where the delegate cannot see, as counts only.
+        ->and($outside->json('hidden'))->toBe(['missing' => 1, 'errors' => 1, 'warnings' => 1]);
+    expect($d2->json('hidden'))->toBe(['missing' => 0, 'errors' => 0, 'warnings' => 0]);
 
     // A giving change: listed and audited for D2; absent and unaudited for anyone else.
     $giving = ['answers' => ['gv' => ['gv4' => 80]], 'changed_paths' => ['gv.gv4'], 'dry_run' => true];
@@ -537,7 +566,7 @@ test('the zone card names a report only to a caller who may open it (L193 10c)',
     expect($stats($director))->toMatchArray(['status' => 'on_time', 'submission_id' => null]);
 });
 
-test('the month strip counts a report under the year and month its period ends, and month= overrides year= (L193 10d)', function () {
+test('the month strip counts a report under the year and month its period ends, month= overrides year=, and year= alone lists by the year it ends (L193 10d, L196 10)', function () {
     $district = $this->district('Makerere');
     $officer = $this->makeUser('president');
     $months = fn (int $year) => $this->getJson("/api/v1/submissions?year={$year}", p6xH($officer))->assertOk()->json('meta.months');
@@ -559,6 +588,11 @@ test('the month strip counts a report under the year and month its period ends, 
         ->and($months(2026))->toBe($before2026);
     $ids = collect($this->getJson('/api/v1/submissions?year=2026&month=2027-01', p6xH($officer))->assertOk()->json('data'))->pluck('id');
     expect($ids)->toContain($sent->id);
+    // L196: `year` alone lists it under the year its period ends, as the strip counts it.
+    $rows = fn (int $year) => collect($this->getJson("/api/v1/submissions?year={$year}&form=sabbath_school_q&district={$district->id}", p6xH($officer))
+        ->assertOk()->json('data'))->pluck('id');
+    expect($rows(2027))->toContain($sent->id)
+        ->and($rows(2026))->not->toContain($sent->id);
 });
 
 test('church rows: only the district\'s churches on the period start, a row sent back keeps needs_correction (L193 10e, 10f)', function () {
@@ -741,4 +775,284 @@ test('a finding\'s row is the answers\' row key and its path the cell\'s (L194 1
         ['range-max', '1', 'r.1.n'],
         ['range-min', 'adults', 'grid.adults.n'],
     ]);
+});
+
+// ------------------------------------------------------------------ L196
+
+/** The blocks definition of the paper test, with two churches of the district. */
+function p6xBlocksDraft(User $pastor, District $district): array
+{
+    [$alpha, $beta] = p6xIn(fn () => [
+        Church::query()->create(['district_id' => $district->id, 'name' => 'P6X Alpha', 'type' => 'organised']),
+        Church::query()->create(['district_id' => $district->id, 'name' => 'P6X Beta', 'type' => 'organised']),
+    ]);
+    $draft = p6xDraft($pastor, [
+        'schema_version' => 2, 'key' => 'sabbath_school_q', 'title' => ['en' => 'P6X BLOCKS'], 'cycle' => 'quarterly',
+        'subject_level' => 'district', 'entry_mode' => 'district',
+        'sections' => [['key' => 'church', 'layout' => 'blocks', 'title' => ['en' => 'CHURCHES'], 'block_sections' => [
+            ['key' => 'head', 'layout' => 'fields', 'title' => ['en' => 'HEAD'], 'fields' => [
+                ['key' => 'school', 'type' => 'text', 'label' => ['en' => 'School'], 'required' => true, 'na' => true],
+            ]],
+        ]]],
+    ]);
+    p6xIn(fn () => $draft->forceFill(['answers' => ['church' => [
+        'church_'.$alpha->id => ['_church_id' => $alpha->id, '_church_name' => 'P6X Alpha', 'head' => ['school' => 'Alpha Primary']],
+        'church_'.$beta->id => ['_church_id' => $beta->id, '_church_name' => 'P6X Beta', 'head' => ['school' => 'Beta Primary']],
+    ]]])->save());
+
+    return [$draft, 'church_'.$alpha->id, 'church_'.$beta->id];
+}
+
+test('inside blocks a mark names the block: a bare key changes nothing, a block mark clears that block only (L196 3)', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    [$draft, $alpha, $beta] = p6xBlocksDraft($pastor, $district);
+    $url = "/api/v1/submissions/{$draft->id}";
+    $recorded = fn () => p6xIn(fn () => DraftFieldEdit::query()->where('submission_id', $draft->id)->pluck('field_path')->all());
+
+    // A bare key for a field inside blocks: nothing marked, nothing cleared, no draft edit recorded.
+    $bare = $this->putJson($url, ['answers' => [], 'changed_paths' => ['na_flags.school'], 'na_flags' => ['school' => true]], p6xH($pastor))->assertOk();
+    expect($bare->json('submission.na_flags'))->toBe([])
+        ->and($bare->json("submission.answers.church.{$alpha}.head.school"))->toBe('Alpha Primary')
+        ->and($bare->json("submission.answers.church.{$beta}.head.school"))->toBe('Beta Primary')
+        ->and($recorded())->toBe([]);
+
+    // A block mark clears that block only, and is recorded.
+    $mark = "church.{$beta}.school";
+    $marked = $this->putJson($url, ['answers' => [], 'changed_paths' => ["na_flags.{$mark}"], 'na_flags' => [$mark => true]], p6xH($pastor))->assertOk();
+    expect($marked->json('submission.na_flags'))->toBe([$mark => true])
+        ->and($marked->json("submission.answers.church.{$alpha}.head.school"))->toBe('Alpha Primary')
+        ->and($marked->json("submission.answers.church.{$beta}.head.school"))->toBeNull()
+        ->and($recorded())->toBe(["na_flags.{$mark}"]);
+});
+
+test('a mark is true or false: anything else is 422 on a save and on an edit (L196 3)', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $draft = p6xDraft($pastor, p6xDefinition());
+    $url = "/api/v1/submissions/{$draft->id}";
+    $this->putJson($url, ['answers' => [], 'changed_paths' => ['na_flags.halls'], 'na_flags' => ['halls' => true]], p6xH($pastor))->assertOk();
+
+    foreach (['yes', 1, null, 'true'] as $bad) {
+        $this->putJson($url, ['answers' => [], 'changed_paths' => ['na_flags.halls'], 'na_flags' => ['halls' => $bad]], p6xH($pastor))
+            ->assertStatus(422)->assertJsonPath('error.code', 'validation_failed')->assertJsonPath('error.details.0.field', 'na_flags.halls');
+    }
+    expect(p6xIn(fn () => Submission::query()->findOrFail($draft->id)->na_flags))->toBe(['halls' => true]);
+
+    $masaka = $this->district('Masaka');
+    $other = $this->makeUser('district_pastor', $masaka);
+    $sent = p6xSent($masaka, p6xDefinition(), ['main' => ['members' => 12, 'halls' => 1]]);
+    $this->postJson("/api/v1/submissions/{$sent->id}/edits", ['answers' => [], 'changed_paths' => ['na_flags.halls'], 'na_flags' => ['halls' => 'yes'], 'dry_run' => true], p6xH($other))
+        ->assertStatus(422)->assertJsonPath('error.details.0.field', 'na_flags.halls');
+    $this->postJson("/api/v1/submissions/{$sent->id}/edits", ['answers' => [], 'changed_paths' => ['na_flags.halls'], 'na_flags' => ['halls' => 'yes']], p6xH($other))
+        ->assertStatus(422)->assertJsonPath('error.details.0.field', 'na_flags.halls');
+});
+
+test('a mark and a typed value on one field are a conflict in both directions, resolved by keeping either (L196 5)', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $associate = $this->makeUser('district_pastor', $district, Posting::ASSOCIATE_PASTOR);
+    $draft = p6xDraft($pastor, p6xDefinition());
+    $url = "/api/v1/submissions/{$draft->id}";
+    $stored = fn () => p6xIn(fn () => Submission::query()->findOrFail($draft->id));
+
+    // They mark, I type: my value is held back, the mark stands, the rest is written.
+    $base = (int) $draft->answers_version;
+    $this->putJson($url, ['answers' => [], 'changed_paths' => ['na_flags.halls'], 'na_flags' => ['halls' => true], 'base_version' => $base], p6xH($pastor))->assertOk();
+    $details = $this->putJson($url, ['answers' => ['main' => ['halls' => 3, 'members' => 9]], 'changed_paths' => ['main.halls', 'main.members'], 'base_version' => $base], p6xH($associate))
+        ->assertStatus(409)->assertJsonPath('error.code', 'draft_conflict')->json('error.details');
+    expect($details['paths'])->toHaveCount(1)
+        ->and(array_keys($details['paths'][0]))->toBe(['path', 'theirs', 'mine', 'value_path', 'value', 'by', 'at'])
+        ->and($details['paths'][0])->toMatchArray(['path' => 'na_flags.halls', 'theirs' => true, 'mine' => false, 'value_path' => 'main.halls', 'value' => 3])
+        ->and($details['paths'][0]['by'])->toBe(['id' => $pastor->id, 'name' => $pastor->name]);
+    expect($stored()->na_flags)->toBe(['halls' => true])
+        ->and($stored()->answers['main'])->not->toHaveKey('halls')
+        ->and($stored()->answers['main']['members'])->toBe(9);
+
+    // Keep the value: the mark lifted and the value path, from the version the conflict names.
+    $kept = $this->putJson($url, ['answers' => ['main' => ['halls' => 3]], 'changed_paths' => ['na_flags.halls', 'main.halls'], 'na_flags' => ['halls' => false],
+        'base_version' => $details['answers_version'], 'resolved_paths' => ['na_flags.halls', 'main.halls']], p6xH($associate))->assertOk();
+    expect($kept->json('submission.na_flags'))->toBe([])
+        ->and($kept->json('submission.answers.main.halls'))->toBe(3);
+
+    // They type, I mark: my mark is held back, their value stays.
+    $base = (int) $stored()->answers_version;
+    $this->putJson($url, ['answers' => ['main' => ['halls' => 4]], 'changed_paths' => ['main.halls'], 'base_version' => $base], p6xH($associate))->assertOk();
+    $details = $this->putJson($url, ['answers' => [], 'changed_paths' => ['na_flags.halls'], 'na_flags' => ['halls' => true], 'base_version' => $base], p6xH($pastor))
+        ->assertStatus(409)->json('error.details');
+    expect($details['paths'])->toHaveCount(1)
+        ->and($details['paths'][0])->toMatchArray(['path' => 'na_flags.halls', 'theirs' => false, 'mine' => true, 'value_path' => 'main.halls', 'value' => 4])
+        ->and($details['paths'][0]['by']['id'])->toBe($associate->id);
+    expect($stored()->na_flags)->toBeNull()
+        ->and($stored()->answers['main']['halls'])->toBe(4);
+
+    // Keep the mark: the mark path alone; the value goes.
+    $marked = $this->putJson($url, ['answers' => [], 'changed_paths' => ['na_flags.halls'], 'na_flags' => ['halls' => true],
+        'base_version' => $details['answers_version'], 'resolved_paths' => ['na_flags.halls']], p6xH($pastor))->assertOk();
+    expect($marked->json('submission.na_flags'))->toBe(['halls' => true])
+        ->and($marked->json('submission.answers.main.halls'))->toBeNull();
+
+    // A mark they lifted again holds back no value typed from before the lift.
+    $base = (int) $stored()->answers_version;
+    $this->putJson($url, ['answers' => [], 'changed_paths' => ['na_flags.halls'], 'na_flags' => ['halls' => false], 'base_version' => $base], p6xH($pastor))->assertOk();
+    $this->putJson($url, ['answers' => ['main' => ['halls' => 5]], 'changed_paths' => ['main.halls'], 'base_version' => $base], p6xH($associate))
+        ->assertOk()->assertJsonPath('submission.answers.main.halls', 5);
+});
+
+test('members\' giving in a draft conflict is shown and audited for D2, masked for anyone else (L196 6)', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $delegate = p6xDelegate($district);
+    $draft = p6xDraft($pastor, p6xDefinition(giving: true));
+    $url = "/api/v1/submissions/{$draft->id}";
+    $version = fn () => (int) p6xIn(fn () => Submission::query()->findOrFail($draft->id)->answers_version);
+    $save = fn (User $user, int $gifts, int $base) => $this->putJson($url, ['answers' => ['gv' => ['gv4' => $gifts]], 'changed_paths' => ['gv.gv4'], 'base_version' => $base], p6xH($user));
+
+    // The pastor gives first: the delegate's save from before it sees no value and leaves no read.
+    $base = $version();
+    $save($pastor, 80, $base)->assertOk();
+    $masked = $save($delegate, 20, $base)->assertStatus(409)->json('error.details.paths');
+    expect($masked)->toHaveCount(1)
+        ->and($masked[0])->toMatchArray(['path' => 'gv.gv4', 'theirs' => '•••', 'mine' => '•••'])
+        ->and(p6xGivingReads($delegate, $draft))->toHaveCount(0);
+
+    // The delegate gives first: the pastor's save from before it shows both values, and that is a read.
+    $base = $version();
+    $save($delegate, 30, $base)->assertOk();
+    $shown = $save($pastor, 90, $base)->assertStatus(409)->json('error.details.paths');
+    expect($shown)->toHaveCount(1)
+        ->and($shown[0])->toMatchArray(['path' => 'gv.gv4', 'theirs' => 30, 'mine' => 90])
+        ->and(p6xGivingReads($pastor, $draft, 'draft_conflict'))->toHaveCount(1)
+        ->and(p6xGivingReads($pastor, $draft, 'draft_conflict')->first()->meta['rows'])->toBe(1);
+});
+
+test('a warning in a section the editor cannot see that the latest version had carries over, with its note (L196 8)', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $delegate = p6xDelegate($district);
+    $sent = p6xSentWithWarnings($district, p6xDefinition(giving: true, ratio: true),
+        ['main' => ['members' => 12, 'visitors' => 2, 'halls' => 1], 'gv' => ['gv3' => 7, 'gv4' => 30]], $pastor, ['gv-low'], ['gv-low' => 'Treasurer confirmed']);
+    $edits = "/api/v1/submissions/{$sent->id}/edits";
+    $body = fn (int $members) => ['answers' => ['main' => ['members' => $members]], 'changed_paths' => ['main.members'], 'warning_notes' => ['gv-low' => 'Not mine to say']];
+    $latestEdit = fn () => p6xIn(fn () => SubmissionRevision::query()->where('submission_id', $sent->id)->where('action', 'edit')->latest('version')->firstOrFail()->snapshot);
+
+    $dry = $this->postJson($edits, $body(13) + ['dry_run' => true], p6xH($delegate))->assertOk();
+    expect($dry->json('hidden'))->toBe(['missing' => 0, 'errors' => 0, 'warnings' => 0])
+        ->and($dry->json('warnings'))->toBe([]);
+
+    // The delegate's typo fix goes through: the confirmed giving warning and its note are kept.
+    $this->postJson($edits, $body(13), p6xH($delegate))->assertOk()->assertJsonPath('submission.answers.main.members', 13);
+    expect(collect($latestEdit()['warnings'])->pluck('id')->all())->toBe(['gv-low'])
+        ->and($latestEdit()['warning_notes'])->toBe(['gv-low' => 'Treasurer confirmed']);
+    // And again from that edit, which now is the latest version.
+    $this->postJson($edits, $body(14), p6xH($delegate))->assertOk();
+    expect($latestEdit()['warning_notes'])->toBe(['gv-low' => 'Treasurer confirmed']);
+});
+
+test('a new warning in a section the editor cannot see blocks the edit, with a count (L196 8)', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $delegate = p6xDelegate($district);
+    $sent = p6xSentWithWarnings($district, p6xDefinition(giving: true, ratio: true),
+        ['main' => ['members' => 12, 'visitors' => 2, 'halls' => 1], 'gv' => ['gv3' => 7, 'gv4' => 60]], $pastor, []);
+    $edits = "/api/v1/submissions/{$sent->id}/edits";
+    // Five members and seven givers: the ratio warning reads the giving the delegate cannot see.
+    $body = ['answers' => ['main' => ['members' => 5]], 'changed_paths' => ['main.members']];
+
+    $dry = $this->postJson($edits, $body + ['dry_run' => true], p6xH($delegate))->assertOk();
+    expect($dry->json('hidden'))->toBe(['missing' => 0, 'errors' => 0, 'warnings' => 1])
+        ->and($dry->json('warnings'))->toBe([]);
+
+    $error = $this->postJson($edits, $body + ['acknowledged_warnings' => ['gv-ratio']], p6xH($delegate))->assertStatus(422)->json('error');
+    expect($error['code'])->toBe('hidden_problems')
+        ->and($error['message'])->toBe(__('cuc.errors.hidden_problems'))
+        ->and($error['details'])->toBe(['field' => 'answers', 'hidden' => ['missing' => 0, 'errors' => 0, 'warnings' => 1]]);
+    expect($sent->fresh()->answers['main']['members'])->toBe(12);
+
+    // Someone who sees the giving ticks it and makes the edit.
+    $this->postJson($edits, $body, p6xH($pastor))->assertStatus(422)->assertJsonPath('error.code', 'warnings_unacknowledged');
+    $this->postJson($edits, $body + ['acknowledged_warnings' => ['gv-ratio']], p6xH($pastor))->assertOk();
+});
+
+test('an error in a section the editor cannot see gives a count, and the edit refuses (L196 8)', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $delegate = p6xDelegate($district);
+    $sent = p6xSentWithWarnings($district, p6xDefinition(giving: true),
+        ['main' => ['members' => 12, 'visitors' => 2, 'halls' => 1], 'gv' => ['gv3' => 7, 'gv4' => 5]], $pastor, ['gv-low']);
+    $edits = "/api/v1/submissions/{$sent->id}/edits";
+    $body = ['answers' => ['main' => ['members' => 13]], 'changed_paths' => ['main.members']];
+
+    $dry = $this->postJson($edits, $body + ['dry_run' => true], p6xH($delegate))->assertOk();
+    expect($dry->json('hidden'))->toBe(['missing' => 0, 'errors' => 1, 'warnings' => 0])
+        ->and($dry->json('errors'))->toBe([]);
+    $this->postJson($edits, $body, p6xH($delegate))->assertStatus(422)->assertJsonPath('error.code', 'check_failed');
+    expect($sent->fresh()->answers['main']['members'])->toBe(12);
+});
+
+test('edit conflict paths read each edit\'s version from its revision row, edits that kept none included (L196 9)', function () {
+    $district = $this->district('Makerere');
+    $pastor = $this->makeUser('district_pastor', $district);
+    $associate = $this->makeUser('district_pastor', $district, Posting::ASSOCIATE_PASTOR);
+    $draft = p6xDraft($pastor, p6xDefinition());
+    $url = "/api/v1/submissions/{$draft->id}";
+    $this->putJson($url, ['answers' => ['main' => ['members' => 12, 'visitors' => 2, 'halls' => 1]]], p6xH($pastor))->assertOk();
+    $this->postJson("{$url}/submit", [], p6xH($pastor))->assertOk();
+    $this->postJson("{$url}/edits", ['answers' => ['main' => ['members' => 13]], 'changed_paths' => ['main.members']], p6xH($pastor))->assertOk();
+    $this->postJson("{$url}/edits", ['answers' => ['main' => ['visitors' => 3]], 'changed_paths' => ['main.visitors']], p6xH($pastor))->assertOk();
+    // Edits saved before 172d291 kept no version in their snapshot.
+    p6xIn(fn () => SubmissionRevision::query()->where('submission_id', $draft->id)->where('action', 'edit')->get()
+        ->each(function (SubmissionRevision $r) {
+            $snapshot = $r->snapshot;
+            unset($snapshot['answers_version']);
+            $r->forceFill(['snapshot' => $snapshot])->save();
+        }));
+    $current = (int) p6xIn(fn () => Submission::query()->findOrFail($draft->id)->answers_version);
+    $paths = fn (int $base) => collect($this->postJson("{$url}/edits", ['answers' => ['main' => ['halls' => 2]], 'changed_paths' => ['main.halls'], 'base_version' => $base], p6xH($associate))
+        ->assertStatus(409)->json('error.details.paths'))->pluck('path')->all();
+
+    expect($paths($current - 1))->toBe(['main.attendance', 'main.visitors'])
+        ->and($paths($current - 2))->toBe(['main.attendance', 'main.members', 'main.visitors']);
+});
+
+test('the send drops a marked field\'s value and keeps only the marks the definition allows (L196 10)', function () {
+    $pastor = $this->makeUser('district_pastor', $this->district('Makerere'));
+    $draft = p6xDraft($pastor, p6xDefinition());
+    // A value left under a mark (an older client, or stored by hand), and a mark no field allows.
+    p6xIn(fn () => $draft->forceFill(['answers' => ['main' => ['members' => 12, 'halls' => 4321]], 'na_flags' => ['halls' => true, 'zzz' => true]])->save());
+
+    $sent = $this->postJson("/api/v1/submissions/{$draft->id}/submit", [], p6xH($pastor))->assertOk();
+    expect($sent->json('submission.answers.main.halls'))->toBeNull()
+        ->and($sent->json('submission.na_flags'))->toBe(['halls' => true]);
+    $stored = p6xIn(fn () => Submission::query()->findOrFail($draft->id));
+    $snapshot = p6xIn(fn () => SubmissionRevision::query()->where('submission_id', $draft->id)->where('action', 'submit')->firstOrFail()->snapshot);
+    $metrics = p6xIn(fn () => Metric::query()->where('submission_id', $draft->id)->pluck('value_num')->map(fn ($v) => $v === null ? null : (float) $v)->all());
+    expect($stored->answers['main'])->not->toHaveKey('halls')
+        ->and($stored->na_flags)->toBe(['halls' => true])
+        ->and($snapshot['answers']['main'])->not->toHaveKey('halls')
+        ->and($snapshot['na_flags'])->toBe(['halls' => true])
+        ->and($metrics)->not->toContain(4321.0);
+});
+
+test('a form period is open from its first day in the conference\'s timezone (L196 10, L187)', function () {
+    $pastor = $this->makeUser('district_pastor', $this->district('Makerere'));
+    // Half past midnight on 1 January in Kampala: still 31 December by the server's UTC clock.
+    $this->travelTo(CarbonImmutable::parse('2027-01-01 00:30:00', 'Africa/Kampala')->utc());
+    $periods = collect($this->getJson('/api/v1/forms/sabbath_school_q', p6xH($pastor))->assertOk()->json('periods'))
+        ->keyBy(fn (array $p) => $p['year'].'-'.$p['number']);
+
+    expect($periods['2027-1']['open'])->toBeTrue()
+        ->and($periods['2027-2']['open'])->toBeFalse()
+        ->and($periods['2026-4']['open'])->toBeTrue();
+});
+
+test('the 403 envelope is for the API only, as the 404 one (L196 10)', function () {
+    Route::get('/p6x-web-forbidden', fn () => abort(403, 'Web refusal'));
+    Route::get('/api/v1/p6x-api-forbidden', fn () => abort(403, 'API refusal'));
+
+    $web = $this->getJson('/p6x-web-forbidden')->assertForbidden();
+    expect($web->json('error'))->toBeNull()
+        ->and($web->json('message'))->toBe('Web refusal');
+    $this->getJson('/api/v1/p6x-api-forbidden')->assertForbidden()
+        ->assertExactJson(['error' => ['code' => 'forbidden', 'message' => 'API refusal', 'details' => null]]);
 });

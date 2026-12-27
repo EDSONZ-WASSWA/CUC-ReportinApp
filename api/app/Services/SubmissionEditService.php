@@ -74,12 +74,22 @@ final class SubmissionEditService
             if ($errors !== []) {
                 throw AppException::invalid('check_failed', 'answers', [], $errors[0]['message']);
             }
-            // L182: every unacknowledged warning is listed, as at the first send.
-            $unacknowledged = array_values(array_filter($violations,
-                fn ($v) => $v['severity'] === 'warning' && ! in_array($v['id'], $acknowledgedWarnings, true)));
+            // L196: a warning in a section the editor may not see carries over when the latest
+            // version already had it (its note kept); a new one refuses the edit, whatever is ticked.
+            $split = self::splitWarnings($submission, $user, $definition, $violations);
+            if ($split['hidden'] !== []) {
+                throw new AppException(422, 'hidden_problems', details: [
+                    'field' => 'answers', 'hidden' => ['missing' => 0, 'errors' => 0, 'warnings' => count($split['hidden'])],
+                ]);
+            }
+            // L182: every unacknowledged warning the editor sees is listed, as at the first send.
+            $unacknowledged = array_values(array_filter($split['visible'],
+                fn ($v) => ! in_array($v['id'], $acknowledgedWarnings, true)));
             if ($unacknowledged !== []) {
                 throw AppException::warningsUnacknowledged($unacknowledged);
             }
+            // A carried warning keeps the note it had; the editor never saw it, so sends none for it.
+            $warningNotes = array_replace(array_diff_key($warningNotes, array_flip($split['carried_ids'])), $split['notes']);
 
             // L190: a mark set or lifted is a change of its own (`na_flags.<key>`), recorded like a field.
             $changes = self::changesOf($before, $after, $named, $flagsBefore, $flagsAfter);
@@ -155,7 +165,7 @@ final class SubmissionEditService
      *
      * @param  list<string>  $changedPaths
      * @param  array<mixed>|null  $naFlags  L190, L193: the N/A marks sent; only `na_flags.<key>` paths of $changedPaths are read
-     * @return array{missing: list<string>, errors: list<array<string, mixed>>, warnings: list<array<string, mixed>>, changes: list<array{path: string, old: mixed, new: mixed, derived?: bool}>}
+     * @return array{missing: list<string>, errors: list<array<string, mixed>>, warnings: list<array<string, mixed>>, changes: list<array{path: string, old: mixed, new: mixed, derived?: bool}>, hidden: array{missing: int, errors: int, warnings: int}}
      */
     public static function preview(Submission $submission, User $user, array $answers, array $changedPaths, ?array $naFlags = null, ?int $baseVersion = null): array
     {
@@ -172,8 +182,7 @@ final class SubmissionEditService
             'flags_before' => $flagsBefore, 'flags_after' => $flagsAfter, 'named' => $named]
             = self::evaluateEdit($submission, $answers, $changedPaths, $naFlags);
         $definition = $submission->formVersion->definition;
-        [$visibleDefinition] = SectionVisibility::filter($definition, [], $user, $submission);
-        $visible = array_column($visibleDefinition['sections'] ?? [], 'key');
+        $visible = self::visibleSections($submission, $user);
         $seen = fn (array $sections) => array_diff($sections, $visible) === [];
         $sectionOf = fn (array $c) => self::sectionOfPath($parsed, $c['path']);
         $changes = array_values(array_filter(self::changesOf($before, $after, $named, $flagsBefore, $flagsAfter),
@@ -189,14 +198,102 @@ final class SubmissionEditService
             fn ($v) => self::violationShape($v),
             array_filter($violations, fn ($v) => $v['severity'] === $severity && $seen(self::violationSections($parsed, $v))),
         ));
+        $missingSeen = fn ($m) => $seen(array_filter([self::sectionOfMissing($parsed, (string) $m)]));
+        $split = self::splitWarnings($submission, $user, $parsed, $violations, $visible);
 
         return [
-            'missing' => array_values(array_filter($completeness['missing'],
-                fn ($m) => $seen(array_filter([self::sectionOfMissing($parsed, (string) $m)])))),
+            'missing' => array_values(array_filter($completeness['missing'], $missingSeen)),
             'errors' => $of('error'),
             'warnings' => $of('warning'),
             'changes' => $changes,
+            // L196: what blocks the edit in sections the caller may not see, as counts only. A hidden
+            // warning the latest version already had carries over and is not counted.
+            'hidden' => [
+                'missing' => count(array_filter($completeness['missing'], fn ($m) => ! $missingSeen($m))),
+                'errors' => count(array_filter($violations,
+                    fn ($v) => $v['severity'] === 'error' && ! $seen(self::violationSections($parsed, $v)))),
+                'warnings' => count($split['hidden']),
+            ],
         ];
+    }
+
+    /** L193: the keys of the sections the caller may see on this report. @return list<string> */
+    private static function visibleSections(Submission $submission, User $user): array
+    {
+        [$visibleDefinition] = SectionVisibility::filter($submission->formVersion->definition, [], $user, $submission);
+
+        return array_column($visibleDefinition['sections'] ?? [], 'key');
+    }
+
+    /**
+     * L196: an edit's warnings by what the caller may see. `visible` lie wholly in sections the caller
+     * sees and need the caller's tick. A warning in a section the caller may not see is `carried` when
+     * the latest version already had its id (no tick needed, its note kept in `notes`) and `hidden`
+     * otherwise: a new hidden warning blocks the edit.
+     *
+     * @param  list<array<string, mixed>>  $violations
+     * @param  list<string>|null  $visible  the caller's sections, when already known
+     * @return array{visible: list<array<string, mixed>>, hidden: list<array<string, mixed>>, carried_ids: list<string>, notes: array<string, string>}
+     */
+    private static function splitWarnings(Submission $submission, User $user, Definition $definition, array $violations, ?array $visible = null): array
+    {
+        $out = ['visible' => [], 'hidden' => [], 'carried_ids' => [], 'notes' => []];
+        $warnings = array_values(array_filter($violations, fn ($v) => $v['severity'] === 'warning'));
+        if ($warnings === []) {
+            return $out;
+        }
+        $visible ??= self::visibleSections($submission, $user);
+        $latest = null;
+        foreach ($warnings as $w) {
+            if (array_diff(self::violationSections($definition, $w), $visible) === []) {
+                $out['visible'][] = $w;
+
+                continue;
+            }
+            $latest ??= self::latestWarnings($submission);
+            $id = (string) $w['id'];
+            if (in_array($id, $latest['ids'], true)) {
+                $out['carried_ids'][] = $id;
+                if (isset($latest['notes'][$id])) {
+                    $out['notes'][$id] = $latest['notes'][$id];
+                }
+            } else {
+                $out['hidden'][] = $w;
+            }
+        }
+        $out['carried_ids'] = array_values(array_unique($out['carried_ids']));
+
+        return $out;
+    }
+
+    /**
+     * L196: the warnings the report's latest version already had, by id, with their notes: those
+     * kept by its latest send or edit. When that revision kept no warnings on record (an edit saved
+     * before L191), none is known and none carries over.
+     *
+     * @return array{ids: list<string>, notes: array<string, string>}
+     */
+    private static function latestWarnings(Submission $submission): array
+    {
+        $snapshot = SubmissionRevision::query()->select(['id', 'snapshot'])->where('submission_id', $submission->id)
+            ->whereIn('action', ['submit', 'resubmit', 'edit'])->orderByDesc('version')->first()?->snapshot;
+        if (! is_array($snapshot) || ! is_array($snapshot['warnings'] ?? null)) {
+            return ['ids' => [], 'notes' => []];
+        }
+        $ids = [];
+        foreach ($snapshot['warnings'] as $w) {
+            if (is_array($w) && isset($w['id']) && ($w['severity'] ?? 'warning') === 'warning') {
+                $ids[] = (string) $w['id'];
+            }
+        }
+        $notes = [];
+        foreach (is_array($snapshot['warning_notes'] ?? null) ? $snapshot['warning_notes'] : [] as $id => $note) {
+            if (is_string($note) && trim($note) !== '') {
+                $notes[(string) $id] = $note;
+            }
+        }
+
+        return ['ids' => array_values(array_unique($ids)), 'notes' => $notes];
     }
 
     /**
@@ -211,18 +308,15 @@ final class SubmissionEditService
             return;
         }
         $definition = new Definition($submission->formVersion->definition);
-        [$visibleDefinition] = SectionVisibility::filter($submission->formVersion->definition, [], $user, $submission);
-        $visible = array_column($visibleDefinition['sections'] ?? [], 'key');
+        $visible = self::visibleSections($submission, $user);
         $who = fn (?User $u) => $u ? ['id' => $u->id, 'name' => $u->name] : null;
         $paths = [];
         foreach (DraftFieldEdit::query()->with('user:id,name')->where('submission_id', $submission->id)
             ->where('answers_version', '>', $baseVersion)->orderBy('id')->get() as $e) {
             $paths[$e->field_path] = ['path' => $e->field_path, 'by' => $who($e->user), 'at' => $e->edited_at?->toIso8601String()];
         }
-        $edits = SubmissionRevision::query()->where('submission_id', $submission->id)->where('action', 'edit')->get()
-            ->filter(fn (SubmissionRevision $r) => (int) ($r->snapshot['answers_version'] ?? PHP_INT_MAX) > $baseVersion)
-            ->pluck('id');
-        if ($edits->isNotEmpty()) {
+        $edits = self::editsAfter($submission, $current, $baseVersion);
+        if ($edits !== []) {
             foreach (SubmissionChange::query()->with('user:id,name')->whereIn('revision_id', $edits)->orderBy('id')->get() as $c) {
                 $paths[$c->field_path] = ['path' => $c->field_path, 'by' => $who($c->user), 'at' => $c->created_at?->toIso8601String()];
             }
@@ -231,6 +325,49 @@ final class SubmissionEditService
         usort($paths, fn (array $a, array $b) => strcmp($a['path'], $b['path']));
 
         throw AppException::conflict('edit_conflict', ['paths' => $paths, 'answers_version' => $current, 'base_version' => $baseVersion]);
+    }
+
+    /**
+     * L196: the edits that made an `answers_version` above $baseVersion, read from the revision rows
+     * (id, version, action), never from the snapshots. On a sent report only an edit moves
+     * `answers_version`, by one, so the edits since the latest send made current, current - 1, and
+     * so on; that holds for edits saved before their snapshot kept the version. An edit from an
+     * earlier round (before a return and a new send) matters only when the base is older than the
+     * latest send; draft saves in between moved the version by an unknown count, so such an edit is
+     * judged by the version its snapshot keeps, and listed when it keeps none.
+     *
+     * @return list<int> revision ids
+     */
+    private static function editsAfter(Submission $submission, int $current, int $baseVersion): array
+    {
+        $rows = SubmissionRevision::query()->select(['id', 'version', 'action'])
+            ->where('submission_id', $submission->id)->whereIn('action', ['edit', 'submit', 'resubmit'])
+            ->orderByDesc('version')->get()->values();
+        $ids = [];
+        $made = $current;
+        foreach ($rows as $i => $revision) {
+            if ($made <= $baseVersion) {
+                return $ids;
+            }
+            if ($revision->action !== 'edit') {
+                // The latest send, at version $made, which is above the base: an earlier round may count.
+                $older = $rows->slice($i + 1)->where('action', 'edit')->pluck('id');
+                if ($older->isNotEmpty()) {
+                    foreach (SubmissionRevision::query()->select(['id', 'snapshot'])->whereIn('id', $older)->get() as $edit) {
+                        $version = $edit->snapshot['answers_version'] ?? null;
+                        if ($version === null || (int) $version > $baseVersion) {
+                            $ids[] = (int) $edit->id;
+                        }
+                    }
+                }
+
+                return $ids;
+            }
+            $ids[] = (int) $revision->id;
+            $made--;
+        }
+
+        return $ids;
     }
 
     /**
