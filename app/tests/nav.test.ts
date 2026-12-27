@@ -83,7 +83,7 @@ describe('showsContinueButton', () => {
     expect(showsContinueButton('/sign-off')).toBe(false);
     expect(showsContinueButton('/forms/new')).toBe(false);
     expect(showsContinueButton('/')).toBe(true);
-    expect(showsContinueButton('/reports/12')).toBe(true);
+    expect(showsContinueButton('/reports/12')).toBe(false);
     expect(showsContinueButton('/my-forms')).toBe(true);
   });
 });

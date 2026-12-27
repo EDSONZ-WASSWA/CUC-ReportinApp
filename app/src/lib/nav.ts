@@ -120,6 +120,6 @@ export function splitTabs(items: NavItem[]): { tabs: NavItem[]; more: NavItem[] 
  * it would float over the fixed Next button (phase 4 images).
  */
 export function showsContinueButton(pathname: string): boolean {
-  // Not over the rows of Reports either: it covered their Edit and Fix and resend buttons on a phone.
-  return !/^\/(forms|sign-off)(\/|$)|^\/reports$/.test(pathname);
+  // Not over Reports or a report either: it covered the Edit and Fix and resend buttons and the History on a phone.
+  return !/^\/(forms|sign-off|reports)(\/|$)/.test(pathname);
 }
