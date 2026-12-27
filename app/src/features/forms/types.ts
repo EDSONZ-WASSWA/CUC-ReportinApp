@@ -157,7 +157,7 @@ export type Submission = {
   reference_no: string | null;
   form: { key: string; title: string; display_name?: string };
   form_key: string;
-  period: { id: number; label: string; due_on: string } | null;
+  period: { id: number; label: string; due_on: string; ends_on?: string | null } | null;
   district: string | null;
   district_id: number | null;
   zone_id: number | null;
@@ -190,6 +190,18 @@ export type Submission = {
   receipts?: { unit: string | { id?: number; key?: string; name?: string }; source: 'manual' | 'auto'; at: string }[];
   /** Who sent the shown version, and when (API_CONTRACT, submission payload). */
   sent?: { by: { id: number; name: string } | null; at: string | null } | null;
+  /** D24: the first send, when the shown version is an edit of it. */
+  first_sent?: { by: { id: number; name: string } | null; at: string | null } | null;
+  /** D24: everyone who changed answers (needs `changed_paths` on every save). */
+  contributors?: { id?: number; name: string }[];
+  /** Set once the report was edited after it was first sent. */
+  edited?: { count: number; at: string | null; by: { id: number; name: string } | null } | null;
+  /** L176: when the edit window (D26, D35) closes; null when never opened or closed. */
+  edit_window_ends_at?: string | null;
+  /** L176: a request to edit after the window, while one waits. */
+  edit_request?: { status: 'pending' | 'granted' | 'declined' | string; requested_at: string } | null;
+  /** Who filled it, per paper row of the list (L176). */
+  filled_by?: { id?: number; name: string }[];
   /** D3: the treasurer and pastor confirmations of a treasury report. */
   sign_off?: { treasurer?: { by: string | null; at: string | null } | null; pastor?: { by: string | null; at: string | null } | null; finalised_at?: string | null } | null;
 };
@@ -211,6 +223,14 @@ export type MyFormItem = {
   completeness_pct: number;
   submitted_at?: string | null;
   is_late?: boolean;
+  /** L173 (API_CONTRACT Phase 6): the owning department, null for officer forms. */
+  department?: { key: string; name: string } | null;
+  /** Days to the due date counted in the conference time zone (D82); negative when overdue. */
+  days_left?: number | null;
+  /** The send gate: false while the report cannot be sent yet. */
+  send_open?: boolean;
+  /** True for a report that closes a quarter (a quarterly form, or a monthly form of the quarter's last month). */
+  quarter_end?: boolean;
 };
 
 export type MyFormsMeta = {

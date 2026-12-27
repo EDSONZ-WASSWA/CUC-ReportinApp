@@ -11,7 +11,16 @@ import type { IconName } from '../ui/Icon';
 
 export type NavItem = { href: string; labelKey: string; icon: IconName };
 
-type Who = { roles: readonly string[]; can: (permission: string) => boolean };
+type Who = {
+  roles: readonly string[];
+  can: (permission: string) => boolean;
+  /** L177: the zone view of a zone leader hides My Forms (no filling in the zone). */
+  view?: 'district' | 'zone';
+  /** L177: a station director sees Home, Reports and Announcements only. */
+  station?: boolean;
+  /** L175: reports wait for the pastor's confirmation (GET /sign-offs/pending is not empty). */
+  signOffPending?: boolean;
+};
 
 const OFFICERS = ['president', 'executive_secretary', 'executive_treasurer'];
 const ADMINS = ['it_admin', 'system_owner'];
@@ -25,6 +34,7 @@ const STAFF: NavItem = { href: '/(app)/staff', labelKey: 'nav.staff', icon: 'use
 const APPROVALS: NavItem = { href: '/(app)/approvals', labelKey: 'nav.approvals', icon: 'approvals' };
 const ANNOUNCEMENTS: NavItem = { href: '/(app)/announcements', labelKey: 'nav.announcements', icon: 'announcements' };
 const ADMIN: NavItem = { href: '/(app)/admin', labelKey: 'nav.admin', icon: 'admin' };
+const SIGN_OFF: NavItem = { href: '/(app)/sign-off', labelKey: 'nav.sign_off', icon: 'approvals' };
 const BACKUPS: NavItem = { href: '/(app)/backups', labelKey: 'nav.backups', icon: 'backups' };
 
 /** Permissions that open at least one console page (the IT admin's Admin entry). */
@@ -36,7 +46,7 @@ const REPORT_PERMISSIONS = [
   'reports.fill.district', 'reports.fill.zone', 'reports.fill.church',
 ];
 
-export function navFor({ roles, can }: Who): NavItem[] {
+export function navFor({ roles, can, view = 'district', station = false, signOffPending = false }: Who): NavItem[] {
   const has = (r: string) => roles.includes(r);
   const isAdmin = ADMINS.some(has);
   const isOfficer = OFFICERS.some(has);
@@ -72,9 +82,18 @@ export function navFor({ roles, can }: Who): NavItem[] {
     return out;
   }
 
+  if (station) {
+    // L177, D38: the station view only; a station director never fills.
+    if (canReports) out.push(REPORTS);
+    if (canAnnounce) out.push(ANNOUNCEMENTS);
+    return out;
+  }
+
   // Pastors, associates, zone leaders, delegated users: fill forms, see reports, their churches.
   // Church treasurers have no menu of their own until D39's sample screens are approved: Home and Reports.
-  if (canFill) out.push(MY_FORMS);
+  // L177: the zone view has no filling, so My Forms shows only in the district view.
+  if (canFill && view === 'district') out.push(MY_FORMS);
+  if (signOffPending && (has('district_pastor') || has('associate_pastor')) && view === 'district') out.push(SIGN_OFF);
   if (canReports) out.push(REPORTS);
   if (can('reports.fill.district') || can('structure.rename')) out.push(CHURCHES);
   if (can('staff.view')) out.push(STAFF);

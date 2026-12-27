@@ -5,37 +5,26 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
 import { useDraft, useMyForms, useMyFormsMeta } from '../../../features/forms/api';
+import { dueText, shortDate } from '../../../features/forms/dueText';
+import { defaultFilter, departmentGroups, filtersFor, inFilter, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
 import type { MyFormItem } from '../../../features/forms/types';
 import { startFailText } from '../../../features/structure/model';
-import { CYCLES } from '../../../features/reports/periods';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { isSent, reportTone } from '../../../lib/reportTone';
 import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
+import { Icon } from '../../../ui/Icon';
 import { MiniRing } from '../../../ui/MiniRing';
 import { NeuButton } from '../../../ui/NeuButton';
-import { ProgressBar } from '../../../ui/ProgressBar';
 import { Screen } from '../../../ui/Screen';
-import { SegmentedControl } from '../../../ui/SegmentedControl';
-import { StatusBadge } from '../../../ui/StatusBadge';
+import { ToneBadge } from '../../../ui/ToneBadge';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
 
 const WIDE = 900;
 const DAY = 86_400_000;
 
-function daysLeft(dueOn: string): number {
-  return Math.max(0, Math.ceil((new Date(`${dueOn}T00:00:00`).getTime() - Date.now()) / DAY));
-}
-
-function shortDate(dueOn: string): string {
-  return new Date(`${dueOn}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-}
-
-function ordinal(n: number): string {
-  return ['First', 'Second', 'Third', 'Fourth', 'Fifth'][n] ?? `${n + 1}th`;
-}
-
-/** My Forms — hero "next to finish", cycle-grouped cards and a reminders panel. */
+/** My Forms: the next report to finish, a filter by cycle, one card per department and a reminders panel (L173). */
 export default function MyFormsScreen() {
   const [showPast, setShowPast] = useState(false);
   const { data, isLoading, error, refetch } = useMyForms(true, showPast);
@@ -46,7 +35,8 @@ export default function MyFormsScreen() {
   const { theme } = useTheme();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
-  const [cycleTab, setCycleTab] = useState('monthly');
+  const [picked, setPicked] = useState<string | null>(null);
+  const [openCards, setOpenCards] = useState<Record<string, boolean>>({});
 
   const items = useMemo(() => data ?? [], [data]);
   const posting = user?.postings?.[0];
@@ -64,47 +54,31 @@ export default function MyFormsScreen() {
   };
 
   // Hero = first attention-sorted item still owed; everything submitted hides it.
-  const hero = items.find((i) => !['submitted', 'late'].includes(i.display_status));
+  const hero = items.find((i) => !isSent(i.display_status));
 
-  const groups = useMemo(() => {
-    const out: { cycle: string; periodLabel: string; items: MyFormItem[] }[] = [];
-    for (const cycle of CYCLES) {
-      const list = items.filter((i) => i.form.cycle === cycle);
-      if (list.length > 0) out.push({ cycle, periodLabel: list[0].period.label, items: list });
-    }
-    const rest = items.filter((i) => !CYCLES.includes(i.form.cycle as typeof CYCLES[number]));
-    if (rest.length > 0) out.push({ cycle: 'other', periodLabel: '', items: rest });
-    return out;
-  }, [items]);
-
-  const cardAction = (item: MyFormItem) =>
-    item.display_status === 'submitted' || item.display_status === 'late' ? 'view'
-      : item.display_status === 'not_started' ? 'start' : 'continue';
+  const filters = useMemo(() => filtersFor(items), [items]);
+  const filter = picked && filters.includes(picked) ? picked : defaultFilter(items);
+  const dot = quarterEndPending(items);
+  const shown = useMemo(() => items.filter((i) => inFilter(i, filter)), [items, filter]);
+  const groups = useMemo(() => departmentGroups(shown), [shown]);
+  // The first department that still has something to send opens by itself; a tap toggles any card.
+  const firstOpen = groups.find((g) => g.toSend > 0)?.key;
+  const isOpen = (g: DepartmentGroup) => openCards[g.key] ?? g.key === firstOpen;
 
   const remindersPanel = hero ? (
     <RemindersPanel item={hero} before={meta?.reminder_days_before ?? [7]} after={meta?.reminder_days_after ?? [5]} />
   ) : null;
 
-  const activeCycle = groups.some((g) => g.cycle === cycleTab) ? cycleTab : groups[0]?.cycle;
-  const visibleGroups = wide ? groups : groups.filter((g) => g.cycle === activeCycle);
-
-  const list = (
-    <>
-      {visibleGroups.map((g) => (
-        <View key={g.cycle} style={styles.group}>
-          <Text style={[styles.groupTitle, { color: theme.text }]}>
-            {t(`forms.cycle_${g.cycle}`, g.cycle)} · {t('forms.n_forms', { count: g.items.length })}
-            {g.periodLabel ? ` · ${g.periodLabel}` : ''}
-          </Text>
-          <View style={[styles.cardGrid, wide && styles.cardGridWide]}>
-            {g.items.map((item) => (
-              <FormCard key={`${item.form.key}-${item.period.id}`} item={item} action={cardAction(item)} onOpen={open} pending={draft.isPending} wide={wide} />
-            ))}
-          </View>
-        </View>
-      ))}
-    </>
-  );
+  const list = groups.map((g) => (
+    <DepartmentCard
+      key={g.key}
+      group={g}
+      open={isOpen(g)}
+      onToggle={() => setOpenCards((s) => ({ ...s, [g.key]: !isOpen(g) }))}
+      onOpenForm={open}
+      pending={draft.isPending}
+    />
+  ));
 
   return (
     <Screen>
@@ -112,19 +86,6 @@ export default function MyFormsScreen() {
       {scopeLine ? (
         <Text style={[styles.scope, { color: theme.textSoft }]}>{scopeLine} · {t('forms.shared_note')}</Text>
       ) : null}
-
-      <View style={styles.pastRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ selected: showPast }}
-          onPress={() => setShowPast((v) => !v)}
-          style={[styles.pastToggle, { borderColor: showPast ? theme.accent : theme.glassBorder, backgroundColor: theme.inputBg }]}
-        >
-          <Text style={[styles.pastToggleText, { color: showPast ? theme.accent : theme.textSoft }]}>
-            {showPast ? t('forms.hide_past') : t('forms.show_past')}
-          </Text>
-        </Pressable>
-      </View>
 
       {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
       {isLoading ? <SkeletonBlock lines={4} /> : null}
@@ -150,9 +111,7 @@ export default function MyFormsScreen() {
               </Text>
             </View>
             <View style={styles.heroRight}>
-              <Text style={[styles.heroDays, { color: theme.text }]}>
-                {t('forms.days_left', { count: daysLeft(hero.period.due_on) })}
-              </Text>
+              <ToneBadge tone={reportTone({ sent: false, daysLeft: hero.days_left })} label={dueText(t, hero.days_left)} />
               <Text style={[styles.heroDue, { color: theme.textSoft }]}>{t('common.due', { date: `${hero.period.due_on} 23:59` })}</Text>
               {wide ? (
                 <View style={styles.heroBtn}>
@@ -167,14 +126,40 @@ export default function MyFormsScreen() {
         </GlassCard>
       ) : null}
 
-      {!wide ? (
-        <View style={{ marginBottom: 12 }}>
-          <SegmentedControl
-            options={groups.map((g) => ({ value: g.cycle, label: `${t(`forms.cycle_${g.cycle}`, g.cycle)} · ${g.items.length}` }))}
-            value={cycleTab}
-            onChange={setCycleTab}
-          />
-        </View>
+      <View style={styles.filterRow} accessibilityRole="tablist">
+        {filters.map((f) => {
+          const active = f === filter;
+          const count = items.filter((i) => inFilter(i, f) && !isSent(i.display_status)).length;
+          return (
+            <Pressable
+              key={f}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`${t(`forms.cycle_${f}`, f)}${f === 'quarterly' && dot ? `, ${t('forms.quarter_end_pending')}` : ''}`}
+              onPress={() => setPicked(f)}
+              style={[styles.filter, { borderColor: active ? theme.accent : theme.borderStrong, backgroundColor: active ? theme.accent : theme.card }]}
+            >
+              <Text style={[styles.filterText, { color: active ? theme.onAccent : theme.text }]}>
+                {t(`forms.cycle_${f}`, f)}{count > 0 ? ` · ${count}` : ''}
+              </Text>
+              {f === 'quarterly' && dot ? <View style={[styles.dot, { backgroundColor: active ? theme.onAccent : theme.bad }]} /> : null}
+            </Pressable>
+          );
+        })}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: showPast }}
+          onPress={() => setShowPast((v) => !v)}
+          style={[styles.pastToggle, { borderColor: showPast ? theme.accent : theme.borderStrong, backgroundColor: theme.card }]}
+        >
+          <Text style={[styles.pastToggleText, { color: showPast ? theme.accent : theme.textSoft }]}>
+            {showPast ? t('forms.hide_past') : t('forms.show_past')}
+          </Text>
+        </Pressable>
+      </View>
+
+      {!isLoading && !error && items.length > 0 && groups.length === 0 ? (
+        <Text style={[styles.emptyFilter, { color: theme.textSoft }]}>{t('forms.empty_filter')}</Text>
       ) : null}
 
       {wide ? (
@@ -192,52 +177,78 @@ export default function MyFormsScreen() {
   );
 }
 
-function FormCard({ item, action, onOpen, pending, wide }: {
-  item: MyFormItem; action: 'continue' | 'start' | 'view'; onOpen: (i: MyFormItem) => void; pending: boolean; wide: boolean;
+/** One department: its name, how many forms are still to send, and the forms below when it is open. */
+function DepartmentCard({ group, open, onToggle, onOpenForm, pending }: {
+  group: DepartmentGroup; open: boolean; onToggle: () => void; onOpenForm: (i: MyFormItem) => void; pending: boolean;
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const left = daysLeft(item.period.due_on);
-  const sent = item.display_status === 'submitted' || item.display_status === 'late';
-
+  const name = group.name ?? t('forms.officers_card');
   return (
-    <GlassCard style={[styles.card, wide && styles.cardWide]}>
-      <View style={styles.cardHead}>
-        <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>
-          {item.form.title} · {item.period.label}
-        </Text>
-        <View style={styles.badgeWrap}>
-          <StatusBadge status={item.display_status} />
-          {!sent && item.completeness_pct > 0 ? (
-            <Text style={[styles.badgePct, { color: theme.textSoft }]}>{Math.round(item.completeness_pct)}%</Text>
-          ) : null}
+    <GlassCard style={styles.deptCard}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${name}: ${t('forms.to_send', { count: group.toSend })}`}
+        onPress={onToggle}
+        style={styles.deptHead}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.deptName, { color: theme.text }]} numberOfLines={2}>{name}</Text>
+          <Text style={[styles.deptMeta, { color: theme.textSoft }]}>{t('forms.n_forms', { count: group.items.length })}</Text>
         </View>
-      </View>
-      <Text style={[styles.goes, { color: theme.textSoft }]}>
-        {t('forms.goes_to', { who: item.form.goes_to ?? t('forms.goes_officers') })}
-      </Text>
-      <ProgressBar pct={item.completeness_pct} />
-      <View style={styles.cardFoot}>
-        <View style={[styles.leftPill, { borderColor: theme.accent }]}>
-          <Text style={[styles.leftPillText, { color: theme.accent }]}>
-            {sent
-              ? t('forms.sent_on', { date: item.submitted_at ? shortDate(item.submitted_at.slice(0, 10)) : '—' })
-              : t('forms.days_left', { count: left })}
-          </Text>
+        {group.toSend > 0
+          ? <ToneBadge tone="soon" label={t('forms.to_send', { count: group.toSend })} />
+          : <ToneBadge tone="sent" label={t('forms.all_sent')} />}
+        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={20} color={theme.textSoft} />
+      </Pressable>
+      {open ? (
+        <View style={styles.deptBody}>
+          {group.items.map((item) => (
+            <FormRow key={`${item.form.key}-${item.period.id}`} item={item} onOpen={onOpenForm} pending={pending} />
+          ))}
         </View>
-        <Text style={[styles.dueText, { color: theme.textSoft }]}>{t('common.due', { date: shortDate(item.period.due_on) })}</Text>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => onOpen(item)}
-          disabled={pending}
-          style={[styles.actionBtn, action === 'view' ? { backgroundColor: 'transparent', borderWidth: 1, borderColor: theme.borderStrong } : { backgroundColor: theme.accent }]}
-        >
-          <Text style={[styles.actionText, { color: action === 'view' ? theme.accent : theme.onAccent }]}>
-            {action === 'continue' ? t('common.continue') : action === 'start' ? t('forms.start_report') : t('common.view')}
-          </Text>
-        </Pressable>
-      </View>
+      ) : null}
     </GlassCard>
+  );
+}
+
+function FormRow({ item, onOpen, pending }: { item: MyFormItem; onOpen: (i: MyFormItem) => void; pending: boolean }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const sent = isSent(item.display_status);
+  const tone = reportTone({ sent, daysLeft: item.days_left });
+  const action = sent ? 'view' : item.display_status === 'not_started' ? 'start' : 'continue';
+  return (
+    <View style={[styles.formRow, { borderTopColor: theme.border }]}>
+      <View style={styles.formText}>
+        <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{item.form.title} · {item.period.label}</Text>
+        <Text style={[styles.goes, { color: theme.textSoft }]}>
+          {t('forms.goes_to', { who: item.form.goes_to ?? t('forms.goes_officers') })}
+          {!sent && item.completeness_pct > 0 ? ` · ${Math.round(item.completeness_pct)}%` : ''}
+        </Text>
+        <View style={styles.formBadges}>
+          <ToneBadge
+            tone={tone}
+            label={sent
+              ? t('forms.sent_on', { date: item.submitted_at ? shortDate(item.submitted_at) : '—' })
+              : dueText(t, item.days_left)}
+          />
+          {item.quarter_end ? <Text style={[styles.qe, { color: theme.textSoft }]}>{t('forms.quarter_end')}</Text> : null}
+          <Text style={[styles.dueText, { color: theme.textSoft }]}>{t('common.due', { date: shortDate(item.period.due_on) })}</Text>
+        </View>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => onOpen(item)}
+        disabled={pending}
+        style={[styles.actionBtn, action === 'view' ? { backgroundColor: 'transparent', borderWidth: 1, borderColor: theme.borderStrong } : { backgroundColor: theme.accent }]}
+      >
+        <Text style={[styles.actionText, { color: action === 'view' ? theme.accent : theme.onAccent }]}>
+          {action === 'continue' ? t('common.continue') : action === 'start' ? t('forms.start_report') : t('common.view')}
+        </Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -250,7 +261,7 @@ function RemindersPanel({ item, before, after }: { item: MyFormItem; before: num
   [...before].sort((a, b) => b - a).forEach((d, i) => {
     rows.push({
       date: shortDate(new Date(due.getTime() - d * DAY).toISOString().slice(0, 10)),
-      text: t('forms.reminder_before', { ordinal: ordinal(i), days: d }),
+      text: t('forms.reminder_before', { ordinal: t(ordinalKey(i)), days: d }),
     });
   });
   rows.push({ date: shortDate(item.period.due_on), text: t('forms.due_line') });
@@ -281,9 +292,13 @@ function RemindersPanel({ item, before, after }: { item: MyFormItem; before: num
 
 const styles = StyleSheet.create({
   startError: { fontFamily: Fonts.bodyMedium, fontSize: FontSize.sm, marginBottom: 10 },
-  pastRow: { flexDirection: 'row', marginBottom: 12 },
-  pastToggle: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: 14, paddingVertical: 6 },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14, alignItems: 'center' },
+  filter: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: 16 },
+  filterText: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
+  dot: { width: 9, height: 9, borderRadius: 5 },
+  pastToggle: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: 14 },
   pastToggleText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
+  emptyFilter: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 12 },
   title: { fontSize: FontSize.xl, fontFamily: Fonts.headingExtra, marginBottom: 4 },
   scope: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginBottom: 14 },
   hero: { padding: 16, marginBottom: 16 },
@@ -293,26 +308,22 @@ const styles = StyleSheet.create({
   heroTitle: { fontSize: FontSize.base, fontFamily: Fonts.headingSemi, marginTop: 4 },
   heroGoes: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 4 },
   heroRight: { alignItems: 'flex-end', gap: 4 },
-  heroDays: { fontSize: FontSize.xl, fontFamily: Fonts.headingExtra },
   heroDue: { fontSize: FontSize.xs, fontFamily: Fonts.body },
   heroBtn: { marginTop: 4 },
   columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   sideCol: { width: 300 },
-  group: { marginBottom: 18 },
-  groupTitle: { fontSize: FontSize.base, fontFamily: Fonts.headingSemi, marginBottom: 10 },
-  cardGrid: { gap: 10 },
-  cardGridWide: { flexDirection: 'row', flexWrap: 'wrap' },
-  card: { padding: 14 },
-  cardWide: { flexBasis: '48%', flexGrow: 1 },
-  cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 4 },
-  cardTitle: { flex: 1, fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
-  badgeWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  badgePct: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
-  goes: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginBottom: 8 },
-  cardFoot: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
-  leftPill: { borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
-  leftPillText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
-  dueText: { flex: 1, fontSize: FontSize.xs, fontFamily: Fonts.body, textAlign: 'right' },
+  deptCard: { padding: 0, marginBottom: 12, overflow: 'hidden' },
+  deptHead: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 10 },
+  deptName: { fontSize: FontSize.base, fontFamily: Fonts.headingSemi },
+  deptMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
+  deptBody: { paddingHorizontal: 16, paddingBottom: 6 },
+  formRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  formText: { flex: 1, minWidth: 0, gap: 4 },
+  formBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  qe: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
+  cardTitle: { fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
+  goes: { fontSize: FontSize.xs, fontFamily: Fonts.body },
+  dueText: { fontSize: FontSize.xs, fontFamily: Fonts.body },
   actionBtn: { minHeight: 44, justifyContent: 'center', borderRadius: Radius.control, paddingHorizontal: 16, paddingVertical: 8, minWidth: 88, alignItems: 'center' },
   actionText: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
   reminders: { padding: 16 },

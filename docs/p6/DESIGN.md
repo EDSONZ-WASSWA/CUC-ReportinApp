@@ -1,0 +1,212 @@
+# Phase 6 design: pastor, associate, zone leader and station director screens
+
+Branch `p6/district`, stacked on `p5/finish`. Requirement: `docs/AGENT_PROMPT.md` phase 6, with D3, D24, D26, D35, D37, D38, D41, D53, D65, D81 and D82. Under D89 the Lead decides every open point (L168–L181, section 9). Gap maps: the API one and the app one (Lead's scratchpad, summarised here).
+
+## 1. What exists and what changes
+Much of phase 6 exists from phases 1–5. The work is mostly:
+- fixing what is wrong;
+- adding ranges, grouping and the colour rule;
+- giving the zone leader and station director their own views;
+- one real security fix.
+
+| Area | Exists | Phase 6 work |
+|---|---|---|
+| Home header | District · Zone, welcome line, quarter chip | Keep. |
+| Due now | First unsent form | Replace with the reminders list (L172). |
+| KPIs | 4 cards, each a different fixed range | Month / quarter / year-so-far per card, default year so far (L169). The server sends the 4th card and translated labels. |
+| Line chart | 6 quarters | Range filter and earlier years (L170). |
+| Submission donut | On time / late / missing; the district footer is progress bars per form | By department, no progress bars, "missing" only once past due (L171). |
+| Tithe per church, membership pie | Exist | Keep. |
+| Extra statistics (Q12) | None | Three cards (L168). |
+| My Forms | One card per form by cycle; the phone has a cycle filter | Monthly / Quarterly / Biannual at every width, department cards with counts, the colour rule, the quarter-end marker, monthly forms under Quarterly in the quarter's last month; never hide the report that is now due (L173). |
+| Filling | Phase 4–5 fill screen; a section-level church switch | Form-level switch from `entry_mode`, a church list with statuses, church rows filled automatically, the paper view by default in Preview & submit, D24 who filled, sent and when (L174). |
+| Treasury sign-off | API only, no form uses it, no list | A "Waiting for your confirmation" list, paper view, Confirm or Return (L175). |
+| Reports | Tabs Churches / Quarterly / History; no edit window | One list by department with a month strip and a year; Edit with time left, then "Ask to edit" (L176). |
+| Zone leader | Home switch only | District / Zone switch for Home and Reports; a zone Home with per-district figures and which forms each district has sent; no filling in the zone view (L177). |
+| Station director | Gets the zone view; can fill | Station view only, labelled "Station", no fill rights (L177, D38). |
+
+## 2. Fixes found by the gap map (not decisions; they are bugs)
+- **F1. Security.** `GET /districts/{id}/quarter` does not check that the caller may see that district: a pastor reads another district's report statuses. Add the `canSeeDistrict` check and a test. Sweep every `districts/{id}/…` and `churches/{id}/…` route for the same gap.
+- **F2.** `GET /me/summary` counts a report sent late as still due, and `submitted_ytd` counts the user's own sends instead of the district's. Fix both, with tests.
+- **F3.** `GET /churches?district=` is not scoped. It returns structure only, but scope it to what the caller may see anyway.
+- **F4.** Untested blocks: a pastor's `POST /backups`, the backup download, and `POST` approve or reject on a non-treasurer registration. Add the tests.
+- **F5.** API_CONTRACT.md's baseline still mentions `peers` and "max 4 periods". Correct it.
+
+## 3. API changes (contract first)
+- **`GET /dashboard`:**
+  - `range=month|quarter|ytd` (default `ytd`) and `month=YYYY-MM`, alongside `period`;
+  - `kpis` gains `reports_submitted`, and every KPI carries `{value, range, as_of, source_cycle}`;
+  - `trend` takes `trend_range=4q|8q|year:YYYY`;
+  - `submission_status.by_department[]` holds `{key, name, on_time, late, missing, not_due}`;
+  - the zone view gains `tithe_by_district`, `membership_by_district` and `district_status[]` `{district, forms:[{key, title, status}]}`;
+  - `extra` holds the three L168 cards;
+  - labels are translated through `locale`.
+- **`GET /my/forms`:** every item gains:
+  - `department {key, name}` (null for officer forms);
+  - `days_left`, counted in the conference timezone (D82), negative when overdue;
+  - `send_open` (the send gate);
+  - `quarter_end: bool`.
+
+  The default list follows L173.
+- **Submissions:** list rows gain:
+  - `edit_window_ends_at`;
+  - `can {edit, request_edit}`;
+  - `edit_request {status, requested_at}`;
+  - `sent {by, at}`;
+  - `filled_by[]`.
+
+  `GET /submissions` gains `month=YYYY-MM` (the month the period ends) and `department=`.
+- **Sign-off:** `GET /sign-offs/pending` lists the sent reports of the caller's district's churches that wait for the pastor's confirmation (`requires_sign_off`, not yet confirmed, not returned). A `sign_off_waiting` notification goes to the district's pastor and associates when such a report is sent.
+- **church_monthly row status:** derived on save (L174). The church-grid endpoints stay for old monthly data.
+- **`/me`:** each `zone_leaderships[]` entry gains `type: zone|station`. The dashboard context gains `zone.type`.
+
+## 4. App changes
+- **Home:**
+  - reminders list;
+  - KPI cards with a range menu;
+  - line chart with a range menu;
+  - donut with department chips;
+  - tithe per church, membership pie;
+  - the three extra cards;
+  - no form list and no progress bars.
+- **My Forms:**
+  - the filter control;
+  - department cards (expand downwards; count = forms still to send);
+  - the colour rule (pure module + Vitest);
+  - the quarter-end marker;
+  - the reminders panel, kept, with `ordinal()` translated.
+- **Fill:**
+  - a form-level "Whole district / Church by church" switch when `entry_mode` is `both`;
+  - the church list with a status per church;
+  - "Filled by … · Sent by … on …" in the header (D24);
+  - Preview & submit opens on the paper view.
+- **Sign-off:** a "Waiting for your confirmation" screen (menu entry for pastors and associates when the list is not empty), paper view, Confirm, and Return with a reason.
+- **Reports:**
+  - one list: month strip January to December with a year chip, default the current month;
+  - grouped by department;
+  - each row shows Edit with time left while the window is open, then read-only with "Ask to edit" (or "Edit asked on …");
+  - an empty month says no report has been submitted yet;
+  - the old tabs and `PastorReports` go.
+- **Zone and station:**
+  - the shell switch "My district / My zone" for a zone leader who has a district (Home and Reports follow it; My Forms shows only in the district view);
+  - a station director gets the station view only, labelled "Station", with the menu Home, Reports and Announcements.
+- **Menus (L23):** update `nav.ts` and its tests for zone leader and station director.
+
+## 5. Tests the acceptance needs
+- **Pest:**
+  - a pastor cannot reach another district on every district and church route (F1 included);
+  - submitted reports are read-only outside the edit window;
+  - sign-off works through the pending list (a test forces `requires_sign_off` as Phase1RulesTest does), and Return clears it;
+  - My Forms never hides the report that is due;
+  - days_left in the conference timezone;
+  - `me/summary` counts;
+  - the station director cannot fill and sees only the station;
+  - the zone view's per-district figures.
+- **Vitest:**
+  - the colour rule (sent, not sent, 7 days or fewer, overdue);
+  - the quarter-end marker and the monthly-in-last-month rule;
+  - the month strip (which month a report belongs to, empty months, the year switch);
+  - the KPI range menu;
+  - nav per role.
+- **Playwright:**
+  - mocked shots at 1440 and 390, light and dark: pastor Home, My Forms, fill with the church switch, Preview & submit, Reports, sign-off list, zone Home, station Home;
+  - one real-API pass on a scratch database: pastor Home, My Forms, Reports, a station director.
+
+## 6. Work order
+1. Backend:
+   - F1–F5;
+   - `/me` zone type;
+   - `my/forms` (L173);
+   - dashboard ranges and departments (L169–L171);
+   - extra statistics (L168);
+   - submissions list fields and filters (L176);
+   - sign-off pending list and notification (L175);
+   - church_monthly row status (L174);
+   - zone view per-district (L177);
+   - fill rights (L177);
+   - contract.
+2. Frontend, in parallel against the contract:
+   - Home;
+   - My Forms;
+   - fill;
+   - sign-off;
+   - Reports;
+   - zone and station;
+   - nav;
+   - Vitest;
+   - mocks.
+3. Prove: e2e and screenshots.
+4. Review, verify and fixes.
+5. Status, then the last pull request (D88: a pull request every five commits along the way).
+
+## 9. Lead decisions (D89: decided by the Lead, for the owner's review)
+
+**L168. Extra statistics on the pastor's Home (Q12).** A pastor uses Home to see whether the district is growing, keeping its people and supporting the work. Three cards, from data already collected and already flattened into metrics:
+1. **Membership growth:** net change over the range (closing membership against opening, `stats.6` against `stats.3c`), with gains (baptism, profession of faith, letters in) and losses (letters out, deaths, apostasy, missing) side by side.
+2. **Tithe per member by church:** tithe received in the range ÷ the church's membership, one bar per church, with the district average marked. It shows which churches to visit about stewardship, without showing any member's giving (D2: church totals only).
+3. **Tithe sent on and target:** tithe remitted ÷ received, and received ÷ the quarterly target where a target is set.
+
+Their sources are new `dashboard.figures` settings (D81), so other conferences can change them. Before wiring each field, the engineer checks its label in `docs/paper-forms/INVENTORY.md`. Attendance figures are left out because the 3a/3b and 16a/16b pairs need their labels confirmed. Nothing is counted twice: departmental baptism figures are not added to `stats.4a`.
+
+**L169. KPI ranges.** Each KPI card has its own menu: This month, This quarter or Year so far (the conference's fiscal year), with Year so far as the default.
+- Membership is the latest reported figure up to the end of the range.
+- Baptisms, tithe and reports submitted are sums over the range.
+- A figure collected quarterly with no monthly detail (membership, baptisms) shows the quarter that holds the chosen month, marked "quarterly figure".
+- Tithe has monthly detail (`m1`–`m3`), so a month shows that month.
+
+**L170. Line chart range.** Membership and baptisms are collected quarterly, so the chart is by quarter. Its menu offers Last 4 quarters (the default), Last 8 quarters, or any year with data, shown by its quarters. "Past month" from the requirement is the month menu of L169; the chart cannot invent monthly points for quarterly data.
+
+**L171. Submission donut.** One donut for the district and the chosen range, with on time, late and missing. Missing counts only reports past their due date and not sent; reports not yet due are left out and named in a small "not due yet" line. Department chips under it filter the donut, each showing its counts. There are no progress bars.
+
+**L172. Reminders on Home.** "Due now" becomes a list of every report of the current and open periods that is not yet sent, sorted by due date, coloured by the L173 rule. Tapping a reminder opens the report. Nothing to send: "Everything is sent."
+
+**L173. My Forms rules.**
+- **Filters:** Monthly, Quarterly and Biannual at every width. Another cycle appears as one more filter only when the user has such a form.
+- **Never hide the report that is due.** The list shows the current period's report and every earlier report that is not yet sent, up to 4 periods back. The report that can be sent is never hidden when a period ends.
+- **Monthly forms under Quarterly.** In the last month of a quarter, the monthly forms also appear under Quarterly, because they close the quarter.
+- **Quarter-end marker:** a dot on the Quarterly filter while a quarter-end report is not yet sent.
+- **Department cards:** one per department (officer forms under "Officers"). The count is the forms still to send; a card expands downwards to list them.
+- **Colour rule:**
+  - green with a tick when sent;
+  - red when not sent and 7 days or fewer are left, or it is overdue;
+  - orange when not sent and more than 7 days are left.
+
+  `days_left` comes from the server in the conference timezone. The server's `due_soon` (3 days) stays for notifications.
+
+**L174. Filling.**
+- **Form-level switch.** "Whole district / Church by church" shows when `entry_mode` is `both`, and nowhere else. Church by church lists every church with its status (not started, started, filled), filled one at a time.
+- **church_monthly row status is derived.** A church row counts as filled when all its required cells hold a value (0 allowed) after a save. The manual "mark filled" step is no longer needed, so the generic fill screen can send church_monthly.
+- **D24.** The fill screen and the report screen show "Filled by …" (the contributors) and "Sent by … on …". For this the app always sends `changed_paths` on save.
+- **Preview & submit** opens on the paper view.
+- **Sending needs a connection,** because the server runs the checks. Drafts keep queueing offline.
+
+**L175. Treasury sign-off.**
+- A "Waiting for your confirmation" screen lists the district's church treasury reports that wait for the pastor or an associate (D3, D24). Each opens in paper view with Confirm, or Return with a reason.
+- A `sign_off_waiting` notification is sent.
+- Until phase 11 brings the treasury forms, the list is empty in real use. The screen is proven with tests that force `requires_sign_off` and with mocked screenshots.
+
+**L176. Reports.**
+- One list of the district's submitted and returned reports.
+- A month strip January to December with a year chip, default the current month. A report sits under the month its period ends (a quarter under its last month).
+- Grouped by department.
+- While the edit window is open (D26, D35), a row shows Edit and the time left. After it, the report is read-only with "Ask to edit", or "Edit asked on …" while a request waits.
+- An empty month says "No report has been submitted for {month} yet."
+- The Churches, Quarterly and History tabs go.
+
+**L177. Zone leader, station director and zone fill rights.**
+- **Zone leader with a district:** a "My district / My zone" switch in the shell. Home and Reports follow it; My Forms shows only in the district view.
+- **The zone view:**
+  - the zone's KPIs, trend and donut;
+  - tithe and membership per district;
+  - for each district, which forms are sent and which are missing for the period;
+  - no filling.
+- **Station director:** only the station view, labelled "Station", with every district of the station. No district view and no fill rights (D38).
+- **Zone fill rights:** `reports.fill.zone` stays only for a zone leader of a zone (type `zone`), only for zone-level forms that are still open: the Women's Ministries Q4 2026 zone report under D65, which appears in My Forms. It is never offered in the zone view. A station director never fills. If a station still needs a zone-level report, the IT admin delegates it (delegations are fill grants).
+
+**L178. "Cannot approve registrations"** means every registration except the treasurers of the district's own churches, which the pastor and associates approve under D37.
+
+**L179. The old church grid.** Its endpoints stay so the old monthly data (before D70) can still be read. The app's route and the Churches tab go; church_monthly is filled in the generic fill screen (L174).
+
+**L180. Charts.** The existing `ChartCard` (react-native-svg) draws every phase 6 chart, so no library is added. The line chart gains point markers and a value axis label, so a reader can see each quarter.
+
+**L181. Reminder ordinals** ("First", "Second") come from i18n, not hard-coded English.

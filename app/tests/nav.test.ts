@@ -85,3 +85,24 @@ describe('showsContinueButton', () => {
     expect(showsContinueButton('/my-forms')).toBe(true);
   });
 });
+
+describe('navFor phase 6 (L175, L177)', () => {
+  const ZONE = ['reports.fill.zone', 'reports.view.zone', 'reports.export', 'announcements.send', 'structure.rename'];
+  it('a zone leader in the zone view loses My Forms', () => {
+    const who = { roles: ['zone_leader', 'district_pastor'], can: (p: string) => [...PASTOR, ...ZONE].includes(p) };
+    expect(navFor({ ...who, view: 'district' }).map((i) => i.labelKey)).toContain('nav.my_forms');
+    expect(navFor({ ...who, view: 'zone' }).map((i) => i.labelKey)).not.toContain('nav.my_forms');
+  });
+  it('a station director has Home, Reports and Announcements only, never My Forms', () => {
+    const l = navFor({ roles: ['zone_leader'], station: true, can: (p) => ZONE.includes(p) }).map((i) => i.labelKey.replace('nav.', ''));
+    expect(l).toEqual(['home', 'reports', 'announcements']);
+  });
+  it('Waiting for your confirmation shows for pastors and associates only when the list is not empty', () => {
+    const can = (p: string) => PASTOR.includes(p);
+    for (const role of ['district_pastor', 'associate_pastor']) {
+      expect(navFor({ roles: [role], can, signOffPending: true }).map((i) => i.labelKey)).toContain('nav.sign_off');
+      expect(navFor({ roles: [role], can, signOffPending: false }).map((i) => i.labelKey)).not.toContain('nav.sign_off');
+    }
+    expect(navFor({ roles: ['church_treasurer'], can: (p) => TREASURER.includes(p), signOffPending: true }).map((i) => i.labelKey)).not.toContain('nav.sign_off');
+  });
+});
