@@ -87,7 +87,7 @@ export function navFor({ roles, can, view = 'district', station = false, signOff
   if (station) {
     // L177, D38: the station view only; a station director never fills.
     if (canReports) out.push(REPORTS);
-    if (canAnnounce) out.push(ANNOUNCEMENTS);
+    out.push(ANNOUNCEMENTS); // everyone may read announcements; a zone leader holds no announcements.send
     return out;
   }
 
@@ -120,5 +120,6 @@ export function splitTabs(items: NavItem[]): { tabs: NavItem[]; more: NavItem[] 
  * it would float over the fixed Next button (phase 4 images).
  */
 export function showsContinueButton(pathname: string): boolean {
-  return !/^\/forms(\/|$)/.test(pathname);
+  // Not over the rows of Reports either: it covered their Edit and Fix and resend buttons on a phone.
+  return !/^\/(forms|sign-off)(\/|$)|^\/reports$/.test(pathname);
 }

@@ -47,7 +47,8 @@ export function useSubmissions(filters: ReportFilters, page = 1, enabled = true)
 }
 
 /** District roster state in roster mode (district-level form + period chosen). */
-export type RosterStatus = 'on_time' | 'late' | 'missing' | 'returned' | 'draft';
+/** `missing` only once past due; `not_due` for an unsent report whose due date has not come (L194.6). */
+export type RosterStatus = 'on_time' | 'late' | 'missing' | 'not_due' | 'returned' | 'draft';
 
 export type PastorContact = { name: string; phone: string | null; email: string | null };
 

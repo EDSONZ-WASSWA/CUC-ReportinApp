@@ -52,8 +52,16 @@ export function DistrictReports() {
 
   // At 390 px the chosen month may sit off screen: scroll it into view.
   const stripRef = useRef<ScrollViewInstance>(null);
+  // The items differ in width (a count badge), so each reports its own place and the chosen one is centred (never clipped at the end).
+  const stripPlaces = useRef<Record<number, { x: number; w: number }>>({});
+  const stripWidth = useRef(0);
+  const centreChosen = (month: number) => {
+    const at = stripPlaces.current[month];
+    if (!at || stripWidth.current === 0) return;
+    stripRef.current?.scrollTo({ x: Math.max(0, at.x - (stripWidth.current - at.w) / 2), animated: false });
+  };
   useEffect(() => {
-    stripRef.current?.scrollTo({ x: Math.max(0, (sel.month - 1) * 68 - 120), animated: false });
+    centreChosen(sel.month);
   }, [sel.month, sel.year]);
 
   const monthRows = monthList.data?.data;
@@ -76,7 +84,14 @@ export function DistrictReports() {
         />
       </View>
 
-      <ScrollView ref={stripRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip} accessibilityRole="tablist">
+      <ScrollView
+        ref={stripRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.strip}
+        accessibilityRole="tablist"
+        onLayout={(e) => { stripWidth.current = e.nativeEvent.layout.width; centreChosen(sel.month); }}
+      >
         {strip.map((m) => {
           const active = m.month === sel.month;
           return (
@@ -85,6 +100,10 @@ export function DistrictReports() {
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
               accessibilityLabel={`${monthName(m.month, sel.year, true)} ${sel.year}${m.count > 0 ? `, ${t('reports.n_reports', { count: m.count })}` : ''}`}
+              onLayout={(e) => {
+                stripPlaces.current[m.month] = { x: e.nativeEvent.layout.x, w: e.nativeEvent.layout.width };
+                if (m.month === sel.month) centreChosen(m.month);
+              }}
               onPress={() => setSel((s) => ({ ...s, month: m.month }))}
               style={[styles.stripItem, { borderColor: active ? theme.accent : theme.borderStrong, backgroundColor: active ? theme.accent : theme.card }]}
             >

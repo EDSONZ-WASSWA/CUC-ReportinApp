@@ -14,6 +14,7 @@ import { useConfig } from '../../lib/ConfigProvider';
 import { useChurchFigures, type ChurchFigureRow, type ReportGroup, type RosterStatus } from './api';
 import { downloadExport } from './download';
 import { useReportsPalette, type ReportsPalette } from './palette';
+import { rosterPillKey } from './rosterPill';
 import { ReportChip } from './ReportChip';
 
 type Props = {
@@ -126,7 +127,7 @@ export function GroupedReports({ groups, periodId, onPathChange }: Props) {
     for (const zone of zonesOf(groups)) {
       keys.push(zone.key);
       for (const district of zone.children) {
-        if (district.status !== 'missing') keys.push(district.key);
+        if (district.status !== 'missing' && district.status !== 'not_due') keys.push(district.key);
       }
     }
     return keys;
@@ -297,18 +298,8 @@ function ZoneCard({ zone, isOpen, open, periodId, p, onToggleZone, onToggleDistr
 }
 
 function statusPill(status: RosterStatus, dueOn: string | undefined, p: ReportsPalette, t: TFunction) {
-  switch (status) {
-    case 'on_time':
-      return { label: t('reports.pill_on_time'), color: p.submitted };
-    case 'late':
-      return { label: t('reports.pill_late'), color: p.late };
-    case 'missing':
-      return { label: t('reports.pill_missing', { date: formatDay(dueOn) }), color: p.bad };
-    case 'returned':
-      return { label: t('reports.pill_returned'), color: p.late };
-    default:
-      return { label: t('reports.pill_draft'), color: p.missing };
-  }
+  const color = status === 'on_time' ? p.submitted : status === 'missing' ? p.bad : status === 'late' || status === 'returned' ? p.late : p.missing;
+  return { label: t(rosterPillKey(status), { date: formatDay(dueOn) }), color };
 }
 
 function pastorLine(district: ReportGroup, t: TFunction): string | null {
@@ -321,7 +312,8 @@ function pastorLine(district: ReportGroup, t: TFunction): string | null {
 
 function DistrictRow({ district, isOpen, p, onPress }: { district: ReportGroup; isOpen: boolean; p: ReportsPalette; onPress: () => void }) {
   const { t } = useTranslation();
-  const missing = district.status === 'missing';
+  // Nothing to expand for a district with no report, past due or not.
+  const missing = district.status === 'missing' || district.status === 'not_due';
   const pill = district.status ? statusPill(district.status, district.due_on, p, t) : null;
   const pillColors = district.status ? districtPill(district.status, p) : null;
   const contact = pastorLine(district, t);

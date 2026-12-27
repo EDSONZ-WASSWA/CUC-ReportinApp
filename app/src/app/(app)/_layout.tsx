@@ -17,7 +17,7 @@ import type { HostInstance } from 'react-native';
 import { NotificationBell } from '../../features/notifications/NotificationBell';
 import { SearchBox } from '../../features/search/SearchBox';
 import { useMyForms } from '../../features/forms/api';
-import { itemsForView } from '../../features/forms/myFormsModel';
+import { attentionOrder, itemsForView } from '../../features/forms/myFormsModel';
 import { usePendingSignOffs } from '../../features/signoff/api';
 import { ViewScopeProvider, useViewScope } from '../../lib/ViewScopeProvider';
 import { SegmentedControl } from '../../ui/SegmentedControl';
@@ -93,7 +93,7 @@ function Shell() {
   const { tabs, more } = splitTabs(visible);
   const slot = width / Math.max(1, tabs.length + (more.length > 0 ? 1 : 0));
 
-  const urgent = viewForms.find((i) => ['returned', 'overdue', 'due_soon', 'draft'].includes(i.display_status));
+  const urgent = attentionOrder(viewForms).find((i) => ['returned', 'overdue', 'due_soon', 'draft'].includes(i.display_status));
 
   const isActive = (href: string) => {
     const clean = href.replace('/(app)', '');

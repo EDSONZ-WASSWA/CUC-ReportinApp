@@ -259,10 +259,11 @@ export async function mockP6(page: Page, who: P6Who, opts: { pendingSignOffs?: b
       if (body.dry_run) {
         return json({
           missing: [], errors: [],
-          warnings: [{ id: 'members_drop', message: 'Members fell from 410 to 380 at Nakulabye. Check the figure.' }],
+          warnings: [{ id: 'members_drop', severity: 'warning', code: 'check', path: 'churches', row: 'church_2', message: 'Members fell. Check the figure.' }, { id: 'members_drop', severity: 'warning', code: 'check', path: 'churches', row: 'church_3', message: 'Members fell. Check the figure.' }],
           changes: [
             { path: 'churches.church_2.members', old: 410, new: 380 },
             { path: 'churches.church_4.baptisms', old: null, new: 3 },
+            { path: 'churches._totals.members', old: 1562, new: 1532, derived: true },
           ],
         });
       }

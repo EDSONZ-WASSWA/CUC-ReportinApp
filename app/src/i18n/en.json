@@ -361,7 +361,6 @@
     "total": "Total",
     "add_row": "Add row",
     "remove_row": "Remove row",
-    "printed_rows": "The paper form prints {{count}} rows.",
     "scope_church": "Report per church",
     "scope_district": "Report for the whole district",
     "scope_warn": "Entries made in the other mode are kept but ignored while this mode is selected.",
@@ -432,7 +431,9 @@
     "reminder_after_other": "Reminder, {{count}} days after the due date",
     "churches_filled_one": "{{filled}} of {{total}} church filled",
     "churches_filled_other": "{{filled}} of {{total}} churches filled",
-    "send_opens_on": "Can be sent from {{date}}"
+    "send_opens_on": "Can be sent from {{date}}",
+    "printed_rows_one": "The paper form prints {{count}} row.",
+    "printed_rows_other": "The paper form prints {{count}} rows."
   },
   "reports": {
     "title": "Reports",
@@ -575,7 +576,14 @@
     "of_districts_one": "of {{count}} district",
     "of_districts_other": "of {{count}} districts",
     "edit_na_to_answered": "{{field}}: not applicable → answered",
-    "edit_answered_to_na": "{{field}}: answered → not applicable"
+    "edit_answered_to_na": "{{field}}: answered → not applicable",
+    "edit_derived": "Worked out from your changes",
+    "edit_total": "{{field}} (total)",
+    "edit_conflict_recheck": "Someone changed this report while you were editing. Check the changes again before you save.",
+    "pill_not_due": "○ Not due yet · due {{date}}",
+    "n_field_changes_one": "{{count}} field changed",
+    "n_field_changes_other": "{{count}} fields changed",
+    "field_changes": "Field changes"
   },
   "notifications": {
     "title": "Notifications",
@@ -717,7 +725,6 @@
     "form_key": "Form key",
     "period_id": "Period id",
     "send_reminders": "Send reminders",
-    "reminders_sent": "{{count}} reminders sent (already-reminded districts are skipped today).",
     "audit_log": "Audit log",
     "church_import": "Church import",
     "audit_filter_placeholder": "Filter action prefix (e.g. user.)",
@@ -960,7 +967,9 @@
     "members_count_one": "{{count}} member",
     "members_count_other": "{{count}} members",
     "stat_backup_days_one": "Last backup {{count}} day ago",
-    "stat_backup_days_other": "Last backup {{count}} days ago"
+    "stat_backup_days_other": "Last backup {{count}} days ago",
+    "reminders_sent_one": "{{count}} reminder sent (already-reminded districts are skipped today).",
+    "reminders_sent_other": "{{count}} reminders sent (already-reminded districts are skipped today)."
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",

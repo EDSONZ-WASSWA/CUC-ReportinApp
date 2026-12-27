@@ -6,6 +6,7 @@ import { getToken } from '../../lib/storage';
 import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
 import { upgradeSubmission } from './upgradeSubmission';
 import type { EditReview } from './EditReviewSheet';
+import type { FieldChange } from './historyChanges';
 import type { MyFormItem, MyFormsMeta, PreviewResult, Submission } from './types';
 
 const myFormsQuery = (includePast: boolean) => ({
@@ -146,6 +147,7 @@ export function useWorkflowAction(action: 'return' | 'received') {
       qc.setQueryData(['submission', d.submission.id], { submission: d.submission });
       void qc.invalidateQueries({ queryKey: ['submission', d.submission.id] });
       void qc.invalidateQueries({ queryKey: ['revisions', d.submission.id] });
+      void qc.invalidateQueries({ queryKey: ['changes', d.submission.id] });
       void qc.invalidateQueries({ queryKey: ['submissions'] });
       void qc.invalidateQueries({ queryKey: ['my-forms'] });
     },
@@ -176,6 +178,18 @@ export function useEditDryRun() {
   return useMutation({
     mutationFn: ({ id, ...body }: EditBody) =>
       api<EditReview>(`submissions/${id}/edits`, { method: 'POST', body: { ...body, dry_run: true } }),
+  });
+}
+
+/** L194.11: the field changes of a report, for its History (`GET /submissions/{id}/changes`). */
+export function useChanges(id: number | null, enabled = true) {
+  return useQuery({
+    queryKey: ['changes', id],
+    enabled: id != null && enabled,
+    staleTime: 0,
+    retry: false,
+    queryFn: () => api<{ data: FieldChange[] }>(`submissions/${id}/changes`),
+    select: (d) => d.data,
   });
 }
 

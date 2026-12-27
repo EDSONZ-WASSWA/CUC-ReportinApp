@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { reportTone, isSent, URGENT_DAYS } from '../src/lib/reportTone';
 import { viewKind } from '../src/lib/viewScope';
 import {
-  defaultFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, reminders,
+  attentionOrder, itemKey, defaultFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, reminders,
 } from '../src/features/forms/myFormsModel';
 import type { MyFormItem } from '../src/features/forms/types';
 import {
@@ -206,6 +206,11 @@ describe('church by church (L174)', () => {
   it('calculated cells never make a row started', () => {
     expect(churchStatus({ total: 5 }, cols)).toBe('not_started');
   });
+  it('a required read-only column counts, as in completeness (L193.11)', () => {
+    const c = [{ key: 'a', type: 'integer', required: true }, { key: 'b', type: 'integer', required: true, read_only: true }] as unknown as FieldDef[];
+    expect(churchStatus({ a: 1 }, c)).toBe('started');
+    expect(churchStatus({ a: 1, b: 2 }, c)).toBe('filled');
+  });
   it('counts the churches', () => {
     const rows = [{ members: 1, baptisms: 1 }, { members: 1 }, {}];
     expect(churchSummary(rows, cols)).toEqual({ filled: 1, started: 1, total: 3 });
@@ -223,7 +228,7 @@ describe('church status on the real definitions (L186)', () => {
   for (const key of ['secretary_stats_q', 'church_tithe_q']) {
     it(`${key}: nothing typed is not started, every required cell is filled`, () => {
       const cols = churchTable(load(key));
-      const cells = cols.filter((c) => !c.calc && !c.read_only);
+      const cells = cols.filter((c) => !c.calc);
       const required = cells.filter((c) => c.required);
       expect(churchStatus({}, cols)).toBe('not_started');
       const all = Object.fromEntries((required.length ? required : cells).map((c) => [c.key, 1]));
@@ -249,6 +254,24 @@ describe('My Forms follows the view (L185)', () => {
   });
   it('a department card takes the tone of its most urgent unsent item', () => {
     const g = departmentGroups([item({ cycle: 'monthly', days_left: 20 }), item({ cycle: 'monthly', days_left: 2 })]);
+    expect(g[0].tone).toBe('urgent');
+  });
+});
+
+describe('one form with several periods (L194.8)', () => {
+  const p = (id: number, days: number, extra: Partial<MyFormItem> = {}) =>
+    item({ days_left: days, period: { id, label: `P${id}`, due_on: `2026-12-${String(20 + days + 10).padStart(2, '0')}` }, ...extra });
+  it('the one due now first, then overdue periods oldest first, then the rest', () => {
+    const order = attentionOrder([p(1, -40), p(2, 12), p(3, 5), p(4, -10), p(5, 0, { display_status: 'submitted' })]);
+    expect(order.map((i) => i.period.id)).toEqual([3, 1, 4, 2]);
+  });
+  it('keys are form and period, so the same form twice does not collide', () => {
+    expect(itemKey(p(1, 3))).not.toBe(itemKey(p(2, 3)));
+    expect(new Set([p(1, 3), p(2, -5), p(3, -50)].map(itemKey)).size).toBe(3);
+  });
+  it('a department card lists them in that order and keeps sent ones last', () => {
+    const g = departmentGroups([p(1, -40), p(2, 12), p(3, 5), p(5, 0, { display_status: 'submitted' })]);
+    expect(g[0].items.map((i) => i.period.id)).toEqual([3, 1, 2, 5]);
     expect(g[0].tone).toBe('urgent');
   });
 });

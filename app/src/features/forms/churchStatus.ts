@@ -1,6 +1,6 @@
 /**
  * Church by church (L174, L186), pure. One rule, the server's: the cells that count are the required cells that are
- * not calculated and not read only (a carried-forward cell counts). Filled when every one holds a value (0 is a
+ * not calculated (read-only and carried-forward cells count, as in completeness). Filled when every one holds a value (0 is a
  * value); started when any holds one; otherwise not started. With no required cell the row is filled once any
  * writable cell has a value. After a save the app shows the server's `church_rows`; this rule is for unsaved typing.
  */
@@ -10,7 +10,8 @@ export type ChurchStatus = 'not_started' | 'started' | 'filled';
 
 const has = (v: unknown): boolean => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
 
-const writable = (columns: FieldDef[]): FieldDef[] => columns.filter((c) => !c.calc && !c.read_only);
+// The columns completeness counts: not calculated; read-only columns are included because completeness counts them (L193.11).
+const writable = (columns: FieldDef[]): FieldDef[] => columns.filter((c) => !c.calc);
 
 export function churchStatus(row: Record<string, unknown> | undefined | null, columns: FieldDef[]): ChurchStatus {
   const cells = writable(columns);

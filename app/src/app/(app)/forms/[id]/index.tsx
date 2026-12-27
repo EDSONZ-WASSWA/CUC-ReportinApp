@@ -76,7 +76,8 @@ export default function FillScreen() {
   const naFlagsRef = useRef<Record<string, boolean>>({});
   const baselineRef = useRef<Answers | null>(null); // last server copy — changed_paths are diffed against this
   const changedRef = useRef<string[]>([]);
-  const naDirtyRef = useRef(false); // na_flags are save-level state, not answer paths
+  // L193.1: a mark set or lifted travels as the path `na_flags.<key>`; only the keys the user touched are sent.
+  const naTouchedRef = useRef<Record<string, boolean>>({});
   const versionRef = useRef(0);
   const formVersionRef = useRef<number | undefined>(undefined); // D45: the form version the local answers were filled against
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -117,6 +118,8 @@ export default function FillScreen() {
           else removePath(merged, p);
         }
         changedRef.current = paths;
+        const queuedNa = Object.fromEntries(Object.entries(collapsed.na_flags ?? {}).map(([k, v]) => [k, !!v]));
+        naTouchedRef.current = queuedNa;
         formVersionRef.current = collapsed.form_version ?? serverFormVersion;
         setPendingCount(paths.length);
         setSync('offline');
@@ -128,7 +131,7 @@ export default function FillScreen() {
         setDraftAnswers(server);
       }
       // Saved "not applicable" marks come back with the payload; an older server sends none.
-      const saved = naFromSubmission(submission.na_flags);
+      const saved = { ...naFromSubmission(submission.na_flags), ...naTouchedRef.current };
       naFlagsRef.current = saved;
       setNaFlags(saved);
       baselineRef.current = server;
@@ -151,11 +154,12 @@ export default function FillScreen() {
   const flush = useCallback((): Promise<void> => {
     const current = answersRef.current;
     // An edit of a sent report is saved once, with "Save changes"; there is no draft to autosave.
-    if (editMode || !id || !current || (changedRef.current.length === 0 && !naDirtyRef.current)) return Promise.resolve();
+    if (editMode || !id || !current || changedRef.current.length === 0) return Promise.resolve();
     const paths = [...new Set(changedRef.current)];
+    const sentNa = { ...naTouchedRef.current };
     setSync('saving');
     return new Promise<void>((resolve) => save.mutate(
-      { id, answers: current, na_flags: naFlagsRef.current, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined },
+      { id, answers: current, na_flags: sentNa, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined },
       {
         onSuccess: (d) => {
           resolvedRef.current = [];
@@ -173,7 +177,11 @@ export default function FillScreen() {
             return JSON.stringify(lv.found ? lv.value ?? null : null) !== JSON.stringify(sv.found ? sv.value ?? null : null);
           });
           changedRef.current = stillDirty;
-          naDirtyRef.current = false;
+          // Keys the user touched while this save was in flight stay touched; the server's marks fill in the rest.
+          for (const k of Object.keys(sentNa)) if (naTouchedRef.current[k] === sentNa[k]) delete naTouchedRef.current[k];
+          const nextNa = { ...naFromSubmission(d.submission.na_flags), ...naTouchedRef.current };
+          naFlagsRef.current = nextNa;
+          setNaFlags(nextNa);
           if (id) { void clearQueue(id); setPendingCount(stillDirty.length); }
           const merged: Answers = JSON.parse(JSON.stringify(server));
           for (const p of stillDirty) {
@@ -198,7 +206,7 @@ export default function FillScreen() {
               const r = readPath(current, p);
               if (r.found) values[p] = r.value;
             }
-            void enqueue(id, { paths, values, na_flags: naFlagsRef.current, base_version: versionRef.current, form_version: formVersionRef.current })
+            void enqueue(id, { paths, values, na_flags: sentNa, base_version: versionRef.current, form_version: formVersionRef.current })
               .then((q) => setPendingCount(collapseQueue(q).paths.length));
             setSync('offline');
           } else if (e instanceof ApiError && e.status === 409 && e.code === 'draft_conflict' && id) {
@@ -253,6 +261,10 @@ export default function FillScreen() {
       const remote = asAnswers(res.submission.answers);
       baselineRef.current = remote;
       versionRef.current = res.submission.answers_version ?? versionRef.current;
+      // The marks the user has not touched follow the server, as the answers do.
+      const polledNa = { ...naFromSubmission(res.submission.na_flags), ...naTouchedRef.current };
+      naFlagsRef.current = polledNa;
+      setNaFlags(polledNa);
       const pending = changedRef.current;
       if (pending.length === 0) {
         formVersionRef.current = res.submission.form_version ?? formVersionRef.current;
@@ -372,17 +384,29 @@ export default function FillScreen() {
     [scheduleSave],
   );
 
+  // L193.1, L193.2: a mark set or lifted is the path `na_flags.<key>`, sent as true or false; marking a field
+  // empties its value in the form state (the server drops it too).
   const onToggleNa = useCallback(
-    (_path: string, fieldKey: string) => {
-      setNaFlags((f) => {
-        const next = { ...f, [fieldKey]: !f[fieldKey] };
-        naFlagsRef.current = next;
-        return next;
-      });
-      naDirtyRef.current = true;
+    (path: string, fieldKey: string) => {
+      const on = !naFlagsRef.current[fieldKey];
+      const next = { ...naFlagsRef.current, [fieldKey]: on };
+      naFlagsRef.current = next;
+      setNaFlags(next);
+      naTouchedRef.current = { ...naTouchedRef.current, [fieldKey]: on };
+      changedRef.current = [...new Set([...changedRef.current, `na_flags.${fieldKey}`])];
+      if (on) {
+        setDraftAnswers((current) => {
+          const answers: Answers = JSON.parse(JSON.stringify(current ?? {}));
+          removePath(answers, path);
+          if (definition) recalculate(definition.sections, answers);
+          if (baselineRef.current) changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, answers)])];
+          answersRef.current = answers;
+          return answers;
+        });
+      }
       scheduleSave();
     },
-    [scheduleSave],
+    [scheduleSave, definition],
   );
 
   // D72, L113: "Fill from other reports" copies figures from the period's sent reports into blank cells only.
@@ -406,19 +430,41 @@ export default function FillScreen() {
 
   // L182: an edit first runs a dry run; the pastor sees the changes and confirms the warnings in one sheet.
   const [review, setReview] = useState<EditReview | null>(null);
+  const [reviewSeq, setReviewSeq] = useState(0);
   const editBody = () => ({
     id: id!, answers: answersRef.current!, changed_paths: [...new Set(changedRef.current)], base_version: versionRef.current,
-    // N/A toggles are kept and sent with the edit, never dropped.
-    na_flags: naDirtyRef.current || Object.keys(naFlagsRef.current).length > 0 ? naFlagsRef.current : undefined,
+    // Only the marks the user changed are sent (L193.1); the path `na_flags.<key>` is in changed_paths.
+    na_flags: Object.keys(naTouchedRef.current).length > 0 ? { ...naTouchedRef.current } : undefined,
   });
   const saveEdit = () => {
     if (!id || !answersRef.current) return;
-    if (changedRef.current.length === 0 && !naDirtyRef.current) { router.replace(`/(app)/reports/${id}` as never); return; }
+    if (changedRef.current.length === 0) { router.replace(`/(app)/reports/${id}` as never); return; }
     setEditError(null);
     dryRun.mutate(editBody(), {
       onSuccess: (r) => setReview({ missing: r.missing ?? [], errors: r.errors ?? [], warnings: r.warnings ?? [], changes: r.changes ?? [] }),
       onError: (e) => setEditError(editErrorText(e, t)),
     });
+  };
+  // L193.3: someone changed the report since the dry run. Say so, take the new version, run the dry run again and show
+  // the sheet again; the edit is never sent on figures the user did not see.
+  const recheckAfterConflict = async () => {
+    if (!id) return;
+    setEditError(t('reports.edit_conflict_recheck'));
+    try {
+      const res = await pollSubmission(id, null);
+      if (res.notModified) return;
+      const remote = asAnswers(res.submission.answers);
+      baselineRef.current = remote;
+      versionRef.current = res.submission.answers_version ?? versionRef.current;
+      const merged = answersRef.current ? mergeRemoteAnswers(answersRef.current, remote, changedRef.current).merged : remote;
+      answersRef.current = merged;
+      setDraftAnswers(merged);
+      const r = await dryRun.mutateAsync(editBody());
+      setReviewSeq((n) => n + 1); // earlier ticks were for figures the user has not seen in full: start the sheet clean
+      setReview({ missing: r.missing ?? [], errors: r.errors ?? [], warnings: r.warnings ?? [], changes: r.changes ?? [] });
+    } catch (e2) {
+      setEditError(editErrorText(e2, t));
+    }
   };
   const confirmEdit = (acknowledged: string[], notes: Record<string, string>) => {
     if (!id || !answersRef.current) return;
@@ -428,6 +474,7 @@ export default function FillScreen() {
       {
         onSuccess: () => { setReview(null); toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
         onError: (e) => {
+          if (e instanceof ApiError && e.code === 'edit_conflict') { void recheckAfterConflict(); return; }
           // A warning raised since the dry run comes back with the error: show it in the same sheet.
           const w = e instanceof ApiError && e.code === 'warnings_unacknowledged'
             ? (e.details as { warnings?: { id: string; message: string }[] } | undefined)?.warnings
@@ -475,7 +522,8 @@ export default function FillScreen() {
   const moved = submission.version_moved ?? (draftAnswers._meta?.version_moved as { from_version: number; to_version: number } | undefined);
   const dueOn = submission.period?.due_on;
   // Days left are counted in the conference time zone (L187), never from the device clock.
-  const left = dueOn ? Math.max(0, cd.daysLeft(dueOn)) : null;
+  // A sent report has nothing left to count; an overdue one says so (it was clamped to 0 days left before).
+  const left = dueOn && submission.status !== 'submitted' ? cd.daysLeft(dueOn) : null;
 
   const conflictModal = (
     <ConflictModal conflicts={conflicts} definition={definition} onResolve={resolveConflicts} onClose={() => setConflicts(null)} />
@@ -569,7 +617,7 @@ export default function FillScreen() {
     <>
       {conflictModal}
       <EditReviewSheet
-        key={review ? 'open' : 'closed'}
+        key={`${review ? 'open' : 'closed'}-${reviewSeq}`}
         review={review}
         names={{ ...answerChurchNames(draftAnswers), ...churchNames(churchRows ?? submission.church_rows) }}
         definition={definition}

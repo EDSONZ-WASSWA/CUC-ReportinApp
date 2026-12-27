@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
 import { useDraft, useMyForms, useMyFormsMeta } from '../../../features/forms/api';
 import { dueText } from '../../../features/forms/dueText';
-import { defaultFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
+import { attentionOrder, itemKey, defaultFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
 import type { MyFormItem } from '../../../features/forms/types';
 import { startFailText } from '../../../features/structure/model';
 import { ApiError } from '../../../lib/api';
@@ -59,7 +59,7 @@ export default function MyFormsScreen() {
   };
 
   // Hero = first attention-sorted item still owed; everything submitted hides it.
-  const hero = items.find((i) => !isSent(i.display_status));
+  const hero = attentionOrder(items)[0];
 
   const filters = useMemo(() => filtersFor(items), [items]);
   const filter = picked && filters.includes(picked) ? picked : defaultFilter(items);
@@ -210,7 +210,7 @@ function DepartmentCard({ group, open, onToggle, onOpenForm, pending }: {
       {open ? (
         <View style={styles.deptBody}>
           {group.items.map((item) => (
-            <FormRow key={`${item.form.key}-${item.period.id}`} item={item} onOpen={onOpenForm} pending={pending} />
+            <FormRow key={itemKey(item)} item={item} onOpen={onOpenForm} pending={pending} />
           ))}
         </View>
       ) : null}
