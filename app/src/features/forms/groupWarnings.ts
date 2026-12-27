@@ -6,10 +6,14 @@
 export type Finding = { id: string; message: string; row?: string | null };
 export type CountedWarning = { id: string; message: string; count: number; places: string[] };
 
-/** The church a `row` names: `church_<id>`, a bare id, or a key already in `names`; null when it names none. */
+/**
+ * The church a finding's `row` names (L195). On a church table `row` is the answers key `church_<id>`, which is the key of
+ * `names`; a finding inside a block is `<block key>.<row key>` and the block key before the first dot names the church.
+ * A repeating-table index ("0"), a matrix row, `_district` and null name no church.
+ */
 export function rowName(row: string | null | undefined, names: Record<string, string>): string | null {
   if (!row) return null;
-  return names[row] ?? names[`church_${row}`] ?? null;
+  return names[row] ?? names[row.split('.')[0]] ?? null;
 }
 
 export function groupWarnings(warnings: Finding[] | null | undefined, names: Record<string, string> = {}): CountedWarning[] {

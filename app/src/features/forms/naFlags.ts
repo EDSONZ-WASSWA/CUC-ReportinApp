@@ -16,3 +16,13 @@ export function answerChurchNames(answers: Record<string, unknown> | null | unde
   }
   return out;
 }
+
+/** True when every changed path is a mark (`na_flags.<key>`): such a save has no answers to send (L195). */
+export function isMarkOnly(paths: string[]): boolean {
+  return paths.length > 0 && paths.every((p) => p.startsWith('na_flags.'));
+}
+
+/** The `answers` of a save or edit: `{}` for a save that only sets or lifts marks, else the whole answers. */
+export function answersFor<T extends Record<string, unknown>>(paths: string[], answers: T): T | Record<string, never> {
+  return isMarkOnly(paths) ? {} : answers;
+}

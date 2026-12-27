@@ -32,10 +32,18 @@ describe('groupWarnings (the edit sheet shows one block per warning id)', () => 
       { id: 'b', message: 'B', count: 2, places: [] },
     ]);
   });
-  it('maps a row to a church by key or bare id', () => {
-    expect(rowName('2', { church_2: 'Matugga' })).toBe('Matugga');
-    expect(rowName('church_2', { church_2: 'Matugga' })).toBe('Matugga');
-    expect(rowName('zz', {})).toBeNull();
-    expect(rowName(null, {})).toBeNull();
+  it('maps a row to a church: the row key itself, or the block key of a block finding (L195)', () => {
+    const names = { church_2: 'Matugga' };
+    expect(rowName('church_2', names)).toBe('Matugga');
+    expect(rowName('church_2.adults', names)).toBe('Matugga');
+    expect(rowName('church_2.0', names)).toBe('Matugga');
+  });
+  it('a repeating-table index, a matrix row, the district block and null name no church', () => {
+    const names = { church_2: 'Matugga' };
+    expect(rowName('0', names)).toBeNull();
+    expect(rowName('adults', names)).toBeNull();
+    expect(rowName('_district', names)).toBeNull();
+    expect(rowName('_district.adults', names)).toBeNull();
+    expect(rowName(null, names)).toBeNull();
   });
 });

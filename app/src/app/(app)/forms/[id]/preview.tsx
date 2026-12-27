@@ -11,6 +11,7 @@ import { pickAndUploadAttachment } from '../../../../features/forms/upload';
 import { label, type Answers, type FormDefinition, type Violation } from '../../../../features/forms/types';
 import { ApiError } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
+import { NOTE_MAX, noteErrors } from '../../../../features/forms/noteErrors';
 import { useConfDate } from '../../../../lib/useConfDate';
 import { useTheme } from '../../../../lib/theme';
 import { isOnline } from '../../../../offline/net';
@@ -71,6 +72,7 @@ export default function PreviewScreen() {
   const [showFigures, setShowFigures] = useState(false);
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [noteProblems, setNoteProblems] = useState<Record<string, string>>({});
   const [attaching, setAttaching] = useState(false);
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per id
@@ -89,6 +91,7 @@ export default function PreviewScreen() {
 
   const doSubmit = () => {
     setSubmitError(null);
+    setNoteProblems({});
     void isOnline().then((online) => {
       if (!online) {
         setSubmitError(t('fill.offline_submit_blocked'));
@@ -102,11 +105,13 @@ export default function PreviewScreen() {
         },
         {
           onSuccess: (d) => setSubmitted(d.submission.reference_no ?? `#${d.submission.id}`),
-          onError: (e) => setSubmitError(
-            e instanceof ApiError && e.code === 'already_submitted'
-              ? t('fill.already_submitted')
-              : e.message,
-          ),
+          onError: (e) => {
+            // A bad warning note is shown against its warning, not as a bare error (L195).
+            const problems = noteErrors(e);
+            setNoteProblems(problems);
+            if (Object.keys(problems).length > 0) { setSubmitError(null); return; }
+            setSubmitError(e instanceof ApiError && e.code === 'already_submitted' ? t('fill.already_submitted') : e.message);
+          },
         },
       );
     });
@@ -228,8 +233,10 @@ export default function PreviewScreen() {
                     placeholderTextColor={theme.textSoft}
                     style={[styles.note, { borderColor: theme.glassBorder, backgroundColor: theme.inputBg, color: theme.text }]}
                     accessibilityLabel={t('fill.optional_note')}
+                    maxLength={NOTE_MAX}
                   />
                 ) : null}
+                {noteProblems[key] ? <Text accessibilityRole="alert" style={{ color: theme.danger, marginTop: 4 }}>{noteProblems[key]}</Text> : null}
               </GlassCard>
             );
           })}
