@@ -2,6 +2,8 @@
 
 use App\Models\Announcement;
 use App\Models\AppNotification;
+use App\Models\AuditLog;
+use App\Models\Conference;
 use App\Models\Department;
 use App\Models\Posting;
 use App\Models\User;
@@ -9,6 +11,7 @@ use App\Support\Access;
 use App\Support\CurrentConference;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /*
@@ -189,4 +192,48 @@ test('G4: the inbox is filtered in SQL, legacy rows included, so the page counts
         ->and($first['last_page'])->toBe((int) ceil($expected / 25));
     $second = $this->getJson('/api/v1/announcements?page=2', p7aAs($this->pastor))->assertOk()->json('data');
     expect(count($first['data']) + count($second))->toBe(min(50, $expected));
+});
+
+test('L203.5: one announcement by id: its audience while published, its author and the IT admin in any state, 404 for anyone else', function () {
+    $a = p7aPost($this->author, ['audience_kind' => 'pastors']);
+    $url = "/api/v1/announcements/{$a['id']}";
+    $audits = fn () => AuditLog::withoutGlobalScope('conference')->count();
+
+    // The audience reads exactly the inbox item; reading marks nothing read and audits nothing.
+    $row = collect($this->getJson('/api/v1/announcements', p7aAs($this->pastor))->assertOk()->json('data'))->firstWhere('id', $a['id']);
+    $before = $audits();
+    expect($this->getJson($url, p7aAs($this->pastor))->assertOk()->json())->toBe($row)
+        ->and($row['read'])->toBeFalse()
+        ->and(DB::table('announcement_reads')->where('announcement_id', $a['id'])->count())->toBe(0)
+        ->and($audits())->toBe($before);
+    $this->postJson("{$url}/read", [], p7aAs($this->pastor))->assertOk();
+    expect($this->getJson($url, p7aAs($this->pastor))->assertOk()->json('read'))->toBeTrue();
+
+    // Not in the audience: 404, the same answer as for an id that does not exist.
+    $this->getJson($url, p7aAs($this->treasurer))->assertNotFound()->assertJsonPath('error.code', 'not_found');
+    $this->getJson($url, p7aAs($this->president))->assertNotFound();
+    $this->getJson('/api/v1/announcements/99999999', p7aAs($this->pastor))->assertNotFound()->assertJsonPath('error.code', 'not_found');
+
+    // Hidden: gone for the audience; the author and the IT admin still read it.
+    $this->postJson("/api/v1/admin/announcements/{$a['id']}/hide", [], p7aAs($this->author))->assertOk();
+    $this->getJson($url, p7aAs($this->pastor))->assertNotFound();
+    $this->getJson($url, p7aAs($this->author))->assertOk()->assertJsonPath('id', $a['id'])->assertJsonPath('title', 'Camp meeting');
+    $this->getJson($url, p7aAs($this->admin))->assertOk()->assertJsonPath('id', $a['id']);
+
+    // An unpublished draft: 404 for its audience, readable by its author and the IT admin.
+    $draft = p7aPost($this->author, ['audience_kind' => 'pastors', 'publish' => false]);
+    $this->getJson("/api/v1/announcements/{$draft['id']}", p7aAs($this->pastor))->assertNotFound();
+    $this->getJson("/api/v1/announcements/{$draft['id']}", p7aAs($this->author))->assertOk()->assertJsonPath('published_at', null);
+    $this->getJson("/api/v1/announcements/{$draft['id']}", p7aAs($this->admin))->assertOk();
+    // Another sender is neither author nor moderator.
+    $this->getJson("/api/v1/announcements/{$draft['id']}", p7aAs(p7aDirector('women_children')))->assertNotFound();
+
+    // Another conference's announcement is not found, even for a moderator who wrote it.
+    $other = Conference::query()->create(['name' => 'Other Conference P7A', 'slug' => 'other-p7a']);
+    $foreign = app(CurrentConference::class)->within($other->id, fn () => Announcement::query()->create([
+        'conference_id' => $other->id, 'author_id' => $this->admin->id, 'title' => 'Elsewhere', 'body' => 'Not yours.',
+        'audience_kind' => 'everyone', 'audience' => [], 'published_at' => now(),
+    ]));
+    $this->getJson("/api/v1/announcements/{$foreign->id}", p7aAs($this->admin))->assertNotFound();
+    $this->getJson("/api/v1/announcements/{$foreign->id}", p7aAs($this->pastor))->assertNotFound();
 });

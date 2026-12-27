@@ -28,6 +28,15 @@ class AnnouncementPolicy
         return $user->hasPermissionTo('announcements.send');
     }
 
+    /**
+     * Read it whatever its state (a draft, hidden; L203.5): its author, or a moderator. Its audience
+     * reads it through the inbox's own query while it is published and not hidden.
+     */
+    public function viewInAnyState(User $user, Announcement $announcement): bool
+    {
+        return (int) $announcement->author_id === (int) $user->id || $user->hasPermissionTo('announcements.moderate');
+    }
+
     /** Edit, publish, hide, unhide and delete: the author, or a moderator. */
     public function manage(User $user, Announcement $announcement): bool
     {
