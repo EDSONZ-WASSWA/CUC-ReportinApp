@@ -15,6 +15,7 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
+import { editedPaths } from '../../../../features/forms/calculatedPaths';
 import { settleMarks, dropCovered, isMarkConflict, resolveMarkConflict, keepsTheirsMasked } from '../../../../features/forms/markConflicts';
 import { toReview, classifyEditFailure } from '../../../../features/forms/editReview';
 import { editErrorText } from '../../../../features/forms/editErrors';
@@ -473,13 +474,14 @@ export default function FillScreen() {
   const [reviewSeq, setReviewSeq] = useState(0);
   const [noteProblems, setNoteProblems] = useState<Record<string, string>>({});
   const editBody = () => ({
-    id: id!, answers: answersFor([...new Set(changedRef.current)], answersRef.current!), changed_paths: [...new Set(changedRef.current)], base_version: versionRef.current,
+    // The figures the server works out (calculated cells, totals) are not typed edits: they are left out of the paths (L194.5).
+    id: id!, answers: answersFor(editedPaths(definition?.sections, changedRef.current), answersRef.current!), changed_paths: editedPaths(definition?.sections, changedRef.current), base_version: versionRef.current,
     // Only the marks the user changed are sent (L193.1); the path `na_flags.<key>` is in changed_paths.
     na_flags: Object.keys(naTouchedRef.current).length > 0 ? { ...naTouchedRef.current } : undefined,
   });
   const saveEdit = () => {
     if (!id || !answersRef.current) return;
-    if (changedRef.current.length === 0) { router.replace(`/(app)/reports/${id}` as never); return; }
+    if (editedPaths(definition?.sections, changedRef.current).length === 0 && Object.keys(naTouchedRef.current).length === 0) { router.replace(`/(app)/reports/${id}` as never); return; }
     setEditError(null);
     dryRun.mutate(editBody(), {
       onSuccess: (r) => setReview(toReview(r)),

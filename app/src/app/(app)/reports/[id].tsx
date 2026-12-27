@@ -274,7 +274,8 @@ const styles = StyleSheet.create({
   pastorLine: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 4 },
   actions: { flexDirection: 'row', gap: 10, marginBottom: 12, flexWrap: 'wrap' },
   actionsTitle: { fontFamily: Fonts.heading, marginBottom: 8, fontSize: FontSize.base },
-  revRow: { flexDirection: 'row', gap: 10, paddingVertical: 6, borderBottomWidth: 1 },
+  // A column: the revision line first, its field changes underneath (side by side they ran off a phone's width).
+  revRow: { paddingVertical: 6, borderBottomWidth: 1 },
   revAction: { width: 90, fontFamily: Fonts.bodySemi, fontSize: FontSize.xs, textTransform: 'uppercase' },
   revMeta: { flex: 1, fontSize: FontSize.xs, fontFamily: Fonts.body },
   noteInput: {
