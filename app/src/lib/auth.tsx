@@ -24,6 +24,8 @@ export type User = {
   /** `type` tells a zone leader from a station director (API_CONTRACT Phase 6, L177). */
   zone_leaderships?: { zone: { id: number; code: string; name: string }; type?: 'zone' | 'station' }[];
   /** Every current posting of any type (D40); a unit posting carries the department or office. */
+  /** L204: the views the user may switch between, the same list as the dashboard's `context.views`; absent on an older server. */
+  views?: string[];
   all_postings?: { post_type: string; position: string; unit: { id: number; key: string; name: string; kind: string } | null }[];
 };
 

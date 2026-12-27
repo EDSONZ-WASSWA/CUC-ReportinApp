@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
+import { shownGroups } from '../../../features/settings/model';
 import { useSettingsRegistry } from '../../../features/settings/api';
 import { LetterheadPreview } from '../../../features/settings/LetterheadPreview';
 import { LogoBlock } from '../../../features/settings/LogoBlock';
@@ -31,7 +32,7 @@ export default function AdminSettings() {
 
   if (!can('settings.manage')) return <Redirect href="/(app)/admin" />;
 
-  const groups = data?.groups ?? [];
+  const groups = shownGroups(data?.groups ?? []);
   const keys = [...groups.map((g) => g.key), ...(data ? [REMINDERS] : [])];
   const active = [picked, params.section].find((k) => k && keys.includes(k)) ?? keys[0];
   const group = groups.find((g) => g.key === active);

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   baselineOf, buildAppRows, buildBatches, buildValuesPayload, choicesOf, cleanFigures, controlFor, countChanges, describeGroup,
   draftId, filterRows, flatten, initialText, isLockedTerm, isMissingLuganda, mapEntryErrors, mapFieldErrors,
-  figureOptions, figureFieldText, figureFieldsOf, figureForms, logoProblem, normaliseDenominations, parseDenomination, pickFigureForm, referencePrefix, termGroup,
+  figureOptions, figureFieldText, figureFieldsOf, figureForms, shownGroups, logoProblem, normaliseDenominations, parseDenomination, pickFigureForm, referencePrefix, termGroup,
   type SettingGroup, type TranslationRow,
 } from '../src/features/settings/model';
 
@@ -23,6 +23,12 @@ const orgGroup: SettingGroup = {
     { key: 'something.new', type: 'brand_new_type', value: 'x' },
   ],
 };
+
+describe('the groups the screen lists (L204)', () => {
+  it('skips a group with no items', () => {
+    expect(shownGroups([orgGroup, { key: 'exports', items: [] }]).map((g) => g.key)).toEqual([orgGroup.key]);
+  });
+});
 
 describe('rendering a group by item type', () => {
   it('chooses a control for every type and falls back to read-only for unknown ones', () => {
