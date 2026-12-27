@@ -335,3 +335,47 @@ Their sources are new `dashboard.figures` settings (D81), so other conferences c
     - A church row's status counts exactly the columns completeness requires for that row: required and not calculated, with read-only columns included, because completeness counts them too.
     - So a church shown as filled never blocks the send.
 12. **Stays as it is.** A zone leader names districts by the zone they are in now. Older reports of a district that has since moved out of the zone stay readable in the zone's lists, through the zone the report was made under.
+
+### Decisions after the real-API pass (27 December 2026)
+
+The app was run against the real API on a scratch database (`app/e2e/p6-real.spec.ts`, gated by `P6_E2E=1`). All ten flows pass. The pass fixed seven app bugs (commit 0613825) and found eleven API and data issues. The decisions on them follow.
+
+**L194.**
+1. **The demo data creates the accounts it names.**
+   - Kireka is kept for the showcase pastor `pastor@cuc.org` (with `associate@cuc.org`). The zone leader of its zone takes the next district of that zone.
+   - Reason: the owner and testers try the system through the demo accounts, and an account the seeder names but never creates wastes their time.
+2. **A zone leader who also pastors a district holds both roles.**
+   - The seeder gives the dual-hat zone leaders the `district_pastor` role as well.
+   - In the system, saving a current pastorate posting (district or associate pastor) adds the matching role if the user lacks it. The role is never taken away automatically: filling also needs a current posting (ReportScope), so a role left behind grants nothing.
+   - Reason: an IT admin who posts a zone leader to a district should not need a second, easily forgotten step before that person can fill the district's reports (D31, D38).
+3. **List rows keep only the latest sender.**
+   - "First sent by" shows only on the report page. This amends L189 for lists.
+   - Reason: the list answers who sent the report. The first sender is history, and adding it would cost a version lookup on every row.
+4. **The dry run's errors and warnings have the same shape as Preview's violations:** `id`, `severity`, `message`, `code`, `path` and `row`.
+   - The edit sheet names the churches a warning fires on (for example "Kireka, Matugga"). When `row` is null it falls back to the count "(×4)".
+5. **Derived values in the dry run are marked.**
+   - The dry run keeps the totals and defaults the server works out, as the contract says (the real edit records them). Each such item carries `derived: true`.
+   - The sheet lists derived items after the typed changes, under "Worked out from your changes", labelled as totals (for example "Membership (total)").
+   - Reason: before this, a total showed under the same label as the field, so a single change looked like two edits of one field.
+6. **"Missing" only after the due date, everywhere (L171).**
+   - The API's zone status already answers `not_due` before the due date. The app screen that showed "Missing · due 5 Jan 2027" for an unsent report not yet due follows the API's status. If an API answer sends `missing` early, the API is fixed too.
+   - "Past due" uses the conference timezone's today (L187), the same as every other date rule.
+7. **The demo data has church treasurers.**
+   - The seeder adds an approved treasurer (D37) for each church of Kireka, and the treasurer reports D3 names, sent by them and waiting for the pastor's sign-off.
+   - The pastor's "Waiting for you" list then works on demo data without converting district reports.
+   - The executive treasurer keeps `treasurer@cuc.org`. The first church treasurer is `church.treasurer@cuc.org`.
+8. **My Forms lists earlier periods still owed.**
+   - For each form, My Forms shows every period that ended in the last twelve months and has no sent report, and not only the periods that have a draft. It starts no earlier than the user's posting and the form's first version. Overdue periods are red.
+   - Older gaps stay visible in Reports (missing in the grouped view).
+   - Reason: an unsent report is still owed whether or not a draft was started, and My Forms is the pastor's to-do list.
+9. **Church-by-church filling of `church_monthly` starts on 1 January 2027, as published.**
+   - The seeded versions keep their dates. The real-API spec moves `applies_from` on its own scratch database, and says so.
+10. **Demo figures are consistent.**
+    - On every seeded report, net membership growth equals gains minus losses.
+    - Tithe targets are seeded at about 85 to 115 per cent of the seeded tithe, so the demo Home does not show 733 per cent.
+    - Reason: the owner judges the system by the demo.
+11. **History shows field changes.**
+    - The report's History opens each edit to its field changes from `GET /submissions/{id}/changes`: the field, the church, old to new, who and when.
+    - Members' giving appears there only for the D2 roles, and each view is audited (the API's existing rule, checked by a test).
+12. **Many bars thin their labels.**
+    - A per-church bar chart with more than twelve bars shows every second or third label, so the labels do not overlap.
