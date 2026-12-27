@@ -167,6 +167,25 @@ test('KPI cards follow their range: the year so far by default, the month from t
     }
 });
 
+test('a card without its own range follows the dashboard range; with neither it is the year so far (L191)', function () {
+    [, , $pastor] = p6dMakerere();
+
+    $kpis = p6dKpis($this->getJson('/api/v1/dashboard', p6dH($pastor))->assertOk()->json());
+    expect($kpis->pluck('range')->unique()->values()->all())->toBe(['ytd'])
+        ->and($kpis->pluck('from')->unique()->values()->all())->toBe(['2026-01-01']);
+
+    $kpis = p6dKpis($this->getJson('/api/v1/dashboard?range=quarter&range_tithe=month', p6dH($pastor))->assertOk()->json());
+    foreach (['membership', 'baptisms', 'reports_submitted'] as $key) {
+        expect($kpis[$key])->toMatchArray(['range' => 'quarter', 'from' => '2026-10-01', 'to' => '2026-12-31']);
+    }
+    expect($kpis['tithe'])->toMatchArray(['range' => 'month', 'from' => '2026-11-01', 'to' => '2026-11-30']);
+
+    // Its own range alone: the other cards keep the year so far.
+    $kpis = p6dKpis($this->getJson('/api/v1/dashboard?range_membership=month', p6dH($pastor))->assertOk()->json());
+    expect($kpis['membership']['range'])->toBe('month')
+        ->and($kpis->except('membership')->pluck('range')->unique()->values()->all())->toBe(['ytd']);
+});
+
 test('the trend draws the chosen quarters and names the years with figures (L170)', function () {
     [, , $pastor] = p6dMakerere();
 

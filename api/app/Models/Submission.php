@@ -21,6 +21,8 @@ class Submission extends Model
     {
         return [
             'answers' => 'array',
+            // L190: the "not applicable" marks (NaFlags).
+            'na_flags' => 'array',
             'is_late' => 'boolean',
             'completeness_pct' => 'decimal:2',
             'submitted_at' => 'datetime',

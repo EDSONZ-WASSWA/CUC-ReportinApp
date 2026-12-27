@@ -10,6 +10,7 @@ use App\Forms\Checks;
 use App\Forms\Completeness;
 use App\Forms\Definition;
 use App\Forms\MetricsFlattener;
+use App\Forms\NaFlags;
 use App\Models\Church;
 use App\Models\Correction;
 use App\Models\District;
@@ -463,7 +464,7 @@ final class SubmissionService
             $recalculated = Calculator::recalculate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
             $locked->answers = $recalculated;
             $locked->answers_version = $locked->answers_version + 1;
-            $locked->completeness_pct = Completeness::measure($definition, $recalculated)['pct'];
+            $locked->completeness_pct = Completeness::measure($definition, $recalculated, $locked->na_flags ?? [])['pct'];
             $locked->save();
 
             return $locked;
@@ -484,10 +485,10 @@ final class SubmissionService
      * ($resolvedPaths), both people get a draft.merged notification.
      *
      * @param  array<string, mixed>  $clientAnswers
-     * @param  array<string, bool>  $naFlags
+     * @param  array<string, bool>|null  $naFlags  the "not applicable" marks (L190): null keeps the stored ones, an array replaces them
      * @param  list<string>|null  $resolvedPaths
      */
-    public static function saveDraft(Submission $submission, array $clientAnswers, array $naFlags = [], ?User $editor = null, ?array $changedPaths = null, ?int $baseVersion = null, ?array $resolvedPaths = null, ?int $formVersion = null): Submission
+    public static function saveDraft(Submission $submission, array $clientAnswers, ?array $naFlags = null, ?User $editor = null, ?array $changedPaths = null, ?int $baseVersion = null, ?array $resolvedPaths = null, ?int $formVersion = null): Submission
     {
         abort_if($submission->status === 'submitted', 422, 'A submitted report cannot be edited.');
 
@@ -547,7 +548,10 @@ final class SubmissionService
             $definition = new Definition($submission->formVersion->definition);
             [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras] = self::contextData($submission);
             $recalculated = Calculator::recalculate($definition, $sanitised, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
-            $completeness = Completeness::measure($definition, $recalculated, $naFlags);
+            // L190: the marks are stored, kept only for fields that allow them.
+            $flags = $naFlags === null ? ($submission->na_flags ?? []) : NaFlags::sanitise($definition, $naFlags);
+            $submission->na_flags = $flags === [] ? null : $flags;
+            $completeness = Completeness::measure($definition, $recalculated, $flags);
             if (($offline['removed'] ?? []) !== []) {
                 // The old screen's answers to fields the new version dropped stay with the others (unread).
                 $from = (string) $offline['from'];
@@ -656,7 +660,7 @@ final class SubmissionService
         [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras] = self::contextData($submission);
 
         $answers = Calculator::recalculate($definition, $submission->answers ?? [], $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
-        $completeness = Completeness::measure($definition, $answers);
+        $completeness = Completeness::measure($definition, $answers, $submission->na_flags ?? []);
         $violations = array_values(array_merge(
             Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras),
             Checks::incompleteRepeatingRows($definition, $answers),
@@ -761,6 +765,7 @@ final class SubmissionService
                 'version' => ($submission->revisions()->max('version') ?? 0) + 1,
                 'snapshot' => [
                     'answers' => $answers,
+                    'na_flags' => $submission->na_flags ?? [],
                     'status' => 'submitted',
                     'warnings' => array_values($warnings),
                     'warning_notes' => $warningNotes,
@@ -1175,7 +1180,8 @@ final class SubmissionService
                 $id = (int) $row['_church_id'];
                 $names[$id] ??= isset($row['_church_name']) ? (string) $row['_church_name'] : null;
                 if ($inner !== null) {
-                    $m = Completeness::measure($inner, $row);
+                    // L190: the block's N/A marks count as filled, as at the send.
+                    $m = Completeness::measure($inner, $row, NaFlags::forBlock($submission->na_flags ?? [], $section['key'], (string) $rowKey));
                     $c = ['done' => $m['filled'], 'total' => $m['total'], 'any' => self::anyValue($row)];
                 } else {
                     $c = self::churchRowCounts($definition->columnsOf($section), $row);

@@ -269,5 +269,7 @@ return [
         'edited' => 'Edited :count time(s) after sending; last on :at',
         'warnings' => 'Acknowledged warnings',
         'draft' => 'Draft',
+        // L190: a field the sender marked not applicable.
+        'na' => 'N/A',
     ],
 ];

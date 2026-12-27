@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Forms\Definition;
 use App\Forms\LabelTokens;
+use App\Forms\NaFlags;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\District;
@@ -77,7 +79,8 @@ class SubmissionController extends Controller
         $submission = SubmissionService::saveDraft(
             $submission,
             $input['answers'],
-            $input['na_flags'] ?? [],
+            // L190: absent (or null) keeps the stored marks; an object replaces them.
+            $input['na_flags'] ?? null,
             $request->user(),
             $input['changed_paths'] ?? null,
             isset($input['base_version']) ? (int) $input['base_version'] : null,
@@ -196,8 +199,9 @@ class SubmissionController extends Controller
     {
         $this->canFill($request, $submission);
         $input = $request->validate([
-            'answers' => ['required', 'array'],
-            'changed_paths' => ['required', 'array', 'min:1'],
+            // L190: an edit that only sets or lifts N/A marks may send no answers and name no answer path.
+            'answers' => ['present', 'array'],
+            'changed_paths' => ['present', 'array'],
             'changed_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,3}$/'],
             'note' => ['nullable', 'string', 'max:2000'],
             'base_version' => ['nullable', 'integer', 'min:1'],
@@ -205,12 +209,21 @@ class SubmissionController extends Controller
             'acknowledged_warnings.*' => ['string'],
             // L182: what the edit would do, with nothing saved.
             'dry_run' => ['nullable', 'boolean'],
+            // L190: the N/A marks after the edit (absent keeps the stored ones).
+            'na_flags' => ['nullable', 'array'],
+            // L191: notes per acknowledged warning, kept with the edit as at a send.
+            'warning_notes' => ['nullable', 'array'],
+            'warning_notes.*' => ['nullable', 'string', 'max:2000'],
         ]);
+        if ($input['changed_paths'] === [] && ! is_array($input['na_flags'] ?? null)) {
+            throw ValidationException::withMessages(['changed_paths' => 'Name at least one changed field, or send the N/A marks.']);
+        }
         if ($request->boolean('dry_run')) {
-            return response()->json(SubmissionEditService::preview($submission, $request->user(), $input['answers'], $input['changed_paths']));
+            return response()->json(SubmissionEditService::preview($submission, $request->user(), $input['answers'], $input['changed_paths'],
+                $input['na_flags'] ?? null));
         }
         $submission = SubmissionEditService::edit($submission, $request->user(), $input['answers'], $input['changed_paths'],
-            $input['note'] ?? null, $input['acknowledged_warnings'] ?? []);
+            $input['note'] ?? null, $input['acknowledged_warnings'] ?? [], $input['na_flags'] ?? null, $input['warning_notes'] ?? []);
 
         return response()->json(['submission' => $this->present($submission, true)]);
     }
@@ -291,7 +304,8 @@ class SubmissionController extends Controller
             'period' => ['nullable', 'integer'],
             'year' => ['nullable', 'integer'],
             'zone' => ['nullable', 'integer'],
-            'district' => ['nullable', 'integer'],
+            // L191: one district id or a comma list (`12,15`), each one the caller sees.
+            'district' => ['nullable', 'string', 'max:500', 'regex:/^\d+(,\d+)*$/'],
             // L183: one status or a comma list (`submitted,returned`), each a known one.
             'status' => ['nullable', 'string', 'max:100', 'regex:/^('.self::STATUS_WORDS.')(,('.self::STATUS_WORDS.'))*$/'],
             'late' => ['nullable', 'boolean'],
@@ -304,7 +318,13 @@ class SubmissionController extends Controller
         ]);
 
         // Read-only: postings and delegations are read once for every row's rights.
-        return $request->user()->withPostingMemo(fn () => $this->list($request));
+        return $request->user()->withPostingMemo(function () use ($request) {
+            // L191 (as F3): a district outside the caller's view is refused, not answered with an empty list.
+            abort_unless(ReportScope::seesDistricts($request->user(), ReportScope::districtList($request->query('district'))),
+                403, 'This district is outside your scope.');
+
+            return $this->list($request);
+        });
     }
 
     private function list(Request $request): JsonResponse
@@ -466,7 +486,7 @@ class SubmissionController extends Controller
         }
         $districts
             ->when(! empty($filters['zone']), fn (Builder $q) => $q->whereIn('id', StructureTimeline::districtIds((int) $filters['zone'], $on)))
-            ->when(! empty($filters['district']), fn (Builder $q) => $q->whereKey((int) $filters['district']));
+            ->when(ReportScope::districtList($filters['district'] ?? null) !== [], fn (Builder $q) => $q->whereKey(ReportScope::districtList($filters['district'])));
 
         return ['form' => $form, 'period' => $period, 'districts' => $districts];
     }
@@ -824,6 +844,12 @@ class SubmissionController extends Controller
             [$definition, $answers] = SectionVisibility::filter(
                 $s->formVersion->definition, $s->answers ?? [], request()->user(), $s);
             $out['answers'] = $answers;
+            // L190: the stored "not applicable" marks, for the sections this viewer sees.
+            $visibleSections = array_column($definition['sections'] ?? [], 'key');
+            $fullDefinition = new Definition($s->formVersion->definition);
+            $out['na_flags'] = (object) array_filter($s->na_flags ?? [],
+                fn ($v, $k) => $v === true && in_array(NaFlags::sectionOf($fullDefinition, (string) $k), $visibleSections, true),
+                ARRAY_FILTER_USE_BOTH);
             // D45, L146: the version the report is on, and the move to it with the new fields.
             $out['form_version'] = $s->formVersion->version;
             $out['version_moved'] = VersionMove::summary($s->answers ?? []);

@@ -269,7 +269,8 @@ class DistrictReportsController extends Controller
         }
 
         if ($paths) {
-            $submission = SubmissionService::saveDraft($submission, $payload, [], $request->user(), $paths);
+            // The church grid sends no "not applicable" marks: the stored ones stay (L190).
+            $submission = SubmissionService::saveDraft($submission, $payload, null, $request->user(), $paths);
         }
 
         $row = SubmissionService::syncRowStatus($submission, $church, $request->user());

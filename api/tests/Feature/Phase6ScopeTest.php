@@ -83,7 +83,8 @@ test('F1: a pastor reaches no other district on any district or church route', f
         $this->getJson("/api/v1/reports/church-figures?district_id={$other->id}&period_id={$q->id}", $h())->assertForbidden();
         $this->getJson("/api/v1/submissions/{$report->id}", $h())->assertForbidden();
         $this->getJson("/api/v1/submissions/{$report->id}/paper", $h())->assertForbidden();
-        expect($this->getJson("/api/v1/submissions?district={$other->id}", $h())->assertOk()->json('data'))->toBe([]);
+        // L191: another district on the list filter is refused (as F3), not answered with an empty list.
+        $this->getJson("/api/v1/submissions?district={$other->id}", $h())->assertForbidden();
         // A church of another district under the pastor's own district id is not found.
         $this->getJson("/api/v1/districts/{$own->id}/churches/{$church->id}/monthly?month={$month}", $h())->assertNotFound();
     }

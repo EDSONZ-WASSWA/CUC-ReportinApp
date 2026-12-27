@@ -53,7 +53,8 @@ final class Completeness
             }
             $inner = $definition->blockDefinition($section);
             foreach (Blocks::activeKeys($section, $answers) as $blockKey) {
-                $blockMissing = self::measure($inner, $answers[$section['key']][$blockKey] ?? [], $naFlags);
+                // L190: a block counts the field-key marks and its own block-path marks.
+                $blockMissing = self::measure($inner, $answers[$section['key']][$blockKey] ?? [], NaFlags::forBlock($naFlags, $section['key'], (string) $blockKey));
                 $filled += $blockMissing['filled'];
                 $total += $blockMissing['total'];
                 foreach ($blockMissing['missing'] as $key) {

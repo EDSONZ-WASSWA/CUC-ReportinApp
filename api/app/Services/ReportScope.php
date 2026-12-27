@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Church;
 use App\Models\Delegation;
 use App\Models\District;
 use App\Models\Form;
@@ -293,7 +294,8 @@ final class ReportScope
             ->when(! empty($filters['zone']), fn (Builder $q) => $q->where(fn (Builder $z) => $z
                 ->where('zone_id', (int) $filters['zone'])
                 ->orWhereHas('district', fn (Builder $d) => $d->where('zone_id', (int) $filters['zone']))))
-            ->when(! empty($filters['district']), fn (Builder $q) => $q->where('district_id', (int) $filters['district']))
+            // L191: one district id or a comma list (`12,15`).
+            ->when(self::districtList($filters['district'] ?? null) !== [], fn (Builder $q) => $q->whereIn('district_id', self::districtList($filters['district'])))
             ->when(! empty($filters['church']), fn (Builder $q) => $q->where('church_id', (int) $filters['church']))
             // L183: `status` may be a comma list (`submitted,returned`).
             ->when(self::statusList($filters['status'] ?? null) !== [], fn (Builder $q) => $q->whereIn('status', self::statusList($filters['status'])))
@@ -309,6 +311,63 @@ final class ReportScope
             ->when(array_key_exists('late', $filters) && $filters['late'] !== null, fn (Builder $q) => $q->where('is_late', filter_var($filters['late'], FILTER_VALIDATE_BOOLEAN)))
             ->when(($filters['sort'] ?? null) === 'recent', fn (Builder $q) => $q->orderByDesc('submitted_at')->orderByDesc('id'))
             ->when(($filters['sort'] ?? null) !== 'recent', fn (Builder $q) => $q->orderByDesc('period_id')->orderBy('district_id'));
+    }
+
+    /**
+     * The district ids of a `district` filter: one id or a comma list (L191), unique, in order.
+     *
+     * @return list<int>
+     */
+    public static function districtList(mixed $district): array
+    {
+        if ($district === null || $district === '') {
+            return [];
+        }
+        $ids = array_map('intval', array_filter(array_map('trim', explode(',', (string) $district)), fn ($id) => ctype_digit($id)));
+
+        return array_values(array_unique(array_filter($ids, fn (int $id) => $id > 0)));
+    }
+
+    /**
+     * L191: may this user filter the reports by every one of these districts? Those who see every
+     * district (reports.view.all, a unit's Seen-by forms, a conference-wide delegation) may name any;
+     * everyone else only the districts their own view reaches: their pastorate districts, the
+     * districts of their zones, the districts of their churches and their delegations' districts.
+     *
+     * @param  list<int>  $ids
+     */
+    public static function seesDistricts(User $user, array $ids): bool
+    {
+        if ($ids === [] || $user->hasPermissionTo('reports.view.all') || $user->hasPermissionTo('reports.view.seen_by')) {
+            return true;
+        }
+        $districtIds = collect();
+        $zoneIds = collect();
+        if ($user->hasPermissionTo('reports.view.district')) {
+            $districtIds = $districtIds->merge($user->currentDistrictIds());
+        }
+        if ($user->hasPermissionTo('reports.view.zone')) {
+            $zoneIds = $zoneIds->merge($user->currentZoneIds());
+        }
+        if ($user->hasPermissionTo('reports.view.church') && ($churchIds = $user->currentChurchIds())->isNotEmpty()) {
+            $districtIds = $districtIds->merge(Church::query()->whereIn('id', $churchIds)->pluck('district_id'));
+        }
+        foreach (self::activeDelegations($user) as $delegation) {
+            if ($delegation->scope_type === 'conference') {
+                return true;
+            }
+            match ($delegation->scope_type) {
+                'zone' => $zoneIds->push($delegation->scope_id),
+                'district' => $districtIds->push($delegation->scope_id),
+                default => null,
+            };
+        }
+        if ($zoneIds->isNotEmpty()) {
+            $districtIds = $districtIds->merge(District::query()->whereIn('zone_id', $zoneIds->unique()->values())->pluck('id'));
+        }
+        $visible = $districtIds->map(fn ($id) => (int) $id)->unique();
+
+        return collect($ids)->every(fn (int $id) => $visible->contains($id));
     }
 
     /**

@@ -5,6 +5,7 @@ namespace App\Services\Forms;
 use App\Forms\Calculator;
 use App\Forms\Completeness;
 use App\Forms\Definition;
+use App\Forms\NaFlags;
 use App\Models\DraftFieldEdit;
 use App\Models\Form;
 use App\Models\FormVersion;
@@ -100,6 +101,7 @@ final class VersionMove
             'version' => ((int) $submission->revisions()->max('version')) + 1,
             'snapshot' => [
                 'answers' => $stored,
+                'na_flags' => $submission->na_flags ?? [],
                 'status' => 'draft',
                 'form_version_id' => $from->id,
                 'form_version' => (int) $from->version,
@@ -114,10 +116,13 @@ final class VersionMove
         $submission->forceFill(['form_version_id' => $to->id])->setRelation('formVersion', $to);
         [$prev, $counts, $stats, $monthly, $extras] = SubmissionService::contextData($submission);
         $answers = Calculator::recalculate($new, $answers, $prev, $counts, $stats, $monthly, $extras);
+        // L190: the marks move with the answers, kept only where the new version allows them.
+        $flags = NaFlags::sanitise($new, $submission->na_flags ?? []);
         $submission->forceFill([
             'answers' => $answers,
+            'na_flags' => $flags === [] ? null : $flags,
             'answers_version' => (int) $submission->answers_version + 1,
-            'completeness_pct' => Completeness::measure($new, $answers, [])['pct'],
+            'completeness_pct' => Completeness::measure($new, $answers, $flags)['pct'],
         ])->save();
 
         AuditLogger::record('submission.version_move', $submission->conference_id, $by->id, 'submission', $submission->id, [

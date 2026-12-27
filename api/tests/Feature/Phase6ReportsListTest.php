@@ -203,3 +203,50 @@ test('rows say who may edit now, the latest edit request, who sent and who fille
         ->and($full['filled_by'])->toBe([])
         ->and($full)->toHaveKey('church_rows');
 });
+
+test('the district filter takes one id or a comma list, and every id must be one the caller sees (L191)', function () {
+    $makerere = $this->district('Makerere');
+    $wakiso = $this->district('Wakiso');
+    $masaka = $this->district('Masaka');
+    $q3 = p6lPeriod('quarterly', 2026, 3);
+    [$a, $b, $c] = array_map(fn (District $d) => p6lReport('sabbath_school_q', $q3, $d->id, 'submitted', null, ['reference_no' => "P6L-DL-{$d->id}"]),
+        [$makerere, $wakiso, $masaka]);
+    $pastor = $this->makeUser('district_pastor', $makerere);
+    // CKZ holds Makerere and Wakiso; Masaka is outside it.
+    $leader = $this->makeUser('zone_leader');
+    $this->postToZone($leader, $makerere->zone_id);
+    expect($wakiso->zone_id)->toBe($makerere->zone_id)->and($masaka->zone_id)->not->toBe($makerere->zone_id);
+    $officer = $this->makeUser('executive_secretary');
+
+    // The zone leader names one or both districts of the zone.
+    expect(p6lIds($leader, "district={$makerere->id}"))->toBe([$a->id])
+        ->and(p6lIds($leader, "district={$makerere->id},{$wakiso->id}"))->toBe(p6lSorted([$a->id, $b->id]))
+        ->and(p6lIds($leader, "district={$wakiso->id},{$wakiso->id}"))->toBe([$b->id]);
+    // One district outside the caller's view refuses the whole list (as F3).
+    $this->getJson("/api/v1/submissions?district={$makerere->id},{$masaka->id}", p6lH($leader))->assertForbidden();
+    $this->getJson("/api/v1/submissions?district={$masaka->id}", p6lH($leader))->assertForbidden();
+    $this->getJson("/api/v1/submissions?grouped=1&district={$masaka->id}", p6lH($leader))->assertForbidden();
+    expect(p6lIds($pastor, "district={$makerere->id}"))->toBe([$a->id]);
+    $this->getJson("/api/v1/submissions?district={$makerere->id},{$wakiso->id}", p6lH($pastor))->assertForbidden();
+
+    // An officer sees every district and names any of them; the grouped tree follows the same list.
+    expect(p6lIds($officer, "district={$makerere->id},{$masaka->id}"))->toBe(p6lSorted([$a->id, $c->id]))
+        ->and(p6lIds($officer, "district={$makerere->id},{$wakiso->id},{$masaka->id}&form=sabbath_school_q"))->toBe(p6lSorted([$a->id, $b->id, $c->id]));
+    $tree = $this->getJson("/api/v1/submissions?grouped=1&district={$wakiso->id},{$masaka->id}&form=sabbath_school_q&period={$q3->id}", p6lH($officer))
+        ->assertOk()->json('groups');
+    $districts = [];
+    $walk = function (array $nodes) use (&$walk, &$districts) {
+        foreach ($nodes as $node) {
+            if (str_starts_with((string) ($node['key'] ?? ''), 'district:')) {
+                $districts[] = (int) substr($node['key'], strlen('district:'));
+            }
+            $walk($node['children'] ?? []);
+        }
+    };
+    $walk($tree);
+    expect(p6lSorted($districts))->toBe(p6lSorted([$wakiso->id, $masaka->id]));
+
+    foreach (['district=1,', 'district=,1', 'district=abc', 'district=1;2', 'district=-1'] as $bad) {
+        $this->getJson('/api/v1/submissions?'.$bad, p6lH($officer))->assertStatus(422);
+    }
+});
