@@ -5,6 +5,7 @@ import { api, API_BASE, ApiError } from '../../lib/api';
 import { getToken } from '../../lib/storage';
 import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
 import { upgradeSubmission } from './upgradeSubmission';
+import type { EditReview } from './EditReviewSheet';
 import type { MyFormItem, MyFormsMeta, PreviewResult, Submission } from './types';
 
 const myFormsQuery = (includePast: boolean) => ({
@@ -165,11 +166,24 @@ export function useRevisions(id: number | null) {
   });
 }
 
+export type EditBody = {
+  id: number; answers: Record<string, unknown>; changed_paths: string[]; base_version?: number; na_flags?: Record<string, boolean>;
+  acknowledged_warnings?: string[]; warning_notes?: Record<string, string>;
+};
+
+/** L182: the dry run of an edit: what would change and what blocks or warns (`POST submissions/{id}/edits`, `dry_run: true`). Saves nothing. */
+export function useEditDryRun() {
+  return useMutation({
+    mutationFn: ({ id, ...body }: EditBody) =>
+      api<EditReview>(`submissions/${id}/edits`, { method: 'POST', body: { ...body, dry_run: true } }),
+  });
+}
+
 /** L176: edit a sent report inside its edit window (`POST submissions/{id}/edits`); the answers and the paths that changed. */
 export function useEditSent() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, ...body }: { id: number; answers: Record<string, unknown>; changed_paths: string[]; base_version?: number; note?: string; acknowledged_warnings?: string[] }) =>
+    mutationFn: ({ id, ...body }: EditBody) =>
       api<{ submission: Submission }>(`submissions/${id}/edits`, { method: 'POST', body }),
     onSuccess: (d) => {
       qc.setQueryData(['submission', d.submission.id], { submission: d.submission });

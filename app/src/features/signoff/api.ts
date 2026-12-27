@@ -4,7 +4,8 @@ import { api } from '../../lib/api';
 import type { Submission } from '../forms/types';
 
 /** A sent church treasury report waiting for the pastor or an associate (L175, `GET /sign-offs/pending`). */
-export type PendingSignOff = Submission & { church?: { id: number; name: string } | null };
+/** `church` on a list row is the church's name (a string); `subject.church` is the object (L175, review fix 5). */
+export type PendingSignOff = Submission & { church?: string | null };
 
 export function usePendingSignOffs(enabled = true) {
   return useQuery({

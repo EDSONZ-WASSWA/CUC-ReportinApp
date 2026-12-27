@@ -199,9 +199,9 @@ const fillSubmission = {
 };
 
 const PENDING = [
-  { ...submissionRow(61, 'Church treasurer monthly report', 'monthly', 'November 2026', null, { sent: { by: { id: 40, name: 'Tina Treasurer' }, at: '2026-12-03T09:20:00Z' }, can: { sign_off: true, return: true }, sign_off: { treasurer: { by: 'Tina Treasurer', at: '2026-12-03T09:20:00Z' }, pastor: null } }), church: { id: 1, name: 'Kasubi Church' } },
-  { ...submissionRow(62, 'Church treasurer monthly report', 'monthly', 'November 2026', null, { sent: { by: { id: 41, name: 'Tom Treasurer' }, at: '2026-12-04T15:05:00Z' }, can: { sign_off: true, return: true }, sign_off: { treasurer: { by: 'Tom Treasurer', at: '2026-12-04T15:05:00Z' }, pastor: null } }), church: { id: 3, name: 'Wandegeya Church' } },
-  { ...submissionRow(63, 'Church treasurer monthly report', 'monthly', 'November 2026', null, { sent: { by: { id: 42, name: 'Ruth Treasurer' }, at: '2026-12-05T11:40:00Z' }, can: { sign_off: true, return: true }, sign_off: { treasurer: { by: 'Ruth Treasurer', at: '2026-12-05T11:40:00Z' }, pastor: null } }), church: { id: 2, name: 'Nakulabye Church' } },
+  { ...submissionRow(61, 'Church treasurer monthly report', 'monthly', 'November 2026', null, { sent: { by: { id: 40, name: 'Tina Treasurer' }, at: '2026-12-03T09:20:00Z' }, can: { sign_off: true, return: true }, sign_off: { treasurer: { by: 'Tina Treasurer', at: '2026-12-03T09:20:00Z' }, pastor: null } }), church: 'Kasubi Church' },
+  { ...submissionRow(62, 'Church treasurer monthly report', 'monthly', 'November 2026', null, { sent: { by: { id: 41, name: 'Tom Treasurer' }, at: '2026-12-04T15:05:00Z' }, can: { sign_off: true, return: true }, sign_off: { treasurer: { by: 'Tom Treasurer', at: '2026-12-04T15:05:00Z' }, pastor: null } }), church: 'Wandegeya Church' },
+  { ...submissionRow(63, 'Church treasurer monthly report', 'monthly', 'November 2026', null, { sent: { by: { id: 42, name: 'Ruth Treasurer' }, at: '2026-12-05T11:40:00Z' }, can: { sign_off: true, return: true }, sign_off: { treasurer: { by: 'Ruth Treasurer', at: '2026-12-05T11:40:00Z' }, pastor: null } }), church: 'Nakulabye Church' },
 ];
 
 export async function mockP6(page: Page, who: P6Who, opts: { pendingSignOffs?: boolean } = {}): Promise<void> {

@@ -31,3 +31,31 @@ export function churchSummary(rows: Record<string, unknown>[], columns: FieldDef
   }
   return { filled, started, total: rows.length };
 }
+
+/** One entry of the server's `church_rows` (API_CONTRACT Phase 6, L186). */
+export type ChurchRowStatus = { church_id: number; name: string; status: 'not_started' | 'in_progress' | 'filled' };
+
+/**
+ * The status shown for one church row (L186): the server's after a save, the local rule only while the row
+ * holds typing the server has not seen (`dirty`), or when the server sent nothing for it.
+ */
+export function shownStatus(
+  row: Record<string, unknown> | undefined | null,
+  columns: FieldDef[],
+  rowKey: string,
+  server: ChurchRowStatus[] | undefined,
+  dirty: boolean,
+): ChurchStatus {
+  const id = /^church_(\d+)$/.exec(rowKey)?.[1];
+  const hit = !dirty && id ? server?.find((r) => String(r.church_id) === id) : undefined;
+  if (hit) return hit.status === 'in_progress' ? 'started' : hit.status;
+  return churchStatus(row, columns);
+}
+
+export function summaryOf(statuses: ChurchStatus[]): { filled: number; started: number; total: number } {
+  return {
+    filled: statuses.filter((s) => s === 'filled').length,
+    started: statuses.filter((s) => s === 'started').length,
+    total: statuses.length,
+  };
+}

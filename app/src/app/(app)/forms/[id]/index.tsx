@@ -11,7 +11,9 @@ import type { Suggestion } from '../../../../features/forms/paper/types';
 import { hasSuggestions, planSuggestions, reportsSummary, sourceReports } from '../../../../features/forms/paper/suggestions';
 import { asAnswers } from '../../../../features/forms/answers';
 import { newFieldPaths } from '../../../../features/forms/newFields';
-import { pollSubmission, upgradeSubmission, useDraft, useEditSent, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
+import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
+import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
+import { editErrorText } from '../../../../features/forms/editErrors';
 import { ConflictModal, type ConflictChoice, type DraftConflict } from '../../../../features/forms/ConflictModal';
 import { recalculate } from '../../../../features/forms/calc';
 import { diffPaths, readPath, removePath, writePath } from '../../../../features/forms/paths';
@@ -21,6 +23,8 @@ import { fillLayout } from '../../../../features/forms/fillLayout';
 import { ProvenanceLine } from '../../../../features/forms/ProvenanceLine';
 import { SegmentedControl } from '../../../../ui/SegmentedControl';
 import { signOffConfirmations } from '../../../../features/forms/signOff';
+import { useConfDate } from '../../../../lib/useConfDate';
+import type { ChurchRowStatus } from '../../../../features/forms/churchStatus';
 import { useTerms } from '../../../../i18n/useTerms';
 import { ApiError } from '../../../../lib/api';
 import { mergeRemoteAnswers } from '../../../../offline/merge';
@@ -58,6 +62,7 @@ export default function FillScreen() {
   const draft = useDraft();
   const save = useSave();
   const editSent = useEditSent();
+  const dryRun = useEditDryRun();
   const toast = useToast();
   const suggestions = useFetchSuggestions();
 
@@ -77,7 +82,9 @@ export default function FillScreen() {
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const [pendingCount, setPendingCount] = useState(0); // offline-queued paths
   const [updatedBy, setUpdatedBy] = useState<string | null>(null);
-  const [now] = useState(() => Date.now()); // fixed at mount so the "days left" pill is stable
+  const cd = useConfDate();
+  // L186: the server's church status, refreshed by every save.
+  const [churchRows, setChurchRows] = useState<ChurchRowStatus[] | undefined>(undefined);
   const etagRef = useRef<string | null>(null);
   const [entryChoice, setEntryChoice] = useState<'district' | 'per_church' | null>(null); // L174: the form-level switch
   const [editError, setEditError] = useState<string | null>(null);
@@ -134,14 +141,14 @@ export default function FillScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNew, params.form, params.period]);
 
-  const flushRef = useRef<() => void>(() => {});
-  const flush = useCallback(() => {
+  const flushRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const flush = useCallback((): Promise<void> => {
     const current = answersRef.current;
     // An edit of a sent report is saved once, with "Save changes"; there is no draft to autosave.
-    if (editMode || !id || !current || (changedRef.current.length === 0 && !naDirtyRef.current)) return;
+    if (editMode || !id || !current || (changedRef.current.length === 0 && !naDirtyRef.current)) return Promise.resolve();
     const paths = [...new Set(changedRef.current)];
     setSync('saving');
-    save.mutate(
+    return new Promise<void>((resolve) => save.mutate(
       { id, answers: current, na_flags: naFlagsRef.current, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined },
       {
         onSuccess: (d) => {
@@ -168,6 +175,7 @@ export default function FillScreen() {
             if (r.found) writePath(merged, p, r.value);
           }
           answersRef.current = merged;
+          setChurchRows(d.submission.church_rows);
           setDraftAnswers(merged); // server's recalculated values win except for in-flight edits
           setSync('saved');
           setSavedAt(new Date());
@@ -212,8 +220,9 @@ export default function FillScreen() {
             setSync('failed');
           }
         },
+        onSettled: () => resolve(),
       },
-    );
+    ));
   }, [id, save, editMode]);
 
   useEffect(() => {
@@ -389,16 +398,37 @@ export default function FillScreen() {
     });
   }, [id, suggestions, onApplyMany, toast, t]);
 
+  // L182: an edit first runs a dry run; the pastor sees the changes and confirms the warnings in one sheet.
+  const [review, setReview] = useState<EditReview | null>(null);
+  const editBody = () => ({
+    id: id!, answers: answersRef.current!, changed_paths: [...new Set(changedRef.current)], base_version: versionRef.current,
+    // N/A toggles are kept and sent with the edit, never dropped.
+    na_flags: naDirtyRef.current || Object.keys(naFlagsRef.current).length > 0 ? naFlagsRef.current : undefined,
+  });
   const saveEdit = () => {
     if (!id || !answersRef.current) return;
-    const paths = [...new Set(changedRef.current)];
-    if (paths.length === 0) { router.replace(`/(app)/reports/${id}` as never); return; }
+    if (changedRef.current.length === 0 && !naDirtyRef.current) { router.replace(`/(app)/reports/${id}` as never); return; }
+    setEditError(null);
+    dryRun.mutate(editBody(), {
+      onSuccess: (r) => setReview({ missing: r.missing ?? [], errors: r.errors ?? [], warnings: r.warnings ?? [], changes: r.changes ?? [] }),
+      onError: (e) => setEditError(editErrorText(e, t)),
+    });
+  };
+  const confirmEdit = (acknowledged: string[], notes: Record<string, string>) => {
+    if (!id || !answersRef.current) return;
     setEditError(null);
     editSent.mutate(
-      { id, answers: answersRef.current, changed_paths: paths, base_version: versionRef.current },
+      { ...editBody(), acknowledged_warnings: acknowledged, warning_notes: Object.keys(notes).length ? notes : undefined },
       {
-        onSuccess: () => { toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
-        onError: (e) => setEditError(e instanceof ApiError && e.code === 'edit_window_closed' ? t('reports.edit_window_closed') : e.message),
+        onSuccess: () => { setReview(null); toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
+        onError: (e) => {
+          // A warning raised since the dry run comes back with the error: show it in the same sheet.
+          const w = e instanceof ApiError && e.code === 'warnings_unacknowledged'
+            ? (e.details as { warnings?: { id: string; message: string }[] } | undefined)?.warnings
+            : undefined;
+          if (w) setReview((r) => (r ? { ...r, warnings: w } : r));
+          setEditError(editErrorText(e, t));
+        },
       },
     );
   };
@@ -438,7 +468,8 @@ export default function FillScreen() {
   const newFields = newFieldPaths(submission, draftAnswers);
   const moved = submission.version_moved ?? (draftAnswers._meta?.version_moved as { from_version: number; to_version: number } | undefined);
   const dueOn = submission.period?.due_on;
-  const left = dueOn ? Math.max(0, Math.ceil((new Date(`${dueOn}T00:00:00`).getTime() - now) / 86_400_000)) : null;
+  // Days left are counted in the conference time zone (L187), never from the device clock.
+  const left = dueOn ? Math.max(0, cd.daysLeft(dueOn)) : null;
 
   const conflictModal = (
     <ConflictModal conflicts={conflicts} definition={definition} onResolve={resolveConflicts} onClose={() => setConflicts(null)} />
@@ -462,7 +493,10 @@ export default function FillScreen() {
     // A blocks section keeps the choice in its answers (the server reads it); other sections only use it as an entry aid.
     if (hasBlocks) onChange('_meta.scope', v);
   };
-  const entrySwitch = entryMode && editable ? (
+  // The switch is for church_table and blocks sections; a form whose church sections are all cards (monthly financial) has none.
+  const churchSections = (definition.sections ?? []).filter((s) => s.layout === 'church_table' || s.layout === 'blocks');
+  const allCards = churchSections.length > 0 && churchSections.every((s) => s.layout === 'church_table' && s.card_layout);
+  const entrySwitch = entryMode && editable && !allCards ? (
     <View style={styles.entrySwitch}>
       <SegmentedControl
         options={[
@@ -514,7 +548,7 @@ export default function FillScreen() {
     <GlassCard style={[styles.returnBanner, { borderColor: theme.accent }]}>
       <Text style={[styles.returnTitle, { color: theme.text }]}>{t('reports.editing_sent')}</Text>
       <Text style={[styles.returnNote, { color: theme.textSoft }]}>{t('reports.editing_sent_hint')}</Text>
-      {editError ? <Text accessibilityRole="alert" style={[styles.returnNote, { color: theme.danger, marginTop: 6 }]}>{editError}</Text> : null}
+      {editError && !review ? <Text accessibilityRole="alert" style={[styles.returnNote, { color: theme.danger, marginTop: 6 }]}>{editError}</Text> : null}
     </GlassCard>
   ) : null;
 
@@ -528,6 +562,15 @@ export default function FillScreen() {
   return (
     <>
       {conflictModal}
+      <EditReviewSheet
+        key={review ? 'open' : 'closed'}
+        review={review}
+        definition={definition}
+        saving={editSent.isPending}
+        error={editError}
+        onConfirm={confirmEdit}
+        onClose={() => { setReview(null); setEditError(null); }}
+      />
       <FillStepper
         variant={phone ? 'phone' : wide ? 'wide' : 'stepper'}
         definition={definition}
@@ -545,17 +588,19 @@ export default function FillScreen() {
           autoValues: submission.auto_values,
           senderName: user?.name,
           entryMode,
+          churchRows: churchRows ?? submission.church_rows,
+          pendingPaths: () => changedRef.current,
         }}
         daysLeft={left}
         topRow={<>{backLink}{syncIndicator}</>}
         title={`${label(submission.form.title)} · ${submission.period?.label}`}
         badge={<StatusBadge status={submission.display_status} />}
-        subline={`${submission.district ?? submission.zone ?? ''} · ${t('common.due', { date: dueOn })}`}
+        subline={`${submission.district ?? submission.zone ?? ''} · ${t('common.due', { date: cd.day(dueOn, true) })}`}
         chips={chipsAll}
         suggest={suggestButton}
         banner={<>{editBanner}{movedBanner}{returnBanner}</>}
-        finishLabel={editMode ? (editSent.isPending ? t('forms.saving') : t('reports.save_changes')) : undefined}
-        onFinish={() => { if (editMode) { saveEdit(); return; } flush(); router.push(`/(app)/forms/${id}/preview` as never); }}
+        finishLabel={editMode ? (dryRun.isPending ? t('forms.saving') : t('reports.review_changes')) : undefined}
+        onFinish={() => { if (editMode) { saveEdit(); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
       />
     </>
   );

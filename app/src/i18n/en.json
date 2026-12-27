@@ -560,7 +560,18 @@
     "n_reports_other": "{{count}} reports",
     "returned_note": "Returned for correction",
     "fix_and_resend": "Fix and resend",
-    "edit_open": "Open for editing"
+    "edit_open": "Open for editing",
+    "edit_review_title": "Check your changes",
+    "edit_no_changes": "No figure changed.",
+    "edit_blocking": "Fix these before saving",
+    "edit_missing": "{{field}} is missing",
+    "review_changes": "Review changes",
+    "edit_needs_connection": "Saving an edit needs a connection. Try again when you are online.",
+    "edit_warnings_unacknowledged": "Check each warning before saving.",
+    "edit_conflict": "Someone else changed this report. Open it again and repeat your edit.",
+    "ask_already": "You have already asked to edit this report.",
+    "edit_forbidden": "You are not allowed to do that on this report.",
+    "edit_failed": "That could not be saved. Try again."
   },
   "notifications": {
     "title": "Notifications",
@@ -2518,6 +2529,10 @@
     "treasurer_confirmed": "Confirmed by the treasurer, {{name}}",
     "confirm_title": "Confirm this report",
     "confirm_hint": "Check the report below. Confirming adds your name to it. To ask the treasurer to correct it, send it back with a reason.",
-    "confirm": "Confirm"
+    "confirm": "Confirm",
+    "confirmed_done": "Confirmed. Your confirmation is recorded on the report.",
+    "confirm_ask_title": "Confirm this report?",
+    "confirm_ask_body": "Your name and the date are added to the report. This cannot be undone.",
+    "confirm_ask_yes": "Yes, confirm"
   }
 }

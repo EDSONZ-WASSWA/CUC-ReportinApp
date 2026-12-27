@@ -38,7 +38,7 @@ export type DashboardExtra = {
 /** L177: one district of the zone view and the state of each form it has for the period. */
 export type DistrictFormStatus = {
   district: { id: number; name: string };
-  forms: { key: string; title: string; status: 'on_time' | 'late' | 'missing' | 'not_due' | 'sent' | string }[];
+  forms: { key: string; title: string; period?: { id: number; label: string; due_on?: string } | null; submission_id?: number | null; status: 'on_time' | 'late' | 'missing' | 'not_due' | 'sent' | string }[];
 };
 
 export type Dashboard = {

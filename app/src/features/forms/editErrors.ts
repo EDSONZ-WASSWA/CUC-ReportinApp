@@ -1,0 +1,22 @@
+import type { TFunction } from 'i18next';
+
+import { ApiError } from '../../lib/api';
+
+/** The words for a failed edit or ask-to-edit call (L176, L182): known codes and being offline are translated. */
+export function editErrorText(e: unknown, t: TFunction): string {
+  if (e instanceof ApiError) {
+    if (e.status === 0) return t('reports.edit_needs_connection');
+    switch (e.code) {
+      case 'edit_window_closed': return t('reports.edit_window_closed');
+      case 'warnings_unacknowledged': return t('reports.edit_warnings_unacknowledged');
+      case 'version_conflict':
+      case 'draft_conflict':
+      case 'stale_version': return t('reports.edit_conflict');
+      case 'edit_request_exists':
+      case 'already_requested': return t('reports.ask_already');
+      case 'forbidden': return t('reports.edit_forbidden');
+      default: if (e.status === 403) return t('reports.edit_forbidden');
+    }
+  }
+  return t('reports.edit_failed');
+}
