@@ -118,7 +118,12 @@ test('My Forms never hides the report that is due: the current period and every 
     ]));
     expect(p6mItems($pastor, 'sabbath_school_q')->pluck('period.id')->all())->toEqualCanonicalizing([$q4->id, $q3->id]);
 
-    // A form published after a period ended owes nothing for it: youth_q went live with the seed.
+    // L201: youth_q's seeded version has no applies_from, so it has always applied: every unsent
+    // quarter since the posting started is owed.
+    expect(p6mItems($pastor, 'youth_q')->pluck('period.id')->all())->toBe([$q4->id, $q3->id, $q2->id, $q1->id]);
+    // A version that applies from a date owes nothing that ended before it.
+    p6mIn(fn () => FormVersion::query()->where('form_id', Form::query()->where('key', 'youth_q')->value('id'))
+        ->whereNotNull('published_at')->update(['applies_from' => '2026-10-01']));
     expect(p6mItems($pastor, 'youth_q')->pluck('period.id')->all())->toBe([$q4->id]);
     // Officers' forms carry no department (the app shows them under "Officers").
     expect(p6mItems($pastor, 'secretary_stats_q')->first()['department'])->toBeNull()

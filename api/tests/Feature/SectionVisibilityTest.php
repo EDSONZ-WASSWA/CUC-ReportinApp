@@ -25,6 +25,10 @@ beforeEach(function () {
     // Draft a real submission via the API so it exists in scope.
     postJson("/api/v1/forms/district_monthly/periods/{$this->period->id}/draft", [], $this->tokenHeaders($this->pastor))->assertOk();
     $this->submission = Submission::where('district_id', $this->district->id)->where('form_id', $this->form->id)->firstOrFail();
+    // L199: viewers never see drafts, so the report is sent before departmentals and officers read it.
+    app(CurrentConference::class)->within($this->cuc()->id, fn () => $this->submission->forceFill([
+        'status' => 'submitted', 'submitted_at' => now(), 'reference_no' => 'SV-'.$this->submission->id,
+    ])->save());
     Auth::forgetGuards();
 });
 

@@ -170,8 +170,11 @@ final class MyFormsList
         $items = [];
         foreach ($wanted as [$form, $subject, $list, $current, $postedOn]) {
             $key = SubmissionService::subjectKeyOf($subject);
-            // L194: the day the form's first version applies from (Form::appliesFrom).
-            $firstApplies = $form->versions->whereNotNull('published_at')->map(fn ($v) => Form::appliesFrom($v))->min();
+            // L194: the day the form's first version applies from (Form::appliesFrom). L201: a version
+            // with no `applies_from` has always applied, so the caller's posting start alone bounds.
+            $published = $form->versions->whereNotNull('published_at');
+            $alwaysApplied = $published->contains(fn ($v) => $v->applies_from === null);
+            $firstApplies = $alwaysApplied ? null : $published->map(fn ($v) => Form::appliesFrom($v))->min();
             foreach ($list as $period) {
                 $pair = $form->id.'|'.$period->id.'|'.$key;
                 $submission = $submissions->get($pair);
@@ -190,7 +193,7 @@ final class MyFormsList
                         continue;
                     }
                     $endsOn = $period->ends_on->toDateString();
-                    if (! $submission && ($firstApplies === null || $endsOn < $firstApplies || ($postedOn !== null && $endsOn < $postedOn))) {
+                    if (! $submission && ((! $alwaysApplied && ($firstApplies === null || $endsOn < $firstApplies)) || ($postedOn !== null && $endsOn < $postedOn))) {
                         continue;
                     }
                 }

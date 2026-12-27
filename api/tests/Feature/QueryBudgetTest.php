@@ -22,7 +22,11 @@ use Tests\TestCase;
  * the count must stay the same and within the budget.
  */
 
-const QB_DASHBOARD_BUDGET = 26; // p4 B2: +1, the forms' published versions, read once so each period uses its own version's subject (L118)
+// p4 B2: +1, the forms' published versions, read once so each period uses its own version's subject (L118).
+// p7 L198: +5 on the department Home, each a fixed query: the forms' audiences (received forms), the
+// caller's delegations and the five latest reports, and the Home statistics now seeded (D41), whose
+// cards read their definitions, periods and metrics once for all forms.
+const QB_DASHBOARD_BUDGET = 31;
 
 const QB_LIST_BUDGET = 20;
 
@@ -197,4 +201,20 @@ test('the dashboard and My Forms answer the same after the batching (figures, co
     expect($item['period']['id'])->toBe($quarter->id)
         ->and($item['period']['due_on'])->toBe($quarter->ends_on->copy()->addDays(4)->toDateString())
         ->and($item['display_status'])->toBe('not_started');
+});
+
+test('the roster across forms (L199) runs no query per form, district or period', function () {
+    [$zone, $users] = qbUsers($this);
+    $director = $users['departmental_director'];
+    qbAddLoad($this, 1, $zone, 'a');
+    $quarter = qbQuarter();
+    $uri = '/api/v1/submissions/roster?unit=mine&quarter='.$quarter->year.'-Q'.$quarter->number;
+
+    qbQueries($this, $uri, $director); // warm-up, as above
+    $before = qbQueries($this, $uri, $director);
+    qbAddLoad($this, 3, $zone, 'b');
+    $after = qbQueries($this, $uri, $director);
+
+    expect($after)->toBe($before, 'the roster\'s queries grew with more forms and districts')
+        ->and($after)->toBeLessThanOrEqual(QB_LIST_BUDGET, 'the roster is over budget');
 });

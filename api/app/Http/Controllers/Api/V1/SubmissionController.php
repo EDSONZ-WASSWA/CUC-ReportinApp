@@ -25,6 +25,8 @@ use App\Services\GivingAccess;
 use App\Services\NotificationService;
 use App\Services\ReceiptService;
 use App\Services\RecipientResolver;
+use App\Services\Reports\ChurchFigures;
+use App\Services\Reports\RosterAcrossForms;
 use App\Services\ReportScope;
 use App\Services\SectionVisibility;
 use App\Services\SignOffService;
@@ -32,7 +34,9 @@ use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionEditService;
 use App\Services\SubmissionService;
 use App\Services\Translations\FormLabels;
+use App\Support\ConferenceClock;
 use App\Support\Rules\WarningNotes;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -300,6 +304,23 @@ class SubmissionController extends Controller
     /** Every word of the `status` filter, as a regex alternation. */
     private const STATUS_WORDS = 'draft|submitted|returned|missing|not_due|on_time|late';
 
+    /** The `unit` and `quarter` filters (L199), shared by the list, the roster and the export. */
+    public const UNIT_QUARTER_RULES = [
+        'unit' => ['nullable', 'string', 'in:mine'],
+        'quarter' => ['nullable', 'string', 'regex:/^\d{4}-Q[1-4]$/'],
+    ];
+
+    /** `month` and `quarter` name two windows: only one may be given. */
+    public static function rejectMonthWithQuarter(Request $request): void
+    {
+        if ($request->filled('month') && $request->filled('quarter')) {
+            throw ValidationException::withMessages(['quarter' => 'Choose a month or a quarter, not both.']);
+        }
+    }
+
+    /** The most reports the grouped tree holds (G8: beyond it `meta.truncated` says so). */
+    private const GROUPED_LIMIT = 5000;
+
     /** The submissions this user may view, filtered and paginated (build prompt section 11.2). */
     public function index(Request $request): JsonResponse
     {
@@ -319,7 +340,10 @@ class SubmissionController extends Controller
             // Phase 6 (L176): the month a report's period ends in; a department key or `officers`.
             'month' => ['nullable', 'string', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
             'department' => ['nullable', 'string', 'max:64', 'regex:/^[a-z0-9_]+$/'],
+            // Phase 7 (L199): the caller's own units' forms; the calendar quarter a period ends in.
+            ...self::UNIT_QUARTER_RULES,
         ]);
+        self::rejectMonthWithQuarter($request);
 
         // Read-only: postings and delegations are read once for every row's rights.
         return $request->user()->withPostingMemo(function () use ($request) {
@@ -333,7 +357,7 @@ class SubmissionController extends Controller
 
     private function list(Request $request): JsonResponse
     {
-        $filters = $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late', 'sort', 'month', 'department']);
+        $filters = $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late', 'sort', 'month', 'department', 'unit', 'quarter']);
         if ($request->boolean('grouped')) {
             return $this->grouped($request, $filters);
         }
@@ -372,7 +396,7 @@ class SubmissionController extends Controller
         // L193: the strip counts by the year the period ends, as `month=` filters (a period labelled
         // with one year that ends in the next counts under the year it ends).
         $year = (int) $filters['year'];
-        $byPeriod = ReportScope::filteredSubmissionsQuery($user, array_diff_key($filters, ['month' => 1, 'sort' => 1, 'year' => 1]))
+        $byPeriod = ReportScope::filteredSubmissionsQuery($user, array_diff_key($filters, ['month' => 1, 'quarter' => 1, 'sort' => 1, 'year' => 1]))
             ->whereHas('period', fn (Builder $p) => $p->whereBetween('ends_on', ["{$year}-01-01", "{$year}-12-31"]))
             ->setEagerLoads([])->reorder()->toBase()
             ->select('period_id')->selectRaw('count(*) as n')->groupBy('period_id')
@@ -410,14 +434,18 @@ class SubmissionController extends Controller
 
         // Roster mode filters status/late per district node, after the zone counts are taken.
         $queryFilters = $roster === null ? $filters : array_diff_key($filters, ['status' => 1, 'late' => 1]);
-        $submissions = ReportScope::filteredSubmissionsQuery($user, $queryFilters)->limit(5000)->get();
+        // G8: one more than the limit tells whether the tree is cut.
+        $submissions = ReportScope::filteredSubmissionsQuery($user, $queryFilters)->limit(self::GROUPED_LIMIT + 1)->get();
+        $truncated = $submissions->count() > self::GROUPED_LIMIT;
+        $submissions = $submissions->take(self::GROUPED_LIMIT)->values();
+        $meta = ['truncated' => $truncated, 'limit' => self::GROUPED_LIMIT];
         $this->rowExtras = $this->rowExtras($submissions);
 
         $seeContacts = $user->hasPermissionTo('reports.view.all')
             || $user->hasPermissionTo('reports.view.seen_by');
 
         if ($roster !== null) {
-            return $this->rosterTree($user, $roster, $submissions, $filters, $byDepartment, $seeContacts);
+            return $this->rosterTree($user, $roster, $submissions, $filters, $byDepartment, $seeContacts, $meta);
         }
 
         $pastors = $seeContacts
@@ -432,7 +460,7 @@ class SubmissionController extends Controller
                 $specs[] = ['key' => 'dept:'.($dept?->id ?? 0), 'label' => $dept?->name, 'sort' => $dept?->sort ?? 9999];
             }
             $zone = $s->zone ?? $s->district?->zone;
-            $specs[] = ['key' => 'zone:'.($zone?->id ?? 0), 'label' => $zone?->name, 'sort' => $zone?->sort ?? 9999, 'code' => $zone?->code];
+            $specs[] = ['key' => 'zone:'.($zone?->id ?? 0), 'label' => $zone?->name, 'sort' => $zone?->sort ?? 9999, 'code' => $zone?->code, 'type' => $zone?->type];
             if ($s->district_id) {
                 $specs[] = ['key' => 'district:'.$s->district_id, 'label' => $s->district?->name, 'sort' => 0];
             }
@@ -449,7 +477,7 @@ class SubmissionController extends Controller
                 }
                 if ($pos === null) {
                     $level[] = $this->node($spec['key'], $spec['label'], $spec['sort'])
-                        + (array_key_exists('code', $spec) ? ['code' => $spec['code']] : []);
+                        + (array_key_exists('code', $spec) ? ['code' => $spec['code'], 'type' => $spec['type']] : []);
                     $pos = count($level) - 1;
                 }
                 $level[$pos]['count']++;
@@ -466,6 +494,7 @@ class SubmissionController extends Controller
             'groups' => $this->sortNodes($groups),
             'total' => $submissions->count(),
             'roster' => null,
+            'meta' => $meta,
         ]);
     }
 
@@ -516,8 +545,10 @@ class SubmissionController extends Controller
      *
      * @param  array{form: Form, period: Period, districts: Builder}  $roster
      */
-    private function rosterTree(User $user, array $roster, Collection $submissions, array $filters, bool $byDepartment, bool $seeContacts): JsonResponse
+    private function rosterTree(User $user, array $roster, Collection $submissions, array $filters, bool $byDepartment, bool $seeContacts, array $meta): JsonResponse
     {
+        // G7: whether the caller may see the church figures' forms for each district.
+        $figures = new ChurchFigures($user, $roster['period']);
         $form = $roster['form'];
         $dueOn = $form->dueOn($roster['period'])->toDateString();
         // L171, L194: a district with no report is missing only once the due day has passed
@@ -546,6 +577,7 @@ class SubmissionController extends Controller
             $zoneKey = 'zone:'.($zone?->id ?? 0);
             $zones[$zoneKey] ??= $this->node($zoneKey, $zone?->name, $zone?->sort ?? 9999) + [
                 'code' => $zone?->code,
+                'type' => $zone?->type,
                 'expected' => 0, 'submitted' => 0, 'on_time' => 0, 'late' => 0, 'missing' => 0, 'not_due' => 0,
             ];
 
@@ -575,6 +607,7 @@ class SubmissionController extends Controller
                 'reference' => $primary?->reference_no,
                 'submitted_at' => $primary?->submitted_at?->toIso8601String(),
                 'submission_id' => $primary?->id,
+                'can' => ['church_figures' => $figures->seesAny((int) $district->id)],
                 'submissions' => $subs->map(fn (Submission $s) => $this->present($s, false, $seeContacts, $pastors))->values()->all(),
             ];
         }
@@ -611,7 +644,7 @@ class SubmissionController extends Controller
             ]];
         }
 
-        return response()->json(['groups' => $groups, 'total' => $total, 'roster' => $summary]);
+        return response()->json(['groups' => $groups, 'total' => $total, 'roster' => $summary, 'meta' => $meta]);
     }
 
     /** A district's roster state; lateness is exactly the list's (is_late, set on submit). */
@@ -657,6 +690,59 @@ class SubmissionController extends Controller
         }
 
         return $nodes;
+    }
+
+    /**
+     * GET submissions/roster (L199): the department's reports across its forms for one window,
+     * zone or station › district › form (API_CONTRACT.md "Phase 7").
+     */
+    public function roster(Request $request): JsonResponse
+    {
+        $statuses = implode('|', RosterAcrossForms::STATUSES);
+        $input = $request->validate([
+            ...self::UNIT_QUARTER_RULES,
+            'department' => ['nullable', 'string', 'max:64', 'regex:/^[a-z0-9_]+$/'],
+            'month' => ['nullable', 'string', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'zone' => ['nullable', 'integer'],
+            'status' => ['nullable', 'string', 'max:100', 'regex:/^('.$statuses.')(,('.$statuses.'))*$/'],
+        ]);
+        if (empty($input['unit']) && empty($input['department'])) {
+            throw ValidationException::withMessages(['unit' => 'Choose unit=mine or a department.']);
+        }
+        self::rejectMonthWithQuarter($request);
+        $zone = isset($input['zone']) ? Zone::query()->findOrFail((int) $input['zone']) : null;
+
+        return response()->json(RosterAcrossForms::build($request->user(), $input, self::window($request), $zone,
+            ReportScope::statusList($input['status'] ?? null)));
+    }
+
+    /**
+     * The roster's window: the month, else the quarter, else the calendar year, else the calendar
+     * quarter holding today (conference time).
+     *
+     * @return array{kind: string, from: string, to: string, label: string}
+     */
+    private static function window(Request $request): array
+    {
+        if ($request->filled('month')) {
+            $first = CarbonImmutable::createFromFormat('!Y-m', (string) $request->query('month'));
+
+            return ['kind' => 'month', 'from' => $first->toDateString(), 'to' => $first->endOfMonth()->toDateString(), 'label' => $first->format('Y-m')];
+        }
+        if ($request->filled('year') && ! $request->filled('quarter')) {
+            $year = (int) $request->query('year');
+
+            return ['kind' => 'year', 'from' => "{$year}-01-01", 'to' => "{$year}-12-31", 'label' => (string) $year];
+        }
+        $quarter = (string) ($request->query('quarter') ?: (function () use ($request) {
+            $today = CarbonImmutable::parse(ConferenceClock::today((int) $request->user()->conference_id));
+
+            return $today->year.'-Q'.(intdiv($today->month - 1, 3) + 1);
+        })());
+        [$from, $to] = ReportScope::quarterSpan($quarter);
+
+        return ['kind' => 'quarter', 'from' => $from, 'to' => $to, 'label' => $quarter];
     }
 
     /** The caller's own submissions, newest first — the My Forms / My Data list. */
