@@ -25,10 +25,10 @@ describe('M1: a failed edit call is classified the same for the dry run and the 
 describe('M2: a mark inside a block names the block', () => {
   it('uses the full path inside a block and the bare key outside', () => {
     expect(markKey('stats', 'visits')).toBe('visits');
-    expect(markKey('churches.church_7.activity', 'visits')).toBe('churches.church_7.activity.visits');
+    expect(markKey('stats.church_2.main', 'halls')).toBe('stats.church_2.halls');
   });
   it('two churches\' blocks give two different keys', () => {
-    expect(markKey('churches.church_7.activity', 'visits')).not.toBe(markKey('churches.church_8.activity', 'visits'));
+    expect(markKey('stats.church_2.main', 'halls')).not.toBe(markKey('stats.church_3.main', 'halls'));
   });
 });
 
@@ -49,6 +49,11 @@ describe('M3: a mark toggled again while its save is in flight is not lost', () 
 });
 
 describe('M4: a mark and a typed value on one field', () => {
+  it('a block conflict has a three-part mark path and a four-part value path', () => {
+    const c: MarkConflict = { path: 'na_flags.stats.church_2.halls', theirs: true, mine: false, value_path: 'stats.church_2.main.halls', value: null };
+    expect(isMarkConflict(c)).toBe(true);
+    expect(resolveMarkConflict(c, 'mine', 3)).toMatchObject({ key: 'stats.church_2.halls', valuePath: 'stats.church_2.main.halls', paths: ['na_flags.stats.church_2.halls', 'stats.church_2.main.halls'] });
+  });
   const conflict: MarkConflict = { path: 'na_flags.visits', theirs: true, mine: false, value_path: 'stats.visits', value: null, by: { id: 2, name: 'Grace' }, at: '2026-12-01' };
   const typed: MarkConflict = { ...conflict, theirs: false, mine: true, value: 14 };
   it('is recognised by the mark path and the value path', () => {
@@ -80,9 +85,10 @@ describe('M4: a mark and a typed value on one field', () => {
     expect(dropCovered(['stats.visits'], { visits: false }).dropped).toEqual([]);
   });
   it('a block mark covers only that block\'s value', () => {
-    const marks = { 'churches.church_7.activity.visits': true };
-    expect(dropCovered(['churches.church_7.activity.visits', 'churches.church_8.activity.visits'], marks))
-      .toEqual({ kept: ['churches.church_8.activity.visits'], dropped: ['churches.church_7.activity.visits'] });
+    const marks = { 'stats.church_2.halls': true };
+    expect(dropCovered(['stats.church_2.main.halls', 'stats.church_3.main.halls', 'stats.church_2.main.pews'], marks))
+      .toEqual({ kept: ['stats.church_3.main.halls', 'stats.church_2.main.pews'], dropped: ['stats.church_2.main.halls'] });
+    expect(coveredByMark('stats.church_2.halls', marks)).toBe(false);
   });
 });
 

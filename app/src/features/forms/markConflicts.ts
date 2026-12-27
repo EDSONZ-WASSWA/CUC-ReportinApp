@@ -3,9 +3,20 @@
  * A "not applicable" mark inside a blocks section is `<section>.<block>.<field>`; outside blocks it is the bare field key.
  */
 
-/** The mark key of a field: the full path inside a block (its section prefix has a dot), the bare key elsewhere. */
+/**
+ * The mark key of a field. Inside a block the section prefix is `<section>.<blockKey>.<inner section>`, and the server's
+ * key is `<section>.<blockKey>.<fieldKey>` without the inner section (L196.3); elsewhere it is the bare field key.
+ */
 export function markKey(prefix: string, fieldKey: string): string {
-  return prefix.includes('.') ? `${prefix}.${fieldKey}` : fieldKey;
+  const parts = prefix.split('.');
+  return parts.length >= 3 ? `${parts[0]}.${parts[1]}.${fieldKey}` : fieldKey;
+}
+
+/** True when the answer path `<section>.<blockKey>.<inner section>.<field>` is the field a block mark key names. */
+function blockMarkCovers(key: string, path: string): boolean {
+  const k = key.split('.');
+  const p = path.split('.');
+  return k.length === 3 && p.length === 4 && p[0] === k[0] && p[1] === k[1] && p[3] === k[2];
 }
 
 /**
@@ -20,7 +31,7 @@ export function settleMarks(sent: Record<string, boolean>, touched: Record<strin
 
 /** True when a mark the server holds covers this answer path (it has no value then). */
 export function coveredByMark(path: string, marks: Record<string, boolean>): boolean {
-  return Object.entries(marks).some(([k, on]) => on && (path === k || (!k.includes('.') && path.split('.').length === 2 && path.endsWith(`.${k}`))));
+  return Object.entries(marks).some(([k, on]) => on && (k.includes('.') ? blockMarkCovers(k, path) : path.split('.').length === 2 && path.endsWith(`.${k}`)));
 }
 
 /** Drops from the dirty paths every answer path a held mark covers, so a dropped value is never re-sent in a loop. */
