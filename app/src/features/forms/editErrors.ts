@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 
 import { ApiError } from '../../lib/api';
+import { hiddenProblemsCount } from './editReview';
 
 /** The words for a failed edit or ask-to-edit call (L176, L182): known codes and being offline are translated. */
 export function editErrorText(e: unknown, t: TFunction): string {
@@ -8,6 +9,7 @@ export function editErrorText(e: unknown, t: TFunction): string {
     if (e.status === 0) return t('reports.edit_needs_connection');
     switch (e.code) {
       case 'edit_window_closed': return t('reports.edit_window_closed');
+      case 'hidden_problems': return t('reports.edit_hidden_blocked', { count: Math.max(1, hiddenProblemsCount(e.details)) });
       case 'warnings_unacknowledged': return t('reports.edit_warnings_unacknowledged');
       case 'edit_conflict':
       case 'version_conflict':

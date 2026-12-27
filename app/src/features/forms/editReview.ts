@@ -30,11 +30,19 @@ export function canSaveEdit(r: EditReview | null, ticked: (id: string) => boolea
 /** What to do with a failed edit call, the same for the dry run and the real edit (L196.2). */
 export type EditFailure =
   | { kind: 'conflict'; by: string | null }
+  | { kind: 'hidden'; count: number }
   | { kind: 'warnings'; warnings: { id: string; message: string; row?: string | null }[] }
   | { kind: 'other' };
 
+/** The count in `422 hidden_problems` (`details.hidden` = {missing, errors, warnings}), for the same message as the sheet's block. */
+export function hiddenProblemsCount(details: unknown): number {
+  const h = (details as { hidden?: { missing?: number; errors?: number; warnings?: number } } | null | undefined)?.hidden;
+  return h ? (h.missing || 0) + (h.errors || 0) + (h.warnings || 0) : 0;
+}
+
 export function classifyEditFailure(e: unknown): EditFailure {
   const err = e as { code?: string; details?: unknown } | null;
+  if (err?.code === 'hidden_problems') return { kind: 'hidden', count: Math.max(1, hiddenProblemsCount(err.details)) };
   if (err?.code === 'edit_conflict') {
     const by = (err.details as { paths?: { by?: { name?: string } | null }[] } | undefined)?.paths?.[0]?.by?.name;
     return { kind: 'conflict', by: by ?? null };

@@ -6,7 +6,7 @@ import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useTheme } from '../../lib/theme';
 import { Modal } from '../../ui/Modal';
 import { fieldLabelForPath } from './fieldLabel';
-import { isMarkConflict, markConflictSides, type Side } from './markConflicts';
+import { isMarkConflict, markConflictSides, valueSide, type Side } from './markConflicts';
 import type { FormDefinition } from './types';
 import { NeuButton } from '../../ui/NeuButton';
 
@@ -57,6 +57,7 @@ export function ConflictModal({
         const name = c.by?.name ?? t('fill.conflict_someone');
         const sideText = (k: 'theirs' | 'mine', side: Side) => (side.kind === 'na'
           ? t(k === 'theirs' ? 'fill.conflict_marked_na' : 'fill.conflict_mine_na', { name })
+          : side.kind === 'masked' ? t('fill.conflict_masked')
           : t(k === 'theirs' ? 'fill.conflict_typed' : 'fill.conflict_mine_typed', { name, value: show(side.value) }));
         return (
           <View key={c.path} style={[styles.row, { borderColor: theme.glassBorder }]}>
@@ -78,7 +79,7 @@ export function ConflictModal({
                       <Text style={[styles.optLabel, { color: theme.textSoft }]}>
                         {k === 'theirs' ? t('fill.conflict_theirs', { name }) : t('fill.conflict_mine')}
                       </Text>
-                      <Text style={[styles.optValue, { color: theme.text }]}>{show(k === 'theirs' ? c.theirs : c.mine)}</Text>
+                      <Text style={[styles.optValue, { color: theme.text }]}>{(() => { const s = valueSide(k === 'theirs' ? c.theirs : c.mine); return s.kind === 'masked' ? t('fill.conflict_masked') : show(k === 'theirs' ? c.theirs : c.mine); })()}</Text>
                     </>
                   )}
                 </Pressable>

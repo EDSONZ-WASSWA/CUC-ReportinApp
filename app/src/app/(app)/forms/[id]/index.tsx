@@ -15,7 +15,7 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
-import { settleMarks, dropCovered, isMarkConflict, resolveMarkConflict } from '../../../../features/forms/markConflicts';
+import { settleMarks, dropCovered, isMarkConflict, resolveMarkConflict, keepsTheirsMasked } from '../../../../features/forms/markConflicts';
 import { toReview, classifyEditFailure } from '../../../../features/forms/editReview';
 import { editErrorText } from '../../../../features/forms/editErrors';
 import { noteErrors } from '../../../../features/forms/noteErrors';
@@ -321,10 +321,17 @@ export default function FillScreen() {
         const r = resolveMarkConflict(c, choice, readPath(next, c.value_path).value);
         marks = { ...marks, [r.key]: r.mark };
         naTouchedRef.current = { ...naTouchedRef.current, [r.key]: r.mark };
-        if (r.mark || r.value === undefined || r.value === null) removePath(next, r.valuePath);
+        if (r.skipValue) { /* their value is masked: leave ours as it is, nothing is sent for it */ }
+        else if (r.mark || r.value === undefined || r.value === null) removePath(next, r.valuePath);
         else writePath(next, r.valuePath, r.value);
         paths.push(...r.paths);
         resolved.push(...r.resolved);
+        continue;
+      }
+      if (keepsTheirsMasked(c, choice)) {
+        // Their value is masked from this caller: take nothing, send nothing for the path; the next poll brings theirs.
+        const base = baselineRef.current ? readPath(baselineRef.current, c.path) : { found: false, value: undefined };
+        if (base.found) writePath(next, c.path, base.value);
         continue;
       }
       if (choice === 'theirs') {

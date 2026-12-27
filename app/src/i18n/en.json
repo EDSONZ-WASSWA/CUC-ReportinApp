@@ -1126,7 +1126,8 @@
     "conflict_typed": "{{name}} typed {{value}}",
     "conflict_mine_na": "You marked this not applicable",
     "conflict_mine_typed": "You typed {{value}}",
-    "mark_dropped_value": "A value was dropped because the field is marked not applicable."
+    "mark_dropped_value": "A value was dropped because the field is marked not applicable.",
+    "conflict_masked": "A value you cannot see"
   },
   "settings": {
     "title": "Settings",

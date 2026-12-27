@@ -52,13 +52,27 @@ export function isMarkConflict(c: { path: string; theirs?: unknown; value_path?:
   return c.path.startsWith('na_flags.') && typeof c.theirs === 'boolean' && typeof c.value_path === 'string';
 }
 
-export type Side = { kind: 'na' } | { kind: 'value'; value: unknown };
+/** What the server sends instead of members' giving to a caller outside D2 (L196.6). */
+export const MASK = '•••';
+export const isMasked = (v: unknown): boolean => v === MASK;
+
+export type Side = { kind: 'na' } | { kind: 'masked' } | { kind: 'value'; value: unknown };
+
+/** One side of a plain two-values conflict: a masked value is "a value you cannot see", never the dots. */
+export function valueSide(v: unknown): Side {
+  return isMasked(v) ? { kind: 'masked' } : { kind: 'value', value: v };
+}
+
+/** A plain conflict: keeping "theirs" when their value is masked sends nothing and writes nothing (never "•••" as an answer). */
+export function keepsTheirsMasked(c: { theirs: unknown }, choice: 'theirs' | 'mine'): boolean {
+  return choice === 'theirs' && isMasked(c.theirs);
+}
 
 /** What each side did, for the dialog: "<by> marked this not applicable" or "<by> typed <value>" against yours. */
 export function markConflictSides(c: MarkConflict, myValue: unknown): { theirs: Side; mine: Side } {
   return {
-    theirs: c.theirs ? { kind: 'na' } : { kind: 'value', value: c.value },
-    mine: c.mine ? { kind: 'na' } : { kind: 'value', value: myValue },
+    theirs: c.theirs ? { kind: 'na' } : valueSide(c.value),
+    mine: c.mine ? { kind: 'na' } : valueSide(myValue),
   };
 }
 
@@ -67,11 +81,13 @@ export function markConflictSides(c: MarkConflict, myValue: unknown): { theirs: 
  * value path with the value. Every re-sent path also goes in `resolved_paths`.
  */
 export function resolveMarkConflict(c: MarkConflict, choice: 'theirs' | 'mine', myValue: unknown): {
-  key: string; mark: boolean; valuePath: string; value: unknown; paths: string[]; resolved: string[];
+  key: string; mark: boolean; valuePath: string; value: unknown; paths: string[]; resolved: string[]; skipValue: boolean;
 } {
   const key = c.path.slice('na_flags.'.length);
   const mark = choice === 'theirs' ? c.theirs : c.mine;
-  if (mark) return { key, mark, valuePath: c.value_path, value: undefined, paths: [c.path], resolved: [c.path] };
+  if (mark) return { key, mark, valuePath: c.value_path, value: undefined, paths: [c.path], resolved: [c.path], skipValue: false };
   const value = choice === 'theirs' ? c.value : myValue;
-  return { key, mark, valuePath: c.value_path, value, paths: [c.path, c.value_path], resolved: [c.path, c.value_path] };
+  // Their typed value is masked: lift nothing we cannot show and send only the mark path, never "•••" as an answer.
+  if (isMasked(value)) return { key, mark, valuePath: c.value_path, value: undefined, paths: [c.path], resolved: [c.path], skipValue: true };
+  return { key, mark, valuePath: c.value_path, value, paths: [c.path, c.value_path], resolved: [c.path, c.value_path], skipValue: false };
 }

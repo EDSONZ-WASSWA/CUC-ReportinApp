@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { canSaveEdit, classifyEditFailure, hiddenCount, toReview } from '../src/features/forms/editReview';
+import { canSaveEdit, classifyEditFailure, hiddenCount, hiddenProblemsCount, toReview } from '../src/features/forms/editReview';
 import { placesText } from '../src/features/forms/groupWarnings';
 import {
-  coveredByMark, dropCovered, isMarkConflict, markConflictSides, markKey, resolveMarkConflict, settleMarks, type MarkConflict,
+  coveredByMark, dropCovered, isMarkConflict, keepsTheirsMasked, valueSide, markConflictSides, markKey, resolveMarkConflict, settleMarks, type MarkConflict,
 } from '../src/features/forms/markConflicts';
 import { churchStatus, shownStatus } from '../src/features/forms/churchStatus';
 import { itemKey } from '../src/features/forms/myFormsModel';
@@ -142,5 +142,37 @@ describe('L196.10', () => {
     expect(placesText({ places: ['Kireka'], count: 0 })).toBe(' (Kireka)');
     expect(placesText({ places: [], count: 3 })).toBe(' (×3)');
     expect(placesText({ places: [], count: 1 })).toBe('');
+  });
+});
+
+describe('masked conflict values and hidden_problems', () => {
+  const masked: MarkConflict = { path: 'na_flags.halls', theirs: false, mine: true, value_path: 'main.halls', value: '•••', by: null };
+  it('a masked value is a value you cannot see, not the dots', () => {
+    expect(markConflictSides(masked, 3).theirs).toEqual({ kind: 'masked' });
+    expect(markConflictSides({ ...masked, theirs: true, mine: false, value: null }, '•••').mine).toEqual({ kind: 'masked' });
+    expect(valueSide('•••')).toEqual({ kind: 'masked' });
+    expect(valueSide(5)).toEqual({ kind: 'value', value: 5 });
+  });
+  it('keeping a masked value never sends the dots as an answer', () => {
+    const r = resolveMarkConflict(masked, 'theirs', 3);
+    expect(r.skipValue).toBe(true);
+    expect(r.value).toBeUndefined();
+    expect(r.paths).toEqual(['na_flags.halls']);
+    expect(resolveMarkConflict(masked, 'mine', 3)).toMatchObject({ mark: true, paths: ['na_flags.halls'], skipValue: false });
+  });
+  it('a plain two-values conflict with a masked "theirs" sends nothing for the path', () => {
+    expect(keepsTheirsMasked({ theirs: '•••' }, 'theirs')).toBe(true);
+    expect(keepsTheirsMasked({ theirs: '•••' }, 'mine')).toBe(false);
+    expect(keepsTheirsMasked({ theirs: 5 }, 'theirs')).toBe(false);
+  });
+  it('the re-send shapes match the contract', () => {
+    const c: MarkConflict = { path: 'na_flags.halls', theirs: true, mine: false, value_path: 'main.halls', value: 3 };
+    expect(resolveMarkConflict(c, 'theirs', 9)).toMatchObject({ key: 'halls', mark: true, paths: ['na_flags.halls'] });
+    expect(resolveMarkConflict(c, 'mine', 9)).toMatchObject({ key: 'halls', mark: false, value: 9, paths: ['na_flags.halls', 'main.halls'] });
+  });
+  it('422 hidden_problems gives the count for the sheet\'s message', () => {
+    expect(hiddenProblemsCount({ hidden: { missing: 1, errors: 2, warnings: 0 } })).toBe(3);
+    expect(classifyEditFailure({ code: 'hidden_problems', details: { hidden: { missing: 0, errors: 0, warnings: 2 } } })).toEqual({ kind: 'hidden', count: 2 });
+    expect(classifyEditFailure({ code: 'hidden_problems' })).toEqual({ kind: 'hidden', count: 1 });
   });
 });
