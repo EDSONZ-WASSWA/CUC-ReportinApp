@@ -401,3 +401,38 @@ The backend built L192 to L194 in commit 172d291 (342 targeted tests passed) and
    - `row` is the answer's row key: `church_<id>` on a church table, the definition's row key on a matrix, the list index on a repeating table, and `<blockKey>.<rowKey>` inside a block. Form-level checks have null.
    - The app looks up `row` first, then the block key before the first dot.
    - History matches field changes to edits by their `version`, not by time.
+
+### Decisions after the review of the fixes (27 December 2026)
+
+An independent review of 172d291 (API) and a6a58cf, 79101c2 and 8e1486e (app) found the API sound and four major problems in the app. One of them also needs the server. The Lead also found the Preview key bug in item 1.
+
+**L196.**
+1. **One tick and one note per warning id**, in Preview as in the edit sheet. Preview used `id:row`, but the server matches ticks and notes by the plain id. So a warning on a church row blocked the send and lost its note, and a block row's dotted key was refused. Fixed in 7d54573.
+2. **A conflict on the edit's dry run is re-checked like one on the real edit.** Most conflicts arrive at the dry run, and before this the user was stuck there.
+3. **Inside a block, a mark names the block:** `<section>.<block>.<field>`.
+   - The server accepts a bare field key only for a field outside blocks, and ignores a bare key for a field inside blocks. Before this, a mark in one church's block cleared that field in every church's block.
+   - A mark's value must be true or false; anything else is `422`. DraftFieldEdit rows are written only for marks the definition allows.
+4. **A mark toggled again while its save is in flight is saved.** The app keeps the mark's path until the server has the latest value.
+5. **A mark and a typed value on the same field are a conflict.**
+   - When one filler marks a field and another types into it from an older version, the server answers `409 draft_conflict` with `{path: "na_flags.<key>", theirs, mine, value_path, value, by, at}`. `theirs` and `mine` are the mark on each side, and `value` is the typed value.
+   - The app asks which to keep. Keeping the value lifts the mark; keeping the mark drops the value.
+   - The app also stops re-sending a value the server dropped under a mark.
+   - Before this, the value was silently dropped and the typing filler's app re-saved it every 1.5 seconds without end.
+6. **Members' giving in a `409 draft_conflict` follows D2.** The conflict's values are audited (`giving.view`, context `draft_conflict`) for a D2 caller and masked for anyone else.
+7. **The autosave dedupe query gets an index** on `audit_logs` matching its columns (additive migration; DATABASE_SCHEMA first). The audit log grows for twenty years (D55).
+8. **An editor who cannot see a section is told when it blocks the edit.**
+   - The dry run gains `hidden: {missing, errors, warnings}`, the counts in sections the caller may not see. The sheet then says the edit is blocked by problems in parts of the report the editor cannot see, and who can make it (someone who sees them). Save stays off.
+   - A hidden warning that the latest version already had carries over: it needs no new tick, and its note is kept. Only a new hidden warning blocks.
+   - Reason: a delegate fixing a typo in membership should not be stopped by a giving warning the treasurer already confirmed, but should never send figures that fail a check nobody saw.
+9. **Edit conflict paths read each edit's version from its revision row**, not from the snapshot. Older edits had no version in the snapshot and were always listed as changed.
+10. **Smaller fixes:**
+    - The app's own church status fallback matches the server: when no column is required, count cells that are not calculated and not read-only, and skip columns hidden by `visible_if`.
+    - History fetches field changes only when an edit is opened, so a D2 viewer is audited only for what they open.
+    - My Forms keys add the subject type and id.
+    - `needs_correction` is a known row status, shown "Needs correction".
+    - A list filtered by `year` alone uses the year the period ends, as the month counts do.
+    - The send drops a marked field's value, as saves and edits do.
+    - A form period's `open` flag uses the conference's today (L187).
+    - The 403 envelope applies only under `api/`.
+    - `dueOn` gets its doc comment back.
+    - `groupWarnings` shows the count of findings that name no church.
