@@ -298,20 +298,8 @@ function ZoneCard({ zone, isOpen, open, periodId, p, onToggleZone, onToggleDistr
 }
 
 function statusPill(status: RosterStatus, dueOn: string | undefined, p: ReportsPalette, t: TFunction) {
-  switch (status) {
-    case 'on_time':
-      return { label: t('reports.pill_on_time'), color: p.submitted };
-    case 'late':
-      return { label: t('reports.pill_late'), color: p.late };
-    case 'missing':
-      return { label: t('reports.pill_missing', { date: formatDay(dueOn) }), color: p.bad };
-    case 'not_due':
-      return { label: t('reports.pill_not_due', { date: formatDay(dueOn) }), color: p.missing };
-    case 'returned':
-      return { label: t('reports.pill_returned'), color: p.late };
-    default:
-      return { label: t('reports.pill_draft'), color: p.missing };
-  }
+  const color = status === 'on_time' ? p.submitted : status === 'missing' ? p.bad : status === 'late' || status === 'returned' ? p.late : p.missing;
+  return { label: t(rosterPillKey(status), { date: formatDay(dueOn) }), color };
 }
 
 function pastorLine(district: ReportGroup, t: TFunction): string | null {

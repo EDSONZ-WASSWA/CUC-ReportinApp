@@ -1,17 +1,21 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
-import { useRevisions, useSubmission, useWorkflowAction } from '../../../features/forms/api';
+import { changesByRevision } from '../../../features/forms/historyChanges';
+import { changeLine, churchNames } from '../../../features/forms/editChangeLabel';
+import { answerChurchNames } from '../../../features/forms/naFlags';
+import { useChanges, useRevisions, useSubmission, useWorkflowAction } from '../../../features/forms/api';
 import { PaperPanel } from '../../../features/forms/paper/PaperPanel';
 import { FormRenderer } from '../../../features/forms/renderer/FormRenderer';
 import { ProvenanceLine } from '../../../features/forms/ProvenanceLine';
 import { useConfirmSignOff } from '../../../features/signoff/api';
 import { signOffConfirmations } from '../../../features/forms/signOff';
 import { formatDateTime } from '../../../lib/format';
-import { label } from '../../../features/forms/types';
+import { label, type Submission } from '../../../features/forms/types';
+import type { FieldChange } from '../../../features/forms/historyChanges';
 import { downloadExport } from '../../../features/reports/download';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
@@ -48,6 +52,9 @@ export default function ReportDetailScreen() {
   const [exportLocale, setExportLocale] = useState<string>('en');
 
   const confirmSignOff = useConfirmSignOff();
+  const { data: changes } = useChanges(numId, !!submission);
+  const [openRev, setOpenRev] = useState<Record<number, boolean>>({});
+  const grouped = useMemo(() => changesByRevision(revisions ?? [], changes ?? []), [revisions, changes]);
   const doReturn = action('return');
   const doReceived = action('received');
 
@@ -189,14 +196,35 @@ export default function ReportDetailScreen() {
       {(revisions ?? []).length > 0 ? (
         <GlassCard style={{ marginTop: 14 }}>
           <Text style={[styles.actionsTitle, { color: theme.accent }]}>{t('reports.history')}</Text>
-          {revisions!.map((r, i) => (
-            <View key={i} style={[styles.revRow, { borderBottomColor: theme.glassBorder }]}>
-              <Text style={[styles.revAction, { color: theme.accent }]}>{r.action}</Text>
-              <Text style={[styles.revMeta, { color: theme.textSoft }]}>
-                {r.actor?.name ?? t('admin.system_actor')} · {formatDateTime(r.created_at, i18n.language, config.signed_in?.calendar.timezone)}{r.note ? ` — ${r.note}` : ''}
-              </Text>
+          {revisions!.map((r, i) => {
+            const own = grouped.byRevision[i] ?? [];
+            const open = openRev[i] === true;
+            return (
+              <View key={i} style={[styles.revRow, { borderBottomColor: theme.glassBorder }]}>
+                <Pressable
+                  accessibilityRole={own.length > 0 ? 'button' : 'text'}
+                  accessibilityState={own.length > 0 ? { expanded: open } : undefined}
+                  disabled={own.length === 0}
+                  onPress={() => setOpenRev((s0) => ({ ...s0, [i]: !open }))}
+                  style={{ minHeight: own.length > 0 ? 44 : undefined, justifyContent: 'center' }}
+                >
+                  <Text style={[styles.revAction, { color: theme.accent }]}>
+                    {r.action}{own.length > 0 ? ` · ${t('reports.n_field_changes', { count: own.length })} ${open ? '▾' : '▸'}` : ''}
+                  </Text>
+                  <Text style={[styles.revMeta, { color: theme.textSoft }]}>
+                    {r.actor?.name ?? t('admin.system_actor')} · {formatDateTime(r.created_at, i18n.language, config.signed_in?.calendar.timezone)}{r.note ? ` — ${r.note}` : ''}
+                  </Text>
+                </Pressable>
+                {open ? own.map((c, k) => <ChangeRow key={k} c={c} definition={submission.definition} names={{ ...answerChurchNames(submission.answers), ...churchNames(submission.church_rows) }} />) : null}
+              </View>
+            );
+          })}
+          {grouped.rest.length > 0 ? (
+            <View style={[styles.revRow, { borderBottomColor: theme.glassBorder }]}>
+              <Text style={[styles.revAction, { color: theme.accent }]}>{t('reports.field_changes')}</Text>
+              {grouped.rest.map((c, k) => <ChangeRow key={k} c={c} definition={submission.definition} names={{ ...answerChurchNames(submission.answers), ...churchNames(submission.church_rows) }} />)}
             </View>
-          ))}
+          ) : null}
         </GlassCard>
       ) : null}
 
@@ -216,6 +244,24 @@ export default function ReportDetailScreen() {
         />
       </Modal>
     </Screen>
+  );
+}
+
+/** One field change of an edit: the field and church, old → new, who and when (L194.11). */
+function ChangeRow({ c, definition, names }: { c: FieldChange; definition: Submission['definition']; names: Record<string, string> }) {
+  const { t, i18n } = useTranslation();
+  const { theme } = useTheme();
+  const { config } = useConfig();
+  const line = changeLine(definition, { path: c.field_path, old: c.old_value, new: c.new_value }, names, t);
+  const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  return (
+    <View style={{ paddingVertical: 6, paddingLeft: 10 }}>
+      <Text style={[styles.revMeta, { color: theme.text, fontFamily: Fonts.bodySemi }]}>{line.title}</Text>
+      {line.values ? <Text style={[styles.revMeta, { color: theme.textSoft }]}>{show(c.old_value)}  →  {show(c.new_value)}</Text> : null}
+      <Text style={[styles.revMeta, { color: theme.textSoft }]}>
+        {c.user?.name ?? t('admin.system_actor')} · {formatDateTime(c.at, i18n.language, config.signed_in?.calendar.timezone)}
+      </Text>
+    </View>
   );
 }
 

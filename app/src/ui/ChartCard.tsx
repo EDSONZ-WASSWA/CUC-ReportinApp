@@ -8,9 +8,11 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts, Radius } from '../constants/theme';
 import { useTheme } from '../lib/theme';
 import { GlassCard } from './GlassCard';
+import { labelStep } from './chartLabels';
 
 export type ChartDatum = { label: string; value: number; color?: string };
 export type ChartSeries = { name: string; color?: string; data: number[] };
+
 
 type Props = {
   title: string;
@@ -72,6 +74,8 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
       ? labels.map((label, i) => ({ label, values: series.map((s) => s.data[i] ?? 0) }))
       : data.map((d) => ({ label: d.label, values: [d.value] }));
 
+  // More than 12 bars: every second or third label, so they do not overlap (L194.12).
+  const step = labelStep(rows.length);
   const total = Math.max(1, data.reduce((sum, d) => sum + d.value, 0));
   const chart = () => {
     const max = Math.max(1, ...data.map((d) => d.value), ...series.flatMap((s) => s.data), reference?.value ?? 0);
@@ -104,9 +108,11 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
               return (
                 <G key={`${d.label}-${i}`}>
                   <Rect x={x} y={base - bh} width={bw} height={bh} rx={3} fill={palette(0, d)} />
-                  <SvgText fontFamily={Fonts.body} x={x + bw / 2} y={height - 10} fontSize={10} fill={theme.textSoft} textAnchor="middle">
-                    {d.label.length > 9 ? `${d.label.slice(0, 8)}…` : d.label}
-                  </SvgText>
+                  {i % step === 0 ? (
+                    <SvgText fontFamily={Fonts.body} x={x + bw / 2} y={height - 10} fontSize={10} fill={theme.textSoft} textAnchor="middle">
+                      {d.label.length > 9 ? `${d.label.slice(0, 8)}…` : d.label}
+                    </SvgText>
+                  ) : null}
                 </G>
               );
             })}
@@ -284,9 +290,11 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                     y -= bh;
                     return <Rect key={`${s.name}-${si}`} x={x} y={y} width={bw} height={bh} fill={s.color ?? seriesColor(si)} />;
                   })}
-                  <SvgText fontFamily={Fonts.body} x={x + bw / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
-                    {label.length > 8 ? `${label.slice(0, 7)}…` : label}
-                  </SvgText>
+                  {i % step === 0 ? (
+                    <SvgText fontFamily={Fonts.body} x={x + bw / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
+                      {label.length > 8 ? `${label.slice(0, 7)}…` : label}
+                    </SvgText>
+                  ) : null}
                 </G>
               );
             })}
@@ -319,9 +327,11 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                       const x = gx + si * (bw + 2);
                       return <Rect key={`${s.name}-${si}`} x={x} y={height - 26 - bh} width={bw} height={bh} rx={3} fill={s.color ?? seriesColor(si)} />;
                     })}
-                    <SvgText fontFamily={Fonts.body} x={10 + i * groupW + groupW / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
-                      {label.length > 8 ? `${label.slice(0, 7)}…` : label}
-                    </SvgText>
+                    {i % step === 0 ? (
+                      <SvgText fontFamily={Fonts.body} x={10 + i * groupW + groupW / 2} y={height - 8} fontSize={10} fill={theme.textSoft} textAnchor="middle">
+                        {label.length > 8 ? `${label.slice(0, 7)}…` : label}
+                      </SvgText>
+                    ) : null}
                   </G>
                 );
               })}
