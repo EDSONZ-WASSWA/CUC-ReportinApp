@@ -12,9 +12,7 @@ use Maatwebsite\Excel\Concerns\WithMapping;
 /** Filtered list export — chunked so large scopes stay inside shared-hosting memory. */
 class SubmissionsListExport implements FromQuery, WithChunkReading, WithHeadings, WithMapping
 {
-    public function __construct(private Builder $query)
-    {
-    }
+    public function __construct(private Builder $query) {}
 
     public function query(): Builder
     {
