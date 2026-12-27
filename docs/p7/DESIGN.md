@@ -196,3 +196,13 @@ The work is mostly:
    - the by-zone rings on the department view, counting its own forms.
 8. **Form names on charts are readable.** A chart whose bars are forms lays them out horizontally, each name in full on up to two lines.
    - Reason: "Youth Ministries Monthly Report" and "Youth Ministries Quarterly Report" differ only in the middle, so any shortening leaves two bars that read the same.
+
+**L204. Follow-ups to L203.**
+1. **The empty Exports group goes.** L197 removed `exports.assembled_forms`, and with it the group's only item.
+   - The server drops `exports` from the settings registry's groups. The app drops the group's label and intro strings.
+   - The settings screen skips any group with no items, so an empty group never shows as a bare heading.
+   - Stored values stay in the database, unread (as L197 says).
+2. **`/me` carries the user's views.** The list is `views` and comes from the same server function that fills the dashboard's `context.views`.
+   - The app shell reads the views from `/me` (cached offline like the rest of `/me`). It makes no extra `GET /dashboard` call just to learn them.
+   - The Home keeps reading `context.views` from the dashboard it loads anyway.
+   - Reason: on shared hosting, building a whole dashboard on every page load for a short list is waste. The server still decides the views (L203.6).
