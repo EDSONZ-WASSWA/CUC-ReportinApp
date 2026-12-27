@@ -45,9 +45,10 @@ test.describe('p6 screenshots', () => {
             await page.waitForTimeout(1200);
           }
           if (s.act === 'edit') {
-            const box = page.locator('input').first();
-            await box.fill('399');
-            await box.blur();
+            const inputs = page.locator('input');
+            for (let i = 0; i < await inputs.count(); i += 1) {
+              if (await inputs.nth(i).inputValue().catch(() => '') === '410') { await inputs.nth(i).fill('380'); await inputs.nth(i).blur(); break; }
+            }
             await page.waitForTimeout(600);
             await page.getByRole('button', { name: /Review changes/ }).first().click().catch(() => page.getByText('Review changes').first().click());
             await page.waitForTimeout(1500);

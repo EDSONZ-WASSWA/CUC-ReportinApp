@@ -8,6 +8,7 @@ import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { pickKpi, useDashboard, type Kpi } from '../../features/dashboards/api';
 import { DEFAULT_KPI_RANGE, defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
 import { RangeMenu } from '../../features/dashboards/RangeMenu';
+import { itemsForView } from '../../features/forms/myFormsModel';
 import { RemindersCard } from '../../features/dashboards/Reminders';
 import { StatusDonut } from '../../features/dashboards/StatusDonut';
 import { ExtraCards } from '../../features/dashboards/ExtraCards';
@@ -354,7 +355,7 @@ export default function Dashboard() {
 
   const districtBody = (
     <>
-      <RemindersCard items={myForms ?? []} onOpen={openDueNow} busy={draft.isPending} />
+      <RemindersCard items={itemsForView(myForms ?? [], { station, scope })} onOpen={openDueNow} busy={draft.isPending} />
       {draft.error ? <Text accessibilityRole="alert" style={[styles.dueError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
 
       {kpiRow}

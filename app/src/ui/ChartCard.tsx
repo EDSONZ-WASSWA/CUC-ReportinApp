@@ -85,7 +85,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             {ticks.map((tk) => (
               <G key={tk}>
                 <Line x1={34} x2={FW - 4} y1={base - tk * (base - top)} y2={base - tk * (base - top)} stroke={theme.border} strokeWidth={1} />
-                <SvgText fontFamily={Fonts.body} x={28} y={base - tk * (base - top) + 4} fontSize={10} fill={theme.textSoft} textAnchor="end">
+                <SvgText fontFamily={Fonts.body} x={32} y={base - tk * (base - top) + 4} fontSize={9} fill={theme.textSoft} textAnchor="end">
                   {Math.round(max * tk).toLocaleString()}
                 </SvgText>
               </G>
@@ -93,9 +93,6 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             {reference ? (
               <G>
                 <Line x1={34} x2={FW - 4} y1={base - (reference.value / max) * (base - top)} y2={base - (reference.value / max) * (base - top)} stroke={theme.text} strokeWidth={1.5} strokeDasharray="5 4" />
-                <SvgText fontFamily={Fonts.body} x={FW - 6} y={base - (reference.value / max) * (base - top) - 4} fontSize={10} fontWeight="600" fill={theme.text} textAnchor="end">
-                  {reference.label}
-                </SvgText>
               </G>
             ) : null}
             {data.map((d, i) => {
@@ -420,6 +417,14 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
       >
         {chart()}
       </View>
+      {reference ? (
+        <View style={styles.legendBottom}>
+          <View style={styles.legendRow}>
+            <View style={[styles.refSwatch, { borderColor: theme.text }]} />
+            <Text style={[styles.legendText, { color: theme.text }]}>{reference.label}</Text>
+          </View>
+        </View>
+      ) : null}
       {footer}
       {table ? (
         <View style={[styles.tableWrap, { borderColor: theme.border }]}>
@@ -454,6 +459,7 @@ const styles = StyleSheet.create({
   tableBtnText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
   donutWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   legend: { flex: 1, minWidth: 150, marginLeft: 8, gap: 6 },
+  refSwatch: { width: 18, height: 0, borderTopWidth: 2, borderStyle: 'dashed', marginTop: 8 },
   legendBottom: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
   legendRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   swatch: { width: 10, height: 10, borderRadius: 3, marginTop: 5 },

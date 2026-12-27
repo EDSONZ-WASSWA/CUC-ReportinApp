@@ -272,7 +272,7 @@ function RemindersPanel({ item, before, after }: { item: MyFormItem; before: num
   [...before].sort((a, b) => b - a).forEach((d, i) => {
     rows.push({
       date: cd.day(addDaysYmd(due, -d)),
-      text: t('forms.reminder_before', { ordinal: t(ordinalKey(i)), count: d }),
+      text: t('forms.reminder_before', { nth: t(ordinalKey(i)), count: d }),
     });
   });
   rows.push({ date: cd.day(due), text: t('forms.due_line') });
