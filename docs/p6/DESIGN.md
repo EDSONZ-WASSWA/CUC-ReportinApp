@@ -278,3 +278,15 @@ Their sources are new `dashboard.figures` settings (D81), so other conferences c
 - **`district=`** on `GET /submissions` takes one id or a comma list. Every id must be one the caller may see; otherwise the answer is 403, as F3.
 - **Warning notes:** `POST /submissions/{id}/edits`, with or without a dry run, takes `warning_notes` as the send does. The notes are kept with the edit.
 - **Card ranges:** on `GET /dashboard`, a card without `range_<kpi>` follows `range`, and with neither it shows the year so far.
+
+**L192. What the backend's final report left open.**
+- **The paper after an edit:** it prints the warnings and notes of the latest version, from the latest edit if there is one, otherwise from the send. This overrules the backend's call that the paper keeps the send's warnings. Why: the paper shows the latest figures, so the warnings beside them must belong to those figures. An edit that raises no warning prints none.
+- **The export:** `GET /submissions/export.xlsx` takes `district=` the same way as the list (L191): one id or a comma list, 403 for a district the caller may not see.
+- **The backend's other calls under D89 stand:**
+  - when a field has both a mark and a leftover value, the mark wins and the print shows N/A;
+  - marks are returned only for sections the viewer may see;
+  - a dry run that shows giving is audited as a giving view (D2 comes before "the dry run writes nothing");
+  - on an edit, an error wins over a warning;
+  - a grant that has ended still reads `granted`, with `can.edit` false;
+  - directors with `reports.view.seen_by` may name any district.
+- **Tests to add:** N/A marks across a version move, and N/A printed inside a block.
