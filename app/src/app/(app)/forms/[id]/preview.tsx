@@ -8,9 +8,12 @@ import { usePreview, useSubmission, useSubmit } from '../../../../features/forms
 import { PaperPanel } from '../../../../features/forms/paper/PaperPanel';
 import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
 import { pickAndUploadAttachment } from '../../../../features/forms/upload';
-import { label, type Answers, type FormDefinition, type Violation } from '../../../../features/forms/types';
+import { label, type Answers, type FormDefinition } from '../../../../features/forms/types';
 import { ApiError } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
+import { ackPayload, groupWarnings } from '../../../../features/forms/groupWarnings';
+import { churchNames } from '../../../../features/forms/editChangeLabel';
+import { answerChurchNames } from '../../../../features/forms/naFlags';
 import { NOTE_MAX, noteErrors } from '../../../../features/forms/noteErrors';
 import { useConfDate } from '../../../../lib/useConfDate';
 import { useTheme } from '../../../../lib/theme';
@@ -80,9 +83,11 @@ export default function PreviewScreen() {
 
   const result = preview.data;
   const errors = (result?.violations ?? []).filter((v) => v.severity === 'error');
-  const warnings = (result?.violations ?? []).filter((v) => v.severity === 'warning');
+  // One tick and one note per warning id, the same as the edit sheet; the churches a warning fires on are named (L196).
+  const warningNames = { ...answerChurchNames(submission?.answers), ...churchNames(submission?.church_rows) };
+  const warnings = groupWarnings((result?.violations ?? []).filter((v) => v.severity === 'warning'), warningNames);
   const missing = new Set(result?.completeness.missing ?? []);
-  const allAcked = warnings.every((w) => ack[warningKey(w)]);
+  const allAcked = warnings.every((w) => ack[w.id]);
   const canSubmit = missing.size === 0 && errors.length === 0 && allAcked && confirm && !submit.isPending;
   const sectionCount = (submission?.definition?.sections ?? []).filter((s) => !s.review_panel).length;
   const figures = keyFigures(submission?.definition, result?.answers);
@@ -100,8 +105,7 @@ export default function PreviewScreen() {
       submit.mutate(
         {
           id: numId,
-          acknowledged_warnings: warnings.filter((w) => ack[warningKey(w)]).map(warningKey),
-          warning_notes: Object.fromEntries(Object.entries(notes).filter(([, v]) => v.trim() !== '')),
+          ...ackPayload(warnings, ack, notes),
         },
         {
           onSuccess: (d) => setSubmitted(d.submission.reference_no ?? `#${d.submission.id}`),
@@ -209,10 +213,10 @@ export default function PreviewScreen() {
           ) : null}
 
           {warnings.map((w, i) => {
-            const key = warningKey(w);
+            const key = w.id;
             return (
               <GlassCard key={i} style={[styles.warnCard, { borderColor: theme.warnBorder }]}>
-                <Text style={[styles.warnTitle, { color: theme.warnText }]}>⚠ {w.message}</Text>
+                <Text style={[styles.warnTitle, { color: theme.warnText }]}>⚠ {w.message}{w.places.length > 0 ? ` (${w.places.join(', ')})` : w.count > 1 ? ` (×${w.count})` : ''}</Text>
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: !!ack[key] }}
@@ -311,10 +315,6 @@ export default function PreviewScreen() {
       )}
     </Screen>
   );
-}
-
-function warningKey(v: Violation): string {
-  return `${v.id}${v.row ? `:${v.row}` : ''}`;
 }
 
 const styles = StyleSheet.create({

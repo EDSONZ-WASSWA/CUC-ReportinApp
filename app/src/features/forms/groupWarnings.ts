@@ -26,3 +26,19 @@ export function groupWarnings(warnings: Finding[] | null | undefined, names: Rec
   }
   return Array.from(byId.values());
 }
+
+/**
+ * The body of a send or an edit for the ticked warnings (L196): the plain warning ids, and the notes keyed by plain id.
+ * The server matches both by id, and a note key with a colon or a dot (`id:row`) is refused, so no row ever goes in a key.
+ */
+export function ackPayload(
+  warnings: { id: string }[],
+  ack: Record<string, boolean>,
+  notes: Record<string, string>,
+): { acknowledged_warnings: string[]; warning_notes: Record<string, string> } {
+  const ids = [...new Set(warnings.map((w) => w.id))].filter((id) => ack[id]);
+  return {
+    acknowledged_warnings: ids,
+    warning_notes: Object.fromEntries(ids.filter((id) => (notes[id] ?? '').trim() !== '').map((id) => [id, notes[id].trim()])),
+  };
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { groupWarnings, rowName } from '../src/features/forms/groupWarnings';
+import { ackPayload, groupWarnings, rowName } from '../src/features/forms/groupWarnings';
 
 describe('groupWarnings (the edit sheet shows one block per warning id)', () => {
   it('counts the rows a warning fires on and keeps the first message and the order', () => {
@@ -45,5 +45,26 @@ describe('groupWarnings (the edit sheet shows one block per warning id)', () => 
     expect(rowName('_district', names)).toBeNull();
     expect(rowName('_district.adults', names)).toBeNull();
     expect(rowName(null, names)).toBeNull();
+  });
+});
+
+describe('Preview sends plain warning ids (L196)', () => {
+  const names = { church_1: 'Kireka', church_2: 'Matugga' };
+  it('the same warning on two church rows is one id and one note', () => {
+    const g = groupWarnings([{ id: 'w1', message: 'M', row: 'church_1' }, { id: 'w1', message: 'M', row: 'church_2' }], names);
+    expect(g).toHaveLength(1);
+    expect(ackPayload(g, { w1: true }, { w1: '  checked with the treasurer ' })).toEqual({
+      acknowledged_warnings: ['w1'], warning_notes: { w1: 'checked with the treasurer' },
+    });
+  });
+  it('a block-row warning sends no dotted or colon key', () => {
+    const g = groupWarnings([{ id: 'w2', message: 'M', row: 'church_2.adults' }], names);
+    expect(g[0].places).toEqual(['Matugga']);
+    const body = ackPayload(g, { w2: true }, { w2: 'n' });
+    expect(body.acknowledged_warnings).toEqual(['w2']);
+    expect(Object.keys(body.warning_notes).every((k) => !/[.:]/.test(k))).toBe(true);
+  });
+  it('an unticked warning and an empty note are left out', () => {
+    expect(ackPayload([{ id: 'a' }, { id: 'b' }], { a: true }, { a: '  ', b: 'x' })).toEqual({ acknowledged_warnings: ['a'], warning_notes: {} });
   });
 });

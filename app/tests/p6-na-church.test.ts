@@ -61,4 +61,9 @@ describe('warning note problems (L195)', () => {
     expect(noteErrors(new Error('x'))).toEqual({});
     expect(NOTE_MAX).toBe(2000);
   });
+  it('round trip: a note problem on a plain id maps back to that id', () => {
+    const e = { fields: { 'warning_notes.w1': ['Too long'] } };
+    const sent = Object.keys({ w1: 'x' });
+    expect(Object.keys(noteErrors(e))).toEqual(sent);
+  });
 });
