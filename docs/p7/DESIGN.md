@@ -235,3 +235,19 @@ The work is mostly:
   - **A deactivated or rejected account's local data is wiped,** queue included, at the next `/me` that says so (AGENT_PROMPT: "a deactivated account's local data is wiped at the next sync").
   - **Upgrade:** items stored before this change belong to the user of the stored token. They are moved under that user at the first `/me` after the upgrade. With no stored token they are kept untouched and never sent. The app is not in use yet, so this case exists only on test devices.
 - Reason: unsent work is never discarded silently (D66 and the offline rules), and one person's reports and edits must never appear as another's (D2, D24, audit).
+
+**L207. Follow-ups to L206.**
+1. **A deactivated account's data really leaves the device.** The server deletes a deactivated account's tokens (`UserAdminController::deactivate`), so the app only ever saw a plain `401` and kept the data. The fix comes in two parts.
+   - **Server:**
+     - Deactivating or rejecting an account still deletes its tokens. It also keeps a record of each deleted token's hash (the hash Sanctum already stores) with the user, the conference, the reason and the time, in a new `revoked_tokens` table.
+     - A request bearing such a token answers `401` with code `account_deactivated` or `account_rejected`, instead of the plain `401`.
+     - The daily schedule prunes records older than 180 days.
+     - Nothing else changes: a password reset or a sign-out still gives the plain `401`, and the data stays (L205).
+   - **App:** the app wipes that person's local data, the queue included, ends the session and says "This account is no longer active" when either of these happens:
+     - a request with a stored token answers `account_deactivated` or `account_rejected`;
+     - a sign-in answers `403 account_deactivated` for the email or phone of a person stored on the device.
+   - Reason: AGENT_PROMPT says "a deactivated account's local data is wiped at the next sync". The second path covers a device that was offline for longer than the 180 days.
+2. **The send queue goes out by itself,** at sign-in, at start and on reconnect, for the signed-in person only (`app/src/offline/send.ts`). Accepted as built.
+3. **Unsent and refused changes show outside the report.** In My Forms and in the Home reminders card, a report with queued changes shows "Waiting to send". One whose changes the server refused (a conflict, a closed edit window, a validation error) shows "Needs your attention" and opens the report.
+   - Reason: offline first asks for a clear "waiting to send" and "sent" state. A refused change must not stay hidden until someone happens to open that report.
+4. **The app's memory cache is cleared when the person changes.** Accepted as built.
