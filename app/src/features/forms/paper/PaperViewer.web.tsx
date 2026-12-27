@@ -105,7 +105,7 @@ export function PaperViewer({ paper, actions }: PaperViewerProps) {
 const styles = StyleSheet.create({
   root: { width: '100%' },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 10 },
-  actions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center' },
+  actions: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'center', flexShrink: 1, maxWidth: '100%' },
   viewport: {
     padding: PAD,
     borderWidth: 1,

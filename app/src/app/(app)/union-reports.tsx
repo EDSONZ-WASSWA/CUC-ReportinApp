@@ -120,7 +120,7 @@ export default function UnionReportsScreen() {
       {data ? (
         <>
           <Text style={[styles.from, { color: theme.text }]} accessibilityRole="header">
-            {t('reports.compiled_from', { sent: data.sent, count: data.expected, level: terms.level(data.subject_level, data.expected).toLowerCase() })}
+            {t('reports.compiled_from', { sent: data.sent, count: data.expected, level: terms.level(data.subject_level, 1).toLowerCase() })}
           </Text>
           <Text style={[styles.scope, { color: theme.textSoft }]}>{[data.scope.name, periodRow?.label].filter(Boolean).join(' · ')}</Text>
           <PaperViewer
