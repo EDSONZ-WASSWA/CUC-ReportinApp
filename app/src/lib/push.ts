@@ -5,6 +5,7 @@
  */
 import { Platform } from 'react-native';
 
+import { pushHref } from '../features/notifications/href';
 import { api } from './api';
 
 async function registerNative(): Promise<void> {
@@ -65,13 +66,13 @@ export async function registerForPush(): Promise<void> {
   }
 }
 
-/** Deep-link on push tap (native). Returns an unsubscribe function. */
-export async function listenForPushTaps(onSubmission: (id: number) => void): Promise<() => void> {
+/** Deep-link on push tap (native): a report or an announcement. Returns an unsubscribe function. */
+export async function listenForPushTaps(open: (href: string) => void): Promise<() => void> {
   if (Platform.OS === 'web') return () => {};
   const Notifications = await import('expo-notifications');
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-    const id = response.notification.request.content.data?.submission_id;
-    if (typeof id === 'number') onSubmission(id);
+    const href = pushHref(response.notification.request.content.data);
+    if (href) open(href);
   });
   return () => sub.remove();
 }

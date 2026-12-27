@@ -21,6 +21,8 @@ type Props = {
   /** Multi-series charts (stacked/grouped/multi-line): one array per series, shared `labels`. */
   series?: ChartSeries[];
   labels?: string[];
+  /** stacked only: one bar a row, its whole label above it on up to two lines (L203.8: form names). */
+  horizontal?: boolean;
   /** ring only: 0–100 progress. */
   progress?: number;
   /** donut only: text drawn in the ring's centre. */
@@ -55,7 +57,7 @@ function pieSlice(cx: number, cy: number, r: number, a0: number, a1: number): st
  * chart ships a data-table alternative so screen readers and colour-blind
  * users get the same figures (7.9).
  */
-export function ChartCard({ title, kind, data = [], series = [], labels = [], progress, centerLabel, centerSub, subtitle, footer, controls, reference, height = 180 }: Props) {
+export function ChartCard({ title, kind, data = [], series = [], labels = [], horizontal, progress, centerLabel, centerSub, subtitle, footer, controls, reference, height = 180 }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [table, setTable] = useState(false);
@@ -276,7 +278,14 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
         const stackMax = Math.max(1, ...totals);
         return (
           <View>
-          <Svg width="100%" height={height} viewBox={`0 0 ${FW} ${height}`}>
+          {horizontal ? labels.map((label, i) => (
+            <View key={`${label}-${i}`} style={styles.hRow}>
+              <Text style={[styles.legendText, { color: theme.text }]} numberOfLines={2}>{label}</Text>
+              <View style={[styles.hBar, { width: `${(totals[i] / stackMax) * 100}%` }]}>
+                {series.map((s, si) => <View key={`${s.name}-${si}`} style={{ flex: s.data[i] ?? 0, backgroundColor: s.color ?? seriesColor(si) }} />)}
+              </View>
+            </View>
+          )) : <Svg width="100%" height={height} viewBox={`0 0 ${FW} ${height}`}>
             {labels.map((label, i) => {
               const bw = Math.max(1, Math.min(44, (FW - 20) / Math.max(1, n) - 10));
               const x = 10 + i * ((FW - 20) / Math.max(1, n)) + 5;
@@ -296,7 +305,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                 </G>
               );
             })}
-          </Svg>
+          </Svg>}
           <View style={styles.legendBottom}>
             {series.map((s, i) => (
               <View key={`${s.name}-${i}`} style={styles.legendRow}>
@@ -467,6 +476,8 @@ const styles = StyleSheet.create({
   tableBtn: { minHeight: 44, paddingHorizontal: 10, borderRadius: Radius.control, borderWidth: 1, justifyContent: 'center', flexShrink: 0 },
   subtitle: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: -2, marginBottom: 10 },
   tableBtnText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
+  hRow: { marginBottom: 10, gap: 4 },
+  hBar: { flexDirection: 'row', height: 16, borderRadius: 3, overflow: 'hidden' },
   donutWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   legend: { flex: 1, minWidth: 150, marginLeft: 8, gap: 6 },
   refSwatch: { width: 18, height: 0, borderTopWidth: 2, borderStyle: 'dashed', marginTop: 8 },

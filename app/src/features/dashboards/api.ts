@@ -152,6 +152,16 @@ export function useDashboard(params?: DashboardParams) {
   });
 }
 
+/** L203.6: the views the signed-in user may switch between, as the server counts them. */
+export function useDashboardViews(userId: number | null) {
+  return useQuery({
+    queryKey: ['dashboard', 'views', userId],
+    queryFn: async () => (await api<Dashboard>('dashboard')).context?.views ?? [],
+    enabled: userId !== null,
+    staleTime: 5 * 60_000,
+  });
+}
+
 /** The KPI of a card: the base word ("membership", "baptisms", "tithe", "reports_submitted") matches the server's key by prefix. */
 export function pickKpi(kpis: Kpi[] | undefined, word: string): Kpi | undefined {
   return (kpis ?? []).find((k) => k.key === word || k.key.startsWith(`${word}_`));

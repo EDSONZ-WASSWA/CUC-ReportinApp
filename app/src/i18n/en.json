@@ -653,6 +653,7 @@
     "replace_attachment": "Replace attachment",
     "remove_attachment": "Remove attachment",
     "attachment_hint": "One PDF, JPEG or PNG, at most 5 MB.",
+    "attachment_hint_phone": "One photo, at most 5 MB. A PDF can be attached from a computer.",
     "open_attachment": "Open {{name}}",
     "save_draft": "Save draft",
     "published_done": "Published.",
@@ -1298,10 +1299,6 @@
       },
       "dashboard_figures": {
         "label": "Figure sources"
-      },
-      "exports_assembled_forms": {
-        "label": "Assembled export forms",
-        "help": "Zone forms that can be exported for all churches together."
       },
       "session_idle_timeout_minutes": {
         "label": "Idle timeout (minutes)",

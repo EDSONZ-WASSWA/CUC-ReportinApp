@@ -15,8 +15,11 @@ const SCHEMES = ['light', 'dark'] as const;
 
 const press = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).click();
 
-const SHOTS: { name: string; route: string; act?: (page: Page, width: number) => Promise<void> }[] = [
+const SHOTS: { name: string; route: string; emptyHome?: boolean; act?: (page: Page, width: number) => Promise<void> }[] = [
   { name: 'department-home', route: '/dashboard' },
+  { name: 'department-home-empty', route: '/dashboard', emptyHome: true },
+  { name: 'request-preset', route: '/requests/forms/new?kind=change&form=youth_q' },
+  { name: 'announcements-open', route: '/announcements?id=9' },
   { name: 'my-reports', route: '/reports' },
   // At 1440 a report opens beside the tree; at 390 the same tap opens the report page, so only the wide one is taken.
   { name: 'my-reports-panel', route: '/reports', act: async (page, width) => { if (width >= 1200) await page.getByRole('button', { name: /Youth Ministries Quarterly Report Q4 2026: Submitted$/ }).first().click(); } },
@@ -34,7 +37,7 @@ test.describe('p7 screenshots', () => {
     for (const s of SHOTS) {
       test(`${s.name} ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
-        await mockP7(page);
+        await mockP7(page, { emptyHome: s.emptyHome });
         for (const v of SIZES) {
           if (s.name === 'my-reports-panel' && v.width < 1200) continue;
           // a tall window so the whole page is in one image (the page scrolls inside the shell)

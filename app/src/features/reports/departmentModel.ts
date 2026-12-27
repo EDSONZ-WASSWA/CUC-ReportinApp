@@ -172,3 +172,8 @@ export function requestPreset(params: { kind?: string | string[]; form?: string 
   const formKey = kind === 'new' ? null : one(params.form) || null;
   return { kind, formKey };
 }
+
+/** L203.3: "Draft" is a status choice only for someone who may fill a report: a fill permission, or a delegation. */
+export function mayFill(user: { permissions?: string[]; roles?: string[] } | null | undefined): boolean {
+  return (user?.permissions ?? []).some((p) => p.startsWith('reports.fill.')) || (user?.roles ?? []).includes('delegated_user');
+}

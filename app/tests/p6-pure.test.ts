@@ -168,7 +168,7 @@ describe('month strip (L176, L183)', () => {
 
 describe('view scope (L177)', () => {
   it('a zone leader with a district gets the switch and starts in the district', () => {
-    expect(viewKind({ postings: [{ position: 'district_pastor' }], zone_leaderships: [{ type: 'zone' }] })).toMatchObject({ dual: true, station: false, start: 'district' });
+    expect(viewKind({ postings: [{ position: 'district_pastor' }], zone_leaderships: [{ type: 'zone' }] }, ['district', 'zone'])).toMatchObject({ dual: true, station: false, start: 'district' });
   });
   it('a station director has the station view only', () => {
     expect(viewKind({ postings: [], zone_leaderships: [{ type: 'station' }] })).toMatchObject({ dual: false, station: true, start: 'zone' });

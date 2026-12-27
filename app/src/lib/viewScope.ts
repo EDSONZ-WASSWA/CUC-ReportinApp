@@ -5,6 +5,10 @@
  * - A zone leader with no district is in the zone view and has no switch.
  * - A departmental director who is also a pastor or a zone leader gets "My department" beside them (L198);
  *   a director with no other posting is in the department view and has no switch.
+ *
+ * The switch itself comes from the dashboard's `context.views` (L203.6): the server counts delegations and
+ * acting roles, so the app never offers a view the server then refuses. The postings give the station label and
+ * the view to start in until that answer has arrived.
  */
 export type ScopeUser = {
   postings?: { position: string }[];
@@ -20,7 +24,7 @@ export type ViewKind = {
   /** The station view only, no district view and no fill rights. */
   station: boolean;
   hasDistrict: boolean;
-  /** The views the switch offers, in the server's order (`context.views`). */
+  /** The views the switch offers, in the server's order (`context.views`); empty until it has answered. */
   views: ViewScope[];
   /** The view the user starts in. */
   start: ViewScope;
@@ -28,21 +32,19 @@ export type ViewKind = {
 
 const DISTRICT_POSITIONS = ['district_pastor', 'associate_pastor'];
 
-export function viewKind(user: ScopeUser | null | undefined): ViewKind {
+export function viewKind(user: ScopeUser | null | undefined, serverViews?: readonly string[]): ViewKind {
   const hasDistrict = (user?.postings ?? []).some((p) => DISTRICT_POSITIONS.includes(p.position));
   const leaderships = user?.zone_leaderships ?? [];
   const isLeader = leaderships.length > 0;
   const hasDepartment = (user?.all_postings ?? []).some((p) => p.unit?.kind === 'department');
   const station = isLeader && !hasDistrict && leaderships.every((l) => l.type === 'station');
-  const views: ViewScope[] = [];
-  if (hasDistrict) views.push('district');
-  if (isLeader) views.push('zone');
-  if (hasDepartment) views.push('department');
+  const views = (serverViews ?? []).filter((v): v is ViewScope => v === 'district' || v === 'zone' || v === 'department');
+  const guess: ViewScope = hasDistrict ? 'district' : isLeader ? 'zone' : hasDepartment ? 'department' : 'zone';
   return {
     dual: views.length > 1,
     station,
     hasDistrict,
     views,
-    start: views[0] ?? 'zone',
+    start: views[0] ?? guess,
   };
 }

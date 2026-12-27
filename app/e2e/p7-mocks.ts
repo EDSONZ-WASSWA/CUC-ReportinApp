@@ -130,7 +130,7 @@ function compiled(zone: string | null) {
   };
 }
 
-export async function mockP7(page: Page): Promise<void> {
+export async function mockP7(page: Page, opts: { emptyHome?: boolean } = {}): Promise<void> {
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/api\.test|Failed to load resource/.test(m.text())) console.log('CONSOLE', m.text().slice(0, 300)); });
   await page.context().addInitScript((api) => {
@@ -149,7 +149,7 @@ export async function mockP7(page: Page): Promise<void> {
     if (p === 'me') return json({ user: DIRECTOR });
     if (p === 'config') return json(CONFIG);
     if (p.startsWith('i18n/')) return json({ locale: p.slice(5), version: 'v-test-1', app: {}, term: {} });
-    if (p === 'dashboard') return json(HOME);
+    if (p === 'dashboard') return json(opts.emptyHome ? { ...HOME, empty: true, kpis: [], submission_status: undefined, home_stats: [], latest: [] } : HOME);
     if (p === 'forms') return json({ data: FORMS });
     if (/^forms\/[a-z_]+$/.test(p)) return json({ periods: PERIODS });
     if (/^forms\/[a-z_]+\/periods\/\d+\/compiled$/.test(p)) return json(compiled(q.get('zone')));
@@ -157,6 +157,11 @@ export async function mockP7(page: Page): Promise<void> {
     if (p === 'submissions') return json({ data: [0, 1, 2, 3, 0].map((i, n) => ({ ...submissionRow(i), id: 800 + n })), meta: { current_page: 1, last_page: 1, total: 5 } });
     if (/^submissions\/\d+\/paper$/.test(p)) return json({ paper: paperModel({ rows: 10 }) });
     if (p === 'directory/org') return json({ zones: ZONES });
+    const one = /^announcements\/(\d+)$/.exec(p);
+    if (one) {
+      const found = ANNOUNCE.find((a) => a.id === Number(one[1]));
+      return found ? json(found) : json({ message: 'Not found' }, 404);
+    }
     if (p === 'announcements') return json({ data: ANNOUNCE, current_page: 1, last_page: 2, total: 27 });
     if (p === 'admin/announcements') return json({ data: [sent(3, 'draft'), sent(1, 'published'), sent(2, 'hidden')], meta: { current_page: 1, last_page: 1, per_page: 25, total: 3 } });
     if (p === 'form-reviews') return json({ data: [] });

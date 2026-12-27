@@ -21,3 +21,9 @@ export function notificationHref(n: Pick<AppNotification, 'type' | 'data'>): str
   if (n.type === 'delegation_granted') return '/(app)/reports';
   return null;
 }
+
+/** Where a tapped push notification opens (L203.4): the push carries the in-app notification's `data` only. */
+export function pushHref(data: unknown): string | null {
+  if (!data || typeof data !== 'object') return null;
+  return notificationHref({ type: '', data: data as AppNotification['data'] });
+}

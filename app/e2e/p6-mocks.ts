@@ -238,7 +238,10 @@ export async function mockP6(page: Page, who: P6Who, opts: { pendingSignOffs?: b
       const scope = q.get('scope');
       const view: P6Who = who === 'zone' && scope !== 'zone' ? 'pastor' : who;
       const donut = q.get('range') ?? 'ytd';
-      return json(dashboard(view, (k) => q.get(`range_${k}`) ?? donut, donut, q.get('trend_range') ?? '4q'));
+      const body = dashboard(view, (k) => q.get(`range_${k}`) ?? donut, donut, q.get('trend_range') ?? '4q');
+      // L203.6: the switch comes from `context.views`.
+      const views = who === 'zone' ? ['district', 'zone'] : who === 'station' ? ['zone'] : ['district'];
+      return json({ ...body, context: { ...body.context, views } });
     }
     if (p === 'my/forms') return json({ data: who === 'station' ? [] : MY_FORMS, meta: { reminder_days_before: [7, 3], reminder_days_after: [5] } });
     if (p === 'sign-offs/pending') return json({ data: pending ? PENDING : [] });
