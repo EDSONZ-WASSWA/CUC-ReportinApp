@@ -181,7 +181,8 @@
     "claim_station_director": "Are you the director of {{zone}}?",
     "claim_leadership_hint": "The officers will review this claim when they decide on your registration.",
     "password_rule": "Use {{min}} to {{max}} characters, with at least one letter and one number.",
-    "change_password_different": "It must be different from the temporary password."
+    "change_password_different": "It must be different from the temporary password.",
+    "no_connection": "No connection. Connect to the internet to sign in."
   },
   "dashboard": {
     "welcome": "Welcome, {{name}}",
