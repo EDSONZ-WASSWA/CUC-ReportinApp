@@ -15,6 +15,8 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
+import { settleMarks, dropCovered, isMarkConflict, resolveMarkConflict } from '../../../../features/forms/markConflicts';
+import { toReview, classifyEditFailure } from '../../../../features/forms/editReview';
 import { editErrorText } from '../../../../features/forms/editErrors';
 import { noteErrors } from '../../../../features/forms/noteErrors';
 import { ConflictModal, type ConflictChoice, type DraftConflict } from '../../../../features/forms/ConflictModal';
@@ -93,6 +95,7 @@ export default function FillScreen() {
   const [entryChoice, setEntryChoice] = useState<'district' | 'per_church' | null>(null); // L174: the form-level switch
   const [editError, setEditError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<DraftConflict[] | null>(null);
+  const droppedToldRef = useRef(false); // the "a value was dropped under a mark" notice is shown once
   const resolvedRef = useRef<string[]>([]); // paths re-sent after a draft_conflict choice (D66)
 
   const draftSubmission = draft.data?.submission;
@@ -177,15 +180,25 @@ export default function FillScreen() {
             const sv = readPath(server, p);
             return JSON.stringify(lv.found ? lv.value ?? null : null) !== JSON.stringify(sv.found ? sv.value ?? null : null);
           });
-          changedRef.current = stillDirty;
-          // Keys the user touched while this save was in flight stay touched; the server's marks fill in the rest.
-          for (const k of Object.keys(sentNa)) if (naTouchedRef.current[k] === sentNa[k]) delete naTouchedRef.current[k];
-          const nextNa = { ...naFromSubmission(d.submission.na_flags), ...naTouchedRef.current };
+          // Keys the user touched while this save was in flight stay touched, and their paths stay to be sent (L196.4);
+          // the server's marks fill in the rest.
+          const settled = settleMarks(sentNa, naTouchedRef.current);
+          naTouchedRef.current = settled.touched;
+          const serverMarks = naFromSubmission(d.submission.na_flags);
+          // A typed value under a mark the server holds is gone there: drop it from the dirty set so it is not re-sent in a loop.
+          const split = dropCovered(stillDirty, serverMarks);
+          if (split.dropped.length > 0 && !droppedToldRef.current) {
+            droppedToldRef.current = true;
+            toast.info(t('fill.mark_dropped_value'));
+          }
+          const dirty = [...new Set([...split.kept, ...settled.paths])];
+          changedRef.current = dirty;
+          const nextNa = { ...serverMarks, ...naTouchedRef.current };
           naFlagsRef.current = nextNa;
           setNaFlags(nextNa);
-          if (id) { void clearQueue(id); setPendingCount(stillDirty.length); }
+          if (id) { void clearQueue(id); setPendingCount(dirty.length); }
           const merged: Answers = JSON.parse(JSON.stringify(server));
-          for (const p of stillDirty) {
+          for (const p of split.kept) {
             const r = readPath(local, p);
             if (r.found) writePath(merged, p, r.value);
           }
@@ -194,7 +207,7 @@ export default function FillScreen() {
           setDraftAnswers(merged); // server's recalculated values win except for in-flight edits
           setSync('saved');
           setSavedAt(new Date());
-          if (stillDirty.length > 0) {
+          if (dirty.length > 0) {
             if (timerRef.current) clearTimeout(timerRef.current);
             timerRef.current = setTimeout(() => flushRef.current(), 1500);
           }
@@ -214,7 +227,8 @@ export default function FillScreen() {
             // D66: the server kept every other path; the user chooses theirs or mine for these.
             const d = e.details as { paths?: DraftConflict[]; answers_version?: number } | undefined;
             const list = d?.paths ?? [];
-            const conflictPaths = list.map((c) => c.path);
+            // A mark-and-value conflict covers the value path too, so the server's copy of it merges in below.
+            const conflictPaths = list.flatMap((c) => (isMarkConflict(c) ? [c.path, c.value_path] : [c.path]));
             if (d?.answers_version) versionRef.current = d.answers_version;
             changedRef.current = changedRef.current.filter((p) => conflictPaths.includes(p));
             void pollSubmission(id, null).then((res) => {
@@ -238,7 +252,7 @@ export default function FillScreen() {
         onSettled: () => resolve(),
       },
     ));
-  }, [id, save, editMode]);
+  }, [id, save, editMode, toast, t]);
 
   useEffect(() => {
     flushRef.current = flush;
@@ -298,16 +312,34 @@ export default function FillScreen() {
   const resolveConflicts = (choices: Record<string, ConflictChoice>) => {
     const list = conflicts ?? [];
     const next: Answers = JSON.parse(JSON.stringify(answersRef.current ?? {}));
+    const paths: string[] = [];
+    const resolved: string[] = [];
+    let marks = { ...naFlagsRef.current };
     for (const c of list) {
-      if (choices[c.path] === 'theirs') {
+      const choice = choices[c.path] ?? 'mine';
+      if (isMarkConflict(c)) {
+        const r = resolveMarkConflict(c, choice, readPath(next, c.value_path).value);
+        marks = { ...marks, [r.key]: r.mark };
+        naTouchedRef.current = { ...naTouchedRef.current, [r.key]: r.mark };
+        if (r.mark || r.value === undefined || r.value === null) removePath(next, r.valuePath);
+        else writePath(next, r.valuePath, r.value);
+        paths.push(...r.paths);
+        resolved.push(...r.resolved);
+        continue;
+      }
+      if (choice === 'theirs') {
         if (c.theirs === null || c.theirs === undefined) removePath(next, c.path);
         else writePath(next, c.path, c.theirs);
       }
+      paths.push(c.path);
+      resolved.push(c.path);
     }
+    naFlagsRef.current = marks;
+    setNaFlags(marks);
     answersRef.current = next;
     setDraftAnswers(next);
-    changedRef.current = list.map((c) => c.path);
-    resolvedRef.current = list.map((c) => c.path);
+    changedRef.current = paths;
+    resolvedRef.current = resolved;
     setConflicts(null);
     setSync('idle');
     flush();
@@ -443,8 +475,12 @@ export default function FillScreen() {
     if (changedRef.current.length === 0) { router.replace(`/(app)/reports/${id}` as never); return; }
     setEditError(null);
     dryRun.mutate(editBody(), {
-      onSuccess: (r) => setReview({ missing: r.missing ?? [], errors: r.errors ?? [], warnings: r.warnings ?? [], changes: r.changes ?? [] }),
-      onError: (e) => setEditError(editErrorText(e, t)),
+      onSuccess: (r) => setReview(toReview(r)),
+      onError: (e) => {
+        // L196.2: someone changed the report since the edit began; take the new version, or every tap gives the same 409.
+        if (classifyEditFailure(e).kind === 'conflict') { void recheckAfterConflict(e as ApiError); return; }
+        setEditError(editErrorText(e, t));
+      },
     });
   };
   // L193.3: someone changed the report since the dry run. Say so, take the new version, run the dry run again and show
@@ -464,7 +500,7 @@ export default function FillScreen() {
       setDraftAnswers(merged);
       const r = await dryRun.mutateAsync(editBody());
       setReviewSeq((n) => n + 1); // earlier ticks were for figures the user has not seen in full: start the sheet clean
-      setReview({ missing: r.missing ?? [], errors: r.errors ?? [], warnings: r.warnings ?? [], changes: r.changes ?? [] });
+      setReview(toReview(r));
     } catch (e2) {
       setEditError(editErrorText(e2, t));
     }
@@ -478,7 +514,7 @@ export default function FillScreen() {
       {
         onSuccess: () => { setReview(null); toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
         onError: (e) => {
-          if (e instanceof ApiError && e.code === 'edit_conflict') { void recheckAfterConflict(e); return; }
+          if (classifyEditFailure(e).kind === 'conflict') { void recheckAfterConflict(e as ApiError); return; }
           // A warning raised since the dry run comes back with the error: show it in the same sheet.
           const w = e instanceof ApiError && e.code === 'warnings_unacknowledged'
             ? (e.details as { warnings?: { id: string; message: string }[] } | undefined)?.warnings
@@ -533,7 +569,7 @@ export default function FillScreen() {
   const left = dueOn && submission.status !== 'submitted' ? cd.daysLeft(dueOn) : null;
 
   const conflictModal = (
-    <ConflictModal conflicts={conflicts} definition={definition} onResolve={resolveConflicts} onClose={() => setConflicts(null)} />
+    <ConflictModal conflicts={conflicts} definition={definition} myValueOf={(p) => readPath(answersRef.current ?? {}, p).value} onResolve={resolveConflicts} onClose={() => setConflicts(null)} />
   );
   const syncIndicator = (
     <SyncIndicator state={sync} savedAt={savedAt} pending={pendingCount} updatedBy={updatedBy} onRetry={() => { setSync('idle'); flush(); }} />

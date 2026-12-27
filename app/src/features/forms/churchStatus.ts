@@ -5,18 +5,21 @@
  * writable cell has a value. After a save the app shows the server's `church_rows`; this rule is for unsaved typing.
  */
 import type { FieldDef } from './types';
+import { isVisible } from './visibility';
 
-export type ChurchStatus = 'not_started' | 'started' | 'filled';
+export type ChurchStatus = 'not_started' | 'started' | 'filled' | 'needs_correction';
 
 const has = (v: unknown): boolean => v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && v.length === 0);
 
 // The columns completeness counts: not calculated; read-only columns are included because completeness counts them (L193.11).
-const writable = (columns: FieldDef[]): FieldDef[] => columns.filter((c) => !c.calc);
+const writable = (columns: FieldDef[], row: Record<string, unknown> | undefined | null): FieldDef[] =>
+  columns.filter((c) => !c.calc && isVisible(c.visible_if, row ?? {}));
 
 export function churchStatus(row: Record<string, unknown> | undefined | null, columns: FieldDef[]): ChurchStatus {
-  const cells = writable(columns);
+  const cells = writable(columns, row);
   const required = cells.filter((c) => c.required);
-  if (required.length === 0) return cells.some((c) => has(row?.[c.key])) ? 'filled' : 'not_started';
+  // No required column: the row is filled once a cell the filler can type in has a value.
+  if (required.length === 0) return cells.some((c) => !c.read_only && has(row?.[c.key])) ? 'filled' : 'not_started';
   const count = required.filter((c) => has(row?.[c.key])).length;
   if (count === required.length) return 'filled';
   return count > 0 ? 'started' : 'not_started';
@@ -34,7 +37,7 @@ export function churchSummary(rows: Record<string, unknown>[], columns: FieldDef
 }
 
 /** One entry of the server's `church_rows` (API_CONTRACT Phase 6, L186). */
-export type ChurchRowStatus = { church_id: number; name: string; status: 'not_started' | 'in_progress' | 'filled' };
+export type ChurchRowStatus = { church_id: number; name: string; status: 'not_started' | 'in_progress' | 'filled' | 'needs_correction' };
 
 /**
  * The status shown for one church row (L186): the server's after a save, the local rule only while the row

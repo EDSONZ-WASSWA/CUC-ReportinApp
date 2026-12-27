@@ -104,7 +104,7 @@ export function attentionOrder(items: MyFormItem[]): MyFormItem[] {
   return [...current.slice(0, 1), ...overdue, ...current.slice(1)];
 }
 
-export const itemKey = (i: MyFormItem): string => `${i.form.key}-${i.period.id}`;
+export const itemKey = (i: MyFormItem): string => `${i.form.key}-${i.period.id}-${i.subject?.type ?? 'district'}-${i.subject?.id ?? 0}`;
 
 /** Reminders list for Home (L172): every unsent report, soonest first. */
 export function reminders(items: MyFormItem[]): MyFormItem[] {

@@ -13,7 +13,6 @@ import { labelStep } from './chartLabels';
 export type ChartDatum = { label: string; value: number; color?: string };
 export type ChartSeries = { name: string; color?: string; data: number[] };
 
-
 type Props = {
   title: string;
   kind: 'bar' | 'line' | 'donut' | 'stacked' | 'ring' | 'grouped' | 'pie';
@@ -49,7 +48,6 @@ function pieSlice(cx: number, cy: number, r: number, a0: number, a1: number): st
   const large = a1 - a0 > Math.PI ? 1 : 0;
   return `M ${cx} ${cy} L ${x0} ${y0} A ${r} ${r} 0 ${large} 1 ${x1} ${y1} Z`;
 }
-
 
 /**
  * Chart card (spec 7.5/7.7): bar, line, donut, stacked bars and progress ring

@@ -11,7 +11,7 @@ import { pickAndUploadAttachment } from '../../../../features/forms/upload';
 import { label, type Answers, type FormDefinition } from '../../../../features/forms/types';
 import { ApiError } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
-import { ackPayload, groupWarnings } from '../../../../features/forms/groupWarnings';
+import { ackPayload, groupWarnings, placesText } from '../../../../features/forms/groupWarnings';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { answerChurchNames } from '../../../../features/forms/naFlags';
 import { NOTE_MAX, noteErrors } from '../../../../features/forms/noteErrors';
@@ -216,7 +216,7 @@ export default function PreviewScreen() {
             const key = w.id;
             return (
               <GlassCard key={i} style={[styles.warnCard, { borderColor: theme.warnBorder }]}>
-                <Text style={[styles.warnTitle, { color: theme.warnText }]}>⚠ {w.message}{w.places.length > 0 ? ` (${w.places.join(', ')})` : w.count > 1 ? ` (×${w.count})` : ''}</Text>
+                <Text style={[styles.warnTitle, { color: theme.warnText }]}>⚠ {w.message}{placesText(w)}</Text>
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: !!ack[key] }}
