@@ -7,6 +7,7 @@ use App\Forms\Calculator;
 use App\Forms\Checks;
 use App\Forms\Completeness;
 use App\Forms\Definition;
+use App\Forms\NaFlags;
 use App\Models\EditRequest;
 use App\Models\Submission;
 use App\Models\SubmissionChange;
@@ -40,14 +41,16 @@ final class SubmissionEditService
     /**
      * @param  list<string>  $changedPaths
      * @param  list<string>  $acknowledgedWarnings
+     * @param  array<mixed>|null  $naFlags  L190: the N/A marks after the edit; null keeps the stored ones
+     * @param  array<string, mixed>  $warningNotes  L191: notes per acknowledged warning, kept with the edit
      */
-    public static function edit(Submission $submission, User $user, array $answers, array $changedPaths, ?string $note = null, array $acknowledgedWarnings = []): Submission
+    public static function edit(Submission $submission, User $user, array $answers, array $changedPaths, ?string $note = null, array $acknowledgedWarnings = [], ?array $naFlags = null, array $warningNotes = []): Submission
     {
         if (! $user->hasPermissionTo('reports.edit_submitted') || ! ReportScope::canFillSubmission($user, $submission)) {
             throw AppException::forbidden();
         }
 
-        return DB::transaction(function () use ($submission, $user, $answers, $changedPaths, $note, $acknowledgedWarnings) {
+        return DB::transaction(function () use ($submission, $user, $answers, $changedPaths, $note, $acknowledgedWarnings, $naFlags, $warningNotes) {
             $submission = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);
             $grant = self::liveGrant($submission);
             if ($submission->status !== 'submitted' || (! $submission->editWindowOpen() && $grant === null)) {
@@ -55,46 +58,27 @@ final class SubmissionEditService
             }
             $reason = $submission->editWindowOpen() ? 'edit_window' : 'edit_grant';
 
-            $before = $submission->answers ?? [];
-            $definition = new Definition($submission->formVersion->definition);
-            $merged = SubmissionService::applyPaths($submission, $answers, $changedPaths);
-            [$prev, $counts, $stats, $monthly, $extras] = SubmissionService::contextData($submission);
-            $after = Calculator::recalculate($definition, $merged, $prev, $counts, $stats, $monthly, $extras);
+            ['definition' => $definition, 'before' => $before, 'after' => $after, 'completeness' => $completeness, 'violations' => $violations,
+                'flags_before' => $flagsBefore, 'flags_after' => $flagsAfter]
+                = self::evaluateEdit($submission, $answers, $changedPaths, $naFlags);
 
             // The edited report must still be one that could be sent (no incomplete or failing sent report).
-            $completeness = Completeness::measure($definition, $after);
             if ($completeness['missing'] !== []) {
                 throw AppException::invalid('incomplete_submission', 'answers', ['fields' => implode(', ', array_slice($completeness['missing'], 0, 8))]);
             }
-            $violations = array_merge(
-                Checks::evaluate($definition, $after, $prev, $counts, $stats, $monthly, $extras),
-                Checks::incompleteRepeatingRows($definition, $after),
-                Checks::emptyChurchTables($definition, $after),
-            );
-            foreach ($violations as $v) {
-                if ($v['severity'] === 'error') {
-                    throw AppException::invalid('check_failed', 'answers', [], $v['message']);
-                }
-                if ($v['severity'] === 'warning' && ! in_array($v['id'], $acknowledgedWarnings, true)) {
-                    throw AppException::invalid('warnings_unacknowledged', 'answers', ['warning' => $v['message']]);
-                }
+            $errors = array_values(array_filter($violations, fn ($v) => $v['severity'] === 'error'));
+            if ($errors !== []) {
+                throw AppException::invalid('check_failed', 'answers', [], $errors[0]['message']);
+            }
+            // L182: every unacknowledged warning is listed, as at the first send.
+            $unacknowledged = array_values(array_filter($violations,
+                fn ($v) => $v['severity'] === 'warning' && ! in_array($v['id'], $acknowledgedWarnings, true)));
+            if ($unacknowledged !== []) {
+                throw AppException::warningsUnacknowledged($unacknowledged);
             }
 
-            $changes = [];
-            foreach ($changedPaths as $path) {
-                $old = self::read($before, $path);
-                $new = self::read($after, $path);
-                if (! self::same($old, $new)) {
-                    $changes[] = ['path' => $path, 'old' => $old, 'new' => $new];
-                }
-            }
-            if ($changes !== []) {
-                // DESIGN 6.2: one row per changed path, including the values the server derived from
-                // the edit (calculated totals, defaults, derived rows) that the client did not name.
-                foreach (self::derivedChanges($before, $after, $changedPaths) as $c) {
-                    $changes[] = $c;
-                }
-            }
+            // L190: a mark set or lifted is a change of its own (`na_flags.<key>`), recorded like a field.
+            $changes = [...self::changesOf($before, $after, $changedPaths), ...NaFlags::changes($flagsBefore, $flagsAfter)];
             if ($changes === []) {
                 // None of the named fields differs: no revision, no Edited badge, no sign-off cleared,
                 // nobody notified (DESIGN 6.2: one history row per changed path).
@@ -105,7 +89,16 @@ final class SubmissionEditService
                 'conference_id' => $submission->conference_id,
                 'submission_id' => $submission->id,
                 'version' => ($submission->revisions()->max('version') ?? 0) + 1,
-                'snapshot' => ['answers' => $after, 'status' => 'submitted', 'previous_answers' => $before],
+                'snapshot' => [
+                    'answers' => $after, 'na_flags' => $flagsAfter, 'status' => 'submitted',
+                    'previous_answers' => $before, 'previous_na_flags' => $flagsBefore,
+                    // L191: the warnings acknowledged for this edit, with the editor's notes.
+                    'warnings' => array_values(array_map(
+                        fn ($v) => ['id' => (string) $v['id'], 'message' => (string) $v['message'], 'severity' => 'warning'],
+                        array_filter($violations, fn ($v) => $v['severity'] === 'warning'),
+                    )),
+                    'warning_notes' => self::notesFor($warningNotes, $violations),
+                ],
                 'action' => 'edit',
                 'actor_id' => $user->id,
                 'note' => $note,
@@ -120,6 +113,7 @@ final class SubmissionEditService
 
             // D50: status, lateness and receipt are kept; only the Edited badge and history change.
             $submission->answers = $after;
+            $submission->na_flags = $flagsAfter === [] ? null : $flagsAfter;
             $submission->answers_version = $submission->answers_version + 1;
             $submission->completeness_pct = $completeness['pct'];
             $submission->edit_count = $submission->edit_count + 1;
@@ -129,6 +123,8 @@ final class SubmissionEditService
             SubmissionService::writeMetrics($submission, $definition, $after);
             if ($submission->form->requires_sign_off) {
                 SignOffService::clear($submission, 'edited', [SignOffService::PASTOR]);
+                // L175: the edited report waits for the pastor's confirmation again.
+                SignOffService::notifyWaiting($submission, $user);
             }
 
             AuditLogger::record('submission.edit', $submission->conference_id, $user->id, 'submission', $submission->id, [
@@ -146,6 +142,146 @@ final class SubmissionEditService
     }
 
     /**
+     * L182: what an edit would do, with nothing done: the same merge, recalculation, completeness and
+     * checks as edit(), the same permission and window checks, but nothing saved, no history or edit
+     * row, nobody told. `changes` lists the named and derived changes in the sections the caller may
+     * see; one that shows members' giving is a read of it (D2) and is audited as `giving.view`.
+     *
+     * @param  list<string>  $changedPaths
+     * @param  array<mixed>|null  $naFlags  L190: the N/A marks after the edit; null keeps the stored ones
+     * @return array{missing: list<string>, errors: list<array{id: string, message: string}>, warnings: list<array{id: string, message: string}>, changes: list<array{path: string, old: mixed, new: mixed}>}
+     */
+    public static function preview(Submission $submission, User $user, array $answers, array $changedPaths, ?array $naFlags = null): array
+    {
+        if (! $user->hasPermissionTo('reports.edit_submitted') || ! ReportScope::canFillSubmission($user, $submission)) {
+            throw AppException::forbidden();
+        }
+        if ($submission->status !== 'submitted' || (! $submission->editWindowOpen() && self::liveGrant($submission) === null)) {
+            throw AppException::invalid('edit_window_closed', 'submission');
+        }
+
+        ['definition' => $parsed, 'before' => $before, 'after' => $after, 'completeness' => $completeness, 'violations' => $violations,
+            'flags_before' => $flagsBefore, 'flags_after' => $flagsAfter]
+            = self::evaluateEdit($submission, $answers, $changedPaths, $naFlags);
+        $definition = $submission->formVersion->definition;
+        [$visibleDefinition] = SectionVisibility::filter($definition, [], $user, $submission);
+        $visible = array_column($visibleDefinition['sections'] ?? [], 'key');
+        $sectionOf = fn (array $c) => self::sectionOfPath($parsed, $c['path']);
+        $changes = array_values(array_filter(
+            [...self::changesOf($before, $after, $changedPaths), ...NaFlags::changes($flagsBefore, $flagsAfter)],
+            fn (array $c) => in_array($sectionOf($c), $visible, true)));
+        $giving = GivingAccess::givingSections($definition);
+        $givingRows = count(array_filter($changes, fn (array $c) => in_array($sectionOf($c), $giving, true)));
+        if ($givingRows > 0) {
+            GivingAccess::record($user, $submission, 'edit_preview', $givingRows);
+        }
+        $of = fn (string $severity) => array_values(array_map(
+            fn ($v) => ['id' => (string) $v['id'], 'message' => (string) $v['message']],
+            array_filter($violations, fn ($v) => $v['severity'] === $severity),
+        ));
+
+        return [
+            'missing' => array_values($completeness['missing']),
+            'errors' => $of('error'),
+            'warnings' => $of('warning'),
+            'changes' => $changes,
+        ];
+    }
+
+    /**
+     * The edit applied in memory: the merged and recalculated answers, their completeness and the
+     * checks' findings.
+     *
+     * @param  list<string>  $changedPaths
+     * @param  array<mixed>|null  $naFlags  the marks after the edit; null keeps the stored ones
+     * @return array{definition: Definition, before: array, after: array, completeness: array, violations: list<array<string, mixed>>, flags_before: array<string, true>, flags_after: array<string, true>}
+     */
+    private static function evaluateEdit(Submission $submission, array $answers, array $changedPaths, ?array $naFlags = null): array
+    {
+        $before = $submission->answers ?? [];
+        $definition = new Definition($submission->formVersion->definition);
+        // L190: the stored marks, read through the definition so a mark it no longer allows is dropped.
+        $flagsBefore = NaFlags::sanitise($definition, $submission->na_flags ?? []);
+        $flagsAfter = $naFlags === null ? $flagsBefore : NaFlags::sanitise($definition, $naFlags);
+        $merged = SubmissionService::applyPaths($submission, $answers, $changedPaths);
+        [$prev, $counts, $stats, $monthly, $extras] = SubmissionService::contextData($submission);
+        $after = Calculator::recalculate($definition, $merged, $prev, $counts, $stats, $monthly, $extras);
+
+        return [
+            'definition' => $definition,
+            'before' => $before,
+            'after' => $after,
+            'completeness' => Completeness::measure($definition, $after, $flagsAfter),
+            'violations' => array_merge(
+                Checks::evaluate($definition, $after, $prev, $counts, $stats, $monthly, $extras),
+                Checks::incompleteRepeatingRows($definition, $after),
+                Checks::emptyChurchTables($definition, $after),
+            ),
+            'flags_before' => $flagsBefore,
+            'flags_after' => $flagsAfter,
+        ];
+    }
+
+    /**
+     * The section a change belongs to: the first part of an answer path, or, for an N/A mark
+     * (`na_flags.<key>`), the section of the marked field (L190).
+     */
+    private static function sectionOfPath(Definition $definition, string $path): ?string
+    {
+        if (str_starts_with($path, 'na_flags.')) {
+            return NaFlags::sectionOf($definition, substr($path, strlen('na_flags.')));
+        }
+
+        return explode('.', $path)[0];
+    }
+
+    /**
+     * The notes kept with an edit: only those for a warning the edit raised, as strings (L191).
+     *
+     * @param  array<string, mixed>  $notes
+     * @param  list<array<string, mixed>>  $violations
+     * @return array<string, string>
+     */
+    private static function notesFor(array $notes, array $violations): array
+    {
+        $ids = array_map(fn ($v) => (string) $v['id'], array_filter($violations, fn ($v) => $v['severity'] === 'warning'));
+        $out = [];
+        foreach ($notes as $id => $note) {
+            if (in_array((string) $id, $ids, true) && is_string($note) && trim($note) !== '') {
+                $out[(string) $id] = trim($note);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * One change per named path whose value differs and, when there is one, every value the server
+     * derived from them (calculated totals, defaults, derived rows; DESIGN 6.2).
+     *
+     * @param  list<string>  $changedPaths
+     * @return list<array{path: string, old: mixed, new: mixed}>
+     */
+    private static function changesOf(array $before, array $after, array $changedPaths): array
+    {
+        $changes = [];
+        foreach ($changedPaths as $path) {
+            $old = self::read($before, $path);
+            $new = self::read($after, $path);
+            if (! self::same($old, $new)) {
+                $changes[] = ['path' => $path, 'old' => $old, 'new' => $new];
+            }
+        }
+        if ($changes !== []) {
+            foreach (self::derivedChanges($before, $after, $changedPaths) as $c) {
+                $changes[] = $c;
+            }
+        }
+
+        return $changes;
+    }
+
+    /**
      * History of field changes, trimmed to the sections this viewer may see. SectionVisibility already
      * drops giving sections for anyone outside D2 (and routing-hidden sections), so their rows are
      * absent, not masked; masking stays only as a second guard. A history that shows giving rows is a
@@ -154,11 +290,12 @@ final class SubmissionEditService
     public static function changes(Submission $submission, User $viewer): Collection
     {
         $definition = $submission->formVersion->definition;
+        $parsed = new Definition($definition);
         $giving = GivingAccess::givingSections($definition);
         $mayViewGiving = $giving === [] || GivingAccess::canViewSubmission($viewer, $submission);
         [$visibleDefinition] = SectionVisibility::filter($definition, [], $viewer, $submission);
         $visible = array_column($visibleDefinition['sections'] ?? [], 'key');
-        $sectionOf = fn (SubmissionChange $c) => explode('.', $c->field_path)[0];
+        $sectionOf = fn (SubmissionChange $c) => self::sectionOfPath($parsed, (string) $c->field_path);
 
         $rows = SubmissionChange::query()->with('user:id,name')->where('submission_id', $submission->id)->orderBy('id')->get()
             ->filter(fn (SubmissionChange $c) => in_array($sectionOf($c), $visible, true))

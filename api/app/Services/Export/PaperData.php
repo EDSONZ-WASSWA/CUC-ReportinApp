@@ -232,6 +232,10 @@ final class PaperData
             'received_at' => $submission->received_at,
             'conference_id' => $conferenceId,
             'office_use_label' => $letterhead['office_use_label'],
+            // L190: the "not applicable" marks of the version shown; a marked field prints "N/A".
+            'na_flags' => $revision !== null
+                ? (is_array($revision->snapshot['na_flags'] ?? null) ? $revision->snapshot['na_flags'] : [])
+                : ($submission->na_flags ?? []),
         ];
 
         $previousPage = self::$page;
@@ -1048,8 +1052,10 @@ final class PaperData
             }
             $caption = $block['_church_name'] ?? ($blockKey === '_district' ? __('cuc.print.whole_district', [], self::$locale) : ucfirst(str_replace('_', ' ', (string) $blockKey)));
             $out[] = self::sectionTitle(['key' => $section['key'], 'title' => (string) $caption], (string) $blockKey, true);
+            // L190: a block's own marks are keyed `<section>.<block>.<field>`.
+            $blockContext = ['na_block' => $section['key'].'.'.$blockKey] + $context;
             foreach (Visibility::trimSections($section['block_sections'] ?? [], $block) as $inner) {
-                array_push($out, ...self::section($inner, $block[$inner['key']] ?? null, $context, (string) $blockKey));
+                array_push($out, ...self::section($inner, $block[$inner['key']] ?? null, $blockContext, (string) $blockKey));
             }
         }
 
@@ -1301,9 +1307,24 @@ final class PaperData
         if (($field['type'] ?? null) === 'auto' && is_string($source) && ($value = self::source($source, $context)) !== null) {
             return ['text' => $value];
         }
+        if (! empty($field['na']) && isset($field['key']) && self::markedNa((string) $field['key'], $context)) {
+            // L190: the sender marked the field not applicable; the mark is what the report says.
+            return ['text' => __('cuc.print.na', [], self::$locale)];
+        }
         $stored = isset($field['key']) ? ($data[$field['key']] ?? null) : null;
 
         return self::value($field, $stored);
+    }
+
+    /** Whether a field carries an N/A mark: by its key, or inside a block by the block's path (L190). */
+    private static function markedNa(string $key, array $context): bool
+    {
+        $flags = is_array($context['na_flags'] ?? null) ? $context['na_flags'] : [];
+        if (($flags[$key] ?? false) === true) {
+            return true;
+        }
+
+        return isset($context['na_block']) && ($flags[$context['na_block'].'.'.$key] ?? false) === true;
     }
 
     /**

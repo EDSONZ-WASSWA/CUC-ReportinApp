@@ -282,6 +282,15 @@ final class MyFormsList
                 'goes_to' => $form->department?->name ?? 'Officers',
             ],
             'department' => self::departmentOf($form->department),
+            // L185: the app lists zone-level reports only in the zone view.
+            'subject' => [
+                'type' => $subject['subject_type'],
+                'id' => match ($subject['subject_type']) {
+                    'church' => $subject['church_id'],
+                    'zone' => $subject['zone_id'],
+                    default => $subject['district_id'],
+                },
+            ],
             'period' => [
                 'id' => $period->id,
                 'label' => $period->label,

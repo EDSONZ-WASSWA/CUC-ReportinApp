@@ -91,7 +91,7 @@ export function FillStepper(p: FillStepperProps) {
   const stepper = !wide && !phone ? <Stepper sections={sections} current={current} onSelect={setSectionIdx} answers={answers} /> : null;
   const sectionLine = (
     <Text style={[styles.sub, { color: theme.textSoft }]}>
-      {section ? stepLine(stepName(section, current, totalSections)) : `${totalSections} ${t('fill.sections')}`}
+      {section ? stepLine(stepName(section, current, totalSections)) : t('fill.n_sections', { count: totalSections })}
     </Text>
   );
   // Completion is kept apart from the position above: it is how much of the whole report is filled, so it stays low until the end.

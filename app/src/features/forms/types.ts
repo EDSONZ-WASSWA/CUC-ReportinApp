@@ -159,6 +159,8 @@ export type Submission = {
   form_key: string;
   period: { id: number; label: string; due_on: string; ends_on?: string | null } | null;
   district: string | null;
+  /** The "not applicable" marks, keyed by field key or block path (absent on older servers). */
+  na_flags?: Record<string, unknown> | null;
   /** L186: the status of each church row, derived on the server on every save. */
   church_rows?: { church_id: number; name: string; status: 'not_started' | 'in_progress' | 'filled' }[];
   /** What the report is about; a church report names its church. */

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Church;
 use App\Models\Delegation;
 use App\Models\District;
 use App\Models\Form;
@@ -9,6 +10,7 @@ use App\Models\Submission;
 use App\Models\User;
 use App\Services\Structure\StructureTimeline;
 use App\Support\ConferenceClock;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -164,8 +166,10 @@ final class ReportScope
             && $user->hasActivePastorate()) {
             return true;
         }
+        // L177, D38: zone filling takes effect only through a zone of type `zone`; a station
+        // director fills nothing.
         if ($level === 'zone' && $user->hasPermissionTo('reports.fill.zone')
-            && $user->currentZoneIds()->isNotEmpty()) {
+            && $user->currentFillZoneIds()->isNotEmpty()) {
             return true;
         }
         if ($level === 'church' && $user->hasPermissionTo('reports.fill.church')) {
@@ -206,7 +210,7 @@ final class ReportScope
             );
         }
 
-        $leads = $user->currentZoneIds()->contains((int) $submission->zone_id);
+        $leads = $user->currentFillZoneIds()->contains((int) $submission->zone_id);
 
         return $leads || self::activeDelegations($user)->contains(
             fn (Delegation $d) => ($d->form_id === null || $d->form_id === $submission->form_id)
@@ -283,18 +287,96 @@ final class ReportScope
     public static function filteredSubmissionsQuery(User $user, array $filters): Builder
     {
         return self::submissionsQuery($user)
-            ->with(['form.department', 'form.audiences', 'period', 'district.zone', 'zone', 'church', 'lastEditor:id,name'])
+            ->with(['form.department', 'form.audiences', 'period', 'district.zone', 'zone', 'church', 'lastEditor:id,name', 'submitter:id,name'])
             ->when(! empty($filters['form']), fn (Builder $q) => $q->whereHas('form', fn (Builder $f) => $f->where('key', $filters['form'])))
             ->when(! empty($filters['period']), fn (Builder $q) => $q->where('period_id', (int) $filters['period']))
             ->when(! empty($filters['year']), fn (Builder $q) => $q->whereHas('period', fn (Builder $p) => $p->where('year', (int) $filters['year'])))
             ->when(! empty($filters['zone']), fn (Builder $q) => $q->where(fn (Builder $z) => $z
                 ->where('zone_id', (int) $filters['zone'])
                 ->orWhereHas('district', fn (Builder $d) => $d->where('zone_id', (int) $filters['zone']))))
-            ->when(! empty($filters['district']), fn (Builder $q) => $q->where('district_id', (int) $filters['district']))
+            // L191: one district id or a comma list (`12,15`).
+            ->when(self::districtList($filters['district'] ?? null) !== [], fn (Builder $q) => $q->whereIn('district_id', self::districtList($filters['district'])))
             ->when(! empty($filters['church']), fn (Builder $q) => $q->where('church_id', (int) $filters['church']))
-            ->when(! empty($filters['status']), fn (Builder $q) => $q->where('status', $filters['status']))
+            // L183: `status` may be a comma list (`submitted,returned`).
+            ->when(self::statusList($filters['status'] ?? null) !== [], fn (Builder $q) => $q->whereIn('status', self::statusList($filters['status'])))
+            // Phase 6 (L176): a report sits under the month its period ends (a quarter under its last month).
+            ->when(! empty($filters['month']), function (Builder $q) use ($filters) {
+                $first = CarbonImmutable::createFromFormat('!Y-m', (string) $filters['month']);
+                $q->whereHas('period', fn (Builder $p) => $p->whereBetween('ends_on', [$first->toDateString(), $first->endOfMonth()->toDateString()]));
+            })
+            ->when(! empty($filters['department']), fn (Builder $q) => $q->whereHas('form', fn (Builder $f) => $filters['department'] === 'officers'
+                // Officers' forms: owned by an office, or by no unit.
+                ? $f->where(fn (Builder $o) => $o->whereNull('department_id')->orWhereHas('department', fn (Builder $d) => $d->where('kind', 'office')))
+                : $f->whereHas('department', fn (Builder $d) => $d->where('key', $filters['department'])->where('kind', 'department'))))
             ->when(array_key_exists('late', $filters) && $filters['late'] !== null, fn (Builder $q) => $q->where('is_late', filter_var($filters['late'], FILTER_VALIDATE_BOOLEAN)))
             ->when(($filters['sort'] ?? null) === 'recent', fn (Builder $q) => $q->orderByDesc('submitted_at')->orderByDesc('id'))
             ->when(($filters['sort'] ?? null) !== 'recent', fn (Builder $q) => $q->orderByDesc('period_id')->orderBy('district_id'));
+    }
+
+    /**
+     * The district ids of a `district` filter: one id or a comma list (L191), unique, in order.
+     *
+     * @return list<int>
+     */
+    public static function districtList(mixed $district): array
+    {
+        if ($district === null || $district === '') {
+            return [];
+        }
+        $ids = array_map('intval', array_filter(array_map('trim', explode(',', (string) $district)), fn ($id) => ctype_digit($id)));
+
+        return array_values(array_unique(array_filter($ids, fn (int $id) => $id > 0)));
+    }
+
+    /**
+     * L191: may this user filter the reports by every one of these districts? Those who see every
+     * district (reports.view.all, a unit's Seen-by forms, a conference-wide delegation) may name any;
+     * everyone else only the districts their own view reaches: their pastorate districts, the
+     * districts of their zones, the districts of their churches and their delegations' districts.
+     *
+     * @param  list<int>  $ids
+     */
+    public static function seesDistricts(User $user, array $ids): bool
+    {
+        if ($ids === [] || $user->hasPermissionTo('reports.view.all') || $user->hasPermissionTo('reports.view.seen_by')) {
+            return true;
+        }
+        $districtIds = collect();
+        $zoneIds = collect();
+        if ($user->hasPermissionTo('reports.view.district')) {
+            $districtIds = $districtIds->merge($user->currentDistrictIds());
+        }
+        if ($user->hasPermissionTo('reports.view.zone')) {
+            $zoneIds = $zoneIds->merge($user->currentZoneIds());
+        }
+        if ($user->hasPermissionTo('reports.view.church') && ($churchIds = $user->currentChurchIds())->isNotEmpty()) {
+            $districtIds = $districtIds->merge(Church::query()->whereIn('id', $churchIds)->pluck('district_id'));
+        }
+        foreach (self::activeDelegations($user) as $delegation) {
+            if ($delegation->scope_type === 'conference') {
+                return true;
+            }
+            match ($delegation->scope_type) {
+                'zone' => $zoneIds->push($delegation->scope_id),
+                'district' => $districtIds->push($delegation->scope_id),
+                default => null,
+            };
+        }
+        if ($zoneIds->isNotEmpty()) {
+            $districtIds = $districtIds->merge(District::query()->whereIn('zone_id', $zoneIds->unique()->values())->pluck('id'));
+        }
+        $visible = $districtIds->map(fn ($id) => (int) $id)->unique();
+
+        return collect($ids)->every(fn (int $id) => $visible->contains($id));
+    }
+
+    /**
+     * The statuses of a `status` filter: one word or a comma list (L183), trimmed, without blanks.
+     *
+     * @return list<string>
+     */
+    public static function statusList(?string $status): array
+    {
+        return array_values(array_unique(array_filter(array_map('trim', explode(',', (string) $status)), fn ($s) => $s !== '')));
     }
 }

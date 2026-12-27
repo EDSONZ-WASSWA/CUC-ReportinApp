@@ -47,6 +47,21 @@ class AppException extends Exception
         return $e;
     }
 
+    /**
+     * 422 `warnings_unacknowledged` (L182): the message still names the first warning (older
+     * clients read it); the details list every unacknowledged warning as `warnings: [{id, message}]`.
+     *
+     * @param  list<array<string, mixed>>  $warnings  the checks' findings (`id`, `message`)
+     */
+    public static function warningsUnacknowledged(array $warnings): self
+    {
+        $list = array_values(array_map(fn (array $w) => ['id' => (string) $w['id'], 'message' => (string) $w['message']], $warnings));
+        $first = $list[0]['message'] ?? '';
+
+        return new self(422, 'warnings_unacknowledged', ['warning' => $first],
+            details: ['field' => 'answers', 'warning' => $first, 'warnings' => $list]);
+    }
+
     public function render(): JsonResponse
     {
         return response()->json(
