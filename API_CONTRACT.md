@@ -33,6 +33,209 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-27 | p6 | `GET /districts/{id}/quarter`, `GET /churches`, `GET /me`, `GET /me/summary`, `GET /my/forms`, `GET /dashboard`, `GET /submissions` (list, grouped, roster), `GET /submissions/{id}` and every full payload, new `GET /sign-offs/pending`, `PUT /submissions/{id}`, `POST /submissions/{id}/edits`, submit, `POST /forms/{key}/periods/{period}/draft`, `GET/PUT /admin/settings` (`dashboard.figures`) | Phase 6 contract (see "Phase 6"): the quarter tab and `?district=` on the churches list are scoped to what the caller may see (F1, F3); zones carry `type` on `/me` and the dashboard context; `reports_due` and `submitted_ytd` fixed (F2); My Forms lists the current period and every earlier unsent report up to 4 back and adds `department`, `days_left`, `send_open`, `send_opens_on`, `quarter_end`, `period.ends_on`, `period.cycle` (`include_past` is now 5 periods); the dashboard takes `month`, `range` (and `range_<kpi>`), `trend_range`, renames the KPI keys `baptisms_ytd` → `baptisms` and `tithe_received_quarter` → `tithe`, adds `reports_submitted`, `{range, from, to, as_of, source_cycle, label_key}` on each KPI, `missing` only past due with `not_due` apart and `by_department` in the submission status, the zone view's `tithe_by_district`, `membership_by_district`, `district_status`, and `extra` (L168) with 16 new figure sources; list rows add `edit_window_ends_at`, `can {edit, request_edit}`, `edit_request`, `sent`, `filled_by`, `department.kind`, filters `month` and `department`; full payloads add `edit_request`, `filled_by`, `church_rows`; the sign-off pending list and the `sign_off_waiting` notification; church rows of `row_statuses` forms are derived on save; a station director fills nothing. After the app review (L182–L186): `POST /submissions/{id}/edits` takes `dry_run`; `422 warnings_unacknowledged` details list every warning; list rows add `period.starts_on`, `period.ends_on`; `status` takes a comma list; `?year=` adds `meta.months`; `edit_request.status` is `pending|granted|refused`; My Forms items add `subject`; one church row rule, with tables that have no required column. Then (L190, L191): "not applicable" marks are stored (`submissions.na_flags`, migration `2026_12_27_600002`), returned as `na_flags` on every full payload, counted at save, send, edit and version move, editable on `POST /submissions/{id}/edits` (with `na_flags.<key>` changes) and printed "N/A"; edits take `warning_notes`; `GET /submissions?district=` takes a comma list and answers `403` for a district outside the caller's view (it answered an empty list); a KPI card without `range_<kpi>` follows `range` (confirmed). Removed: nothing (two KPI keys renamed). | D2, D3, D9, D24, D26, D35, D37, D38, D53, D64, D65, D81, D82, L168–L178, L182–L186, L190, L191 |
 | 2026-12-27 | p6 | `PUT /submissions/{id}`, `POST /submissions/{id}/edits` (and `dry_run`), submit, `POST /districts/{id}/church-grid/submit`, every action that returns the report, `GET /submissions/{id}/changes`, `GET /submissions` (list, roster, `month`), `GET /submissions/export.xlsx`, `GET /my/forms`, `GET /dashboard` (`district_status`), `GET/PUT /admin/settings`, every `403` | Phase 6 API fixes (L192 to L194, see "Phase 6 API fixes"): N/A marks change only through `na_flags.<key>` paths, and a marked field has no value; edits and the dry run take `base_version` (`409 edit_conflict`); the dry run's `errors`/`warnings` have the Preview violation shape and keep to the sections the editor sees, its derived `changes` carry `derived: true`; `warning_notes` validated on every send and edit; members' giving in an action's answer is audited; every `403` uses the error envelope (`forbidden`); `dashboard.figures` options are one shared field list (changed shape); `can.request_edit` false while a request is pending; `GET /submissions/{id}/changes` rows add `version`; roster `not_due`; My Forms lists every period still owed from the last 12 months; `calendar.fiscal_year_start_month` takes 1, 4, 7 or 10; one church row rule with completeness. Removed: nothing. Changed shapes: `dashboard.figures` options, the dry run's `errors`/`warnings` items, edits with empty `changed_paths`. | D2, D3, D9, D24, D30, D37, D53, D82, L187, L192, L193, L194 |
 | 2026-12-27 | p6 | `PUT /submissions/{id}` (`na_flags`, `409 draft_conflict`), `POST /submissions/{id}/edits` (and `dry_run`), submit, `GET /submissions` (list, grouped, `year`), `GET /submissions/export.xlsx` (`year`), `GET /forms/{key}` (periods' `open`), every `403` outside `/api/` | Phase 6 review fixes (L196, see "Phase 6 review fixes"): inside a `blocks` section a mark is only `<section>.<block>.<field>` (a bare key there is ignored); a mark's value must be true or false (`422 validation_failed`, field `na_flags.<key>`); a mark and a typed value on one field are a `409 draft_conflict` (new entry keys `value_path`, `value`); members' giving in a draft conflict is audited for D2 and masked for anyone else; the dry run adds `hidden` (counts in sections the caller may not see) and a hidden warning the latest version already had carries over, a new one refuses the edit (new `422 hidden_problems`); `edit_conflict` paths of older edits are exact; `year` alone filters by the year the period ends; the send drops a marked field's value; a period's `open` uses the conference's today; the `403` envelope applies only under `/api/`. New index `audit_logs_read_dedupe_index` (migration `2026_12_27_600003`). Removed: nothing. Changed shapes: the dry run (adds `hidden`), `draft_conflict` entries (may add `value_path`, `value`). | D2, D9, D24, D51, D55, D66, L187, L193, L196 |
+| 2026-12-27 | p7 | `GET /submissions` (list, grouped, `export.xlsx`), new `GET /submissions/roster`, new `GET /forms/{key}/periods/{period}/compiled` (and `.pdf`, `.xlsx`), `GET /forms/{key}/periods/{period}/assembled.(pdf\|xlsx)`, `GET /reports/church-figures`, `GET /dashboard`, `GET/PUT /admin/settings`, `PUT /design/forms/{key}/home-stats`, `POST …/home-preview`, `GET/POST/PUT/DELETE /admin/announcements*`, `GET /announcements`, `GET /notifications`, `GET /my/forms`, every read of one report | Phase 7 contract (see "Phase 7"): viewers never see drafts (a draft only through fill rights, L199); `unit=mine` and `quarter=YYYY-Qn` filters; zone nodes add `type`; the grouped answer adds `meta.truncated` (G8); the one-form roster's districts add `can.church_figures` (G7); the roster across forms (L199); one compiling engine for the zone summary and the Union report on screen, PDF and Excel with a Districts sheet, sent reports only and never a giving section (L197), and `assembled` becomes its alias; church figures need each figure's form (G10); giving never in metrics or figure sources (G9, migration `2026_12_27_700001`); the department Home's `empty`, `latest`, `context.views`, `scope=department` and figures only from visible forms (L198); the Home statistics' `ratio` kind with `denominator_key` and matrix cells, shared vectors `tests/home-stats-vectors.json`, seeded statistics; announcements by policy with permission `announcements.moderate`, own Sent list, `audience_kind` only, attachment details, edit, hide, unhide and delete with notifications that follow (G1 to G5, L200); My Forms' bound for a version with no `applies_from` (L201). Removed: the setting `exports.assembled_forms`; the old `audience` JSON on `POST /admin/announcements`. Changed shapes: `GET /admin/announcements` (`{data, meta}` of `AdminAnnouncement`), the department view's `kpis` (may omit cards), `submission_status` of the department view (owned and received forms), the church figures (`hidden`, null columns), the assembled sheet. | D2, D7, D23, D27, D36, D38, D40, D41, D52, D53, D64, D65, D68, D74, D87, L197–L201 |
+
+## Phase 7: departmental screens, Union reports and announcements (contract, 2026-12-27)
+
+Design: `docs/p7/DESIGN.md` (gap fixes G1 to G11, Lead decisions L197 to L201). Requirements: D2, D7, D23, D27, D36, D38, D40, D41, D52, D53, D64, D65, D68, D74, D87. **Status: contract, being built.** Every addition is additive unless it says "changed", "removed" or "renamed". Dates are `YYYY-MM-DD` in the conference timezone (D82); times are ISO 8601. Errors use the baseline envelope `{error: {code, message, details}}`; every `403` is `forbidden` unless a more specific code is named.
+
+**D2 everywhere in this phase.** No aggregate carries a members' giving section: the compiled report, the Districts sheet, the roster, the Home figures, the Home statistics and the metrics table never hold a value of a section with `personal_data: "giving"`, for any caller. Report lists only carry the report's status and identity, never answers.
+
+### Viewers never see drafts (L199, changed)
+A draft is the filler's working copy, not a report yet. From phase 7 a `draft` report is visible **only through fill rights on its subject**; every other way of seeing reports (officers' `reports.view.all`, a unit's Seen-by forms with `reports.view.seen_by`, `reports.view.zone`, a pastor reading a treasury church report, a treasurer reading a church report the pastor fills) shows `submitted` and `returned` reports only.
+- **Fill rights on a draft** (the `canFillSubmission` rule, as SQL): a district report: the caller's current pastorate of that district with `reports.fill.district`, or a live delegation for the form (or every form) of that district or the whole conference; a zone report: the caller leads that zone (type `zone`, L177) with `reports.fill.zone`, or such a delegation of that zone or the conference; a church report: `reports.fill.church` and, for a treasury form (`filler: treasury`), a current church posting at that church, else a current pastorate of the church's district.
+- **Where it applies:** every read built on the report scope: `GET /submissions` (list, `grouped=1`, the roster, `meta.months`), `GET /submissions/roster` (new, below), `GET /submissions/export.xlsx`, `GET /search`, `GET /submissions/{id}` and every read of one report (`/paper`, `/pdf`, `/xlsx`, `/revisions`, `/changes`, attachments, `/verify/{token}`), `GET /dashboard` (`district_status[].forms[].submission_id`, `latest`), fill suggestions and the compiled report. A viewer asking for a draft by id gets `403 forbidden`, as for any report outside their view.
+- `status=draft` on the list then matches only the caller's own drafts (those they fill).
+- Fillers are unchanged: they keep seeing and editing their drafts.
+
+### `GET /submissions` (changed: `unit`, `quarter`; list, `grouped=1`, `GET /submissions/export.xlsx`)
+- *new* `unit=mine`: only the forms the caller's own units (current unit postings, D40) own, receive (Sent to, a whole form or any section, D68) or are ticked on (Seen by): the forms of `RecipientResolver::visibleFormIdsQuery`. Still within the caller's view. A caller with no unit posting gets no rows. Any other value is `422 validation_failed` (field `unit`).
+- `department=<key>` keeps its meaning (forms that department owns, `officers` for an office's or no unit's forms) and combines with `unit=mine` (both must hold).
+- *new* `quarter=YYYY-Qn` (`n` 1 to 4): reports whose period **ends** in that calendar quarter (Q1 = January to March), the rule of `month=` (L193). `month` and `quarter` together: `422 validation_failed` (field `quarter`). With `quarter`, `year` no longer filters the rows (the quarter carries its year), as with `month`. `meta.months` (with `year`) counts every filter except `month`, `quarter` and `sort`.
+- `GET /submissions/export.xlsx` takes the same `unit`, `department`, `month` and `quarter` filters.
+- **Grouped tree (changed):** zone nodes (`key: "zone:<id>"`) add `type: "zone" | "station"` (D38), on the tree and on the one-form roster. The answer adds *new* `meta: {truncated: bool, limit: 5000}` (G8): `truncated` is true when more than 5000 reports matched and only the first 5000 (by the list's order) are in the tree; the app then asks to narrow the filters. `total` counts the reports in the tree.
+- **One-form roster (G7, changed):** each district node adds `can: {church_figures: bool}`: true when the caller may see the form of at least one figure of `GET /reports/church-figures` for that district and period (below). The app shows the church table only when it is true.
+
+### `GET /submissions/roster` (new, L199)
+The department's reports across its forms, grouped zone or station › district › form, for one window. Read-only; the scope and the draft rule above apply.
+
+**Query.**
+- `unit=mine` or `department=<key>` (the same meanings as on the list; at least one; both may be given). Without either: `422 validation_failed` (field `unit`).
+- The window: `month=YYYY-MM`, else `quarter=YYYY-Qn`, else `year=YYYY` (the calendar year), else the calendar quarter holding today. `month` with `quarter`: `422`.
+- `zone=<id>` (optional): only that zone's or station's districts (and its own zone-level reports). An id that is not a zone of the conference: `404 not_found`.
+- `status` (optional, a comma list of `sent`, `late`, `not_submitted`, `not_due`): keeps the form entries with one of those statuses (and drops districts and zones left with none). Counts are taken before it applies.
+
+**Which forms and periods.** The readable forms (published or retired, L145) matching `unit`/`department` that the caller may see somewhere. For each, every period of its cycles (D70) whose `ends_on` is inside the window, at the subject level of the version governing it (D65, L118): district-level periods list under each district, zone-level ones under the zone. A period the form is not open for (L145), or that ended before the form's first version applies (L201: never, for a version with no `applies_from`), is listed only for a subject that has a report for it. Periods not yet started are included (`not_due`). Church-level forms are left out.
+
+**Which districts.** For each form, the districts the caller may see that form's reports for (the one-form roster's rule, `ReportScope::rosterDistrictsQuery`), listed on the period's start, in the zone they were in then (L17).
+
+**Answer.**
+```json
+{ "window": { "kind": "quarter", "from": "2026-07-01", "to": "2026-09-30", "label": "2026-Q3" },
+  "forms": [ { "key": "youth_q", "title": "Youth Quarterly Report", "cycle": "quarterly",
+               "department": { "key": "youth_chaplaincy_music", "name": "Youth/Chaplaincy/Music" } } ],
+  "zones": [ { "id": 3, "code": "KLA", "name": "Kampala Zone", "type": "zone",
+               "counts": { "expected": 8, "sent": 5, "late": 1, "not_submitted": 1, "not_due": 1 },
+               "forms": [],
+               "districts": [ { "id": 7, "name": "Makerere",
+                                "counts": { "expected": 2, "sent": 1, "late": 1, "not_submitted": 0, "not_due": 0 },
+                                "forms": [ { "form": { "key": "youth_q", "title": "Youth Quarterly Report" },
+                                             "period": { "id": 5, "label": "Q3 2026", "due_on": "2026-10-05", "ends_on": "2026-09-30" },
+                                             "status": "sent", "returned": false, "submission_id": 12 } ] } ] } ],
+  "totals": { "expected": 140, "sent": 90, "late": 12, "not_submitted": 30, "not_due": 8 } }
+```
+- `window.kind` is `month`, `quarter` or `year`; `label` is `YYYY-MM`, `YYYY-Qn` or `YYYY`.
+- `forms` (top level): every form counted, by department sort then title; `department` null for an officer's form.
+- `zones`: by sort; `type` is `zone` or `station` (D38). A zone's `forms` holds its zone-level reports (the old Women's zone quarters, D65); `districts` by name; each district's `forms` by form title, then period start.
+- **Entry `status`** (the zone view's district status, L177, under the names of this endpoint): `sent` (sent on time), `late` (sent after the due day), `not_submitted` (no sent report and the due day has passed, conference time, L187), `not_due` (no sent report, due day not passed). A returned report is not sent: its entry is `not_submitted` or `not_due` with `returned: true`. A draft is never a report here.
+- `submission_id`: the entry's report when the caller may open it (`GET /submissions/{id}`), else null: the sent or returned report for viewers, the caller's own draft for a filler.
+- `counts` count the entries (`expected` = all of them; `sent` counts on-time reports only, so `expected = sent + late + not_submitted + not_due`).
+- Lateness is shown in the app only; no print or export carries it (D53).
+- Query count: a fixed number of queries, not one per form, district or period (QueryBudgetTest).
+
+### `GET /forms/{key}/periods/{period}/compiled` and `…/compiled.pdf`, `…/compiled.xlsx` (new, L197)
+One compiling engine (`App\Services\Export\Compiler`) for the zone summary (D36) and the Union report (D7): the form's own paper layout with the figures summed over the scope's **sent** reports of that period.
+
+**Query.** `zone=<id>` (optional): the zone summary of that zone or station; without it, the whole conference. Not an integer: `422 validation_failed`; not a zone of the conference: `404 not_found`. `locale` (an enabled language, default English) as for the paper.
+
+**Access.** `reports.export`, and the caller must see this form's reports for every district of the scope (the one-form roster's rule, `ReportScope::rosterDistrictsQuery` on the period's start): the department's directors and members for their forms, the officers, a zone leader for their own zone. Otherwise `403 forbidden`. No new permission.
+
+**What is compiled.**
+- **One period of the form's own cycle** (the `{period}` of the path, which must be a period of a cycle of the form's versions: else `422 validation_failed`, field `period`). Several periods are never added up (L197).
+- The version governing the period gives the layout (its definition, its print settings, label overlays L11 and label tokens). A church-level version: `422 not_compilable`.
+- **Subjects:** the districts listed on the period's start (L17), in the scope (`zone`); for a zone-level period (the Women's zone quarters, D65) the zones listed then.
+- **Only sent reports count** (`status = submitted`). Drafts and returned reports do not. A subject without a sent report counts in `expected`, not in `sent`.
+- **Each report is trimmed first:** `visible_if` hides items of that report (L107; a hidden item adds nothing), and the caller's section cut applies (D27, D68: officers and owner-unit members see every section, other units the sections routed to them). **Giving sections are never compiled**, for any caller (D2). Sign-off sections are left out (a compiled report has no signers).
+- **Summed:** numbers (integer, decimal, currency and calculated numbers) in `fields`, `items` and `table` sections by field key; `matrix` cells by row key and column; `church_table` sections to **one row per subject** (the district's stored `_totals` row, else the sum of its church rows), labelled with the district's name, and one totals row; `repeating_table` sections print no rows, only their totals row (each `total: "sum"` column summed over every row of every report). Money is added as decimals, never floats.
+- **Not summed:** text, long text, choice, yes/no, date, month, attachment and `auto` values, percentages and ratings print `—` (a percentage or a rating does not add up). When any such item is printed, the note "Text answers are in the district reports." (`cuc.compile.text_note`) follows the heading.
+- Header items print the period's own sources (`period.label`, `period.year`); `zone.name` prints the zone on a zone summary; every other header value prints `—`.
+- Never a late or on-time mark (D53).
+
+**`GET …/compiled` answers `200`:**
+```json
+{ "paper": { "model": 1, "locale": "en",
+             "form": { "key": "youth_q", "version": 4, "entry_mode": "district" },
+             "submission": { "id": null, "status": "compiled", "revision": null, "latest_revision": null },
+             "compiled": { "sent": 12, "expected": 15, "subject_level": "district",
+                           "scope": { "type": "zone", "id": 3, "name": "Kampala Zone" } },
+             "page": { "…": "as for a report" }, "letterhead": { "…": "as for a report" },
+             "title": "YOUTH QUARTERLY REPORT", "subtitle": null,
+             "title_block": [ { "label": "QUARTER", "value": "Q3 2026" }, { "label": "DISTRICT", "value": "—" } ],
+             "meta": { "period": "Q3 2026", "subject": "Kampala Zone", "subject_level": "zone",
+                       "submitted_by": null, "submitted_at": null, "received_at": null },
+             "blocks": [ { "kind": "note", "section": null, "block": null, "role": "compiled",
+                           "text": "Compiled from 12 of 15 district reports — Kampala Zone — Q3 2026" },
+                         { "kind": "note", "section": null, "block": null, "role": "compiled_text",
+                           "text": "Text answers are in the district reports." },
+                         { "kind": "section_title", "…": "the form's own blocks, filled with the sums" } ],
+             "footer": { "reference_no": null, "version": null, "verify": null, "edited": null, "text": "…" },
+             "qr": null, "warnings": [] },
+  "sent": 12, "expected": 15, "subject_level": "district",
+  "scope": { "type": "zone", "id": 3, "name": "Kampala Zone" },
+  "districts": [ { "zone": { "id": 3, "name": "Kampala Zone", "type": "zone" },
+                   "district": { "id": 7, "name": "Makerere" },
+                   "status": "sent", "submission_id": 812 } ] }
+```
+- `scope.type` is `conference` (no `zone`; `id` null, `name` the conference's name), or the zone's `type`, `zone` or `station` (D38).
+- `paper.compiled` repeats `sent`, `expected`, `subject_level` and `scope` (additive key of the paper model; the PDF and Excel read it). `paper.meta.subject_level` is `conference` or `zone`.
+- The heading note (`role: "compiled"`, the first block) reads `cuc.compile.heading`: "Compiled from :sent of :expected :level reports — :scope — :period", with the level name from the settings (`level.district.one` or `level.zone.one`, lower case). The `compiled_text` note is present only when an item printed `—`.
+- `districts`: one entry per subject of the scope, by zone sort, then name. `district` is null for a zone-level period (the entry is the zone's own report). `status`: `sent`, `not_submitted` (no sent report, past the due day) or `not_due`. `submission_id`: the sent report when the caller may open it, else null.
+- `subject_level` is `district` or `zone` (the governing version's).
+
+**`.pdf`:** the paper model drawn as for a report (A4, the form's orientation), the heading note first.
+
+**`.xlsx`:** two sheets, values only (L75):
+1. the paper layout with the totals (the paper model, as `GET /submissions/{id}/xlsx` draws a report);
+2. **"Districts"** (`cuc.compile.districts_sheet`): the header row `Zone or station | District | Status | <each compiled number>`, one row per subject (by zone sort, then name), a subtotal row per zone (`cuc.compile.zone_total`, ":zone total") and, for the conference, a last row (`cuc.compile.conference_total`, ":conference total"); a zone summary ends with its zone's total row. `Status` is "sent" or "not submitted" (`cuc.compile.status_sent`, `cuc.compile.status_not_submitted`; a report not yet due is "not submitted" too, never late or on time, D53); a district not sent leaves its numbers blank. The number columns are, in paper order: each summed field (`<no>. <label>`), each table row, each matrix cell (`<row label> — <column label>`), each church-table and repeating-table total column; money columns are formatted `#,##0` with the currency code in the header. A zone-level period lists the zones (the District column is empty).
+
+File names: `<form key>-<period label>[-<zone code>].pdf|.xlsx`.
+
+**The old route (changed).** `GET /forms/{key}/periods/{period}/assembled.(pdf|xlsx)?zone=` is now an alias of `compiled.(pdf|xlsx)`, for every form, with the same access rule (`reports.export` plus the scope rule above). Its sheet is the compiled one (it used to be one row per zone of the Women's fields and counted returned reports, G6). **Removed:** the setting `exports.assembled_forms` leaves the registry: `GET /admin/settings` no longer lists it, `PUT /admin/settings` refuses it as an unknown key, nothing reads it; stored values stay in the database untouched.
+
+### `GET /reports/church-figures` (G10, changed)
+Each figure needs the caller to see the form it comes from: a column (`members`, `baptisms`, `seventh_sabbath`, `tithe_received`, `tithe_remitted`) whose source form (`dashboard.figures`) the caller may not see for that district and period (the one-form roster's rule) is `null` in every row and in `totals`, and is named in *new* `hidden: ["tithe_received", "tithe_remitted"]` (empty when none is hidden). Only sent reports count (unchanged). A caller who may see none of the figures' forms gets `403 forbidden` (before: the statistics form alone decided).
+
+### Metrics and figure sources (G9, changed)
+- `MetricsFlattener` never writes a value of a giving section (`personal_data: "giving"`), nor of a giving section inside `blocks`, so no aggregate (dashboard, Home statistics, compile, church figures) can read members' giving (D2).
+- Giving metrics already stored are soft-deleted by data migration `2026_12_27_700001_soft_delete_giving_metrics.php` (no schema change; `DATABASE_SCHEMA.md`).
+- `GET /admin/settings` `dashboard.figures` options never list a field of a giving section; `PUT /admin/settings` refuses one (`422 validation_failed`, field `values.dashboard.figures`, "<figure>: <field> is in a members' giving section."). Home statistics already refuse them (`giving_not_allowed`).
+
+### `GET /dashboard` (changed, L198)
+**Department view.** `role_view: "department"` for a caller whose view is the department's (a departmental director or member), and *new* `scope=department` for a dual-role director (a departmental posting plus a pastorate or a zone leadership): `scope` takes `district`, `zone` or `department` (`422` otherwise). A `scope` the caller cannot take is ignored (the default view answers), as before.
+- *new* `context.views`: the views the caller may switch between, in order, from `district`, `zone`, `department`, `conference`, `delegated` (the app's scope switch: "My department" appears when `department` is in it beside another view).
+- *new* `empty` (department view only): `true` when none of the caller's units owns a readable published form (D23, D52; Ministerial until `pastoral_evaluation_q` is published). The app shows "No forms are set up for your department yet" and the request button. With `empty: true` the figures below are absent or empty.
+- `submission_status` (changed): the forms the caller's units **own or receive** (Sent to, any section, D68), each period of the dashboard quarter (as before), counted over the conference (or `zone=`). Before: owned forms only.
+- `home_stats`: unchanged rule (the active statistics of the forms the units own), now with the `ratio` kind (below).
+- *new* `latest`: the five latest **sent** reports (`status = submitted`) of the forms of `unit=mine`, within the caller's view, newest `submitted_at` first:
+  ```json
+  "latest": [ { "id": 812, "reference_no": "CUC-2026-Q3-MAKERERE-0042",
+                "form": { "key": "youth_q", "title": "Youth Quarterly Report" },
+                "period": { "id": 5, "label": "Q3 2026", "ends_on": "2026-09-30" },
+                "subject": { "type": "district", "id": 7, "name": "Makerere" },
+                "zone": { "id": 3, "name": "Kampala Zone", "type": "zone" },
+                "submitted_at": "2026-10-02T09:00:00+03:00", "display_status": "submitted" } ]
+  ```
+  `subject.type` is `district`, `zone` or `church`; `display_status` is `submitted` or `late` (app only, D53).
+- **Conference figures only from forms the caller may see (changed).** On the department view the `membership`, `baptisms` and `tithe` KPI cards, `trend`, `membership_trend`, `tithe_by_zone` and `membership_by_zone` come only when the caller may see the form their figure comes from (its `dashboard.figures` source form is owned by, sent to or ticked for one of the caller's units, D27): a card whose form is not visible is left out of `kpis` (so the department view may send fewer than four cards; `reports_submitted` is always sent, counting the department's own forms); `trend` keeps `membership` or `baptisms` only for a visible form (the other is `null`) and is absent when neither is; `membership_trend` and `membership_by_zone` need the membership form, `tithe_by_zone` the tithe form. The other views are unchanged.
+
+### Home statistics: the `ratio` kind (L198, changed)
+- `kind` adds `ratio`. HomeStat adds `denominator_key: string | null` (null for every other kind). New column `form_home_stats.denominator_key` (migration `2026_12_27_700003`).
+- For a `ratio`: `field_key` is the **numerator** and `denominator_key` the **denominator**, two number fields of the same form, each a metric key the other kinds take (`<section>.<field>`, or a table column with a totals row `<section>.<column>`), **or a matrix cell** `<section>.<row>.<column>` (a row the definition lists on a `matrix` section and a number column). `total` must be `sum`. Each is summed over the scope's sent reports of the period, and the card's value is `numerator ÷ denominator × 100`, a percentage rounded to one place.
+- **Checks** (`PUT /design/forms/{key}/home-stats`, `POST …/home-preview`, staged rows and import), in this order, `details: {index, field_key}` naming the key at fault:
+  - a `ratio` without `denominator_key`, with a `total` other than `sum`, or a `denominator_key` on another kind: `422 validation_failed`;
+  - a cell key on a kind other than `ratio`: `422 unknown_field`;
+  - the numerator, then the denominator: `unknown_field` (no version has it, or it is not a number; a cell whose section is not a matrix, row not listed or column not a number), `giving_not_allowed` (D2), `no_total_row` (a table column without `"total": "sum"`; never for a cell);
+  - the same `(field_key, kind, denominator_key)` twice: `validation_failed`.
+- The rules and cases are shared with the app in `tests/home-stats-vectors.json` (both suites run them).
+- **HomeCard of a `ratio`:**
+  ```json
+  { "id": 41, "form_key": "youth_q", "field_key": "a_persons.adventurers.invested",
+    "denominator_key": "a_membership.adventurer.total", "kind": "ratio",
+    "label": "Adventurer investiture rate", "total": "sum",
+    "value": 42.9, "previous": 38.1, "unit": "%",
+    "numerator": 30, "denominator": 70, "previous_numerator": 24, "previous_denominator": 63,
+    "period": { "id": 5, "label": "Q3 2026" }, "series": [], "by": [], "sample": false }
+  ```
+  `value` and `previous` are null when the denominator is 0 or no report has it. Other cards add `denominator_key: null` and no `numerator`/`denominator` keys.
+
+### Seeded Home statistics (L198, D41)
+`HomeStatsProposalSeeder` (run by `DatabaseSeeder`) writes the statistics of `docs/p5/HOME_STATS_PROPOSAL.md` (and the youth investiture rates by club, L167, as `ratio` cards) for each form that **has never had any** (no row, soft-deleted ones included), so a builder change, a removal included, is never overwritten. The owner changes them in the builder. Each seeded form is audited `form.home_stats.update` with `meta.seeded: true`.
+
+### Announcements (G1 to G5, L200, changed)
+**Who (G2, G3).** An `AnnouncementPolicy` decides on permissions, never on role names: `announcements.send` to list one's own and create; editing, publishing, hiding, unhiding and deleting need the **author**, or *new* permission `announcements.moderate` (the IT admin only; migration `2026_12_27_700004`). Anyone else gets `403 forbidden`. Zone leaders do not hold `announcements.send` (G11).
+
+**Admin rows (`AdminAnnouncement`).** The raw `audience` JSON and `attachment_path` are never sent (G1):
+```json
+{ "id": 9, "title": "Camp meeting", "body": "…", "audience_kind": "everyone|departmentals|pastors|officers|legacy",
+  "status": "draft|published|hidden", "published_at": "…|null", "edited_at": "…|null", "hidden_at": "…|null",
+  "created_at": "…", "author": { "id": 4, "name": "Y. Director" },
+  "attachment": { "name": "programme.pdf", "mime": "application/pdf", "size": 182044 } ,
+  "reads_count": 12, "can": { "edit": true, "publish": false, "hide": true, "unhide": false, "delete": true } }
+```
+`status`: `hidden` when `hidden_at` is set, else `published` or `draft`. `attachment` is null without one; `name`, `mime` and `size` are null for a file stored before phase 7. `can` is the caller's rights on that row.
+
+- `GET /admin/announcements?page=` (changed, G1): a sender sees **only their own** announcements; a holder of `announcements.moderate` sees every author's. Newest first, 25 a page: `{data: [AdminAnnouncement], meta: {current_page, last_page, per_page, total}}` (changed: before, Laravel's whole paginator object).
+- `POST /admin/announcements` (multipart or JSON) `{title, body, audience_kind, publish?, attachment?}` (changed): `audience_kind` is required (`everyone`, `departmentals`, `pastors`, `officers`); the old `audience` JSON is no longer accepted (`422 validation_failed`; old rows stay readable as `legacy`). `publish` defaults to true; `false` saves a draft. `attachment`: one PDF, JPEG or PNG of at most 5 MB. `201 {announcement: AdminAnnouncement}`.
+- `PUT /admin/announcements/{id}` (changed) `{title?, body?, audience_kind?, attachment?, remove_attachment?}`; with a file, send it as `POST` with `_method=PUT` (multipart). `audience_kind` may change only on a draft (`422 audience_locked` once published). `remove_attachment: true` drops the attachment (the file stays on disk). On a published announcement any change sets `edited_at` (and `edited_by`); a draft is never marked edited. `200 {announcement}`.
+- `POST /admin/announcements/{id}/publish` (changed, G2): author or moderator. A published one: `422 already_published`; a hidden draft: `422 announcement_hidden`. `200 {announcement}`.
+- `POST …/hide`, `POST …/unhide` (changed): author or moderator; `200 {ok: true, announcement}`. Hide means for every recipient; a recipient cannot hide one for themselves.
+- `DELETE /admin/announcements/{id}`: author or moderator; soft delete, `200 {ok: true}`.
+- Every action is audited (`announcement.create`, `.update` with `fields`, `.publish`, `.hide`, `.unhide`, `.delete`); the audit never holds the body.
+
+**Notifications follow the announcement (G5, L200).** Each `announcement` notification carries `data.announcement_id` (the app opens that announcement) and the new column `app_notifications.announcement_id` (migration `2026_12_27_700005`, backfilled from `data`).
+- **hide** and **delete** withdraw the announcement's notifications for every recipient (soft-deleted: they leave `GET /notifications` and the unread count);
+- **unhide** brings back the ones hide withdrew (read marks kept);
+- **edit** rewrites their `title` and `body` (withdrawn ones too, so an unhide shows the new text); `read_at` is kept.
+
+**Inbox `GET /announcements` (G4, changed).** The announcements addressed to the caller are found in SQL before paginating, so every page holds 25 rows and `total`/`last_page` are right (before, legacy rows were dropped from the page after it was cut). Legacy rows are matched to the caller first (no new legacy row is written from phase 7, so they are a closed set). Rows add `audience_kind` and `attachment: {name, mime, size} | null` (`has_attachment` stays). Hidden, deleted and unpublished ones are never listed (unchanged).
+
+**Audiences (unchanged, D40), tested in delivery and in the inbox:** `everyone`: every approved user of the conference; `departmentals`: current unit postings in a department (`kind: department`); `pastors`: current district pastorates (pastor or associate); `officers`: current office postings or an officer role.
+
+### `GET /my/forms` (L201, changed)
+A form version with no `applies_from` has always applied. The earlier-period bound of L194 ("it ended before the day the form's first version applies from") then does not apply: when any published version of the form has no `applies_from`, an earlier unsent period is bounded by the caller's posting start alone. A version with `applies_from` keeps it as the bound.
+
+### Error codes (new in phase 7)
+`422 not_compilable` (a church-level period on the compile), `422 audience_locked`, `422 already_published` (was a bare `422`), `422 announcement_hidden`. Validation failures of the new query values are `422 validation_failed`.
 
 ## Phase 6: pastor, associate, zone leader and station director screens (contract, 2026-12-27)
 
