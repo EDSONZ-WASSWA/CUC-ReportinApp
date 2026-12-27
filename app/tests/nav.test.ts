@@ -79,6 +79,8 @@ describe('showsContinueButton', () => {
   it('is hidden on the fill screen so it never covers the Next button', async () => {
     const { showsContinueButton } = await import('../src/lib/nav');
     expect(showsContinueButton('/forms/12')).toBe(false);
+    expect(showsContinueButton('/reports')).toBe(false);
+    expect(showsContinueButton('/sign-off')).toBe(false);
     expect(showsContinueButton('/forms/new')).toBe(false);
     expect(showsContinueButton('/')).toBe(true);
     expect(showsContinueButton('/reports/12')).toBe(true);
@@ -101,7 +103,7 @@ describe('navFor phase 6 (L175, L177)', () => {
     expect(navFor({ ...zoneOnly, zoneForms: true }).map((i) => i.labelKey)).toContain('nav.my_forms');
   });
   it('a station director has Home, Reports and Announcements only, never My Forms', () => {
-    const l = navFor({ roles: ['zone_leader'], station: true, can: (p) => ZONE.includes(p) }).map((i) => i.labelKey.replace('nav.', ''));
+    const l = navFor({ roles: ['zone_leader'], station: true, can: (p) => ZONE.includes(p) && p !== 'announcements.send' }).map((i) => i.labelKey.replace('nav.', ''));
     expect(l).toEqual(['home', 'reports', 'announcements']);
   });
   it('Waiting for your confirmation shows for pastors and associates only when the list is not empty', () => {

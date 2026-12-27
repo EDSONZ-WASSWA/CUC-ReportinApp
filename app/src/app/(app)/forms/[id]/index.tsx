@@ -475,7 +475,8 @@ export default function FillScreen() {
   const moved = submission.version_moved ?? (draftAnswers._meta?.version_moved as { from_version: number; to_version: number } | undefined);
   const dueOn = submission.period?.due_on;
   // Days left are counted in the conference time zone (L187), never from the device clock.
-  const left = dueOn ? Math.max(0, cd.daysLeft(dueOn)) : null;
+  // A sent report has nothing left to count; an overdue one says so (it was clamped to 0 days left before).
+  const left = dueOn && submission.status !== 'submitted' ? cd.daysLeft(dueOn) : null;
 
   const conflictModal = (
     <ConflictModal conflicts={conflicts} definition={definition} onResolve={resolveConflicts} onClose={() => setConflicts(null)} />

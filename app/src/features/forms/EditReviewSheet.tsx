@@ -8,6 +8,7 @@ import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { fieldLabelForPath } from './fieldLabel';
 import { changeLine } from './editChangeLabel';
+import { groupWarnings } from './groupWarnings';
 import type { FormDefinition } from './types';
 
 /** The answer of `POST /submissions/{id}/edits` with `dry_run: true` (L182). */
@@ -39,7 +40,9 @@ export function EditReviewSheet({ review, definition, names = {}, saving, error,
   const [ack, setAck] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
 
-  const warnings = review?.warnings ?? [];
+  // The server lists a warning once for every row it fires on, all with the same id, and a tick answers the id. One block per id,
+  // with how many places it fires on, so the same words do not repeat and one tick does not fill the screen with ticks.
+  const warnings = groupWarnings(review?.warnings);
   const blocking = (review?.errors.length ?? 0) + (review?.missing.length ?? 0);
   const allChecked = warnings.every((w) => ack[w.id]);
   const canSave = !!review && blocking === 0 && allChecked && !saving;
@@ -76,7 +79,7 @@ export function EditReviewSheet({ review, definition, names = {}, saving, error,
 
         {warnings.map((w) => (
           <View key={w.id} style={[styles.block, { borderColor: theme.warnBorder }]}>
-            <Text style={[styles.blockTitle, { color: theme.warnText }]}>⚠ {w.message}</Text>
+            <Text style={[styles.blockTitle, { color: theme.warnText }]}>⚠ {w.message}{w.count > 1 ? ` (×${w.count})` : ''}</Text>
             <Pressable
               accessibilityRole="checkbox"
               accessibilityState={{ checked: !!ack[w.id] }}

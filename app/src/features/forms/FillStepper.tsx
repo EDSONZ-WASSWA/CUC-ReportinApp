@@ -12,6 +12,7 @@ import { Overlay } from '../../ui/Overlay';
 import { ProgressBar } from '../../ui/ProgressBar';
 import { RotateHint } from '../../ui/RotateHint';
 import { Screen } from '../../ui/Screen';
+import { dueText } from './dueText';
 import { bottomBarPadding, clampSection, overallPercent } from './fillLayout';
 import { missingFields } from './missing';
 import { sectionProgress } from './progress';
@@ -109,7 +110,7 @@ export function FillStepper(p: FillStepperProps) {
   );
   const daysPill = p.daysLeft !== null ? (
     <View style={[styles.daysPill, { borderColor: theme.glassBorder }]}>
-      <Text style={[styles.daysPillText, { color: theme.textSoft }]}>{t('forms.days_left', { count: p.daysLeft })}</Text>
+      <Text style={[styles.daysPillText, { color: theme.textSoft }]}>{dueText(t, p.daysLeft)}</Text>
     </View>
   ) : null;
 

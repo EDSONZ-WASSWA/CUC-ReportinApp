@@ -274,7 +274,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
           <View>
           <Svg width="100%" height={height} viewBox={`0 0 ${FW} ${height}`}>
             {labels.map((label, i) => {
-              const bw = Math.min(44, (FW - 20) / Math.max(1, n) - 10);
+              const bw = Math.max(1, Math.min(44, (FW - 20) / Math.max(1, n) - 10));
               const x = 10 + i * ((FW - 20) / Math.max(1, n)) + 5;
               let y = height - 26;
               return (
@@ -310,7 +310,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             <Svg width="100%" height={height} viewBox={`0 0 ${FW} ${height}`}>
               {labels.map((label, i) => {
                 const groupW = (FW - 20) / Math.max(1, n);
-                const bw = Math.min(20, (groupW - 8) / sCount - 2);
+                const bw = Math.max(1, Math.min(20, (groupW - 8) / sCount - 2)); // never negative with many groups
                 const gx = 10 + i * groupW + Math.max(0, (groupW - sCount * (bw + 2)) / 2);
                 return (
                   <G key={`${label}-${i}`}>
@@ -349,6 +349,8 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                 const a0 = angle;
                 const a1 = angle + (d.value / total) * Math.PI * 2;
                 angle = a1;
+                // One slice that is the whole pie has no arc to draw (start and end meet): it is a full circle.
+                if (a1 - a0 >= Math.PI * 2 - 1e-6) return <Circle key={`${d.label}-${i}`} cx={cx} cy={cy} r={r} fill={palette(i, d)} stroke={theme.card} strokeWidth={1} />;
                 return <Path key={`${d.label}-${i}`} d={pieSlice(cx, cy, r, a0, a1)} fill={palette(i, d)} stroke={theme.card} strokeWidth={1} />;
               })}
             </Svg>
