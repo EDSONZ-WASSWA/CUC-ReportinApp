@@ -480,7 +480,6 @@
     "group_zone": "Zone › District › Church",
     "group_department": "Department",
     "summary_roster": "{{submitted}} of {{expected}} districts submitted · {{late}} late · {{missing}} missing",
-    "summary_total": "{{count}} reports",
     "district_count_one": "{{count}} district",
     "district_count_other": "{{count}} districts",
     "zone_progress": "{{submitted}} / {{expected}} submitted",
@@ -520,7 +519,6 @@
     "zone_not_started": "Not started",
     "church_count_one": "{{count}} church",
     "church_count_other": "{{count}} churches",
-    "of_districts": "of {{count}} districts",
     "recent_title": "Latest submissions",
     "ago_now": "just now",
     "ago_minutes_one": "{{count}} min ago",
@@ -571,7 +569,13 @@
     "edit_conflict": "Someone else changed this report. Open it again and repeat your edit.",
     "ask_already": "You have already asked to edit this report.",
     "edit_forbidden": "You are not allowed to do that on this report.",
-    "edit_failed": "That could not be saved. Try again."
+    "edit_failed": "That could not be saved. Try again.",
+    "summary_total_one": "{{count}} report",
+    "summary_total_other": "{{count}} reports",
+    "of_districts_one": "of {{count}} district",
+    "of_districts_other": "of {{count}} districts",
+    "edit_na_to_answered": "{{field}}: not applicable → answered",
+    "edit_answered_to_na": "{{field}}: answered → not applicable"
   },
   "notifications": {
     "title": "Notifications",
@@ -741,7 +745,6 @@
     "assistants": "Assistants",
     "delegations": "Delegations",
     "key_placeholder": "key",
-    "members_count": "{{count}} members",
     "members": "Members",
     "add_member": "Add member",
     "user_id": "User id",
@@ -887,7 +890,6 @@
     "stat_reference_unset": "Default currency {{code}} · {{year}} targets not set",
     "stat_comms": "Next reminder goes out {{date}}",
     "stat_forms": "{{count}} forms · {{drafts}} draft version(s)",
-    "stat_backup_days": "Last backup {{count}} days ago",
     "stat_backup_none": "No backups yet",
     "chip_pending_approvals": "Pending approvals",
     "chip_reset_password": "Reset password",
@@ -954,7 +956,11 @@
     "temp_password_copied": "Copied",
     "temp_password_copy_failed": "Could not copy. Select the password and copy it by hand.",
     "reminder_days_invalid": "Enter a whole number from 0 to 30, or leave blank.",
-    "delegation_delegate": "Delegate (who will fill the reports)"
+    "delegation_delegate": "Delegate (who will fill the reports)",
+    "members_count_one": "{{count}} member",
+    "members_count_other": "{{count}} members",
+    "stat_backup_days_one": "Last backup {{count}} day ago",
+    "stat_backup_days_other": "Last backup {{count}} days ago"
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",
@@ -1041,7 +1047,6 @@
     "step_sign_off": "Sign-off",
     "saving": "Saving…",
     "saved_at": "Saved {{time}}",
-    "offline_pending": "Offline — {{count}} changes waiting",
     "not_saved_retry": "Not saved — tap to retry",
     "updated_by": "Updated by {{name}}",
     "offline_submit_blocked": "You are offline — submitting requires a connection. Your draft is saved on this device.",
@@ -1051,7 +1056,6 @@
     "reference_number": "Reference number",
     "back_to_my_forms": "Back to My Forms",
     "incomplete": "Incomplete",
-    "missing_count": "{{count}} required fields still blank — go back and fill them.",
     "back_to_form": "Back to form",
     "errors_title": "Errors — must fix before submitting",
     "checked_this": "I have checked this",
@@ -1071,7 +1075,6 @@
     "fix_count": "{{count}} item(s) to fix in this section",
     "next_named": "Next: {{section}}",
     "preview_submit_title": "Preview and submit",
-    "all_sections_complete": "All {{count}} sections are complete",
     "warnings_pending": "{{count}} warning(s) need your confirmation. Nothing is sent until you tap Submit.",
     "nothing_sent": "Nothing is sent until you tap Submit.",
     "open_full_preview": "Open the full preview, laid out like the paper form ›",
@@ -1097,7 +1100,15 @@
     "edited_by": "Edited by {{name}} on {{date}}",
     "show_key_figures": "Show key figures",
     "hide_key_figures": "Hide key figures",
-    "first_sent_by": "First sent by {{name}} on {{date}}"
+    "first_sent_by": "First sent by {{name}} on {{date}}",
+    "offline_pending_one": "Offline — {{count}} change waiting",
+    "offline_pending_other": "Offline — {{count}} changes waiting",
+    "missing_count_one": "{{count}} required field still blank — go back and fill it.",
+    "missing_count_other": "{{count}} required fields still blank — go back and fill them.",
+    "all_sections_complete_one": "The section is complete",
+    "all_sections_complete_other": "All {{count}} sections are complete",
+    "n_sections_one": "{{count}} section",
+    "n_sections_other": "{{count}} sections"
   },
   "settings": {
     "title": "Settings",
@@ -1390,7 +1401,6 @@
     "not_allowed": "This date is not allowed: a report was already sent for a later period. The earliest date is {{date}}.",
     "earliest": "Earliest allowed date: {{date}}",
     "use_date": "Use {{date}}",
-    "children_move": "{{count}} churches move with the district.",
     "nothing_affected": "No drafts or sent reports are affected.",
     "and_more": "and {{count}} more",
     "postings_title": "Postings to check",
@@ -1508,7 +1518,9 @@
     "in_use": "used by {{count}}",
     "types_luganda": "Names in Luganda are edited on the Terminology screen, under the church and district type names. Retired types stay on the records that have them.",
     "open_terminology": "Open Terminology",
-    "types_keys_note": "A type's key is stored on every record and never changes; renaming changes the name only."
+    "types_keys_note": "A type's key is stored on every record and never changes; renaming changes the name only.",
+    "children_move_one": "{{count}} church moves with the district.",
+    "children_move_other": "{{count}} churches move with the district."
   },
   "ui": {
     "prev_month": "Previous month",
@@ -1757,7 +1769,8 @@
       "gender": "Gender",
       "empty": "No givers on the list",
       "empty_search": "No giver matches that name",
-      "count": "{{count}} givers"
+      "count_one": "{{count}} giver",
+      "count_other": "{{count}} givers"
     },
     "history": {
       "text": "Past Sabbaths in paper view.",
@@ -1909,8 +1922,6 @@
     "submit_explainer": "The owner of the form will see this version, check it and approve it or ask for changes. You cannot edit it while it is in review.",
     "submitted_for_review": "Submitted for review.",
     "review_withdrawn": "Withdrawn from review. You can edit again.",
-    "issues_errors": "{{count}} problems to fix before review",
-    "issues_warnings": "{{count}} warnings",
     "issues_more": "{{count}} more",
     "issue": {
       "giving_marker_removed": "This section held members' giving in the published form. Keep the giving marker on, or remove its fields."
@@ -1928,7 +1939,6 @@
     "paper_failed": "The paper preview could not be made.",
     "report_complete": "Filled: {{done}} of {{total}} fields",
     "report_no_checks": "No checks tripped by this sample.",
-    "report_checks": "{{count}} checks tripped",
     "owner": "Owner",
     "owner_hint": "The department or office that owns this form. Its members approve every change (D27).",
     "sent_to": "Sent to",
@@ -2518,7 +2528,13 @@
     "prop_hint": {
       "offset_days": "Days after the end of the period by which the report is due."
     },
-    "formula_test_failed": "The server could not test the formula."
+    "formula_test_failed": "The server could not test the formula.",
+    "issues_errors_one": "{{count}} problem to fix before review",
+    "issues_errors_other": "{{count}} problems to fix before review",
+    "issues_warnings_one": "{{count}} warning",
+    "issues_warnings_other": "{{count}} warnings",
+    "report_checks_one": "{{count}} check tripped",
+    "report_checks_other": "{{count}} checks tripped"
   },
   "signoff": {
     "title": "Waiting for your confirmation",

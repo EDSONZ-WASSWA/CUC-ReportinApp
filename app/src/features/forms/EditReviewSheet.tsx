@@ -7,6 +7,7 @@ import { useTheme } from '../../lib/theme';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { fieldLabelForPath } from './fieldLabel';
+import { changeLine } from './editChangeLabel';
 import type { FormDefinition } from './types';
 
 /** The answer of `POST /submissions/{id}/edits` with `dry_run: true` (L182). */
@@ -23,9 +24,11 @@ const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' 
  * One sheet before an edit of a sent report is saved (L182): the changes old to new, the errors and missing
  * fields that block saving, and each warning with "I have checked this" and an optional note, as in Preview.
  */
-export function EditReviewSheet({ review, definition, saving, error, onConfirm, onClose }: {
+export function EditReviewSheet({ review, definition, names = {}, saving, error, onConfirm, onClose }: {
   review: EditReview | null;
   definition?: Pick<FormDefinition, 'sections'> | null;
+  /** Church names by row key, for church-table paths. */
+  names?: Record<string, string>;
   saving: boolean;
   error: string | null;
   onConfirm: (acknowledged: string[], notes: Record<string, string>) => void;
@@ -45,16 +48,21 @@ export function EditReviewSheet({ review, definition, saving, error, onConfirm, 
     <Modal visible={review !== null} title={t('reports.edit_review_title')} onClose={onClose}>
       <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">
         {review && review.changes.length === 0 ? <Text style={[styles.hint, { color: theme.textSoft }]}>{t('reports.edit_no_changes')}</Text> : null}
-        {review?.changes.map((c) => (
-          <View key={c.path} style={[styles.change, { borderColor: theme.glassBorder }]}>
-            <Text style={[styles.label, { color: theme.text }]}>{fieldLabelForPath(definition, c.path)}</Text>
-            <Text style={[styles.values, { color: theme.textSoft }]}>
-              <Text style={{ textDecorationLine: 'line-through' }}>{show(c.old)}</Text>
-              {'  →  '}
-              <Text style={{ color: theme.text, fontFamily: Fonts.bodySemi }}>{show(c.new)}</Text>
-            </Text>
-          </View>
-        ))}
+        {review?.changes.map((c) => {
+          const line = changeLine(definition, c, names, t);
+          return (
+            <View key={c.path} style={[styles.change, { borderColor: theme.glassBorder }]}>
+              <Text style={[styles.label, { color: theme.text }]}>{line.title}</Text>
+              {line.values ? (
+                <Text style={[styles.values, { color: theme.textSoft }]}>
+                  <Text style={{ textDecorationLine: 'line-through' }}>{show(c.old)}</Text>
+                  {'  →  '}
+                  <Text style={{ color: theme.text, fontFamily: Fonts.bodySemi }}>{show(c.new)}</Text>
+                </Text>
+              ) : null}
+            </View>
+          );
+        })}
 
         {blocking > 0 ? (
           <View style={[styles.block, { borderColor: theme.danger }]} accessibilityRole="alert">

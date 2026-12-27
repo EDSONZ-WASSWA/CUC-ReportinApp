@@ -13,6 +13,8 @@ import { asAnswers } from '../../../../features/forms/answers';
 import { newFieldPaths } from '../../../../features/forms/newFields';
 import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
+import { churchNames } from '../../../../features/forms/editChangeLabel';
+import { naFromSubmission, answerChurchNames } from '../../../../features/forms/naFlags';
 import { editErrorText } from '../../../../features/forms/editErrors';
 import { ConflictModal, type ConflictChoice, type DraftConflict } from '../../../../features/forms/ConflictModal';
 import { recalculate } from '../../../../features/forms/calc';
@@ -125,10 +127,14 @@ export default function FillScreen() {
         answersRef.current = server;
         setDraftAnswers(server);
       }
+      // Saved "not applicable" marks come back with the payload; an older server sends none.
+      const saved = naFromSubmission(submission.na_flags);
+      naFlagsRef.current = saved;
+      setNaFlags(saved);
       baselineRef.current = server;
       versionRef.current = submission.answers_version ?? 0;
     })();
-  }, [submission?.answers, submission?.answers_version, serverFormVersion, id]);
+  }, [submission?.answers, submission?.answers_version, submission?.na_flags, serverFormVersion, id]);
 
   // "new?form=X&period=Y" → create/find the draft then deep-link to it.
   useEffect(() => {
@@ -565,6 +571,7 @@ export default function FillScreen() {
       <EditReviewSheet
         key={review ? 'open' : 'closed'}
         review={review}
+        names={{ ...answerChurchNames(draftAnswers), ...churchNames(churchRows ?? submission.church_rows) }}
         definition={definition}
         saving={editSent.isPending}
         error={editError}
