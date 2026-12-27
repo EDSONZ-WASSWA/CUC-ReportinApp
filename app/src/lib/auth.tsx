@@ -1,8 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { useQueryClient } from '@tanstack/react-query';
+
 import { useOnline } from '../offline/net';
+import { getOwner } from '../offline/owner';
+import { sendQueued } from '../offline/send';
 import { api } from './api';
-import { endSession, loadUser, reconnectWatcher, rememberSignIn } from './meSession';
+import { loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
 import { onPasswordChangeRequired } from './session';
 import { clearToken, getToken, setToken } from './storage';
@@ -36,6 +40,8 @@ type AuthState = {
   loading: boolean;
   /** L205: `/me` could not be reached; `user` is the stored one, or null when there is none. */
   offline: boolean;
+  /** L205: the server answered with a 5xx (maintenance included). */
+  serverDown: boolean;
   signIn: (identifier: string, password: string) => Promise<User>;
   signOut: () => Promise<void>;
   /** Asks `/me` again and returns who is signed in. */
@@ -53,7 +59,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const [offline, setOffline] = useState(false);
+  const [serverDown, setServerDown] = useState(false);
   const online = useOnline();
+  const qc = useQueryClient();
+  const [cameBack] = useState(reconnectWatcher);
+  // L206: what one person fetched is not shown to the next.
+  const shownRef = useRef<number | null>(null);
+  const show = useCallback((next: User | null) => {
+    if (shownRef.current !== null && shownRef.current !== next?.id) qc.clear();
+    shownRef.current = next?.id ?? null;
+    setUser(next);
+  }, [qc]);
   const [returned] = useState(reconnectWatcher);
   const userRef = useRef<User | null>(null);
   useEffect(() => {
@@ -67,16 +83,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       fetchMe: async () => (await api<{ user: User }>('me')).user,
     });
     if (!answer) return userRef.current;
-    setUser(answer.user);
+    show(answer.user);
     setOffline(answer.stale);
+    setServerDown(!!answer.serverDown);
     if (!answer.stale && answer.user?.status === 'approved' && !answer.user.must_change_password) void registerForPush();
     return answer.user;
-  }, []);
+  }, [show]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- async refresh populates state
     if (returned(offline, online)) void refresh();
   }, [returned, offline, online, refresh]);
+
+  // L206: the signed-in person's queued changes go out when they are signed in and the server answers.
+  const sender = user && !offline && user.status === 'approved' && !user.must_change_password ? user.id : null;
+  const send = useCallback(async (userId: number) => {
+    if (getOwner() !== userId) return;
+    const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body }));
+    if (sent.length === 0) return;
+    void qc.invalidateQueries({ queryKey: ['submission'] });
+    void qc.invalidateQueries({ queryKey: ['my-forms'] });
+  }, [qc]);
+  useEffect(() => {
+    if (sender !== null) void send(sender);
+  }, [sender, send]);
+  useEffect(() => {
+    if (cameBack(sender !== null, online) && sender !== null) void send(sender);
+  }, [cameBack, sender, online, send]);
 
   useEffect(() => {
     if (!offline) return undefined;
@@ -107,11 +140,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     await setToken(data.token);
     await rememberSignIn(data.user);
-    setUser(data.user);
+    show(data.user);
     setOffline(false);
+    setServerDown(false);
     if (data.user.status === 'approved' && !data.user.must_change_password) void registerForPush();
     return data.user;
-  }, []);
+  }, [show]);
 
   const signOut = useCallback(async () => {
     try {
@@ -119,16 +153,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // a dead server must not trap the user in the app
     }
-    await endSession({ getToken, clearToken });
-    setUser(null);
+    await signOutSession({ getToken, clearToken });
+    show(null);
     setOffline(false);
-  }, []);
+    setServerDown(false);
+  }, [show]);
 
   const can = useCallback((permission: string) => user?.permissions.includes(permission) ?? false, [user]);
 
   const value = useMemo(
-    () => ({ user, loading, offline, signIn, signOut, refresh, can }),
-    [user, loading, offline, signIn, signOut, refresh, can],
+    () => ({ user, loading, offline, serverDown, signIn, signOut, refresh, can }),
+    [user, loading, offline, serverDown, signIn, signOut, refresh, can],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

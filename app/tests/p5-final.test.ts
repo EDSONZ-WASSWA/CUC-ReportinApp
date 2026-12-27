@@ -5,11 +5,13 @@ import { movedItemPath, moveToSection } from '../src/features/builder/dnd/ops';
 import type { FormDefinition } from '../src/features/forms/types';
 import en from '../src/i18n/en.json';
 import { isNewPath, newFieldPaths } from '../src/features/forms/newFields';
+import { setOwner } from '../src/offline/owner';
 import { clearQueue, collapseQueue, enqueue, getQueue } from '../src/offline/queue';
 
 const src = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 
 beforeEach(() => {
+  setOwner(1); // L206: the queue belongs to the signed-in person
   const mem = new Map<string, string>();
   (globalThis as { localStorage?: Storage }).localStorage = {
     getItem: (k: string) => mem.get(k) ?? null,

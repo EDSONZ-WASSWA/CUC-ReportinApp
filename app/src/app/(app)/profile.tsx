@@ -13,6 +13,7 @@ import { useMySummary } from '../../features/profile/api';
 import i18n from '../../i18n';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { useConfirmedSignOut } from '../../lib/useConfirmedSignOut';
 import { useOnline } from '../../offline/net';
 import { pushPreferences, setLocalPreferences, type ThemeMode } from '../../lib/preferences';
 import { registerForPush } from '../../lib/push';
@@ -31,7 +32,8 @@ type Tab = (typeof TABS)[number];
 
 /** Profile hub — hero, then tabbed settings panes inside one card. */
 export default function Profile() {
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
+  const { ask, dialog } = useConfirmedSignOut(() => router.replace('/login'));
   const { t } = useTranslation();
   const terms = useTerms();
   const { theme, mode, setMode, liteLook, setLiteLook } = useTheme();
@@ -55,11 +57,6 @@ export default function Profile() {
     v === 'today' ? t('profile.tile_today') : v === 'yesterday' ? t('profile.tile_yesterday') : v;
   const shownTiles = (tiles ?? []).slice(0, wide ? 3 : 2);
   const membership = dash?.kpis.find((k) => k.key === 'membership');
-
-  const signOutNow = async () => {
-    await signOut();
-    router.replace('/login');
-  };
 
   const swatches: { value: ThemeMode; label: string }[] = [
     { value: 'light', label: t('profile.theme_light') },
@@ -232,7 +229,7 @@ export default function Profile() {
                 <SecurityPane />
                 <Detail label={t('profile.tile_last_signin')} value={String(tileValue(tiles?.find((x) => x.key === 'last_sign_in')?.value ?? '—'))} />
                 <View style={{ marginTop: 12 }}>
-                  <NeuButton title={t('common.sign_out')} variant="danger" onPress={() => void signOutNow()} />
+                  <NeuButton title={t('common.sign_out')} variant="danger" onPress={ask} />
                 </View>
               </View>
             ) : null}
@@ -256,7 +253,7 @@ export default function Profile() {
               <Text style={[styles.footerText, { color: theme.textSoft }]}>
                 {t('profile.footer_line', { version })}
               </Text>
-              <Pressable accessibilityRole="button" onPress={() => void signOutNow()} style={styles.signOutBtn}>
+              <Pressable accessibilityRole="button" onPress={ask} style={styles.signOutBtn}>
                 <Text style={styles.signOutText}>{t('common.sign_out')}</Text>
               </Pressable>
             </View>
@@ -265,7 +262,7 @@ export default function Profile() {
 
         {!wide ? (
           <>
-            <Pressable accessibilityRole="button" onPress={() => void signOutNow()} style={[styles.signOutBtn, styles.signOutFull]}>
+            <Pressable accessibilityRole="button" onPress={ask} style={[styles.signOutBtn, styles.signOutFull]}>
               <Text style={styles.signOutText}>{t('common.sign_out')}</Text>
             </Pressable>
             <Text style={[styles.footerText, styles.footerCenter, { color: theme.textSoft }]}>
@@ -274,6 +271,7 @@ export default function Profile() {
           </>
         ) : null}
       </View>
+      {dialog}
     </Screen>
   );
 }

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius, elevation } from '../../constants/theme';
 import { useAuth } from '../../lib/auth';
+import { useConfirmedSignOut } from '../../lib/useConfirmedSignOut';
 import { useConfig } from '../../lib/ConfigProvider';
 import { navFor, showsContinueButton, splitTabs, type NavItem } from '../../lib/nav';
 import { shellLayout } from '../../lib/responsive';
@@ -52,7 +53,7 @@ export default function AppLayout() {
 }
 
 function Shell() {
-  const { user, loading, can } = useAuth();
+  const { user, loading, can, offline, serverDown } = useAuth();
   const { t } = useTranslation();
   const { appName } = useConfig();
   const { theme } = useTheme();
@@ -184,7 +185,7 @@ function Shell() {
           </View>
         ) : null}
         <View style={styles.body} {...({ dataSet: { printFlow: '1' } } as object)}>
-          {!online ? <View style={styles.offlineWrap}><OfflineBanner /></View> : null}
+          {!online || offline ? <View style={styles.offlineWrap}><OfflineBanner server={online && serverDown} /></View> : null}
           <ScreenTransition routeKey={pathname}>
             <Slot />
           </ScreenTransition>
@@ -272,7 +273,7 @@ function SideLink({ item, label, active, expanded }: { item: NavItem; label: str
 function AvatarMenu({ name }: { name: string }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const { signOut } = useAuth();
+  const { ask, dialog } = useConfirmedSignOut(() => router.replace('/login'));
   const anchor = useRef<HostInstance>(null);
   const [open, setOpen] = useState(false);
   const go = (fn: () => void) => () => { setOpen(false); fn(); };
@@ -286,11 +287,12 @@ function AvatarMenu({ name }: { name: string }) {
           <Icon name="user" size={22} color={theme.accent} />
           <Text style={[styles.sheetText, { color: theme.text }]}>{t('nav.profile')}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={go(() => { void signOut().then(() => router.replace('/login')); })} style={styles.sheetItem}>
+        <Pressable accessibilityRole="button" onPress={go(ask)} style={styles.sheetItem}>
           <Icon name="close" size={22} color={theme.danger} />
           <Text style={[styles.sheetText, { color: theme.danger }]}>{t('common.sign_out')}</Text>
         </Pressable>
       </Popover>
+      {dialog}
     </>
   );
 }

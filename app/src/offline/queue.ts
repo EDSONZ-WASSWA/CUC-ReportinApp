@@ -1,3 +1,4 @@
+import { ownKey } from './owner';
 import { storage } from './storage';
 
 /**
@@ -16,14 +17,18 @@ export type QueuedBatch = {
   queued_at: string;
 };
 
-const keyFor = (submissionId: number) => `offline:queue:${submissionId}`;
+/** The signed-in person's queue (L206): nobody else's is ever read or written. */
+const keyFor = (submissionId: number) => ownKey(`queue:${submissionId}`);
 
 export async function getQueue(submissionId: number): Promise<QueuedBatch[]> {
-  return (await storage.get<QueuedBatch[]>(keyFor(submissionId))) ?? [];
+  const key = keyFor(submissionId);
+  return key === null ? [] : (await storage.get<QueuedBatch[]>(key)) ?? [];
 }
 
 /** Merge a failed save attempt into the queue (paths are unioned per batch). */
 export async function enqueue(submissionId: number, batch: Omit<QueuedBatch, 'queued_at'>): Promise<QueuedBatch[]> {
+  const key = keyFor(submissionId);
+  if (key === null) return [];
   const queue = await getQueue(submissionId);
   const last = queue[queue.length - 1];
   if (last && last.base_version === batch.base_version && last.form_version === batch.form_version) {
@@ -38,12 +43,13 @@ export async function enqueue(submissionId: number, batch: Omit<QueuedBatch, 'qu
   } else {
     queue.push({ ...batch, queued_at: new Date().toISOString() });
   }
-  await storage.set(keyFor(submissionId), queue);
+  await storage.set(key, queue);
   return queue;
 }
 
 export async function clearQueue(submissionId: number): Promise<void> {
-  await storage.remove(keyFor(submissionId));
+  const key = keyFor(submissionId);
+  if (key !== null) await storage.remove(key);
 }
 
 export async function queueLength(submissionId: number): Promise<number> {
