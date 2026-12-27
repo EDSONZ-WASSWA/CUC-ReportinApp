@@ -290,3 +290,48 @@ Their sources are new `dashboard.figures` settings (D81), so other conferences c
   - a grant that has ended still reads `granted`, with `can.edit` false;
   - directors with `reports.view.seen_by` may name any district.
 - **Tests to add:** N/A marks across a version move, and N/A printed inside a block.
+
+### Decisions after the API review (27 December 2026)
+
+**L193. Fixes from the API review.**
+1. **"Not applicable" marks merge by path, like answers.**
+   - A mark is the path `na_flags.<key>`.
+   - A draft save or an edit changes a mark only when `changed_paths` names that path. The value in `na_flags` (true or false) sets the mark or lifts it.
+   - Marks go through the same conflict check and the same field-edit rows as answers.
+   - Keys in `na_flags` that `changed_paths` does not name are ignored, and so is an `na_flags` sent without any such path. A save from an old client therefore keeps the stored marks.
+   - The fill screen's poll refreshes the marks along with the answers.
+   - Why: two fillers and the offline queue must never undo each other's marks. Before, the whole object replaced the stored one on every save.
+2. **A field marked "not applicable" has no value.**
+   - When a field is marked, the app empties it, and the server drops its value on save and on edit.
+   - So the figures, checks, Home statistics and the paper all agree. Before, the paper printed N/A while the statistics used the old number.
+3. **Edits check `base_version`.**
+   - Under the edit's lock, a `base_version` that is not the report's `answers_version` answers 409 `edit_conflict`, with the paths changed since that version.
+   - The app then runs the dry run again and shows the sheet again. An edit is never made on figures the user did not see.
+4. **Warning notes are checked everywhere.**
+   - On the send, the church-grid send and the edit, each note is a string of at most 2000 characters.
+   - Only the notes of warnings actually raised are kept, trimmed.
+   - The paper reads a note only if it is a string. Before, a malformed note made the paper, PDF and Excel answer 500.
+5. **Giving in answers to saves and other actions is audited.**
+   - Any response that carries members' giving records `giving.view` with the action as its context. This covers save, send, edit, sign-off, return, received and review.
+   - For autosaves, one row per user and report every 30 minutes is enough, because they repeat every few seconds and would flood the audit log.
+   - Reads (show, paper, PDF, Excel, history) still record every view.
+6. **The edit dry run** shows only the missing fields, errors and warnings that belong to sections the editor may see, the same as Preview.
+7. **The fiscal year starts on a quarter** (January, April, July or October).
+   - The setting refuses any other month. The paper forms report in quarters, so a year starting mid-quarter would split a quarter's figures.
+   - CUC uses January.
+8. **Every 403 uses the error envelope** `{error: {code: "forbidden"}}`, including `abort(403)` everywhere. A test checks `error.code`.
+9. **Tests for the dry run and giving.**
+   - The dry run records the `edit_preview` audit when it shows giving.
+   - A viewer outside D2 gets no giving changes.
+10. **Smaller fixes.**
+    - The settings answer sends one shared list of eligible fields, and each figure source names it, so the answer does not repeat 300 fields 16 times.
+    - `can.request_edit` is false while a request is pending, and one helper builds `can` for rows and the full payload.
+    - Zone status gives `submission_id` only when the caller may open that report.
+    - The month counts and the `month=` filter both use the year the period ends.
+    - `church_rows` lists the same churches as the send check, the churches of the district on the period's start.
+    - A row status of `needs_correction` is kept when statuses are worked out again.
+    - The doc for migration 600001 says what `down()` really does.
+11. **One rule for a church's status (this amends L186).**
+    - A church row's status counts exactly the columns completeness requires for that row: required and not calculated, with read-only columns included, because completeness counts them too.
+    - So a church shown as filled never blocks the send.
+12. **Stays as it is.** A zone leader names districts by the zone they are in now. Older reports of a district that has since moved out of the zone stay readable in the zone's lists, through the zone the report was made under.
