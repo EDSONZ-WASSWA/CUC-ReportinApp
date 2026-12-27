@@ -1,0 +1,994 @@
+{
+    "model": 1,
+    "locale": "en",
+    "form": {
+        "key": "youth_q",
+        "version": 3,
+        "entry_mode": "district"
+    },
+    "submission": {
+        "id": 292,
+        "status": "submitted",
+        "revision": 1,
+        "latest_revision": 1
+    },
+    "page": {
+        "size": "A4",
+        "orientation": "portrait",
+        "font_pt": 10,
+        "margins_mm": {
+            "top": 18,
+            "right": 14,
+            "bottom": 18,
+            "left": 14
+        },
+        "width_mm": 210,
+        "height_mm": 297
+    },
+    "letterhead": {
+        "conference": "Central Uganda Conference",
+        "lines": [],
+        "logo_url": null,
+        "office_use_label": "— for CUC office use"
+    },
+    "title": "YOUTH MINISTRIES REPORTING ACTIVITIES",
+    "subtitle": null,
+    "title_block": [
+        {
+            "label": "QUARTER / YEAR",
+            "value": "Q4 2026"
+        },
+        {
+            "label": "DISTRICT",
+            "value": "Kampala A"
+        },
+        {
+            "label": "SUBMITTED BY",
+            "value": "Pr. Mary Lutwama"
+        }
+    ],
+    "meta": {
+        "period": "Q4 2026",
+        "subject": "Kampala A",
+        "subject_level": "district",
+        "submitted_by": "Pr. Mary Lutwama",
+        "submitted_at": "2026-12-27T00:30:04+03:00",
+        "received_at": null
+    },
+    "blocks": [
+        {
+            "kind": "section_title",
+            "section": "a",
+            "block": null,
+            "caption": false,
+            "letter": "A",
+            "title": "YOUTH MINISTRIES",
+            "instructions": null,
+            "page_break_before": false,
+            "keep_together": false,
+            "review_panel": false
+        },
+        {
+            "kind": "table",
+            "section": "a",
+            "block": null,
+            "repeat_header": true,
+            "columns": [
+                {
+                    "key": "_no",
+                    "label": "No.",
+                    "width": 6,
+                    "align": "center",
+                    "money": false
+                },
+                {
+                    "key": "_label",
+                    "label": "Reporting Indicator",
+                    "width": 70,
+                    "align": "left",
+                    "money": false
+                },
+                {
+                    "key": "value",
+                    "label": "Number",
+                    "width": 24,
+                    "align": "right",
+                    "money": false
+                }
+            ],
+            "header_rows": [
+                [
+                    {
+                        "text": "No.",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Reporting Indicator",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Number",
+                        "colspan": 1,
+                        "rowspan": 1
+                    }
+                ]
+            ],
+            "rows": [
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "1"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of active Adventurer, Pathfinder, Ambassador, and Young Adult Clubs/Ministries"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "12",
+                            "num": 12,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "2"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of Master Guides and Senior Youth Leaders"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "8",
+                            "num": 8,
+                            "money": false
+                        }
+                    ]
+                }
+            ],
+            "totals": null
+        },
+        {
+            "kind": "section_title",
+            "section": "a_membership",
+            "block": null,
+            "caption": false,
+            "letter": "3",
+            "title": "Membership of each club/ministry, disaggregated by gender",
+            "instructions": null,
+            "page_break_before": false,
+            "keep_together": false,
+            "review_panel": false
+        },
+        {
+            "kind": "table",
+            "section": "a_membership",
+            "block": null,
+            "repeat_header": true,
+            "columns": [
+                {
+                    "key": "_label",
+                    "label": "",
+                    "width": 2.5,
+                    "align": "left",
+                    "money": false
+                },
+                {
+                    "key": "male",
+                    "label": "Male",
+                    "width": 1,
+                    "align": "right",
+                    "money": false
+                },
+                {
+                    "key": "female",
+                    "label": "Female",
+                    "width": 1,
+                    "align": "right",
+                    "money": false
+                },
+                {
+                    "key": "total",
+                    "label": "Total",
+                    "width": 1,
+                    "align": "right",
+                    "money": false
+                }
+            ],
+            "header_rows": [
+                [
+                    {
+                        "text": "",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Male",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Female",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Total",
+                        "colspan": 1,
+                        "rowspan": 1
+                    }
+                ]
+            ],
+            "rows": [
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "Adventurer"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "10",
+                            "num": 10,
+                            "money": false
+                        },
+                        {
+                            "kind": "value",
+                            "text": "12",
+                            "num": 12,
+                            "money": false
+                        },
+                        {
+                            "kind": "calc",
+                            "text": "22",
+                            "num": 22,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "Pathfinder"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "15",
+                            "num": 15,
+                            "money": false
+                        },
+                        {
+                            "kind": "value",
+                            "text": "18",
+                            "num": 18,
+                            "money": false
+                        },
+                        {
+                            "kind": "calc",
+                            "text": "33",
+                            "num": 33,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "Ambassador"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "6",
+                            "num": 6,
+                            "money": false
+                        },
+                        {
+                            "kind": "value",
+                            "text": "9",
+                            "num": 9,
+                            "money": false
+                        },
+                        {
+                            "kind": "calc",
+                            "text": "15",
+                            "num": 15,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "Young Adult"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "11",
+                            "num": 11,
+                            "money": false
+                        },
+                        {
+                            "kind": "value",
+                            "text": "14",
+                            "num": 14,
+                            "money": false
+                        },
+                        {
+                            "kind": "calc",
+                            "text": "25",
+                            "num": 25,
+                            "money": false
+                        }
+                    ]
+                }
+            ],
+            "totals": {
+                "cells": [
+                    {
+                        "kind": "heading",
+                        "text": "Total",
+                        "colspan": 1
+                    },
+                    {
+                        "kind": "calc",
+                        "text": "42",
+                        "num": 42,
+                        "money": false
+                    },
+                    {
+                        "kind": "calc",
+                        "text": "53",
+                        "num": 53,
+                        "money": false
+                    },
+                    {
+                        "kind": "calc",
+                        "text": "95",
+                        "num": 95,
+                        "money": false
+                    }
+                ]
+            }
+        },
+        {
+            "kind": "section_title",
+            "section": "a_services",
+            "block": null,
+            "caption": false,
+            "letter": "4",
+            "title": "Investitures and Inductions held including the number",
+            "instructions": "Count the investiture and induction services held in the district this quarter.",
+            "page_break_before": false,
+            "keep_together": false,
+            "review_panel": false
+        },
+        {
+            "kind": "table",
+            "section": "a_services",
+            "block": null,
+            "repeat_header": true,
+            "columns": [
+                {
+                    "key": "_no",
+                    "label": "No.",
+                    "width": 6,
+                    "align": "center",
+                    "money": false
+                },
+                {
+                    "key": "_label",
+                    "label": "Reporting Indicator",
+                    "width": 70,
+                    "align": "left",
+                    "money": false
+                },
+                {
+                    "key": "value",
+                    "label": "Number",
+                    "width": 24,
+                    "align": "right",
+                    "money": false
+                }
+            ],
+            "header_rows": [
+                [
+                    {
+                        "text": "No.",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Reporting Indicator",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Number",
+                        "colspan": 1,
+                        "rowspan": 1
+                    }
+                ]
+            ],
+            "rows": [
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "4a"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Investiture services held"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "2",
+                            "num": 2,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "4b"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Induction services held"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "1",
+                            "num": 1,
+                            "money": false
+                        }
+                    ]
+                }
+            ],
+            "totals": null
+        },
+        {
+            "kind": "section_title",
+            "section": "a_persons",
+            "block": null,
+            "caption": false,
+            "letter": null,
+            "title": "Persons invested and inducted, by club",
+            "instructions": "Count the district's own young people, including those invested or inducted at a conference or union event (for example a Master Guide investiture at camp meeting). The conference totals then add up without counting anyone twice.",
+            "page_break_before": false,
+            "keep_together": false,
+            "review_panel": false
+        },
+        {
+            "kind": "table",
+            "section": "a_persons",
+            "block": null,
+            "repeat_header": true,
+            "columns": [
+                {
+                    "key": "_label",
+                    "label": "",
+                    "width": 2.5,
+                    "align": "left",
+                    "money": false
+                },
+                {
+                    "key": "invested",
+                    "label": "Invested",
+                    "width": 1,
+                    "align": "right",
+                    "money": false
+                },
+                {
+                    "key": "inducted",
+                    "label": "Inducted",
+                    "width": 1,
+                    "align": "right",
+                    "money": false
+                }
+            ],
+            "header_rows": [
+                [
+                    {
+                        "text": "",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Invested",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Inducted",
+                        "colspan": 1,
+                        "rowspan": 1
+                    }
+                ]
+            ],
+            "rows": [
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "Adventurer"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "6",
+                            "num": 6,
+                            "money": false
+                        },
+                        {
+                            "kind": "value",
+                            "text": "4",
+                            "num": 4,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "Pathfinder"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "9",
+                            "num": 9,
+                            "money": false
+                        },
+                        {
+                            "kind": "value",
+                            "text": "5",
+                            "num": 5,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "Ambassador"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "3",
+                            "num": 3,
+                            "money": false
+                        },
+                        {
+                            "kind": "value",
+                            "text": "2",
+                            "num": 2,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "Master Guide and Senior Youth Leader"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "2",
+                            "num": 2,
+                            "money": false
+                        },
+                        {
+                            "kind": "value",
+                            "text": "1",
+                            "num": 1,
+                            "money": false
+                        }
+                    ]
+                }
+            ],
+            "totals": {
+                "cells": [
+                    {
+                        "kind": "heading",
+                        "text": "Total",
+                        "colspan": 1
+                    },
+                    {
+                        "kind": "calc",
+                        "text": "20",
+                        "num": 20,
+                        "money": false
+                    },
+                    {
+                        "kind": "calc",
+                        "text": "12",
+                        "num": 12,
+                        "money": false
+                    }
+                ]
+            }
+        },
+        {
+            "kind": "section_title",
+            "section": "b",
+            "block": null,
+            "caption": false,
+            "letter": "B",
+            "title": "PUBLIC CAMPUS MINISTRIES (PCM)",
+            "instructions": null,
+            "page_break_before": false,
+            "keep_together": false,
+            "review_panel": false
+        },
+        {
+            "kind": "table",
+            "section": "b",
+            "block": null,
+            "repeat_header": true,
+            "columns": [
+                {
+                    "key": "_no",
+                    "label": "No.",
+                    "width": 6,
+                    "align": "center",
+                    "money": false
+                },
+                {
+                    "key": "_label",
+                    "label": "Reporting Indicator",
+                    "width": 70,
+                    "align": "left",
+                    "money": false
+                },
+                {
+                    "key": "value",
+                    "label": "Number",
+                    "width": 24,
+                    "align": "right",
+                    "money": false
+                }
+            ],
+            "header_rows": [
+                [
+                    {
+                        "text": "No.",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Reporting Indicator",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Number",
+                        "colspan": 1,
+                        "rowspan": 1
+                    }
+                ]
+            ],
+            "rows": [
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "1"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of active PCM associations"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "3",
+                            "num": 3,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "2"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of students in associations"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "140",
+                            "num": 140,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "3"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of students baptized through PCM initiatives"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "7",
+                            "num": 7,
+                            "money": false
+                        }
+                    ]
+                }
+            ],
+            "totals": null
+        },
+        {
+            "kind": "section_title",
+            "section": "c",
+            "block": null,
+            "caption": false,
+            "letter": "C",
+            "title": "CHAPLAINCY MINISTRIES",
+            "instructions": null,
+            "page_break_before": false,
+            "keep_together": false,
+            "review_panel": false
+        },
+        {
+            "kind": "table",
+            "section": "c",
+            "block": null,
+            "repeat_header": true,
+            "columns": [
+                {
+                    "key": "_no",
+                    "label": "No.",
+                    "width": 6,
+                    "align": "center",
+                    "money": false
+                },
+                {
+                    "key": "_label",
+                    "label": "Reporting Indicator",
+                    "width": 70,
+                    "align": "left",
+                    "money": false
+                },
+                {
+                    "key": "value",
+                    "label": "Number",
+                    "width": 24,
+                    "align": "right",
+                    "money": false
+                }
+            ],
+            "header_rows": [
+                [
+                    {
+                        "text": "No.",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Reporting Indicator",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Number",
+                        "colspan": 1,
+                        "rowspan": 1
+                    }
+                ]
+            ],
+            "rows": [
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "1"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of active chaplains serving in institutions"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "4",
+                            "num": 4,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "2"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of baptisms resulting from institutional ministry"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "5",
+                            "num": 5,
+                            "money": false
+                        }
+                    ]
+                }
+            ],
+            "totals": null
+        },
+        {
+            "kind": "section_title",
+            "section": "d",
+            "block": null,
+            "caption": false,
+            "letter": "D",
+            "title": "MUSIC MINISTRIES",
+            "instructions": null,
+            "page_break_before": false,
+            "keep_together": false,
+            "review_panel": false
+        },
+        {
+            "kind": "table",
+            "section": "d",
+            "block": null,
+            "repeat_header": true,
+            "columns": [
+                {
+                    "key": "_no",
+                    "label": "No.",
+                    "width": 6,
+                    "align": "center",
+                    "money": false
+                },
+                {
+                    "key": "_label",
+                    "label": "Reporting Indicator",
+                    "width": 70,
+                    "align": "left",
+                    "money": false
+                },
+                {
+                    "key": "value",
+                    "label": "Number",
+                    "width": 24,
+                    "align": "right",
+                    "money": false
+                }
+            ],
+            "header_rows": [
+                [
+                    {
+                        "text": "No.",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Reporting Indicator",
+                        "colspan": 1,
+                        "rowspan": 1
+                    },
+                    {
+                        "text": "Number",
+                        "colspan": 1,
+                        "rowspan": 1
+                    }
+                ]
+            ],
+            "rows": [
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "1"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of active church choirs and organized singing groups"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "9",
+                            "num": 9,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "2"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of music training or capacity-building programs conducted"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "2",
+                            "num": 2,
+                            "money": false
+                        }
+                    ]
+                },
+                {
+                    "kind": "data",
+                    "cells": [
+                        {
+                            "kind": "value",
+                            "text": "3"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "Number of music evangelism or outreach activities conducted"
+                        },
+                        {
+                            "kind": "value",
+                            "text": "3",
+                            "num": 3,
+                            "money": false
+                        }
+                    ]
+                }
+            ],
+            "totals": null
+        }
+    ],
+    "footer": {
+        "reference_no": "CUC-2026-Q4-KAMPALAA-0231",
+        "version": 1,
+        "verify": {
+            "code": "Tkf5bphHjbEwumqJI4QuI7RrMwKY9540",
+            "path": "/v/Tkf5bphHjbEwumqJI4QuI7RrMwKY9540"
+        },
+        "edited": null,
+        "text": "Generated from the CUC reporting system"
+    },
+    "qr": {
+        "url": "http://localhost:8000/verify/Tkf5bphHjbEwumqJI4QuI7RrMwKY9540",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"qr-svg qrcode\" viewBox=\"0 0 37 37\" preserveAspectRatio=\"xMidYMid\">\r\n<rect width=\"37\" height=\"37\" fill=\"#fff\"/>\r\n<path class=\"qr-data-dark dark qrcode\" fill=\"#000\" d=\"M2 2 h1 v1 h-1Z M3 2 h1 v1 h-1Z M4 2 h1 v1 h-1Z M5 2 h1 v1 h-1Z M6 2 h1 v1 h-1Z M7 2 h1 v1 h-1Z M8 2 h1 v1 h-1Z M10 2 h1 v1 h-1Z M11 2 h1 v1 h-1Z M13 2 h1 v1 h-1Z M14 2 h1 v1 h-1Z M16 2 h1 v1 h-1Z M17 2 h1 v1 h-1Z M18 2 h1 v1 h-1Z M20 2 h1 v1 h-1Z M21 2 h1 v1 h-1Z M25 2 h1 v1 h-1Z M28 2 h1 v1 h-1Z M29 2 h1 v1 h-1Z M30 2 h1 v1 h-1Z M31 2 h1 v1 h-1Z M32 2 h1 v1 h-1Z M33 2 h1 v1 h-1Z M34 2 h1 v1 h-1Z M2 3 h1 v1 h-1Z M8 3 h1 v1 h-1Z M10 3 h1 v1 h-1Z M16 3 h1 v1 h-1Z M18 3 h1 v1 h-1Z M22 3 h1 v1 h-1Z M23 3 h1 v1 h-1Z M25 3 h1 v1 h-1Z M28 3 h1 v1 h-1Z M34 3 h1 v1 h-1Z M2 4 h1 v1 h-1Z M4 4 h1 v1 h-1Z M5 4 h1 v1 h-1Z M6 4 h1 v1 h-1Z M8 4 h1 v1 h-1Z M15 4 h1 v1 h-1Z M17 4 h1 v1 h-1Z M21 4 h1 v1 h-1Z M24 4 h1 v1 h-1Z M28 4 h1 v1 h-1Z M30 4 h1 v1 h-1Z M31 4 h1 v1 h-1Z M32 4 h1 v1 h-1Z M34 4 h1 v1 h-1Z M2 5 h1 v1 h-1Z M4 5 h1 v1 h-1Z M5 5 h1 v1 h-1Z M6 5 h1 v1 h-1Z M8 5 h1 v1 h-1Z M10 5 h1 v1 h-1Z M11 5 h1 v1 h-1Z M12 5 h1 v1 h-1Z M14 5 h1 v1 h-1Z M18 5 h1 v1 h-1Z M22 5 h1 v1 h-1Z M23 5 h1 v1 h-1Z M24 5 h1 v1 h-1Z M25 5 h1 v1 h-1Z M26 5 h1 v1 h-1Z M28 5 h1 v1 h-1Z M30 5 h1 v1 h-1Z M31 5 h1 v1 h-1Z M32 5 h1 v1 h-1Z M34 5 h1 v1 h-1Z M2 6 h1 v1 h-1Z M4 6 h1 v1 h-1Z M5 6 h1 v1 h-1Z M6 6 h1 v1 h-1Z M8 6 h1 v1 h-1Z M16 6 h1 v1 h-1Z M17 6 h1 v1 h-1Z M21 6 h1 v1 h-1Z M23 6 h1 v1 h-1Z M25 6 h1 v1 h-1Z M26 6 h1 v1 h-1Z M28 6 h1 v1 h-1Z M30 6 h1 v1 h-1Z M31 6 h1 v1 h-1Z M32 6 h1 v1 h-1Z M34 6 h1 v1 h-1Z M2 7 h1 v1 h-1Z M8 7 h1 v1 h-1Z M13 7 h1 v1 h-1Z M14 7 h1 v1 h-1Z M15 7 h1 v1 h-1Z M16 7 h1 v1 h-1Z M18 7 h1 v1 h-1Z M19 7 h1 v1 h-1Z M20 7 h1 v1 h-1Z M21 7 h1 v1 h-1Z M23 7 h1 v1 h-1Z M26 7 h1 v1 h-1Z M28 7 h1 v1 h-1Z M34 7 h1 v1 h-1Z M2 8 h1 v1 h-1Z M3 8 h1 v1 h-1Z\r\nM4 8 h1 v1 h-1Z M5 8 h1 v1 h-1Z M6 8 h1 v1 h-1Z M7 8 h1 v1 h-1Z M8 8 h1 v1 h-1Z M10 8 h1 v1 h-1Z M12 8 h1 v1 h-1Z M14 8 h1 v1 h-1Z M16 8 h1 v1 h-1Z M18 8 h1 v1 h-1Z M20 8 h1 v1 h-1Z M22 8 h1 v1 h-1Z M24 8 h1 v1 h-1Z M26 8 h1 v1 h-1Z M28 8 h1 v1 h-1Z M29 8 h1 v1 h-1Z M30 8 h1 v1 h-1Z M31 8 h1 v1 h-1Z M32 8 h1 v1 h-1Z M33 8 h1 v1 h-1Z M34 8 h1 v1 h-1Z M10 9 h1 v1 h-1Z M11 9 h1 v1 h-1Z M12 9 h1 v1 h-1Z M13 9 h1 v1 h-1Z M14 9 h1 v1 h-1Z M16 9 h1 v1 h-1Z M18 9 h1 v1 h-1Z M19 9 h1 v1 h-1Z M20 9 h1 v1 h-1Z M21 9 h1 v1 h-1Z M22 9 h1 v1 h-1Z M24 9 h1 v1 h-1Z M25 9 h1 v1 h-1Z M2 10 h1 v1 h-1Z M4 10 h1 v1 h-1Z M5 10 h1 v1 h-1Z M7 10 h1 v1 h-1Z M8 10 h1 v1 h-1Z M9 10 h1 v1 h-1Z M11 10 h1 v1 h-1Z M12 10 h1 v1 h-1Z M16 10 h1 v1 h-1Z M18 10 h1 v1 h-1Z M19 10 h1 v1 h-1Z M20 10 h1 v1 h-1Z M21 10 h1 v1 h-1Z M22 10 h1 v1 h-1Z M23 10 h1 v1 h-1Z M28 10 h1 v1 h-1Z M31 10 h1 v1 h-1Z M33 10 h1 v1 h-1Z M34 10 h1 v1 h-1Z M2 11 h1 v1 h-1Z M10 11 h1 v1 h-1Z M11 11 h1 v1 h-1Z M14 11 h1 v1 h-1Z M15 11 h1 v1 h-1Z M19 11 h1 v1 h-1Z M21 11 h1 v1 h-1Z M24 11 h1 v1 h-1Z M25 11 h1 v1 h-1Z M28 11 h1 v1 h-1Z M31 11 h1 v1 h-1Z M32 11 h1 v1 h-1Z M34 11 h1 v1 h-1Z M4 12 h1 v1 h-1Z M6 12 h1 v1 h-1Z M8 12 h1 v1 h-1Z M9 12 h1 v1 h-1Z M10 12 h1 v1 h-1Z M11 12 h1 v1 h-1Z M12 12 h1 v1 h-1Z M15 12 h1 v1 h-1Z M18 12 h1 v1 h-1Z M19 12 h1 v1 h-1Z M20 12 h1 v1 h-1Z M22 12 h1 v1 h-1Z M25 12 h1 v1 h-1Z M28 12 h1 v1 h-1Z M29 12 h1 v1 h-1Z M30 12 h1 v1 h-1Z M31 12 h1 v1 h-1Z M33 12 h1 v1 h-1Z M34 12 h1 v1 h-1Z M2 13 h1 v1 h-1Z M3 13 h1 v1 h-1Z M10 13 h1 v1 h-1Z M11 13 h1 v1 h-1Z M12 13 h1 v1 h-1Z M14 13 h1 v1 h-1Z M18 13 h1 v1 h-1Z M20 13 h1 v1 h-1Z M21 13 h1 v1 h-1Z M26 13 h1 v1 h-1Z M27 13 h1 v1 h-1Z M28 13 h1 v1 h-1Z M29 13 h1 v1 h-1Z M31 13 h1 v1 h-1Z M3 14 h1 v1 h-1Z\r\nM5 14 h1 v1 h-1Z M6 14 h1 v1 h-1Z M8 14 h1 v1 h-1Z M9 14 h1 v1 h-1Z M10 14 h1 v1 h-1Z M14 14 h1 v1 h-1Z M16 14 h1 v1 h-1Z M18 14 h1 v1 h-1Z M19 14 h1 v1 h-1Z M22 14 h1 v1 h-1Z M25 14 h1 v1 h-1Z M27 14 h1 v1 h-1Z M29 14 h1 v1 h-1Z M30 14 h1 v1 h-1Z M31 14 h1 v1 h-1Z M33 14 h1 v1 h-1Z M2 15 h1 v1 h-1Z M4 15 h1 v1 h-1Z M6 15 h1 v1 h-1Z M9 15 h1 v1 h-1Z M10 15 h1 v1 h-1Z M11 15 h1 v1 h-1Z M14 15 h1 v1 h-1Z M16 15 h1 v1 h-1Z M17 15 h1 v1 h-1Z M19 15 h1 v1 h-1Z M20 15 h1 v1 h-1Z M24 15 h1 v1 h-1Z M26 15 h1 v1 h-1Z M28 15 h1 v1 h-1Z M29 15 h1 v1 h-1Z M31 15 h1 v1 h-1Z M33 15 h1 v1 h-1Z M2 16 h1 v1 h-1Z M3 16 h1 v1 h-1Z M4 16 h1 v1 h-1Z M6 16 h1 v1 h-1Z M7 16 h1 v1 h-1Z M8 16 h1 v1 h-1Z M9 16 h1 v1 h-1Z M13 16 h1 v1 h-1Z M14 16 h1 v1 h-1Z M16 16 h1 v1 h-1Z M19 16 h1 v1 h-1Z M20 16 h1 v1 h-1Z M21 16 h1 v1 h-1Z M22 16 h1 v1 h-1Z M23 16 h1 v1 h-1Z M24 16 h1 v1 h-1Z M26 16 h1 v1 h-1Z M28 16 h1 v1 h-1Z M32 16 h1 v1 h-1Z M2 17 h1 v1 h-1Z M4 17 h1 v1 h-1Z M5 17 h1 v1 h-1Z M6 17 h1 v1 h-1Z M7 17 h1 v1 h-1Z M12 17 h1 v1 h-1Z M13 17 h1 v1 h-1Z M17 17 h1 v1 h-1Z M18 17 h1 v1 h-1Z M20 17 h1 v1 h-1Z M21 17 h1 v1 h-1Z M22 17 h1 v1 h-1Z M23 17 h1 v1 h-1Z M24 17 h1 v1 h-1Z M29 17 h1 v1 h-1Z M30 17 h1 v1 h-1Z M31 17 h1 v1 h-1Z M32 17 h1 v1 h-1Z M5 18 h1 v1 h-1Z M6 18 h1 v1 h-1Z M7 18 h1 v1 h-1Z M8 18 h1 v1 h-1Z M10 18 h1 v1 h-1Z M11 18 h1 v1 h-1Z M13 18 h1 v1 h-1Z M14 18 h1 v1 h-1Z M15 18 h1 v1 h-1Z M18 18 h1 v1 h-1Z M20 18 h1 v1 h-1Z M23 18 h1 v1 h-1Z M24 18 h1 v1 h-1Z M27 18 h1 v1 h-1Z M28 18 h1 v1 h-1Z M30 18 h1 v1 h-1Z M32 18 h1 v1 h-1Z M3 19 h1 v1 h-1Z M4 19 h1 v1 h-1Z M5 19 h1 v1 h-1Z M11 19 h1 v1 h-1Z M12 19 h1 v1 h-1Z M13 19 h1 v1 h-1Z M17 19 h1 v1 h-1Z M25 19 h1 v1 h-1Z M26 19 h1 v1 h-1Z M27 19 h1 v1 h-1Z M28 19 h1 v1 h-1Z M30 19 h1 v1 h-1Z M31 19 h1 v1 h-1Z\r\nM34 19 h1 v1 h-1Z M2 20 h1 v1 h-1Z M5 20 h1 v1 h-1Z M6 20 h1 v1 h-1Z M7 20 h1 v1 h-1Z M8 20 h1 v1 h-1Z M9 20 h1 v1 h-1Z M12 20 h1 v1 h-1Z M14 20 h1 v1 h-1Z M16 20 h1 v1 h-1Z M17 20 h1 v1 h-1Z M19 20 h1 v1 h-1Z M23 20 h1 v1 h-1Z M24 20 h1 v1 h-1Z M27 20 h1 v1 h-1Z M30 20 h1 v1 h-1Z M32 20 h1 v1 h-1Z M5 21 h1 v1 h-1Z M7 21 h1 v1 h-1Z M9 21 h1 v1 h-1Z M10 21 h1 v1 h-1Z M12 21 h1 v1 h-1Z M14 21 h1 v1 h-1Z M15 21 h1 v1 h-1Z M17 21 h1 v1 h-1Z M18 21 h1 v1 h-1Z M19 21 h1 v1 h-1Z M20 21 h1 v1 h-1Z M22 21 h1 v1 h-1Z M25 21 h1 v1 h-1Z M27 21 h1 v1 h-1Z M28 21 h1 v1 h-1Z M29 21 h1 v1 h-1Z M30 21 h1 v1 h-1Z M2 22 h1 v1 h-1Z M3 22 h1 v1 h-1Z M5 22 h1 v1 h-1Z M6 22 h1 v1 h-1Z M8 22 h1 v1 h-1Z M14 22 h1 v1 h-1Z M16 22 h1 v1 h-1Z M20 22 h1 v1 h-1Z M21 22 h1 v1 h-1Z M22 22 h1 v1 h-1Z M31 22 h1 v1 h-1Z M32 22 h1 v1 h-1Z M2 23 h1 v1 h-1Z M3 23 h1 v1 h-1Z M4 23 h1 v1 h-1Z M6 23 h1 v1 h-1Z M7 23 h1 v1 h-1Z M9 23 h1 v1 h-1Z M11 23 h1 v1 h-1Z M13 23 h1 v1 h-1Z M14 23 h1 v1 h-1Z M15 23 h1 v1 h-1Z M20 23 h1 v1 h-1Z M21 23 h1 v1 h-1Z M23 23 h1 v1 h-1Z M24 23 h1 v1 h-1Z M25 23 h1 v1 h-1Z M27 23 h1 v1 h-1Z M28 23 h1 v1 h-1Z M32 23 h1 v1 h-1Z M34 23 h1 v1 h-1Z M4 24 h1 v1 h-1Z M5 24 h1 v1 h-1Z M6 24 h1 v1 h-1Z M8 24 h1 v1 h-1Z M9 24 h1 v1 h-1Z M10 24 h1 v1 h-1Z M11 24 h1 v1 h-1Z M15 24 h1 v1 h-1Z M18 24 h1 v1 h-1Z M19 24 h1 v1 h-1Z M20 24 h1 v1 h-1Z M24 24 h1 v1 h-1Z M25 24 h1 v1 h-1Z M26 24 h1 v1 h-1Z M27 24 h1 v1 h-1Z M31 24 h1 v1 h-1Z M33 24 h1 v1 h-1Z M34 24 h1 v1 h-1Z M3 25 h1 v1 h-1Z M6 25 h1 v1 h-1Z M7 25 h1 v1 h-1Z M10 25 h1 v1 h-1Z M12 25 h1 v1 h-1Z M15 25 h1 v1 h-1Z M16 25 h1 v1 h-1Z M18 25 h1 v1 h-1Z M20 25 h1 v1 h-1Z M21 25 h1 v1 h-1Z M24 25 h1 v1 h-1Z M26 25 h1 v1 h-1Z M28 25 h1 v1 h-1Z M31 25 h1 v1 h-1Z M2 26 h1 v1 h-1Z M6 26 h1 v1 h-1Z M8 26 h1 v1 h-1Z\r\nM10 26 h1 v1 h-1Z M14 26 h1 v1 h-1Z M19 26 h1 v1 h-1Z M21 26 h1 v1 h-1Z M22 26 h1 v1 h-1Z M26 26 h1 v1 h-1Z M27 26 h1 v1 h-1Z M28 26 h1 v1 h-1Z M29 26 h1 v1 h-1Z M30 26 h1 v1 h-1Z M33 26 h1 v1 h-1Z M34 26 h1 v1 h-1Z M10 27 h1 v1 h-1Z M14 27 h1 v1 h-1Z M15 27 h1 v1 h-1Z M17 27 h1 v1 h-1Z M18 27 h1 v1 h-1Z M20 27 h1 v1 h-1Z M21 27 h1 v1 h-1Z M22 27 h1 v1 h-1Z M24 27 h1 v1 h-1Z M25 27 h1 v1 h-1Z M26 27 h1 v1 h-1Z M30 27 h1 v1 h-1Z M31 27 h1 v1 h-1Z M2 28 h1 v1 h-1Z M3 28 h1 v1 h-1Z M4 28 h1 v1 h-1Z M5 28 h1 v1 h-1Z M6 28 h1 v1 h-1Z M7 28 h1 v1 h-1Z M8 28 h1 v1 h-1Z M10 28 h1 v1 h-1Z M11 28 h1 v1 h-1Z M12 28 h1 v1 h-1Z M13 28 h1 v1 h-1Z M15 28 h1 v1 h-1Z M16 28 h1 v1 h-1Z M19 28 h1 v1 h-1Z M21 28 h1 v1 h-1Z M24 28 h1 v1 h-1Z M25 28 h1 v1 h-1Z M26 28 h1 v1 h-1Z M28 28 h1 v1 h-1Z M30 28 h1 v1 h-1Z M2 29 h1 v1 h-1Z M8 29 h1 v1 h-1Z M10 29 h1 v1 h-1Z M12 29 h1 v1 h-1Z M13 29 h1 v1 h-1Z M14 29 h1 v1 h-1Z M15 29 h1 v1 h-1Z M17 29 h1 v1 h-1Z M23 29 h1 v1 h-1Z M24 29 h1 v1 h-1Z M25 29 h1 v1 h-1Z M26 29 h1 v1 h-1Z M30 29 h1 v1 h-1Z M32 29 h1 v1 h-1Z M33 29 h1 v1 h-1Z M34 29 h1 v1 h-1Z M2 30 h1 v1 h-1Z M4 30 h1 v1 h-1Z M5 30 h1 v1 h-1Z M6 30 h1 v1 h-1Z M8 30 h1 v1 h-1Z M11 30 h1 v1 h-1Z M12 30 h1 v1 h-1Z M16 30 h1 v1 h-1Z M17 30 h1 v1 h-1Z M18 30 h1 v1 h-1Z M19 30 h1 v1 h-1Z M20 30 h1 v1 h-1Z M21 30 h1 v1 h-1Z M22 30 h1 v1 h-1Z M23 30 h1 v1 h-1Z M24 30 h1 v1 h-1Z M25 30 h1 v1 h-1Z M26 30 h1 v1 h-1Z M27 30 h1 v1 h-1Z M28 30 h1 v1 h-1Z M29 30 h1 v1 h-1Z M30 30 h1 v1 h-1Z M32 30 h1 v1 h-1Z M2 31 h1 v1 h-1Z M4 31 h1 v1 h-1Z M5 31 h1 v1 h-1Z M6 31 h1 v1 h-1Z M8 31 h1 v1 h-1Z M10 31 h1 v1 h-1Z M14 31 h1 v1 h-1Z M15 31 h1 v1 h-1Z M17 31 h1 v1 h-1Z M18 31 h1 v1 h-1Z M20 31 h1 v1 h-1Z M21 31 h1 v1 h-1Z M22 31 h1 v1 h-1Z M23 31 h1 v1 h-1Z M25 31 h1 v1 h-1Z M26 31 h1 v1 h-1Z\r\nM32 31 h1 v1 h-1Z M34 31 h1 v1 h-1Z M2 32 h1 v1 h-1Z M4 32 h1 v1 h-1Z M5 32 h1 v1 h-1Z M6 32 h1 v1 h-1Z M8 32 h1 v1 h-1Z M10 32 h1 v1 h-1Z M16 32 h1 v1 h-1Z M17 32 h1 v1 h-1Z M18 32 h1 v1 h-1Z M19 32 h1 v1 h-1Z M20 32 h1 v1 h-1Z M22 32 h1 v1 h-1Z M26 32 h1 v1 h-1Z M28 32 h1 v1 h-1Z M29 32 h1 v1 h-1Z M32 32 h1 v1 h-1Z M2 33 h1 v1 h-1Z M8 33 h1 v1 h-1Z M14 33 h1 v1 h-1Z M16 33 h1 v1 h-1Z M19 33 h1 v1 h-1Z M26 33 h1 v1 h-1Z M27 33 h1 v1 h-1Z M28 33 h1 v1 h-1Z M30 33 h1 v1 h-1Z M34 33 h1 v1 h-1Z M2 34 h1 v1 h-1Z M3 34 h1 v1 h-1Z M4 34 h1 v1 h-1Z M5 34 h1 v1 h-1Z M6 34 h1 v1 h-1Z M7 34 h1 v1 h-1Z M8 34 h1 v1 h-1Z M10 34 h1 v1 h-1Z M12 34 h1 v1 h-1Z M14 34 h1 v1 h-1Z M15 34 h1 v1 h-1Z M17 34 h1 v1 h-1Z M18 34 h1 v1 h-1Z M19 34 h1 v1 h-1Z M20 34 h1 v1 h-1Z M21 34 h1 v1 h-1Z M22 34 h1 v1 h-1Z M23 34 h1 v1 h-1Z M24 34 h1 v1 h-1Z M25 34 h1 v1 h-1Z M28 34 h1 v1 h-1Z\"/>\r\n</svg>"
+    },
+    "warnings": []
+}
