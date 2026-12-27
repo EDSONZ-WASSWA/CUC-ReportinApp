@@ -60,6 +60,48 @@ final class SignOffService
         }
     }
 
+    /**
+     * L175: a church's treasury report waits for its district's pastor or an associate (D3, D24):
+     * when it is sent, sent again after a return, or edited after it was sent, they are told (not
+     * the sender).
+     */
+    public static function notifyWaiting(Submission $submission, User $sender): void
+    {
+        if (! $submission->form->requires_sign_off || $submission->subject_type !== 'church' || $submission->district_id === null) {
+            return;
+        }
+        $pastors = User::query()->where('status', 'approved')->whereKeyNot($sender->id)
+            ->whereHas('postings', fn ($q) => $q->activePastorate()->where('district_id', $submission->district_id))
+            ->get(['id']);
+        NotificationService::notify($pastors, $submission->conference_id, 'sign_off_waiting', [
+            'form' => $submission->form->name,
+            'name' => $sender->name,
+            'reference' => (string) $submission->reference_no,
+            'subject' => SubmissionService::subjectName($submission),
+        ], ['submission_id' => $submission->id]);
+    }
+
+    /**
+     * The summaries of many reports in one query (the pending list).
+     *
+     * @param  iterable<Submission>  $submissions
+     * @return array<int, array{treasurer: ?array, pastor: ?array, finalised_at: ?string}> by submission id
+     */
+    public static function summaries(iterable $submissions): array
+    {
+        $byId = collect($submissions)->keyBy('id');
+        $live = $byId->isEmpty() ? collect() : SubmissionSignoff::query()->with('user:id,name')->whereIn('submission_id', $byId->keys())
+            ->whereNull('cleared_at')->get()->groupBy('submission_id');
+        $out = [];
+        foreach ($byId as $id => $submission) {
+            $sides = $live->get($id, collect())->keyBy('side');
+            $side = fn (string $s) => $sides->has($s) ? ['by' => $sides[$s]->user?->name, 'at' => $sides[$s]->signed_at->toIso8601String()] : null;
+            $out[$id] = ['treasurer' => $side(self::TREASURER), 'pastor' => $side(self::PASTOR), 'finalised_at' => $submission->finalised_at?->toIso8601String()];
+        }
+
+        return $out;
+    }
+
     /** @return array{treasurer: ?array, pastor: ?array, finalised_at: ?string} */
     public static function summary(Submission $submission): array
     {

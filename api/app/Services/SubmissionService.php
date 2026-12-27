@@ -85,7 +85,8 @@ final class SubmissionService
         }
 
         if ($level === 'zone') {
-            $zoneId = $user->currentZoneIds()->first()
+            // L177: only a zone of type `zone` reports as a zone; a station director fills nothing.
+            $zoneId = $user->currentFillZoneIds()->first()
                 ?? self::delegatedScope($user, $form, 'zone');
             if (! $zoneId) {
                 throw AppException::forbidden('not_a_zone_reporter');
@@ -557,6 +558,8 @@ final class SubmissionService
             $submission->answers_version = $newVersion;
             $submission->completeness_pct = $completeness['pct'];
             $submission->save();
+            // L174: each church row's status follows its cells after every save.
+            self::deriveRowStatuses($submission, $definition, $editor);
 
             if ($editor && ($mergedWith->isNotEmpty() || ! empty($resolvedPaths))) {
                 self::notifyMerged($submission, $editor, $mergedWith, $conflicts, $resolvedPaths ?? []);
@@ -699,9 +702,10 @@ final class SubmissionService
             throw AppException::invalid('incomplete_submission', 'answers', ['fields' => $fields]);
         }
 
-        // Per-church forms (church_monthly): every active church's row must be
-        // marked filled before the district's report can go in.
+        // Per-church forms (church_monthly): every active church's row must be filled before the
+        // district's report can go in. The statuses are derived again first (L174).
         if (! empty($definition->data['row_statuses'])) {
+            self::deriveRowStatuses($submission, $definition, $user);
             self::assertAllRowsFilled($submission);
         }
 
@@ -717,8 +721,8 @@ final class SubmissionService
         $warnings = array_filter($violations, fn ($v) => $v['severity'] === 'warning');
         $unacknowledged = array_filter($warnings, fn ($w) => ! in_array($w['id'], $acknowledgedWarnings, true));
         if ($unacknowledged) {
-            $first = array_values($unacknowledged)[0];
-            throw AppException::invalid('warnings_unacknowledged', 'answers', ['warning' => $first['message']]);
+            // L182: every unacknowledged warning is listed; the message names the first.
+            throw AppException::warningsUnacknowledged(array_values($unacknowledged));
         }
 
         return DB::transaction(function () use ($submission, $user, $definition, $answers, $completeness, $isResubmit, $warnings, $warningNotes) {
@@ -767,6 +771,7 @@ final class SubmissionService
 
             self::writeMetrics($submission, $definition, $answers);
             SignOffService::recordSend($submission, $user);
+            SignOffService::notifyWaiting($submission, $user);
 
             AuditLogger::record($isResubmit ? 'submission.resubmit' : 'submission.submit', $submission->conference_id, $user->id, 'submission', $submission->id, [
                 'reference_no' => $submission->reference_no,
@@ -982,7 +987,7 @@ final class SubmissionService
             throw AppException::invalid(
                 'rows_unfilled', 'answers',
                 ['count' => $missing->count()],
-                "Every church must be marked filled first — {$missing->count()} remaining ({$names}".($missing->count() > 5 ? '…' : '').')',
+                "Every church needs its figures first: {$missing->count()} still to fill ({$names}".($missing->count() > 5 ? '…' : '').')',
             );
         }
     }
@@ -1058,6 +1063,156 @@ final class SubmissionService
     }
 
     /**
+     * L174: every church row's status from its cells, after a save and before a send: `filled` when
+     * every required, non-calculated, writable cell of the row holds a value (0 allowed),
+     * `in_progress` when some do, `not_started` when none do. The churches are those of the
+     * district on the period's start; only a row whose status or share changed is written.
+     */
+    public static function deriveRowStatuses(Submission $submission, Definition $definition, ?User $user): void
+    {
+        if (empty($definition->data['row_statuses']) || ! $submission->district_id) {
+            return;
+        }
+        $section = collect($definition->sections())->firstWhere('layout', 'church_table');
+        if (! $section) {
+            return;
+        }
+        $columns = $definition->columnsOf($section);
+        $answers = ($submission->answers ?? [])[$section['key']] ?? [];
+        $churchIds = StructureTimeline::churchIds((int) $submission->district_id,
+            $submission->period->starts_on->toDateString(), (int) $submission->conference_id);
+        $rows = SubmissionRow::query()->where('submission_id', $submission->id)->get()->keyBy('church_id');
+        foreach ($churchIds as $churchId) {
+            $cells = $answers['church_'.$churchId] ?? [];
+            ['status' => $status, 'pct' => $pct] = self::churchRowStatus($columns, is_array($cells) ? $cells : []);
+            $row = $rows->get((int) $churchId) ?? new SubmissionRow(['submission_id' => $submission->id, 'church_id' => (int) $churchId]);
+            if ($row->exists && $row->status === $status && (float) $row->completeness_pct === (float) $pct) {
+                continue;
+            }
+            $row->status = $status;
+            $row->completeness_pct = $pct;
+            $row->updated_by = $user?->id ?? $row->updated_by;
+            $row->row_updated_at = now();
+            $row->conference_id = $submission->conference_id;
+            $row->save();
+        }
+    }
+
+    /**
+     * L174, L186: a church row's status from its cells. The cells that count are the required
+     * columns that are neither calculated nor read-only (carry-forward ones count): `filled` when
+     * all hold a value (0 allowed), `in_progress` when some do, `not_started` when none do. A table
+     * with no such column: `filled` once any writable cell holds a value, else `not_started`.
+     *
+     * @param  list<array<string, mixed>>  $columns
+     * @param  array<string, mixed>  $cells
+     * @return array{status: string, pct: float}
+     */
+    public static function churchRowStatus(array $columns, array $cells): array
+    {
+        return self::rowStatusFrom(self::churchRowCounts($columns, $cells));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $columns
+     * @param  array<string, mixed>  $cells
+     * @return array{done: int, total: int, any: bool}
+     */
+    private static function churchRowCounts(array $columns, array $cells): array
+    {
+        $writable = array_filter($columns, fn ($c) => isset($c['key']) && empty($c['calc']) && empty($c['read_only']));
+        $set = fn (array $c) => ! self::isBlankCell($cells[$c['key']] ?? null);
+        $required = array_filter($writable, fn ($c) => ! empty($c['required']));
+
+        return [
+            'done' => count(array_filter($required, $set)),
+            'total' => count($required),
+            'any' => array_filter($writable, $set) !== [],
+        ];
+    }
+
+    /**
+     * @param  array{done: int, total: int, any: bool}  $counts
+     * @return array{status: string, pct: float}
+     */
+    private static function rowStatusFrom(array $counts): array
+    {
+        if ($counts['total'] === 0) {
+            return $counts['any'] ? ['status' => 'filled', 'pct' => 100.0] : ['status' => 'not_started', 'pct' => 0.0];
+        }
+        $status = $counts['done'] === $counts['total'] ? 'filled' : ($counts['done'] === 0 ? 'not_started' : 'in_progress');
+
+        return ['status' => $status, 'pct' => round($counts['done'] / $counts['total'] * 100, 2)];
+    }
+
+    /**
+     * The church rows of a report with church rows (`church_table` or `blocks` sections), for the
+     * sections in $visibleSections, in the report's church order, each with its status by
+     * churchRowStatus() (L174, L186). A church in several sections is filled when all of them are.
+     *
+     * @param  list<string>  $visibleSections
+     * @return list<array{church_id: int, name: ?string, status: string}>
+     */
+    public static function churchRows(Submission $submission, array $visibleSections): array
+    {
+        $definition = new Definition($submission->formVersion->definition);
+        $answers = $submission->answers ?? [];
+        $counts = [];
+        $names = [];
+        foreach ($definition->sections() as $section) {
+            $layout = $section['layout'] ?? null;
+            if (! in_array($layout, ['church_table', 'blocks'], true) || ! in_array($section['key'], $visibleSections, true)) {
+                continue;
+            }
+            $rows = is_array($answers[$section['key']] ?? null) ? $answers[$section['key']] : [];
+            $keys = $layout === 'blocks' ? Blocks::activeKeys($section, $answers) : array_keys($rows);
+            $inner = $layout === 'blocks' ? $definition->blockDefinition($section) : null;
+            foreach ($keys as $rowKey) {
+                $row = $rows[$rowKey] ?? null;
+                if (! is_array($row) || ! isset($row['_church_id'])) {
+                    continue;
+                }
+                $id = (int) $row['_church_id'];
+                $names[$id] ??= isset($row['_church_name']) ? (string) $row['_church_name'] : null;
+                if ($inner !== null) {
+                    $m = Completeness::measure($inner, $row);
+                    $c = ['done' => $m['filled'], 'total' => $m['total'], 'any' => self::anyValue($row)];
+                } else {
+                    $c = self::churchRowCounts($definition->columnsOf($section), $row);
+                }
+                $counts[$id] = isset($counts[$id])
+                    ? ['done' => $counts[$id]['done'] + $c['done'], 'total' => $counts[$id]['total'] + $c['total'], 'any' => $counts[$id]['any'] || $c['any']]
+                    : $c;
+            }
+        }
+        $unnamed = array_keys(array_filter($names, fn ($n) => $n === null));
+        if ($unnamed !== []) {
+            $names = array_replace($names, Church::withTrashed()->whereIn('id', $unnamed)->pluck('name', 'id')->all());
+        }
+        $out = [];
+        foreach ($counts as $id => $c) {
+            $out[] = ['church_id' => $id, 'name' => $names[$id] ?? null, 'status' => self::rowStatusFrom($c)['status']];
+        }
+
+        return $out;
+    }
+
+    /** Does a block's answers hold any typed value (keys starting with `_` are structure)? */
+    private static function anyValue(array $values): bool
+    {
+        foreach ($values as $key => $value) {
+            if (is_string($key) && str_starts_with($key, '_')) {
+                continue;
+            }
+            if (is_array($value) ? self::anyValue($value) : ! self::isBlankCell($value)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Sync a church's submission_row status after an answers save: fills the
      * required columns of the church's row decide `filled` vs `in_progress`.
      * Returns the row's status info for the district endpoints.
@@ -1074,28 +1229,14 @@ final class SubmissionService
             return null;
         }
         $row = ($submission->answers ?? [])[$section['key']]['church_'.$church->id] ?? [];
-        $required = array_filter($definition->columnsOf($section), fn ($c) => ! empty($c['required']) && empty($c['calc']) && empty($c['read_only']));
-        $done = 0;
-        $total = 0;
-        foreach ($required as $column) {
-            $total++;
-            $v = $row[$column['key']] ?? null;
-            if ($v !== null && $v !== '') {
-                $done++;
-            }
-        }
-        $pct = $total > 0 ? round($done / $total * 100, 2) : 100;
+        // L174, L186: the status follows the cells, by the same rule as every save.
+        ['status' => $status, 'pct' => $pct] = self::churchRowStatus($definition->columnsOf($section), is_array($row) ? $row : []);
 
         $rowModel = SubmissionRow::query()->firstOrNew([
             'submission_id' => $submission->id,
             'church_id' => $church->id,
         ]);
-        if ($rowModel->status !== 'filled') {
-            $rowModel->status = $done === 0 ? 'not_started' : ($done < $total ? 'in_progress' : 'filled');
-        } elseif ($done < $total) {
-            // A filled row edited back to incomplete slides back to in_progress.
-            $rowModel->status = $done === 0 ? 'not_started' : 'in_progress';
-        }
+        $rowModel->status = $status;
         $rowModel->completeness_pct = $pct;
         $rowModel->updated_by = $user->id;
         $rowModel->row_updated_at = now();

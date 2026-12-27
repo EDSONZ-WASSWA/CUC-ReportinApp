@@ -88,6 +88,8 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             ->whereNumber('submission')->middleware('permission:reports.request_edit');
         Route::post('submissions/{submission}/sign-off', [SubmissionController::class, 'signOff'])
             ->whereNumber('submission')->middleware('permission:reports.sign_off');
+        // Phase 6 (L175): the district's treasury reports waiting for the pastor's confirmation.
+        Route::get('sign-offs/pending', [SubmissionController::class, 'pendingSignOffs'])->middleware('permission:reports.sign_off');
 
         // Interventions (D62, D69): metadata index, request, decide, read-only look.
         Route::get('admin/report-index', [InterventionController::class, 'reportIndex'])->middleware('permission:interventions.request');

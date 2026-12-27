@@ -185,6 +185,10 @@ return [
             'title' => ':form edited for :subject',
             'body' => ':name edited :reference after sending it.',
         ],
+        'sign_off_waiting' => [
+            'title' => ':form waiting for your confirmation',
+            'body' => ':name sent :reference for :subject.',
+        ],
         'report_reopened' => [
             'title' => ':form reopened for :subject',
             'body' => ':reference was reopened for correction until :until.',

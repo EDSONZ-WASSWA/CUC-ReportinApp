@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Department;
 use App\Models\District;
 use App\Models\DraftFieldEdit;
+use App\Models\EditRequest;
 use App\Models\Form;
 use App\Models\Period;
 use App\Models\Posting;
@@ -37,6 +38,14 @@ use Illuminate\Validation\ValidationException;
 
 class SubmissionController extends Controller
 {
+    /**
+     * The list rows' edit requests and fillers, read once for a page or tree (L176): submission id
+     * => ['requests' => Collection<EditRequest>, 'filled_by' => list<{id, name}>]. Null: read per report.
+     *
+     * @var array<int, array{requests: Collection, filled_by: list<array{id: int, name: string}>}>|null
+     */
+    private ?array $rowExtras = null;
+
     /** Get or create the caller's draft for a form and period. */
     public function draft(Request $request, Form $form, Period $period): JsonResponse
     {
@@ -194,7 +203,12 @@ class SubmissionController extends Controller
             'base_version' => ['nullable', 'integer', 'min:1'],
             'acknowledged_warnings' => ['nullable', 'array'],
             'acknowledged_warnings.*' => ['string'],
+            // L182: what the edit would do, with nothing saved.
+            'dry_run' => ['nullable', 'boolean'],
         ]);
+        if ($request->boolean('dry_run')) {
+            return response()->json(SubmissionEditService::preview($submission, $request->user(), $input['answers'], $input['changed_paths']));
+        }
         $submission = SubmissionEditService::edit($submission, $request->user(), $input['answers'], $input['changed_paths'],
             $input['note'] ?? null, $input['acknowledged_warnings'] ?? []);
 
@@ -266,6 +280,9 @@ class SubmissionController extends Controller
     /** Status filter values that only exist on the roster (a district can be "missing"). */
     private const ROSTER_STATUSES = ['missing', 'on_time', 'late'];
 
+    /** Every word of the `status` filter, as a regex alternation. */
+    private const STATUS_WORDS = 'draft|submitted|returned|missing|on_time|late';
+
     /** The submissions this user may view, filtered and paginated (build prompt section 11.2). */
     public function index(Request $request): JsonResponse
     {
@@ -275,14 +292,24 @@ class SubmissionController extends Controller
             'year' => ['nullable', 'integer'],
             'zone' => ['nullable', 'integer'],
             'district' => ['nullable', 'integer'],
-            'status' => ['nullable', 'string', 'in:draft,submitted,returned,'.implode(',', self::ROSTER_STATUSES)],
+            // L183: one status or a comma list (`submitted,returned`), each a known one.
+            'status' => ['nullable', 'string', 'max:100', 'regex:/^('.self::STATUS_WORDS.')(,('.self::STATUS_WORDS.'))*$/'],
             'late' => ['nullable', 'boolean'],
             'grouped' => ['nullable', 'boolean'],
             'group' => ['nullable', 'string', 'in:zone,department'],
             'sort' => ['nullable', 'string', 'in:recent'],
+            // Phase 6 (L176): the month a report's period ends in; a department key or `officers`.
+            'month' => ['nullable', 'string', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
+            'department' => ['nullable', 'string', 'max:64', 'regex:/^[a-z0-9_]+$/'],
         ]);
 
-        $filters = $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late', 'sort']);
+        // Read-only: postings and delegations are read once for every row's rights.
+        return $request->user()->withPostingMemo(fn () => $this->list($request));
+    }
+
+    private function list(Request $request): JsonResponse
+    {
+        $filters = $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late', 'sort', 'month', 'department']);
         if ($request->boolean('grouped')) {
             return $this->grouped($request, $filters);
         }
@@ -291,21 +318,45 @@ class SubmissionController extends Controller
         $query = ReportScope::filteredSubmissionsQuery($request->user(), $filters);
 
         $page = $query->paginate(25);
+        $this->rowExtras = $this->rowExtras($page->getCollection());
         $seeContacts = $request->user()->hasPermissionTo('reports.view.all')
             || $request->user()->hasPermissionTo('reports.view.seen_by');
         $pastors = $seeContacts ? $this->districtPastors($page->getCollection()->pluck('district_id')->filter()->unique()->all()) : collect();
 
         $data = $page->getCollection()->map(fn (Submission $s) => $this->present($s, false, $seeContacts, $pastors))->values();
+        $meta = [
+            'current_page' => $page->currentPage(),
+            'last_page' => $page->lastPage(),
+            'per_page' => $page->perPage(),
+            'total' => $page->total(),
+        ];
+        if (! empty($filters['year'])) {
+            $meta['months'] = $this->monthCounts($request->user(), $filters);
+        }
 
-        return response()->json([
-            'data' => $data,
-            'meta' => [
-                'current_page' => $page->currentPage(),
-                'last_page' => $page->lastPage(),
-                'per_page' => $page->perPage(),
-                'total' => $page->total(),
-            ],
-        ]);
+        return response()->json(['data' => $data, 'meta' => $meta]);
+    }
+
+    /**
+     * L183: the reports matching the filters (every page; the `month` filter left out, so the strip
+     * shows every month) counted by the month their period ends: `{"1": n, …, "12": n}`.
+     *
+     * @return array<int, int>
+     */
+    private function monthCounts(User $user, array $filters): array
+    {
+        $byPeriod = ReportScope::filteredSubmissionsQuery($user, array_diff_key($filters, ['month' => 1, 'sort' => 1]))
+            ->setEagerLoads([])->reorder()->toBase()
+            ->select('period_id')->selectRaw('count(*) as n')->groupBy('period_id')
+            ->pluck('n', 'period_id');
+        $months = array_fill_keys(range(1, 12), 0);
+        if ($byPeriod->isNotEmpty()) {
+            foreach (Period::query()->whereIn('id', $byPeriod->keys())->get(['id', 'ends_on']) as $period) {
+                $months[(int) $period->ends_on->format('n')] += (int) $byPeriod[$period->id];
+            }
+        }
+
+        return $months;
     }
 
     /**
@@ -332,6 +383,7 @@ class SubmissionController extends Controller
         // Roster mode filters status/late per district node, after the zone counts are taken.
         $queryFilters = $roster === null ? $filters : array_diff_key($filters, ['status' => 1, 'late' => 1]);
         $submissions = ReportScope::filteredSubmissionsQuery($user, $queryFilters)->limit(5000)->get();
+        $this->rowExtras = $this->rowExtras($submissions);
 
         $seeContacts = $user->hasPermissionTo('reports.view.all')
             || $user->hasPermissionTo('reports.view.seen_by');
@@ -422,7 +474,7 @@ class SubmissionController extends Controller
     /** missing/on_time/late only make sense against a roster; elsewhere they are a client error. */
     private function rejectRosterStatus(array $filters): void
     {
-        if (in_array($filters['status'] ?? null, self::ROSTER_STATUSES, true)) {
+        if (array_intersect(ReportScope::statusList($filters['status'] ?? null), self::ROSTER_STATUSES) !== []) {
             throw ValidationException::withMessages([
                 'status' => 'This status filter needs a district-level form and a period (grouped view).',
             ]);
@@ -542,16 +594,16 @@ class SubmissionController extends Controller
     /** The status/late filters as a predicate over roster node statuses. */
     private static function rosterStatusFilter(array $filters): \Closure
     {
-        $status = $filters['status'] ?? null;
+        $statuses = ReportScope::statusList($filters['status'] ?? null);
         $late = array_key_exists('late', $filters) && $filters['late'] !== null
             ? filter_var($filters['late'], FILTER_VALIDATE_BOOLEAN) : null;
 
-        return function (string $node) use ($status, $late): bool {
-            $statusOk = match ($status) {
-                null, '' => true,
+        return function (string $node) use ($statuses, $late): bool {
+            // L183: a node passes when it matches any status of the list.
+            $statusOk = $statuses === [] || collect($statuses)->contains(fn (string $status) => match ($status) {
                 'submitted' => $node === 'on_time' || $node === 'late',
                 default => $node === $status,
-            };
+            });
             $lateOk = $late === null || ($late ? $node === 'late' : $node !== 'late');
 
             return $statusOk && $lateOk;
@@ -575,11 +627,41 @@ class SubmissionController extends Controller
     }
 
     /** The caller's own submissions, newest first — the My Forms / My Data list. */
+    /**
+     * GET sign-offs/pending (L175, D3, D24): the sent treasury reports of the churches of the caller's
+     * pastorate districts that wait for the pastor's confirmation, oldest first. A return clears the
+     * confirmation and takes the report off until it is sent again; an edit brings it back.
+     */
+    public function pendingSignOffs(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return $user->withPostingMemo(function () use ($user) {
+            $districtIds = $user->currentDistrictIds();
+            if ($districtIds->isEmpty()) {
+                return response()->json(['data' => []]);
+            }
+            $submissions = ReportScope::submissionsQuery($user)
+                ->with(['form.department', 'form.audiences', 'period', 'district.zone', 'zone', 'church', 'lastEditor:id,name', 'submitter:id,name'])
+                ->where('status', 'submitted')->where('subject_type', 'church')
+                ->whereIn('district_id', $districtIds)
+                ->whereHas('form', fn (Builder $f) => $f->where('requires_sign_off', true))
+                ->whereDoesntHave('signoffs', fn (Builder $s) => $s->where('side', SignOffService::PASTOR)->whereNull('cleared_at'))
+                ->orderBy('submitted_at')->orderBy('id')
+                ->limit(200)->get();
+            $this->rowExtras = $this->rowExtras($submissions);
+            $signOffs = SignOffService::summaries($submissions);
+
+            return response()->json(['data' => $submissions
+                ->map(fn (Submission $s) => $this->present($s) + ['sign_off' => $signOffs[$s->id]])->values()]);
+        });
+    }
+
     public function mine(Request $request): JsonResponse
     {
         $subject = $request->user()->postings()->activePastorate()->first();
         $query = Submission::query()
-            ->with(['form.department', 'period', 'district.zone', 'zone', 'church', 'lastEditor:id,name'])
+            ->with(['form.department', 'period', 'district.zone', 'zone', 'church', 'lastEditor:id,name', 'submitter:id,name'])
             ->orderByDesc('updated_at')
             ->limit(100);
         if ($subject) {
@@ -588,7 +670,12 @@ class SubmissionController extends Controller
             $query->where('submitted_by', $request->user()->id);
         }
 
-        return response()->json(['data' => $query->get()->map(fn (Submission $s) => $this->present($s))->values()]);
+        return $request->user()->withPostingMemo(function () use ($query) {
+            $submissions = $query->get();
+            $this->rowExtras = $this->rowExtras($submissions);
+
+            return response()->json(['data' => $submissions->map(fn (Submission $s) => $this->present($s))->values()]);
+        });
     }
 
     public function show(Request $request, Submission $submission): JsonResponse
@@ -692,6 +779,9 @@ class SubmissionController extends Controller
                 'id' => $s->period->id,
                 'label' => $s->period->label,
                 'due_on' => $s->form->dueOn($s->period)->toDateString(),
+                // L183: the app never parses a label.
+                'starts_on' => $s->period->starts_on->toDateString(),
+                'ends_on' => $s->period->ends_on->toDateString(),
             ] : null,
             'district' => $s->district?->name,
             'district_id' => $s->district_id,
@@ -701,6 +791,7 @@ class SubmissionController extends Controller
                 'id' => $s->form->department->id,
                 'key' => $s->form->department->key,
                 'name' => $s->form->department->name,
+                'kind' => $s->form->department->kind,
             ] : null,
             'status' => $s->status,
             'display_status' => ReportScope::displayStatus($s),
@@ -723,6 +814,7 @@ class SubmissionController extends Controller
                 'by' => $s->lastEditor ? ['id' => $s->lastEditor->id, 'name' => $s->lastEditor->name] : null,
             ] : null,
         ];
+        $out += $this->rowState($s);
         if ($withContacts && $s->district_id) {
             $out['pastors'] = $pastors ? $pastors->get($s->district_id, collect())->map(fn ($p) => [
                 'name' => $p['name'], 'phone' => $p['phone'], 'email' => $p['email'],
@@ -757,6 +849,8 @@ class SubmissionController extends Controller
             $out['contributors'] = DraftFieldEdit::query()->where('submission_id', $s->id)->with('user:id,name')->get()
                 ->pluck('user')->filter()->unique('id')->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name])->values()->all();
             $out['edit_window_ends_at'] = $s->edit_window_ends_at?->toIso8601String();
+            // L174, L186: each church's status by the server's rule, for the sections this viewer sees.
+            $out['church_rows'] = SubmissionService::churchRows($s, array_column($definition['sections'] ?? [], 'key'));
             $out['sign_off'] = SignOffService::summary($s);
             $out['receipts'] = ReceiptService::summary($s);
             $isRecipient = RecipientResolver::canActOn($user, $s);
@@ -771,6 +865,73 @@ class SubmissionController extends Controller
                 'sign_off' => $sent && $s->form->requires_sign_off && $user->hasPermissionTo('reports.sign_off')
                     && $s->district_id !== null && $user->currentDistrictIds()->contains((int) $s->district_id),
                 'review' => $sent && $isRecipient,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * The list keys of a report (L176): its edit window, what the caller may do about editing it,
+     * its latest edit request, who sent it and who filled it (D24, D26, D35).
+     *
+     * @return array<string, mixed>
+     */
+    private function rowState(Submission $s): array
+    {
+        $user = request()->user();
+        $extras = $this->rowExtras[$s->id] ?? $this->rowExtras([$s])[$s->id];
+        $requests = $extras['requests'];
+        $latest = $requests->sortByDesc('id')->first();
+        $grant = $requests->filter(fn (EditRequest $r) => $r->isLiveGrant())->sortByDesc('grant_ends_at')->first();
+        $sent = $s->status === 'submitted';
+        $fills = $sent && ReportScope::canFillSubmission($user, $s);
+
+        return [
+            'edit_window_ends_at' => $s->edit_window_ends_at?->toIso8601String(),
+            'can' => [
+                'edit' => $fills && $user->hasPermissionTo('reports.edit_submitted') && ($s->editWindowOpen() || $grant !== null),
+                'request_edit' => $fills && ! $s->editWindowOpen() && $grant === null && $user->hasPermissionTo('reports.request_edit'),
+            ],
+            'edit_request' => $latest === null ? null : [
+                // L184: pending, granted or refused; a grant whose grant_ends_at has passed no longer opens editing.
+                'status' => $latest->status,
+                'requested_at' => $latest->created_at?->toIso8601String(),
+                'grant_ends_at' => $latest->grant_ends_at?->toIso8601String(),
+            ],
+            'sent' => $s->submitted_by !== null && $s->submitter !== null
+                ? ['by' => ['id' => $s->submitter->id, 'name' => $s->submitter->name], 'at' => $s->submitted_at?->toIso8601String()]
+                : null,
+            'filled_by' => $extras['filled_by'],
+        ];
+    }
+
+    /**
+     * Edit requests and fillers of many reports in two queries.
+     *
+     * @param  iterable<Submission>  $submissions
+     * @return array<int, array{requests: Collection, filled_by: list<array{id: int, name: string}>}>
+     */
+    private function rowExtras(iterable $submissions): array
+    {
+        $ids = collect($submissions)->pluck('id')->all();
+        if ($ids === []) {
+            return [];
+        }
+        $requests = EditRequest::query()->whereIn('submission_id', $ids)->orderBy('id')
+            ->get(['id', 'submission_id', 'status', 'created_at', 'grant_ends_at'])->groupBy('submission_id');
+        $fillers = DraftFieldEdit::query()->whereIn('draft_field_edits.submission_id', $ids)
+            ->join('users', 'users.id', '=', 'draft_field_edits.user_id')
+            ->select('draft_field_edits.submission_id', 'users.id as user_id', 'users.name')
+            ->selectRaw('min(draft_field_edits.id) as first_edit')
+            ->groupBy('draft_field_edits.submission_id', 'users.id', 'users.name')
+            ->orderBy('first_edit')
+            ->toBase()->get()->groupBy('submission_id');
+        $out = [];
+        foreach ($ids as $id) {
+            $out[$id] = [
+                'requests' => $requests->get($id, collect()),
+                'filled_by' => $fillers->get($id, collect())->map(fn ($f) => ['id' => (int) $f->user_id, 'name' => (string) $f->name])->values()->all(),
             ];
         }
 
