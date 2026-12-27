@@ -623,7 +623,7 @@ final class DashboardService
             $submitted = (int) ($counts->get($form->id)?->n ?? 0);
             $late = (int) ($counts->get($form->id)?->late ?? 0);
             $dueOn = $form->dueOn($period);
-            $pastDue = $dueOn->copy()->endOfDay()->isPast();
+            $pastDue = $form->pastDue($period);
 
             $rows[] = [
                 'form_key' => $form->key,
@@ -845,7 +845,10 @@ final class DashboardService
             ? [$this->sumsIn($set, $base, $w['from'], CarbonImmutable::parse($qFrom)->subDay()->toDateString(), $entities)]
             : [];
         if ($detail) {
-            foreach (range(1, $k) as $i) {
+            // L193: the year so far starts on the fiscal start, which is always a quarter's first
+            // month; months of the quarter before it are left out.
+            $first = $qFrom < $w['from'] ? (self::monthIndex($q, CarbonImmutable::parse($w['from'])->startOfMonth()) ?? 1) : 1;
+            foreach ($first <= $k ? range($first, $k) : [] as $i) {
                 $parts[] = $this->sumsIn($set, "{$base}_m{$i}", $qFrom, $qTo, $entities);
             }
         } else {
@@ -1158,7 +1161,7 @@ final class DashboardService
     /** Is the report past its due date (end of the due day, conference time)? */
     private static function pastDue(Form $form, Period $period): bool
     {
-        return $form->dueOn($period)->copy()->endOfDay()->isPast();
+        return $form->pastDue($period);
     }
 
     /**
@@ -1417,8 +1420,16 @@ final class DashboardService
             }
         }
         $ids = $districtIds->map(fn ($id) => (int) $id)->flip();
+        // L193: a report's id only when this caller may open it (one query for the card).
+        $sentIds = [];
+        foreach ($latest as $formId => [$period]) {
+            foreach ($subs->get($formId.'|'.$period->id, collect()) as $s) {
+                $sentIds[] = $s->id;
+            }
+        }
+        $openable = $sentIds === [] ? collect() : ReportScope::submissionsQuery($this->user)->whereIn('id', $sentIds)->pluck('id')->flip();
 
-        return $this->districts->filter(fn ($d) => isset($ids[$d->id]))->map(function ($district) use ($latest, $subs) {
+        return $this->districts->filter(fn ($d) => isset($ids[$d->id]))->map(function ($district) use ($latest, $subs, $openable) {
             $forms = [];
             $counts = ['sent' => 0, 'missing' => 0, 'not_due' => 0];
             foreach ($latest as $formId => [$period, , $open]) {
@@ -1435,8 +1446,8 @@ final class DashboardService
                     'department' => self::departmentOf($form),
                     'period' => ['id' => $period->id, 'label' => $period->label, 'due_on' => $form->dueOn($period)->toDateString()],
                     'status' => $status,
-                    // The zone leader reads every district report of the zone (Access: the zones they lead).
-                    'submission_id' => $sent?->id,
+                    // Null unless the caller may open the report (L193).
+                    'submission_id' => $sent !== null && isset($openable[$sent->id]) ? $sent->id : null,
                 ];
             }
 
@@ -1806,7 +1817,7 @@ final class DashboardService
         foreach ($forms as $form) {
             $period = $latest->get($form->cycle);
             if ($period && $form->subjectLevelFor($period) === 'district') {
-                $latestPeriodIds[] = [$form->id, $period->id, $form->dueOn($period)->endOfDay()->isPast()];
+                $latestPeriodIds[] = [$form->id, $period->id, $form->pastDue($period)];
             }
         }
         if ($latestPeriodIds === []) {

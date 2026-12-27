@@ -124,6 +124,15 @@ class Form extends Model
      * doing ->endOfDay()->isPast() compare against the right absolute moment regardless of
      * the app timezone. toDateString() still yields the same calendar date.
      */
+    /**
+     * Is the report of $period past its due day? The due day has ended when the conference's today
+     * (its timezone, L187) is after it; never the server clock.
+     */
+    public function pastDue(Period $period): bool
+    {
+        return $this->dueOn($period)->toDateString() < ConferenceClock::today($this->conference_id);
+    }
+
     public function dueOn(Period $period): Carbon
     {
         $rules = ReportingRules::instance();

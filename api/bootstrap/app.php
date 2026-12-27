@@ -17,6 +17,7 @@ use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /** One JSON error shape for the whole API: { error: { code, message, details } }. */
@@ -70,6 +71,19 @@ return Application::configure(basePath: dirname(__DIR__))
             401,
         ));
         $exceptions->render(fn (AuthorizationException|UnauthorizedException|AccessDeniedHttpException $e) => $error('forbidden', 403));
+        // L193: every other 403 (`abort(403, …)`) uses the same envelope, with its own message when
+        // it has one. A more specific code (an AppException) renders itself before this.
+        $exceptions->render(function (HttpExceptionInterface $e, Request $request) use ($error) {
+            if ($e->getStatusCode() !== 403) {
+                return null;
+            }
+            $response = $error('forbidden', 403);
+            if ($e->getMessage() !== '') {
+                $response->setData(['error' => ['code' => 'forbidden', 'message' => $e->getMessage(), 'details' => null]]);
+            }
+
+            return $response;
+        });
         $exceptions->render(function (NotFoundHttpException $e, Request $request) use ($error) {
             return $request->is('api/*') ? $error('not_found', 404) : null;
         });

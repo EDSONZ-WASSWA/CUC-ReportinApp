@@ -7,6 +7,7 @@ use App\Models\Department;
 use App\Models\Form;
 use App\Models\Period;
 use App\Models\PeriodWaiver;
+use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\User;
 use App\Support\ConferenceClock;
@@ -14,21 +15,30 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
 /**
- * The caller's My Forms list (L173), shared by `GET /my/forms` and the profile's "reports due" tile.
- * For every form and subject level the caller fills: the current period of the form's cycle and
- * every earlier one, up to 4 back, whose report is not sent, so the report that may be sent once a
- * period ends is never hidden. With $includePast every one of those periods, whatever its status.
+ * The caller's My Forms list (L173, L194), shared by `GET /my/forms` and the profile's "reports due"
+ * tile. For every form and subject level the caller fills: the current period of the form's cycle
+ * and every earlier one that ended in the last 12 months whose report is not sent (with a draft or
+ * none), so the report that may be sent once a period ends is never hidden. A period with no report
+ * is owed only when it ended on or after the start of the caller's posting for that subject and the
+ * form's first version applies from. With $includePast the current period and the 4 before it,
+ * whatever their status.
  *
  * Read-only and batched: forms, periods, reports, waivers and the send-gate inputs are each read once
  * for the whole list (no query per form or period). Call it inside User::withPostingMemo().
  */
 final class MyFormsList
 {
-    /** Earlier periods looked at besides the current one (L173: "up to 4 periods back"). */
+    /** Earlier periods `include_past` shows besides the current one (L173: "4 periods back"). */
     public const PERIODS_BACK = 4;
 
-    /** How far back a cycle's periods are read: enough for the current one and PERIODS_BACK more. */
-    private const LOOKBACK_MONTHS = ['weekly' => 2, 'monthly' => 6, 'quarterly' => 16, 'biannual' => 31, 'annual' => 61];
+    /** L194: the default list shows the unsent periods that ended within this many months. */
+    public const OWED_MONTHS = 12;
+
+    /**
+     * How far back a cycle's periods are read: the current one, PERIODS_BACK more (include_past),
+     * and every period that ended within OWED_MONTHS (a period's start is up to its length earlier).
+     */
+    private const LOOKBACK_MONTHS = ['weekly' => 13, 'monthly' => 13, 'quarterly' => 16, 'biannual' => 31, 'annual' => 61];
 
     /** Monthly forms the send gates wait for, by key, with their versions' shapes. */
     private Collection $monthlyForms;
@@ -84,12 +94,17 @@ final class MyFormsList
         $periods = $this->startedPeriods($cycles, $gated);
         $quarterEnds = $periods->get('quarterly', collect())->map(fn (Period $p) => $p->ends_on->toDateString())->flip();
 
+        $owedFrom = CarbonImmutable::parse($this->today)->subMonths(self::OWED_MONTHS)->toDateString();
         $wanted = [];
         foreach ($entries as [$form, $subject, $level]) {
             $current = [];
             $list = collect();
             foreach ($this->cyclesOf($form) as $cycle) {
-                $ofCycle = $periods->get($cycle, collect())->take(self::PERIODS_BACK + 1)->values();
+                $ofCycle = $periods->get($cycle, collect())->values();
+                // include_past: the current period and the 4 before it; else the current one and
+                // every one that ended within the last 12 months (L194).
+                $ofCycle = $includePast ? $ofCycle->take(self::PERIODS_BACK + 1)->values()
+                    : $ofCycle->filter(fn (Period $p, int $i) => $i === 0 || $p->ends_on->toDateString() >= $owedFrom)->values();
                 if ($ofCycle->isEmpty()) {
                     continue;
                 }
@@ -100,7 +115,7 @@ final class MyFormsList
                     && ($cycle === $form->cycle || $form->appliesToPeriod($p))));
             }
             if ($list->isNotEmpty()) {
-                $wanted[] = [$form, $subject, $list->sortByDesc(fn (Period $p) => $p->starts_on->toDateString())->values(), $current];
+                $wanted[] = [$form, $subject, $list->sortByDesc(fn (Period $p) => $p->starts_on->toDateString())->values(), $current, $this->postingStart($subject)];
             }
         }
         if ($wanted === []) {
@@ -153,9 +168,10 @@ final class MyFormsList
         $submissions->each(fn (Submission $s) => $periodById->has($s->period_id) ? $s->setRelation('period', $periodById->get($s->period_id)) : null);
 
         $items = [];
-        foreach ($wanted as [$form, $subject, $list, $current]) {
+        foreach ($wanted as [$form, $subject, $list, $current, $postedOn]) {
             $key = SubmissionService::subjectKeyOf($subject);
-            $firstPublished = $form->versions->whereNotNull('published_at')->min('published_at');
+            // L194: the day the form's first version applies from (Form::appliesFrom).
+            $firstApplies = $form->versions->whereNotNull('published_at')->map(fn ($v) => Form::appliesFrom($v))->min();
             foreach ($list as $period) {
                 $pair = $form->id.'|'.$period->id.'|'.$key;
                 $submission = $submissions->get($pair);
@@ -167,13 +183,14 @@ final class MyFormsList
                     continue;
                 }
                 if (! $includePast && ! $isCurrent) {
-                    // An earlier period stays only while its report is not sent (L173), is not
-                    // waived (D64), and, with no report, when the form existed before it ended.
+                    // An earlier period stays only while its report is not sent (L173) and is not
+                    // waived (D64). With no report it is owed only when it ended on or after the
+                    // form's first version applies and the caller's posting started (L194).
                     if ($submission?->status === 'submitted' || $waivers->has($pair)) {
                         continue;
                     }
-                    if (! $submission && ($firstPublished === null
-                        || ConferenceClock::parse($period->ends_on->toDateString(), $this->user->conference_id)->endOfDay()->lt($firstPublished))) {
+                    $endsOn = $period->ends_on->toDateString();
+                    if (! $submission && ($firstApplies === null || $endsOn < $firstApplies || ($postedOn !== null && $endsOn < $postedOn))) {
                         continue;
                     }
                 }
@@ -182,6 +199,29 @@ final class MyFormsList
         }
 
         return $items;
+    }
+
+    /**
+     * L194: the start of the caller's current posting that gives them this subject (the earliest
+     * when several do): a church's treasurer posting or the district's pastorate for a church, the
+     * district's pastorate for a district, the zone's leadership for a zone. Null when a posting
+     * has no start or none gives the subject (a delegation): no bound then.
+     */
+    private function postingStart(array $subject): ?string
+    {
+        $pastorate = fn (Posting $p) => $p->post_type === Posting::TYPE_DISTRICT
+            && in_array($p->position, Posting::PASTOR_POSITIONS, true) && (int) $p->district_id === (int) $subject['district_id'];
+        $gives = match ($subject['subject_type']) {
+            'church' => fn (Posting $p) => ($p->post_type === Posting::TYPE_CHURCH && (int) $p->church_id === (int) $subject['church_id']) || $pastorate($p),
+            'zone' => fn (Posting $p) => $p->post_type === Posting::TYPE_ZONE && (int) $p->zone_id === (int) $subject['zone_id'],
+            default => $pastorate,
+        };
+        $postings = $this->user->currentPostingList()->filter($gives);
+        if ($postings->isEmpty() || $postings->contains(fn (Posting $p) => $p->starts_on === null)) {
+            return null;
+        }
+
+        return $postings->map(fn (Posting $p) => $p->starts_on->toDateString())->min();
     }
 
     /** @return list<string> the cycles of the form: its row's, then its published versions' */

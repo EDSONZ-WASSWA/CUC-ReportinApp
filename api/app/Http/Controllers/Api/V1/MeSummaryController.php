@@ -147,8 +147,9 @@ class MeSummaryController extends Controller
     }
 
     /**
-     * The reports of the caller's default My Forms list that are not sent (F2, L173): the current
-     * period of every form they fill and every earlier unsent one up to 4 back. A report sent late is
+     * The reports of the caller's default My Forms list that are not sent (F2, L173, L194): the
+     * current period of every form they fill and every earlier unsent one that ended in the last
+     * 12 months. A report sent late is
      * sent; a returned one is due again. The list is read batched (MyFormsList), without the send gate.
      */
     private static function reportsDue(User $user): int

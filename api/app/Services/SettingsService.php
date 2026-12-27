@@ -434,36 +434,44 @@ final class SettingsService
     }
 
     /**
-     * Per figure, the sources PUT accepts (L55): `fields` for number and money figures (scalar
-     * fields and table columns with a totals row, of a fitting type), `forms` for report figures.
+     * The sources PUT accepts (L55), as one shared list (L193): `fields` holds every eligible metric
+     * field once (scalar fields and table columns with a totals row) with `fits`, the figure kinds
+     * it may feed (`number`, `money`); `figures` lists each figure with its `kind`. A `number` or
+     * `money` figure offers exactly the fields whose `fits` holds its kind; a `report` figure
+     * carries its own `forms`.
      *
-     * @return list<array<string, mixed>>
+     * @return array{fields: list<array<string, mixed>>, figures: list<array<string, mixed>>}
      */
     private static function figureOptions(int $conferenceId): array
     {
         $sources = self::sourceForms($conferenceId);
-        $out = [];
+        $kinds = array_values(array_unique(array_filter(Registry::FIGURES, fn (string $k) => $k !== 'report')));
+        $fields = [];
+        foreach ($sources as $s) {
+            foreach ($s['fields'] as $fieldKey => $meta) {
+                if ($meta['read'] === null) {
+                    continue;
+                }
+                $fits = array_values(array_filter($kinds, fn (string $kind) => MetricFields::fits($kind, $meta['type'])));
+                if ($fits !== []) {
+                    $fields[] = ['form_key' => $s['form']->key, 'form_name' => $s['name'], 'field_key' => $fieldKey,
+                        'label' => $meta['label'], 'section_label' => $meta['section_label'], 'kind' => $meta['read'], 'fits' => $fits];
+                }
+            }
+        }
+        $figures = [];
         foreach (Registry::FIGURES as $figure => $kind) {
-            if ($kind === 'report') {
-                $forms = array_filter($sources, fn (array $s) => $figure !== 'church_grid' || MetricFields::hasChurchTable($s['definition']));
-                $out[] = ['figure' => $figure, 'kind' => $kind, 'forms' => array_values(array_map(
-                    fn (array $s) => ['form_key' => $s['form']->key, 'form_name' => $s['name']], $forms))];
+            if ($kind !== 'report') {
+                $figures[] = ['figure' => $figure, 'kind' => $kind];
 
                 continue;
             }
-            $fields = [];
-            foreach ($sources as $s) {
-                foreach ($s['fields'] as $fieldKey => $meta) {
-                    if ($meta['read'] !== null && MetricFields::fits($kind, $meta['type'])) {
-                        $fields[] = ['form_key' => $s['form']->key, 'form_name' => $s['name'], 'field_key' => $fieldKey,
-                            'label' => $meta['label'], 'section_label' => $meta['section_label'], 'kind' => $meta['read']];
-                    }
-                }
-            }
-            $out[] = ['figure' => $figure, 'kind' => $kind, 'fields' => $fields];
+            $forms = array_filter($sources, fn (array $s) => $figure !== 'church_grid' || MetricFields::hasChurchTable($s['definition']));
+            $figures[] = ['figure' => $figure, 'kind' => $kind, 'forms' => array_values(array_map(
+                fn (array $s) => ['form_key' => $s['form']->key, 'form_name' => $s['name']], $forms))];
         }
 
-        return $out;
+        return ['fields' => $fields, 'figures' => $figures];
     }
 
     /**

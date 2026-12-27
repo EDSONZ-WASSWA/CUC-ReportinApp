@@ -11,6 +11,7 @@ use App\Forms\Completeness;
 use App\Forms\Definition;
 use App\Forms\MetricsFlattener;
 use App\Forms\NaFlags;
+use App\Forms\Visibility;
 use App\Models\Church;
 use App\Models\Correction;
 use App\Models\District;
@@ -485,7 +486,8 @@ final class SubmissionService
      * ($resolvedPaths), both people get a draft.merged notification.
      *
      * @param  array<string, mixed>  $clientAnswers
-     * @param  array<string, bool>|null  $naFlags  the "not applicable" marks (L190): null keeps the stored ones, an array replaces them
+     * @param  array<string, bool>|null  $naFlags  the "not applicable" marks sent (L190, L193): only the keys
+     *                                             `$changedPaths` names as `na_flags.<key>` are read; true sets a mark, false lifts it
      * @param  list<string>|null  $resolvedPaths
      */
     public static function saveDraft(Submission $submission, array $clientAnswers, ?array $naFlags = null, ?User $editor = null, ?array $changedPaths = null, ?int $baseVersion = null, ?array $resolvedPaths = null, ?int $formVersion = null): Submission
@@ -519,10 +521,14 @@ final class SubmissionService
                 foreach ($changedPaths as $path) {
                     $clash = $theirs->last(fn (DraftFieldEdit $e) => self::pathsOverlap($e->field_path, (string) $path));
                     if ($clash) {
+                        // L193: a mark's path clashes like an answer's; its values are the marks.
+                        $isMark = NaFlags::isPath((string) $path);
                         $conflicts[] = [
                             'path' => (string) $path,
-                            'theirs' => self::readPath($submission->answers ?? [], (string) $path)[1],
-                            'mine' => self::readPath($mine, (string) $path)[1],
+                            'theirs' => $isMark ? (($submission->na_flags ?? [])[NaFlags::keyOf((string) $path)] ?? false) === true
+                                : self::readPath($submission->answers ?? [], (string) $path)[1],
+                            'mine' => $isMark ? in_array(($naFlags ?? [])[NaFlags::keyOf((string) $path)] ?? false, [true, 1, '1', 'true'], true)
+                                : self::readPath($mine, (string) $path)[1],
                             'by' => ['id' => $clash->user_id, 'name' => $clash->user?->name],
                             'at' => $clash->edited_at->toIso8601String(),
                         ];
@@ -546,11 +552,16 @@ final class SubmissionService
             }
 
             $definition = new Definition($submission->formVersion->definition);
+            // L190, L193: a mark changes only where `changed_paths` names `na_flags.<key>`; a save
+            // without paths (an older client's whole document) keeps the stored marks. A marked field
+            // has no value, so it is cleared before the recalculation.
+            $flags = $changedPaths === null
+                ? NaFlags::sanitise($definition, $submission->na_flags ?? [])
+                : NaFlags::applyPaths($definition, $submission->na_flags ?? [], $naFlags ?? [], $changedPaths);
+            $submission->na_flags = $flags === [] ? null : $flags;
+            $sanitised = NaFlags::clearMarked($definition, $sanitised, $flags);
             [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras] = self::contextData($submission);
             $recalculated = Calculator::recalculate($definition, $sanitised, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
-            // L190: the marks are stored, kept only for fields that allow them.
-            $flags = $naFlags === null ? ($submission->na_flags ?? []) : NaFlags::sanitise($definition, $naFlags);
-            $submission->na_flags = $flags === [] ? null : $flags;
             $completeness = Completeness::measure($definition, $recalculated, $flags);
             if (($offline['removed'] ?? []) !== []) {
                 // The old screen's answers to fields the new version dropped stay with the others (unread).
@@ -594,6 +605,9 @@ final class SubmissionService
         if ($changedPaths !== null) {
             $base = $submission->answers ?? [];
             foreach ($changedPaths as $path) {
+                if (NaFlags::isPath((string) $path)) {
+                    continue; // L193: a mark's path is the marks', never an answer's
+                }
                 [$found, $value] = self::readPath($sanitised, (string) $path);
                 if ($found) {
                     self::writePath($base, (string) $path, $value);
@@ -695,6 +709,27 @@ final class SubmissionService
         });
     }
 
+    /**
+     * The notes kept with a send or an edit (L191, L193): only those for a warning it raised, as
+     * trimmed, non-empty strings.
+     *
+     * @param  array<mixed>  $notes
+     * @param  list<array<string, mixed>>  $violations
+     * @return array<string, string>
+     */
+    public static function notesFor(array $notes, array $violations): array
+    {
+        $ids = array_map(fn ($v) => (string) $v['id'], array_filter($violations, fn ($v) => ($v['severity'] ?? null) === 'warning'));
+        $out = [];
+        foreach ($notes as $id => $note) {
+            if (in_array((string) $id, $ids, true) && is_string($note) && trim($note) !== '') {
+                $out[(string) $id] = trim($note);
+            }
+        }
+
+        return $out;
+    }
+
     private static function submitLocked(Submission $submission, User $user, array $acknowledgedWarnings, array $warningNotes): Submission
     {
         $isResubmit = $submission->status === 'returned';
@@ -753,7 +788,7 @@ final class SubmissionService
             $hours = (int) ReportingRules::value($submission->form, $submission->period, 'edit_window_hours');
             $submission->edit_window_ends_at = $hours > 0 ? now()->addHours($hours) : null;
             $submission->completeness_pct = $completeness['pct'];
-            $submission->is_late = $submission->form->dueOn($submission->period)->endOfDay()->isPast();
+            $submission->is_late = $submission->form->pastDue($submission->period);
             if (! $submission->reference_no) {
                 $submission->reference_no = self::referenceNo($submission);
             }
@@ -768,7 +803,8 @@ final class SubmissionService
                     'na_flags' => $submission->na_flags ?? [],
                     'status' => 'submitted',
                     'warnings' => array_values($warnings),
-                    'warning_notes' => $warningNotes,
+                    // L193: only the notes of warnings this send raised, trimmed.
+                    'warning_notes' => self::notesFor($warningNotes, array_values($warnings)),
                 ],
                 'action' => $isResubmit ? 'resubmit' : 'submit',
                 'actor_id' => $user->id,
@@ -1068,10 +1104,10 @@ final class SubmissionService
     }
 
     /**
-     * L174: every church row's status from its cells, after a save and before a send: `filled` when
-     * every required, non-calculated, writable cell of the row holds a value (0 allowed),
-     * `in_progress` when some do, `not_started` when none do. The churches are those of the
-     * district on the period's start; only a row whose status or share changed is written.
+     * L174: every church row's status from its cells, after a save and before a send, by
+     * churchRowStatus(). The churches are those of the district on the period's start; only a row
+     * whose status or share changed is written. A row a recipient sent back for correction keeps
+     * `needs_correction` (L193).
      */
     public static function deriveRowStatuses(Submission $submission, Definition $definition, ?User $user): void
     {
@@ -1083,15 +1119,17 @@ final class SubmissionService
             return;
         }
         $columns = $definition->columnsOf($section);
+        $hidden = Visibility::hidden($definition->sections(), $submission->answers ?? []);
         $answers = ($submission->answers ?? [])[$section['key']] ?? [];
         $churchIds = StructureTimeline::churchIds((int) $submission->district_id,
             $submission->period->starts_on->toDateString(), (int) $submission->conference_id);
         $rows = SubmissionRow::query()->where('submission_id', $submission->id)->get()->keyBy('church_id');
         foreach ($churchIds as $churchId) {
             $cells = $answers['church_'.$churchId] ?? [];
-            ['status' => $status, 'pct' => $pct] = self::churchRowStatus($columns, is_array($cells) ? $cells : []);
+            ['status' => $status, 'pct' => $pct] = self::churchRowStatus($columns, is_array($cells) ? $cells : [], $section['key'], $hidden);
             $row = $rows->get((int) $churchId) ?? new SubmissionRow(['submission_id' => $submission->id, 'church_id' => (int) $churchId]);
-            if ($row->exists && $row->status === $status && (float) $row->completeness_pct === (float) $pct) {
+            if ($row->exists && ($row->status === self::ROW_NEEDS_CORRECTION
+                || ($row->status === $status && (float) $row->completeness_pct === (float) $pct))) {
                 continue;
             }
             $row->status = $status;
@@ -1103,31 +1141,38 @@ final class SubmissionService
         }
     }
 
+    /** A row status set by a recipient's return, never replaced by deriving (L193). */
+    public const ROW_NEEDS_CORRECTION = 'needs_correction';
+
     /**
-     * L174, L186: a church row's status from its cells. The cells that count are the required
-     * columns that are neither calculated nor read-only (carry-forward ones count): `filled` when
-     * all hold a value (0 allowed), `in_progress` when some do, `not_started` when none do. A table
-     * with no such column: `filled` once any writable cell holds a value, else `not_started`.
+     * L174, L186, L193: a church row's status from its cells. The cells that count are exactly the
+     * ones completeness requires (Completeness::requiredColumns: required, not calculated,
+     * read-only and carry-forward ones included, not hidden): `filled` when all hold a value (0
+     * allowed), `in_progress` when some do, `not_started` when none do. A table with no such
+     * column: `filled` once any writable (not calculated, not read-only) cell holds a value, else
+     * `not_started`.
      *
      * @param  list<array<string, mixed>>  $columns
      * @param  array<string, mixed>  $cells
+     * @param  array<string, array<string, true>>  $hidden  from Visibility::hidden() on the report's answers
      * @return array{status: string, pct: float}
      */
-    public static function churchRowStatus(array $columns, array $cells): array
+    public static function churchRowStatus(array $columns, array $cells, string $sectionKey = '', array $hidden = []): array
     {
-        return self::rowStatusFrom(self::churchRowCounts($columns, $cells));
+        return self::rowStatusFrom(self::churchRowCounts($columns, $cells, $sectionKey, $hidden));
     }
 
     /**
      * @param  list<array<string, mixed>>  $columns
      * @param  array<string, mixed>  $cells
+     * @param  array<string, array<string, true>>  $hidden
      * @return array{done: int, total: int, any: bool}
      */
-    private static function churchRowCounts(array $columns, array $cells): array
+    private static function churchRowCounts(array $columns, array $cells, string $sectionKey = '', array $hidden = []): array
     {
+        $set = fn (array $c) => Completeness::isFilled($cells[$c['key']] ?? null);
+        $required = Completeness::requiredColumns($columns, $sectionKey, $hidden);
         $writable = array_filter($columns, fn ($c) => isset($c['key']) && empty($c['calc']) && empty($c['read_only']));
-        $set = fn (array $c) => ! self::isBlankCell($cells[$c['key']] ?? null);
-        $required = array_filter($writable, fn ($c) => ! empty($c['required']));
 
         return [
             'done' => count(array_filter($required, $set)),
@@ -1154,6 +1199,9 @@ final class SubmissionService
      * The church rows of a report with church rows (`church_table` or `blocks` sections), for the
      * sections in $visibleSections, in the report's church order, each with its status by
      * churchRowStatus() (L174, L186). A church in several sections is filled when all of them are.
+     * L193: for a district report, only the churches of the district on the period's start (the
+     * churches deriveRowStatuses() and the send count); a `row_statuses` form shows a row sent
+     * back for correction as `needs_correction`.
      *
      * @param  list<string>  $visibleSections
      * @return list<array{church_id: int, name: ?string, status: string}>
@@ -1162,6 +1210,11 @@ final class SubmissionService
     {
         $definition = new Definition($submission->formVersion->definition);
         $answers = $submission->answers ?? [];
+        $hidden = Visibility::hidden($definition->sections(), $answers);
+        $listed = $submission->district_id && $submission->period
+            ? array_flip(array_map('intval', StructureTimeline::churchIds((int) $submission->district_id,
+                $submission->period->starts_on->toDateString(), (int) $submission->conference_id)))
+            : null;
         $counts = [];
         $names = [];
         foreach ($definition->sections() as $section) {
@@ -1178,13 +1231,16 @@ final class SubmissionService
                     continue;
                 }
                 $id = (int) $row['_church_id'];
+                if ($listed !== null && ! isset($listed[$id])) {
+                    continue;
+                }
                 $names[$id] ??= isset($row['_church_name']) ? (string) $row['_church_name'] : null;
                 if ($inner !== null) {
                     // L190: the block's N/A marks count as filled, as at the send.
                     $m = Completeness::measure($inner, $row, NaFlags::forBlock($submission->na_flags ?? [], $section['key'], (string) $rowKey));
                     $c = ['done' => $m['filled'], 'total' => $m['total'], 'any' => self::anyValue($row)];
                 } else {
-                    $c = self::churchRowCounts($definition->columnsOf($section), $row);
+                    $c = self::churchRowCounts($definition->columnsOf($section), $row, $section['key'], $hidden);
                 }
                 $counts[$id] = isset($counts[$id])
                     ? ['done' => $counts[$id]['done'] + $c['done'], 'total' => $counts[$id]['total'] + $c['total'], 'any' => $counts[$id]['any'] || $c['any']]
@@ -1195,9 +1251,14 @@ final class SubmissionService
         if ($unnamed !== []) {
             $names = array_replace($names, Church::withTrashed()->whereIn('id', $unnamed)->pluck('name', 'id')->all());
         }
+        $corrections = $counts !== [] && ! empty($definition->data['row_statuses'])
+            ? SubmissionRow::query()->where('submission_id', $submission->id)->where('status', self::ROW_NEEDS_CORRECTION)
+                ->whereIn('church_id', array_keys($counts))->pluck('church_id')->flip()
+            : collect();
         $out = [];
         foreach ($counts as $id => $c) {
-            $out[] = ['church_id' => $id, 'name' => $names[$id] ?? null, 'status' => self::rowStatusFrom($c)['status']];
+            $out[] = ['church_id' => $id, 'name' => $names[$id] ?? null,
+                'status' => isset($corrections[$id]) ? self::ROW_NEEDS_CORRECTION : self::rowStatusFrom($c)['status']];
         }
 
         return $out;
@@ -1235,8 +1296,9 @@ final class SubmissionService
             return null;
         }
         $row = ($submission->answers ?? [])[$section['key']]['church_'.$church->id] ?? [];
-        // L174, L186: the status follows the cells, by the same rule as every save.
-        ['status' => $status, 'pct' => $pct] = self::churchRowStatus($definition->columnsOf($section), is_array($row) ? $row : []);
+        // L174, L186, L193: the status follows the cells, by the same rule as every save and as completeness.
+        ['status' => $status, 'pct' => $pct] = self::churchRowStatus($definition->columnsOf($section), is_array($row) ? $row : [],
+            $section['key'], Visibility::hidden($definition->sections(), $submission->answers ?? []));
 
         $rowModel = SubmissionRow::query()->firstOrNew([
             'submission_id' => $submission->id,

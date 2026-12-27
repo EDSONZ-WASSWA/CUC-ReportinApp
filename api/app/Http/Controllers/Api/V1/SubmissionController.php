@@ -6,6 +6,7 @@ use App\Forms\Definition;
 use App\Forms\LabelTokens;
 use App\Forms\NaFlags;
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\District;
 use App\Models\DraftFieldEdit;
@@ -31,6 +32,7 @@ use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionEditService;
 use App\Services\SubmissionService;
 use App\Services\Translations\FormLabels;
+use App\Support\Rules\WarningNotes;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -58,7 +60,7 @@ class SubmissionController extends Controller
         abort_unless(ReportScope::canFill($request->user(), $form, $level), 403);
         $submission = SubmissionService::draft($request->user(), $form, $period, isset($input['church_id']) ? (int) $input['church_id'] : null);
 
-        return response()->json(['submission' => $this->present($submission, true)]);
+        return $this->withAnswers($request, $submission, 'draft');
     }
 
     /** Save draft answers (autosave). Body: { answers: {...}, na_flags: {...} } */
@@ -66,7 +68,9 @@ class SubmissionController extends Controller
     {
         $this->canFill($request, $submission);
         $input = $request->validate([
-            'answers' => ['required', 'array'],
+            // L193: a save that names only `na_flags.<key>` paths may send `{}`; a whole-document
+            // save (no paths) still needs answers, so an empty one never replaces the draft's.
+            'answers' => ['present', 'array', 'required_without:changed_paths'],
             'na_flags' => ['nullable', 'array'],
             'changed_paths' => ['nullable', 'array'],
             'changed_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,3}$/'],
@@ -79,7 +83,7 @@ class SubmissionController extends Controller
         $submission = SubmissionService::saveDraft(
             $submission,
             $input['answers'],
-            // L190: absent (or null) keeps the stored marks; an object replaces them.
+            // L190, L193: a mark changes only where `changed_paths` names `na_flags.<key>`.
             $input['na_flags'] ?? null,
             $request->user(),
             $input['changed_paths'] ?? null,
@@ -88,7 +92,7 @@ class SubmissionController extends Controller
             isset($input['form_version']) ? (int) $input['form_version'] : null,
         );
 
-        return response()->json(['submission' => $this->present($submission, true)]);
+        return $this->withAnswers($request, $submission, 'save');
     }
 
     /** Submit. Body: { acknowledged_warnings: [...], warning_notes: {...} } */
@@ -98,16 +102,15 @@ class SubmissionController extends Controller
         $input = $request->validate([
             'acknowledged_warnings' => ['nullable', 'array'],
             'acknowledged_warnings.*' => ['string'],
-            'warning_notes' => ['nullable', 'array'],
         ]);
         $submission = SubmissionService::submit(
             $submission,
             $request->user(),
             $input['acknowledged_warnings'] ?? [],
-            $input['warning_notes'] ?? [],
+            WarningNotes::from($request->input('warning_notes')),
         );
 
-        return response()->json(['submission' => $this->present($submission, true)]);
+        return $this->withAnswers($request, $submission, 'submit');
     }
 
     /** Recalculated answers, completeness and violations — exactly what submit() checks. */
@@ -153,7 +156,7 @@ class SubmissionController extends Controller
         $input = $request->validate(['note' => ['required', 'string', 'max:2000']]);
         $submission = SubmissionService::returnToAuthor($submission, $user, $input['note']);
 
-        return response()->json(['submission' => $this->present($submission, true)]);
+        return $this->withAnswers($request, $submission, 'return');
     }
 
     /** Mark a submitted report received for the caller's receiving unit ("Date received"). */
@@ -162,7 +165,7 @@ class SubmissionController extends Controller
         $this->canView($request, $submission);
         $submission = SubmissionService::markReceived($submission, $request->user());
 
-        return response()->json(['submission' => $this->present($submission, true)]);
+        return $this->withAnswers($request, $submission, 'received');
     }
 
     /** A recipient asks the filler to review the report; no status change. Body: { note } */
@@ -191,7 +194,7 @@ class SubmissionController extends Controller
             ['submission_id' => $submission->id, 'note' => $input['note']],
         );
 
-        return response()->json(['submission' => $this->present($submission->refresh(), true)]);
+        return $this->withAnswers($request, $submission->refresh(), 'review');
     }
 
     /** Edit a sent report inside its window or a live grant (D26, D35, D50). */
@@ -199,9 +202,9 @@ class SubmissionController extends Controller
     {
         $this->canFill($request, $submission);
         $input = $request->validate([
-            // L190: an edit that only sets or lifts N/A marks may send no answers and name no answer path.
+            // L193: an edit that only sets or lifts N/A marks sends no answers and names only `na_flags.<key>`.
             'answers' => ['present', 'array'],
-            'changed_paths' => ['present', 'array'],
+            'changed_paths' => ['required', 'array', 'min:1'],
             'changed_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,3}$/'],
             'note' => ['nullable', 'string', 'max:2000'],
             'base_version' => ['nullable', 'integer', 'min:1'],
@@ -209,23 +212,20 @@ class SubmissionController extends Controller
             'acknowledged_warnings.*' => ['string'],
             // L182: what the edit would do, with nothing saved.
             'dry_run' => ['nullable', 'boolean'],
-            // L190: the N/A marks after the edit (absent keeps the stored ones).
+            // L190, L193: the marks named by `na_flags.<key>` paths (true sets, false lifts).
             'na_flags' => ['nullable', 'array'],
-            // L191: notes per acknowledged warning, kept with the edit as at a send.
-            'warning_notes' => ['nullable', 'array'],
-            'warning_notes.*' => ['nullable', 'string', 'max:2000'],
         ]);
-        if ($input['changed_paths'] === [] && ! is_array($input['na_flags'] ?? null)) {
-            throw ValidationException::withMessages(['changed_paths' => 'Name at least one changed field, or send the N/A marks.']);
-        }
+        // L191, L193: notes per acknowledged warning, kept with the edit as at a send.
+        $notes = WarningNotes::from($request->input('warning_notes'));
+        $base = isset($input['base_version']) ? (int) $input['base_version'] : null;
         if ($request->boolean('dry_run')) {
             return response()->json(SubmissionEditService::preview($submission, $request->user(), $input['answers'], $input['changed_paths'],
-                $input['na_flags'] ?? null));
+                $input['na_flags'] ?? null, $base));
         }
         $submission = SubmissionEditService::edit($submission, $request->user(), $input['answers'], $input['changed_paths'],
-            $input['note'] ?? null, $input['acknowledged_warnings'] ?? [], $input['na_flags'] ?? null, $input['warning_notes'] ?? []);
+            $input['note'] ?? null, $input['acknowledged_warnings'] ?? [], $input['na_flags'] ?? null, $notes, $base);
 
-        return response()->json(['submission' => $this->present($submission, true)]);
+        return $this->withAnswers($request, $submission, 'edit');
     }
 
     /** Field-level history of edits to a sent report. */
@@ -255,7 +255,7 @@ class SubmissionController extends Controller
         $this->canView($request, $submission);
         $submission = SignOffService::pastorSignOff($submission, $request->user());
 
-        return response()->json(['submission' => $this->present($submission, true)]);
+        return $this->withAnswers($request, $submission, 'sign_off');
     }
 
     /** Return rights: a recipient of the form, or the district pastorate for treasury forms. */
@@ -291,10 +291,10 @@ class SubmissionController extends Controller
     }
 
     /** Status filter values that only exist on the roster (a district can be "missing"). */
-    private const ROSTER_STATUSES = ['missing', 'on_time', 'late'];
+    private const ROSTER_STATUSES = ['missing', 'not_due', 'on_time', 'late'];
 
     /** Every word of the `status` filter, as a regex alternation. */
-    private const STATUS_WORDS = 'draft|submitted|returned|missing|on_time|late';
+    private const STATUS_WORDS = 'draft|submitted|returned|missing|not_due|on_time|late';
 
     /** The submissions this user may view, filtered and paginated (build prompt section 11.2). */
     public function index(Request $request): JsonResponse
@@ -365,7 +365,11 @@ class SubmissionController extends Controller
      */
     private function monthCounts(User $user, array $filters): array
     {
-        $byPeriod = ReportScope::filteredSubmissionsQuery($user, array_diff_key($filters, ['month' => 1, 'sort' => 1]))
+        // L193: the strip counts by the year the period ends, as `month=` filters (a period labelled
+        // with one year that ends in the next counts under the year it ends).
+        $year = (int) $filters['year'];
+        $byPeriod = ReportScope::filteredSubmissionsQuery($user, array_diff_key($filters, ['month' => 1, 'sort' => 1, 'year' => 1]))
+            ->whereHas('period', fn (Builder $p) => $p->whereBetween('ends_on', ["{$year}-01-01", "{$year}-12-31"]))
             ->setEagerLoads([])->reorder()->toBase()
             ->select('period_id')->selectRaw('count(*) as n')->groupBy('period_id')
             ->pluck('n', 'period_id');
@@ -512,6 +516,9 @@ class SubmissionController extends Controller
     {
         $form = $roster['form'];
         $dueOn = $form->dueOn($roster['period'])->toDateString();
+        // L171, L194: a district with no report is missing only once the due day has passed
+        // (the conference's today, L187); before that it is not due yet.
+        $pastDue = $form->pastDue($roster['period']);
         $rosterDistricts = $roster['districts']->with('zone')->get()->keyBy('id');
         $byDistrict = $submissions->whereNotNull('district_id')->groupBy('district_id');
         $extraIds = $byDistrict->keys()->map(fn ($id) => (int) $id)->diff($rosterDistricts->keys());
@@ -535,14 +542,14 @@ class SubmissionController extends Controller
             $zoneKey = 'zone:'.($zone?->id ?? 0);
             $zones[$zoneKey] ??= $this->node($zoneKey, $zone?->name, $zone?->sort ?? 9999) + [
                 'code' => $zone?->code,
-                'expected' => 0, 'submitted' => 0, 'on_time' => 0, 'late' => 0, 'missing' => 0,
+                'expected' => 0, 'submitted' => 0, 'on_time' => 0, 'late' => 0, 'missing' => 0, 'not_due' => 0,
             ];
 
             $subs = $byDistrict->get($district->id, collect());
             $primary = $subs->sortByDesc(fn (Submission $s) => match ($s->status) {
                 'submitted' => 2, 'returned' => 1, default => 0,
             })->first();
-            $status = $primary === null ? 'missing' : self::rosterStatus($primary);
+            $status = $primary === null ? ($pastDue ? 'missing' : 'not_due') : self::rosterStatus($primary);
 
             if ($rosterDistricts->has($district->id)) {
                 $zones[$zoneKey]['expected']++;
@@ -555,7 +562,7 @@ class SubmissionController extends Controller
                 ...$this->node('district:'.$district->id, $district->name, 0),
                 'count' => $subs->count(),
                 'church_count' => (int) ($churchCounts[$district->id] ?? 0),
-                'missing' => $primary === null,
+                'missing' => $primary === null && $pastDue,
                 'status' => $status,
                 'due_on' => $dueOn,
                 'pastors' => $pastors->get($district->id, collect())->map(fn ($p) => [
@@ -571,12 +578,14 @@ class SubmissionController extends Controller
         // Counts describe the whole zone; the status/late filters only trim the rows shown.
         $keep = self::rosterStatusFilter($filters);
         $summary = ['form' => $form->key, 'period_id' => $roster['period']->id, 'due_on' => $dueOn,
-            'expected' => 0, 'submitted' => 0, 'on_time' => 0, 'late' => 0, 'missing' => 0];
+            'expected' => 0, 'submitted' => 0, 'on_time' => 0, 'late' => 0, 'missing' => 0, 'not_due' => 0];
         $total = 0;
         foreach ($zones as $key => &$zoneNode) {
             $zoneNode['submitted'] = $zoneNode['on_time'] + $zoneNode['late'];
-            $zoneNode['missing'] = $zoneNode['expected'] - $zoneNode['submitted'];
-            foreach (['expected', 'submitted', 'on_time', 'late', 'missing'] as $k) {
+            $unsent = $zoneNode['expected'] - $zoneNode['submitted'];
+            $zoneNode['missing'] = $pastDue ? $unsent : 0;
+            $zoneNode['not_due'] = $pastDue ? 0 : $unsent;
+            foreach (['expected', 'submitted', 'on_time', 'late', 'missing', 'not_due'] as $k) {
                 $summary[$k] += $zoneNode[$k];
             }
             $zoneNode['children'] = array_values(array_filter($zoneNode['children'], fn (array $d) => $keep($d['status'])));
@@ -731,6 +740,31 @@ class SubmissionController extends Controller
         return response()->json(['submission' => $payload])->setEtag($etag);
     }
 
+    /**
+     * An action's answer: the report with its answers. When they show members' giving to this
+     * caller (D2), that is a read of it, audited as `giving.view` with the action as context (L193).
+     * An autosave writes at most one such row per user and report in 30 minutes.
+     */
+    private function withAnswers(Request $request, Submission $submission, string $context): JsonResponse
+    {
+        $payload = $this->present($submission, true);
+        $user = $request->user();
+        if (GivingAccess::givingSections($submission->formVersion->definition) !== []
+            && GivingAccess::canViewSubmission($user, $submission)
+            && ! ($context === 'save' && $this->givingReadSince($user, $submission, 'save', now()->subMinutes(30)))) {
+            GivingAccess::record($user, $submission, $context);
+        }
+
+        return response()->json(['submission' => $payload]);
+    }
+
+    private function givingReadSince(User $user, Submission $submission, string $context, \DateTimeInterface $since): bool
+    {
+        return AuditLog::query()->where('action', 'giving.view')->where('user_id', $user->id)
+            ->where('subject_type', 'submission')->where('subject_id', (string) $submission->id)
+            ->where('meta->context', $context)->where('created_at', '>=', $since)->exists();
+    }
+
     private function canView(Request $request, Submission $submission): void
     {
         abort_unless(Gate::forUser($request->user())->allows('view', $submission), 403, 'This report is outside your scope.');
@@ -881,10 +915,8 @@ class SubmissionController extends Controller
             $out['receipts'] = ReceiptService::summary($s);
             $isRecipient = RecipientResolver::canActOn($user, $s);
             $sent = $s->status === 'submitted';
-            $out['can'] = [
-                'edit' => SubmissionEditService::canEdit($user, $s),
-                'request_edit' => $sent && ! $s->editWindowOpen() && $user->hasPermissionTo('reports.request_edit')
-                    && ReportScope::canFillSubmission($user, $s) && SubmissionEditService::liveGrant($s) === null,
+            // L193: `edit` and `request_edit` are rowState's, from the one helper (editRights).
+            $out['can'] = $out['can'] + [
                 'return' => self::mayReturn($user, $s),
                 'receive' => $sent && $isRecipient && $user->hasPermissionTo('reports.mark_received'),
                 'waive' => $isRecipient && $user->hasPermissionTo('reports.waive'),
@@ -905,20 +937,13 @@ class SubmissionController extends Controller
      */
     private function rowState(Submission $s): array
     {
-        $user = request()->user();
         $extras = $this->rowExtras[$s->id] ?? $this->rowExtras([$s])[$s->id];
         $requests = $extras['requests'];
         $latest = $requests->sortByDesc('id')->first();
-        $grant = $requests->filter(fn (EditRequest $r) => $r->isLiveGrant())->sortByDesc('grant_ends_at')->first();
-        $sent = $s->status === 'submitted';
-        $fills = $sent && ReportScope::canFillSubmission($user, $s);
 
         return [
             'edit_window_ends_at' => $s->edit_window_ends_at?->toIso8601String(),
-            'can' => [
-                'edit' => $fills && $user->hasPermissionTo('reports.edit_submitted') && ($s->editWindowOpen() || $grant !== null),
-                'request_edit' => $fills && ! $s->editWindowOpen() && $grant === null && $user->hasPermissionTo('reports.request_edit'),
-            ],
+            'can' => self::editRights(request()->user(), $s, $requests),
             'edit_request' => $latest === null ? null : [
                 // L184: pending, granted or refused; a grant whose grant_ends_at has passed no longer opens editing.
                 'status' => $latest->status,
@@ -929,6 +954,26 @@ class SubmissionController extends Controller
                 ? ['by' => ['id' => $s->submitter->id, 'name' => $s->submitter->name], 'at' => $s->submitted_at?->toIso8601String()]
                 : null,
             'filled_by' => $extras['filled_by'],
+        ];
+    }
+
+    /**
+     * What the caller may do about editing a report, for list rows and the full payload alike
+     * (L193): `edit` inside the window or a live grant; `request_edit` after the window, with no
+     * live grant and no request still pending.
+     *
+     * @param  Collection<int, EditRequest>  $requests  the report's edit requests
+     * @return array{edit: bool, request_edit: bool}
+     */
+    private static function editRights(User $user, Submission $s, Collection $requests): array
+    {
+        $fills = $s->status === 'submitted' && ReportScope::canFillSubmission($user, $s);
+        $grant = $requests->contains(fn (EditRequest $r) => $r->isLiveGrant());
+        $pending = $requests->contains(fn (EditRequest $r) => $r->status === 'pending');
+
+        return [
+            'edit' => $fills && $user->hasPermissionTo('reports.edit_submitted') && ($s->editWindowOpen() || $grant),
+            'request_edit' => $fills && ! $s->editWindowOpen() && ! $grant && ! $pending && $user->hasPermissionTo('reports.request_edit'),
         ];
     }
 

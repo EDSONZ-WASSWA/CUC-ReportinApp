@@ -56,10 +56,14 @@ class ExportController extends Controller
             'period' => ['nullable', 'integer'],
             'year' => ['nullable', 'integer'],
             'zone' => ['nullable', 'integer'],
-            'district' => ['nullable', 'integer'],
+            // L192: one district id or a comma list, like the list (L191).
+            'district' => ['nullable', 'string', 'max:500', 'regex:/^\d+(,\d+)*$/'],
             'status' => ['nullable', 'string'],
             'late' => ['nullable'],
         ]);
+        // As on the list (F3, L191): a district outside the caller's view is refused.
+        abort_unless(ReportScope::seesDistricts($request->user(), ReportScope::districtList($request->query('district'))),
+            403, 'This district is outside your scope.');
 
         $query = ReportScope::filteredSubmissionsQuery(
             $request->user(),

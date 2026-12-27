@@ -66,7 +66,7 @@ class NotifyOverdue extends Command
             $districts = $allDistricts->whereIn('id', StructureTimeline::listedDistrictIds($on))->values();
             foreach ($forms as $form) {
                 $version = $form->isOpenFor($period) ? $form->versionForPeriod($period) : null;
-                if (! $version || ! $form->dueOn($period)->endOfDay()->isPast()) {
+                if (! $version || ! $form->pastDue($period)) {
                     continue;
                 }
                 // Church-level forms are chased by the reminders only (one per church would flood officers).
