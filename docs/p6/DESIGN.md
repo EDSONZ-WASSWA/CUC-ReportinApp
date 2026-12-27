@@ -344,7 +344,7 @@ The app was run against the real API on a scratch database (`app/e2e/p6-real.spe
 1. **The demo data creates the accounts it names.**
    - Kireka is kept for the showcase pastor `pastor@cuc.org` (with `associate@cuc.org`). The zone leader of its zone takes the next district of that zone.
    - Reason: the owner and testers try the system through the demo accounts, and an account the seeder names but never creates wastes their time.
-2. **A zone leader who also pastors a district holds both roles.**
+2. **A zone leader who also pastors a district holds both roles** (the removal rule is amended by L195.1).
    - The seeder gives the dual-hat zone leaders the `district_pastor` role as well.
    - In the system, saving a current pastorate posting (district or associate pastor) adds the matching role if the user lacks it. The role is never taken away automatically: filling also needs a current posting (ReportScope), so a role left behind grants nothing.
    - Reason: an IT admin who posts a zone leader to a district should not need a second, easily forgotten step before that person can fill the district's reports (D31, D38).
@@ -379,3 +379,25 @@ The app was run against the real API on a scratch database (`app/e2e/p6-real.spe
     - Members' giving appears there only for the D2 roles, and each view is audited (the API's existing rule, checked by a test).
 12. **Many bars thin their labels.**
     - A per-church bar chart with more than twelve bars shows every second or third label, so the labels do not overlap.
+
+### Decisions after the API fixes (27 December 2026)
+
+The backend built L192 to L194 in commit 172d291 (342 targeted tests passed) and raised three points. The app follow-ups came in commits a6a58cf, 79101c2 and 8e1486e.
+
+**L195.**
+1. **Roles follow postings both ways (amends L194.2).**
+   - Saving a current pastorate posting adds the matching role.
+   - When the user's last current posting that needs a role ends, the role is removed. Phase 1 built and tested this (`PostingService::dropRoleIfLast`), and it stays.
+   - Reason: least privilege. Someone who no longer holds a post keeps no right from it.
+2. **Demo treasurer reports wait for the church treasury forms (phase 11).**
+   - The demo now has an approved treasurer for each Kireka church. No seeded form is a church-level treasury form that needs sign-off.
+   - Turning a district form into one for the demo would make the demo unlike real use, and a district report that needs a treasurer's sign-off could never be finished.
+   - The sign-off flow is covered by Pest (`Phase6SignOffTest`, `StewardshipSignOffTest`). The real-API check also showed it with converted reports on a scratch database.
+3. **`needs_correction` is kept when row statuses are worked out again.**
+   - A church's own save of its row works its status out again, because that save is the correction.
+   - Nothing sets this status yet.
+4. **A save that only changes marks may send `answers: {}`**, as long as `changed_paths` names the mark (the contract's own example). A save with no paths still needs answers, so an empty document never replaces a draft.
+5. **What `row` holds, and how the app reads it.**
+   - `row` is the answer's row key: `church_<id>` on a church table, the definition's row key on a matrix, the list index on a repeating table, and `<blockKey>.<rowKey>` inside a block. Form-level checks have null.
+   - The app looks up `row` first, then the block key before the first dot.
+   - History matches field changes to edits by their `version`, not by time.
