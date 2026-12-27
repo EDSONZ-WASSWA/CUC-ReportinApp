@@ -9,12 +9,13 @@ import { formatDateTime } from '../../../lib/format';
 import { useTheme } from '../../../lib/theme';
 import { useViewportWidth } from '../../../lib/viewport';
 import { useTerms } from '../../../i18n/useTerms';
+import { Icon } from '../../../ui/Icon';
 import { NeuButton } from '../../../ui/NeuButton';
-import { NeuSelect } from '../../../ui/NeuSelect';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { groupDigits } from '../numberFormat';
 import { senderPreview, withAutoValue, type AutoValues } from '../autoValues';
 import { fillLayout } from '../fillLayout';
+import { churchStatus, churchSummary, type ChurchStatus } from '../churchStatus';
 import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
 import { confirmationText, type Confirmations } from '../signOff';
@@ -39,6 +40,8 @@ export type RendererProps = {
   senderName?: string; // the signed-in user: previewed on an auto field the print fills with the sender (a draft has none yet)
   autoValues?: AutoValues; // L135: values the server fills in for read-only auto fields ("<section>.<field>")
   newFields?: ReadonlySet<string>; // D45: paths the form's new version added to this draft (marked "New")
+  /** L174: the form-level entry mode ("Whole district / Church by church"); when set, the sections follow it and show no switch of their own. */
+  entryMode?: 'district' | 'per_church';
   confirmations?: Confirmations; // sign_off sections: who confirmed, from the submission (the server stores no answers for them)
 };
 
@@ -448,7 +451,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   const phone = usePhone();
   // A phone starts one church at a time: the district grid is wider than the screen.
   const [chosen, setMode] = useState<'district' | 'per_church' | null>(null);
-  const mode = chosen ?? (phone && !props.readOnly ? 'per_church' : 'district');
+  const mode = props.entryMode ?? chosen ?? (phone && !props.readOnly ? 'per_church' : 'district');
   const [selectedRow, setSelectedRow] = useState<string | null>(null);
 
   if (section.card_layout) {
@@ -518,8 +521,11 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   }
 
   const churchName = (rowKey: string) => data?.[rowKey]?._church_name ?? rowKey.replace(/^church_/, 'Church ');
-  const activeRow = selectedRow && rowKeys.includes(selectedRow) ? selectedRow : rowKeys[0];
-  const activeIdx = rowKeys.indexOf(activeRow);
+  // L174: church by church shows the list of churches with a status each, then one church at a time.
+  const activeRow = selectedRow && rowKeys.includes(selectedRow) ? selectedRow : null;
+  const activeIdx = activeRow ? rowKeys.indexOf(activeRow) : -1;
+  const statuses = Object.fromEntries(rowKeys.map((rk) => [rk, churchStatus(data?.[rk], columns)])) as Record<string, ChurchStatus>;
+  const summary = churchSummary(rowKeys.map((rk) => data?.[rk] ?? {}), columns);
 
   const grid = (
     <ScrollView horizontal>
@@ -581,12 +587,13 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
 
   const perChurch = activeRow ? (
     <View>
-      <NeuSelect
-        label={terms.level('church')}
-        value={activeRow}
-        options={rowKeys.map((rk) => ({ value: rk, label: churchName(rk) }))}
-        onChange={setSelectedRow}
-      />
+      <Pressable accessibilityRole="button" onPress={() => setSelectedRow(null)} style={styles.backToList}>
+        <Text style={[styles.backToListText, { color: theme.link }]}>‹ {t('forms.all_churches')}</Text>
+      </Pressable>
+      <View style={styles.churchHead}>
+        <Text style={[styles.churchTitle, { color: theme.text }]} numberOfLines={2}>{churchName(activeRow)}</Text>
+        <StatusPill status={statuses[activeRow]} />
+      </View>
       <Text style={[styles.churchCount, { color: theme.textSoft }]}>
         {t('forms.church_n_of_m', { index: activeIdx + 1, total: rowKeys.length })}
       </Text>
@@ -624,11 +631,30 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
         </View>
       ) : null}
     </View>
-  ) : null;
+  ) : (
+    <View>
+      <Text style={[styles.churchSummary, { color: theme.textSoft }]}>
+        {t('forms.churches_filled', { filled: summary.filled, total: summary.total })}
+      </Text>
+      {rowKeys.map((rk) => (
+        <Pressable
+          key={rk}
+          accessibilityRole="button"
+          accessibilityLabel={`${churchName(rk)}: ${t(`forms.church_status_${statuses[rk]}`)}`}
+          onPress={() => setSelectedRow(rk)}
+          style={({ pressed }) => [styles.churchRow, { borderColor: theme.border, backgroundColor: pressed ? theme.hover : theme.surface1 }]}
+        >
+          <Text style={[styles.churchRowName, { color: theme.text }]} numberOfLines={2}>{churchName(rk)}</Text>
+          <StatusPill status={statuses[rk]} />
+          <Icon name="chevron-right" size={18} color={theme.textSoft} />
+        </Pressable>
+      ))}
+    </View>
+  );
 
   return (
     <View>
-      {!props.readOnly && rowKeys.length > 1 ? (
+      {!props.readOnly && rowKeys.length > 1 && props.entryMode === undefined ? (
         <View style={styles.scopeSwitch}>
           <SegmentedControl
             options={[
@@ -641,6 +667,19 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
         </View>
       ) : null}
       {mode === 'per_church' && !props.readOnly ? perChurch : grid}
+    </View>
+  );
+}
+
+/** A church's status: a word and a mark, never colour alone (L174). */
+function StatusPill({ status }: { status: ChurchStatus }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const tint = status === 'filled' ? theme.report.pillGood : status === 'started' ? theme.report.pillWarn : { bg: theme.hover, fg: theme.textSoft };
+  return (
+    <View style={[styles.statusPill, { backgroundColor: tint.bg }]}>
+      {status === 'filled' ? <Icon name="check" size={13} color={tint.fg} /> : null}
+      <Text style={[styles.statusPillText, { color: tint.fg }]}>{t(`forms.church_status_${status}`)}</Text>
     </View>
   );
 }
@@ -747,22 +786,24 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
 function BlocksSection({ section, blockAnswers, ...props }: { section: SectionDef; blockAnswers: Record<string, any> } & RendererProps) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const scope: 'per_church' | 'district' = props.answers?._meta?.scope ?? 'district';
+  const scope: 'per_church' | 'district' = props.entryMode ?? props.answers?._meta?.scope ?? 'district';
   const setScope = (v: string) => props.onChange?.('_meta.scope', v);
   const blockKeys = Object.keys(blockAnswers).filter((k) => k !== '_district' && !k.startsWith('_'));
   const hasKeptOtherMode = scope === 'district' ? blockKeys.length > 0 : Boolean(blockAnswers._district);
 
   return (
     <View>
-      <SegmentedControl
-        options={[
-          { value: 'per_church', label: t('forms.scope_church') },
-          { value: 'district', label: t('forms.scope_district') },
-        ]}
-        value={scope}
-        onChange={setScope}
-        disabled={props.readOnly}
-      />
+      {props.entryMode === undefined ? (
+        <SegmentedControl
+          options={[
+            { value: 'per_church', label: t('forms.scope_church') },
+            { value: 'district', label: t('forms.scope_district') },
+          ]}
+          value={scope}
+          onChange={setScope}
+          disabled={props.readOnly}
+        />
+      ) : null}
       {hasKeptOtherMode ? (
         <Text style={[styles.switchWarn, { color: theme.warnText }]}>{t('forms.scope_warn')}</Text>
       ) : null}
@@ -846,6 +887,15 @@ const styles = StyleSheet.create({
   removeRowText: { fontSize: 22, fontWeight: '700' },
   printedNote: { fontSize: FontSize.xs, fontStyle: 'italic' },
   scopeSwitch: { marginBottom: 12 },
+  backToList: { minHeight: 44, justifyContent: 'center' },
+  backToListText: { fontSize: FontSize.sm, fontWeight: '600' },
+  churchHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 4 },
+  churchTitle: { flex: 1, fontSize: FontSize.lg, fontWeight: '700' },
+  churchSummary: { fontSize: FontSize.sm, marginBottom: 10 },
+  churchRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 14, paddingVertical: 8, marginBottom: 8 },
+  churchRowName: { flex: 1, fontSize: FontSize.base, fontWeight: '600' },
+  statusPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill },
+  statusPillText: { fontSize: FontSize.xs, fontWeight: '600' },
   churchCount: { fontSize: FontSize.xs, marginTop: -6, marginBottom: 10 },
   churchNav: { flexDirection: 'row', gap: 10, marginTop: 8 },
   switchWarn: {

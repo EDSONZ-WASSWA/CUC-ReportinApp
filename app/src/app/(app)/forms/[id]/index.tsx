@@ -11,13 +11,15 @@ import type { Suggestion } from '../../../../features/forms/paper/types';
 import { hasSuggestions, planSuggestions, reportsSummary, sourceReports } from '../../../../features/forms/paper/suggestions';
 import { asAnswers } from '../../../../features/forms/answers';
 import { newFieldPaths } from '../../../../features/forms/newFields';
-import { pollSubmission, upgradeSubmission, useDraft, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
+import { pollSubmission, upgradeSubmission, useDraft, useEditSent, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
 import { ConflictModal, type ConflictChoice, type DraftConflict } from '../../../../features/forms/ConflictModal';
 import { recalculate } from '../../../../features/forms/calc';
 import { diffPaths, readPath, removePath, writePath } from '../../../../features/forms/paths';
 import { FillStepper } from '../../../../features/forms/FillStepper';
 import { label, type Answers, type Submission } from '../../../../features/forms/types';
 import { fillLayout } from '../../../../features/forms/fillLayout';
+import { ProvenanceLine } from '../../../../features/forms/ProvenanceLine';
+import { SegmentedControl } from '../../../../ui/SegmentedControl';
 import { signOffConfirmations } from '../../../../features/forms/signOff';
 import { useTerms } from '../../../../i18n/useTerms';
 import { ApiError } from '../../../../lib/api';
@@ -39,7 +41,8 @@ type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
  * answers replace local values after each save.
  */
 export default function FillScreen() {
-  const params = useLocalSearchParams<{ id: string; form?: string; period?: string }>();
+  const params = useLocalSearchParams<{ id: string; form?: string; period?: string; edit?: string }>();
+  const editMode = params.edit === '1'; // L176: editing a sent report inside its window
   const { t } = useTranslation();
   const terms = useTerms();
   const { theme } = useTheme();
@@ -54,6 +57,7 @@ export default function FillScreen() {
   const { data: fetched, isLoading, error, refetch } = useSubmission(id);
   const draft = useDraft();
   const save = useSave();
+  const editSent = useEditSent();
   const toast = useToast();
   const suggestions = useFetchSuggestions();
 
@@ -75,6 +79,8 @@ export default function FillScreen() {
   const [updatedBy, setUpdatedBy] = useState<string | null>(null);
   const [now] = useState(() => Date.now()); // fixed at mount so the "days left" pill is stable
   const etagRef = useRef<string | null>(null);
+  const [entryChoice, setEntryChoice] = useState<'district' | 'per_church' | null>(null); // L174: the form-level switch
+  const [editError, setEditError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<DraftConflict[] | null>(null);
   const resolvedRef = useRef<string[]>([]); // paths re-sent after a draft_conflict choice (D66)
 
@@ -83,7 +89,8 @@ export default function FillScreen() {
   const submission: Submission | undefined = fromDraft ?? fetched;
   const definition = submission?.definition;
   const serverFormVersion = submission?.form_version;
-  const editable = submission && (submission.status === 'draft' || submission.status === 'returned');
+  const editable = submission && (submission.status === 'draft' || submission.status === 'returned'
+    || (editMode && submission.status === 'submitted' && submission.can?.edit === true));
 
   // Seed local draft from the server copy once it arrives — offline-queued
   // edits (from a previous session) are applied on top so nothing is lost.
@@ -130,7 +137,8 @@ export default function FillScreen() {
   const flushRef = useRef<() => void>(() => {});
   const flush = useCallback(() => {
     const current = answersRef.current;
-    if (!id || !current || (changedRef.current.length === 0 && !naDirtyRef.current)) return;
+    // An edit of a sent report is saved once, with "Save changes"; there is no draft to autosave.
+    if (editMode || !id || !current || (changedRef.current.length === 0 && !naDirtyRef.current)) return;
     const paths = [...new Set(changedRef.current)];
     setSync('saving');
     save.mutate(
@@ -206,7 +214,7 @@ export default function FillScreen() {
         },
       },
     );
-  }, [id, save]);
+  }, [id, save, editMode]);
 
   useEffect(() => {
     flushRef.current = flush;
@@ -222,7 +230,7 @@ export default function FillScreen() {
   // A newer server copy merges in under the user's pending paths; if we were
   // offline the pending changes flush straight back out on success.
   const poll = useCallback(async () => {
-    if (!id || !editable || sync === 'saving') return;
+    if (!id || !editable || editMode || sync === 'saving') return;
     try {
       const res = await pollSubmission(id, etagRef.current);
       if (res.notModified) return;
@@ -247,7 +255,7 @@ export default function FillScreen() {
     } catch {
       // poll failure is silent — the next tick retries
     }
-  }, [id, editable, sync, flush]);
+  }, [id, editable, editMode, sync, flush]);
 
   useEffect(() => {
     const t = setInterval(() => void poll(), 15_000);
@@ -381,6 +389,20 @@ export default function FillScreen() {
     });
   }, [id, suggestions, onApplyMany, toast, t]);
 
+  const saveEdit = () => {
+    if (!id || !answersRef.current) return;
+    const paths = [...new Set(changedRef.current)];
+    if (paths.length === 0) { router.replace(`/(app)/reports/${id}` as never); return; }
+    setEditError(null);
+    editSent.mutate(
+      { id, answers: answersRef.current, changed_paths: paths, base_version: versionRef.current },
+      {
+        onSuccess: () => { toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
+        onError: (e) => setEditError(e instanceof ApiError && e.code === 'edit_window_closed' ? t('reports.edit_window_closed') : e.message),
+      },
+    );
+  };
+
   const { data: revisions } = useRevisions(id);
   const sendBackNote = useMemo(
     () => [...(revisions ?? [])].reverse().find((r) => r.action === 'return')?.note ?? null,
@@ -430,6 +452,30 @@ export default function FillScreen() {
     </Pressable>
   );
 
+  // L174: "Whole district / Church by church" shows when the form's entry_mode is both, and nowhere else.
+  const hasBlocks = (definition.sections ?? []).some((s) => s.layout === 'blocks');
+  const entryMode: 'district' | 'per_church' | undefined = definition.entry_mode === 'both'
+    ? (entryChoice ?? (hasBlocks ? draftAnswers._meta?.scope : undefined) ?? (phone ? 'per_church' : 'district'))
+    : undefined;
+  const pickEntryMode = (v: string) => {
+    setEntryChoice(v as 'district' | 'per_church');
+    // A blocks section keeps the choice in its answers (the server reads it); other sections only use it as an entry aid.
+    if (hasBlocks) onChange('_meta.scope', v);
+  };
+  const entrySwitch = entryMode && editable ? (
+    <View style={styles.entrySwitch}>
+      <SegmentedControl
+        options={[
+          { value: 'district', label: t('forms.scope_district') },
+          { value: 'per_church', label: t('forms.scope_church') },
+        ]}
+        value={entryMode}
+        onChange={pickEntryMode}
+      />
+      <Text style={[styles.sub, { color: theme.textSoft }]}>{t('forms.entry_mode_hint')}</Text>
+    </View>
+  ) : null;
+
   const chips = (
     <View style={styles.chipRow}>
       <View style={[styles.infoChip, { borderColor: theme.glassBorder, backgroundColor: theme.inputBg }]}>
@@ -444,6 +490,7 @@ export default function FillScreen() {
       ) : null}
     </View>
   );
+  const chipsAll = <><ProvenanceLine submission={submission} />{chips}{entrySwitch}</>;
   const suggestButton = editable && hasSuggestions(definition) ? (
     <View style={styles.suggestRow}>
       <NeuButton
@@ -460,6 +507,14 @@ export default function FillScreen() {
     <GlassCard style={[styles.returnBanner, { borderColor: theme.warnBorder }]}>
       <Text style={[styles.returnTitle, { color: theme.warnText }]}>{t('fill.sent_back')}</Text>
       {sendBackNote ? <Text style={[styles.returnNote, { color: theme.text }]}>{sendBackNote}</Text> : null}
+    </GlassCard>
+  ) : null;
+
+  const editBanner = editMode && editable ? (
+    <GlassCard style={[styles.returnBanner, { borderColor: theme.accent }]}>
+      <Text style={[styles.returnTitle, { color: theme.text }]}>{t('reports.editing_sent')}</Text>
+      <Text style={[styles.returnNote, { color: theme.textSoft }]}>{t('reports.editing_sent_hint')}</Text>
+      {editError ? <Text accessibilityRole="alert" style={[styles.returnNote, { color: theme.danger, marginTop: 6 }]}>{editError}</Text> : null}
     </GlassCard>
   ) : null;
 
@@ -489,16 +544,18 @@ export default function FillScreen() {
           confirmations: signOffConfirmations(submission),
           autoValues: submission.auto_values,
           senderName: user?.name,
+          entryMode,
         }}
         daysLeft={left}
         topRow={<>{backLink}{syncIndicator}</>}
         title={`${label(submission.form.title)} · ${submission.period?.label}`}
         badge={<StatusBadge status={submission.display_status} />}
         subline={`${submission.district ?? submission.zone ?? ''} · ${t('common.due', { date: dueOn })}`}
-        chips={chips}
+        chips={chipsAll}
         suggest={suggestButton}
-        banner={movedBanner ? <>{movedBanner}{returnBanner}</> : returnBanner}
-        onFinish={() => { flush(); router.push(`/(app)/forms/${id}/preview` as never); }}
+        banner={<>{editBanner}{movedBanner}{returnBanner}</>}
+        finishLabel={editMode ? (editSent.isPending ? t('forms.saving') : t('reports.save_changes')) : undefined}
+        onFinish={() => { if (editMode) { saveEdit(); return; } flush(); router.push(`/(app)/forms/${id}/preview` as never); }}
       />
     </>
   );
@@ -535,6 +592,7 @@ const styles = StyleSheet.create({
   backLink: { fontSize: FontSize.sm, fontFamily: 'inherit' },
   sub: { fontSize: FontSize.xs, marginTop: 2 },
   suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' },
+  entrySwitch: { marginBottom: 12, gap: 6 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
   infoChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
   infoChipText: { fontSize: FontSize.xs, fontWeight: '600' },

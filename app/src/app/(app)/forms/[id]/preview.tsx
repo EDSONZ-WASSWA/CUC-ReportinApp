@@ -65,7 +65,8 @@ export default function PreviewScreen() {
   const [ack, setAck] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState(false);
-  const [showFull, setShowFull] = useState(false);
+  // L174: Preview & submit opens on the paper view; the key figures sit behind a toggle.
+  const [showFigures, setShowFigures] = useState(false);
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [attaching, setAttaching] = useState(false);
@@ -153,34 +154,30 @@ export default function PreviewScreen() {
           )}
 
           <GlassCard style={{ marginTop: 12 }}>
-            {figures.map((f, i) => (
+            <PaperPanel
+              submissionId={numId}
+              details={(
+                <FormRenderer
+                  definition={submission.definition!}
+                  answers={result.answers}
+                  readOnly
+                  missing={missing}
+                  autoValues={submission.auto_values}
+                  senderName={user?.name}
+                />
+              )}
+            />
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: showFigures }} onPress={() => setShowFigures((v) => !v)} style={styles.figuresToggle}>
+              <Text style={[styles.fullLink, { color: theme.accent }]}>
+                {showFigures ? t('fill.hide_key_figures') : t('fill.show_key_figures')}
+              </Text>
+            </Pressable>
+            {showFigures ? figures.map((f, i) => (
               <View key={i} style={[styles.figureRow, { borderBottomColor: theme.glassBorder }]}>
                 <Text style={[styles.figureLabel, { color: theme.text }]} numberOfLines={1}>{f.label}</Text>
                 <Text style={[styles.figureValue, { color: theme.text }]}>{f.value}</Text>
               </View>
-            ))}
-            <Pressable accessibilityRole="button" onPress={() => setShowFull((v) => !v)}>
-              <Text style={[styles.fullLink, { color: theme.accent }]}>
-                {showFull ? t('fill.hide_full_preview') : t('fill.open_full_preview')}
-              </Text>
-            </Pressable>
-            {showFull ? (
-              <View style={{ marginTop: 8 }}>
-                <PaperPanel
-                  submissionId={numId}
-                  details={(
-                    <FormRenderer
-                      definition={submission.definition!}
-                      answers={result.answers}
-                      readOnly
-                      missing={missing}
-                      autoValues={submission.auto_values}
-                      senderName={user?.name}
-                    />
-                  )}
-                />
-              </View>
-            ) : null}
+            )) : null}
           </GlassCard>
 
           {(submission.recipients ?? []).length > 0 ? (
@@ -321,6 +318,7 @@ const styles = StyleSheet.create({
   figureRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1 },
   figureLabel: { flex: 1, fontSize: FontSize.sm, marginRight: 10 },
   figureValue: { fontSize: FontSize.lg, fontWeight: '800' },
+  figuresToggle: { minHeight: 44, justifyContent: 'center' },
   fullLink: { fontSize: FontSize.sm, fontWeight: '700', marginTop: 12 },
   recvTitle: { fontWeight: '800', fontSize: FontSize.base, marginBottom: 6 },
   recvRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1, gap: 10 },

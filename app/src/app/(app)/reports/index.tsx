@@ -18,7 +18,8 @@ import {
 import { periodLabelKey, periodShort } from '../../../features/reports/periods';
 import { downloadExport } from '../../../features/reports/download';
 import { GroupedReports } from '../../../features/reports/GroupedReports';
-import { PastorReports } from '../../../features/reports/PastorReports';
+import { DistrictReports } from '../../../features/reports/DistrictReports';
+import { useViewScope } from '../../../lib/ViewScopeProvider';
 import { ReportChip } from '../../../features/reports/ReportChip';
 import type { Submission } from '../../../features/forms/types';
 import { ApiError } from '../../../lib/api';
@@ -62,15 +63,14 @@ function toListFilters(filters: ReportFilters): ReportFilters {
  */
 export default function ReportsScreen() {
   const { can, user } = useAuth();
-  // Pastors get the district-first home: monthly church grid by default,
-  // quarterly forms behind a tap, past reports under History. Officers and
-  // departmentals keep the roster inbox. (A zone leader is also a district
-  // pastor — they fill their district's reports here too.)
+  // L176, L177: a pastor sees the district's reports under a month strip; in the zone view (a zone leader's
+  // switch, or a station director) and for officers and departments the roster inbox stays.
+  const { scope, station } = useViewScope();
   const officerLike = can('reports.view.all') || can('reports.view.seen_by');
-  if (!officerLike && user?.postings?.length) {
+  if (!officerLike && !station && scope === 'district' && user?.postings?.length) {
     return (
       <Screen>
-        <PastorReports />
+        <DistrictReports />
       </Screen>
     );
   }

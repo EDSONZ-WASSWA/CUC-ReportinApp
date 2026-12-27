@@ -60,11 +60,7 @@ class MeSummaryController extends Controller
             ];
             $tiles[] = [
                 'key' => 'submitted_ytd',
-                'value' => Submission::query()
-                    ->where('status', 'submitted')
-                    ->where('submitted_by', $user->id)
-                    ->whereBetween('submitted_at', self::thisYear((int) $user->conference_id))
-                    ->count(),
+                'value' => self::submittedThisYear($user),
                 'label_key' => 'profile.tile_submitted_year',
             ];
         }
@@ -105,6 +101,28 @@ class MeSummaryController extends Controller
         $now = ConferenceClock::now($conferenceId);
 
         return [$now->copy()->startOfYear()->utc(), $now->copy()->endOfYear()->utc()];
+    }
+
+    /**
+     * Reports sent this calendar year for the subjects the caller reports for (F2): their pastorate
+     * districts, the zones they fill for and the churches they are posted to, whoever sent them
+     * (D24: the district pastor or an associate).
+     */
+    private static function submittedThisYear(User $user): int
+    {
+        $keys = $user->currentDistrictIds()->map(fn (int $id) => 'district:'.$id)
+            ->merge($user->currentFillZoneIds()->map(fn (int $id) => 'zone:'.$id))
+            ->merge($user->currentChurchIds()->map(fn (int $id) => 'church:'.$id))
+            ->values();
+        if ($keys->isEmpty()) {
+            return 0;
+        }
+
+        return Submission::query()
+            ->where('status', 'submitted')
+            ->whereIn('subject_key', $keys)
+            ->whereBetween('submitted_at', self::thisYear((int) $user->conference_id))
+            ->count();
     }
 
     /** Submitted reports in the caller's scope for the current quarterly period. */
@@ -179,7 +197,8 @@ class MeSummaryController extends Controller
             if ($submission) {
                 $submission->setRelation('form', $form)->setRelation('period', $period);
             }
-            if (ReportScope::displayStatus($submission) !== 'submitted') {
+            // F2: a report sent late is sent; a returned one is due again.
+            if ($submission?->status !== 'submitted') {
                 $due++;
             }
         }

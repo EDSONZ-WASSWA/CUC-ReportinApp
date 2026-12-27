@@ -1493,7 +1493,9 @@ The submission show payload lists `attachments: [{id, field_key, mime, size}]`.
 Restore is manual — `docs/backup-restore.md`. Retention keeps the last 10.
 
 ## `GET /my/forms`
-Everything the caller can fill now: per fillable form the started periods (newest first, max 4),
+Everything the caller can fill now: per fillable form and subject the current period and every
+earlier unsent report up to 4 periods back; `include_past=1` the current period and the 4 before,
+every status (phase 6, L173: see "Phase 6", `GET /my/forms`, for the full rule and the item keys),
 sorted returned → overdue → due_soon → draft → not_started → submitted.
 ```json
 { "data": [{"form": {"key": "sabbath_school_q", "title": "…"},
@@ -1506,15 +1508,15 @@ sorted returned → overdue → due_soon → draft → not_started → submitted
 { "role_view": "district|zone|conference|department|delegated",
   "period_summaries": [{"form_key", "form_title", "period_label", "due_on",
     "expected", "submitted", "late", "overdue"}],
-  "kpis": [{"key": "membership|baptisms_ytd|tithe_received_quarter",
+  "kpis": [{"key": "membership|baptisms|tithe|reports_submitted",
     "label": "…", "value": 170, "previous": 150, "unit": "UGX|null"}],
-  "districts": [{"id", "name", "submitted", "expected", "overdue"}],
-  "peers": [{"district": "Wakiso", "membership": 210}] }
+  "districts": [{"id", "name", "submitted", "expected", "overdue"}] }
 ```
-`districts` on zone/conference views; `peers` on the district view. KPI sources (metrics table
-`_totals` rows): membership `stats.6`, baptisms `stats.4a` (calendar year), tithe
-`tithe.total_received` on church_tithe_q's current quarter. `previous` is the previous period
-of the same cadence.
+`districts` on zone/conference views. There is no `peers` key: a district pastor sees only their
+own district and its churches. KPI sources are the `dashboard.figures` settings (D81), read from
+the metrics table's totals rows of sent reports. Ranges, windows, `previous` and every later key:
+see "Phase 6", `GET /dashboard` (the keys `baptisms_ytd` and `tithe_received_quarter` were renamed
+there).
 
 ## Notifications (own inbox only)
 - `GET /notifications?unread_only=1` — paginated, newest first.

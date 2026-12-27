@@ -318,11 +318,17 @@ class DistrictReportsController extends Controller
         return response()->json(['status' => $submission->status, 'reference_no' => $submission->reference_no]);
     }
 
-    /** Quarterly tab: the quarter's forms, their status and missing-month blockers. */
+    /**
+     * Quarterly tab: the quarter's forms, their status and missing-month blockers. Only for a
+     * district the caller may see (F1): its forms are those whose roster holds the district, and
+     * with none the district is outside the caller's scope.
+     */
     public function quarter(Request $request, District $district): JsonResponse
     {
         $input = $request->validate(['year' => ['required', 'integer'], 'quarter' => ['required', 'integer', 'min:1', 'max:4']]);
         $data = $this->quarterData($request, $district, (int) $input['year'], (int) $input['quarter']);
+        abort_unless($data['visible'], 403, 'This district is outside your scope.');
+        unset($data['visible']);
 
         return response()->json($data);
     }
@@ -551,11 +557,15 @@ class DistrictReportsController extends Controller
 
         $user = $request->user();
         // District-level in that quarter (D65, L118: the version governing the quarter decides).
-        // Readable (L145); a retired form shows only where its report was already started.
+        // Readable (L145); a retired form shows only where its report was already started. Only the
+        // forms whose roster holds this district, on the quarter's start or today (F1: fill rights
+        // on a form never open another district).
+        $dates = array_values(array_unique(array_filter([$quarterPeriod?->starts_on->toDateString(), StructureTimeline::today()])));
+        $inRoster = fn (Form $f) => collect($dates)->contains(
+            fn (string $on) => (bool) ReportScope::rosterDistrictsQuery($user, $f, $on)?->whereKey($district->id)->exists());
         $forms = Form::query()->readable()->where('cycle', 'quarterly')->get()
             ->filter(fn (Form $f) => ($quarterPeriod ? $f->subjectLevelFor($quarterPeriod) : $f->subject_level) === 'district')
-            ->filter(fn (Form $f) => ReportScope::canFill($user, $f, 'district')
-                || ReportScope::rosterDistrictsQuery($user, $f)?->whereKey($district->id)->exists())
+            ->filter($inRoster)
             ->values();
 
         $items = [];
@@ -589,6 +599,8 @@ class DistrictReportsController extends Controller
             'total' => count($items),
             'missing_months' => $missingMonths,
             'forms' => $items,
+            // Some form's roster holds the district (its items may all be closed for the quarter).
+            'visible' => $forms->isNotEmpty(),
         ];
     }
 

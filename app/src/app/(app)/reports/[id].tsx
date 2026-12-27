@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, Fonts, Radius } from '../../../constants/theme';
+import { FontSize, Fonts, Radius } from '../../../constants/theme';
 import { useRevisions, useSubmission, useWorkflowAction } from '../../../features/forms/api';
 import { PaperPanel } from '../../../features/forms/paper/PaperPanel';
 import { FormRenderer } from '../../../features/forms/renderer/FormRenderer';
+import { ProvenanceLine } from '../../../features/forms/ProvenanceLine';
+import { useConfirmSignOff } from '../../../features/signoff/api';
 import { signOffConfirmations } from '../../../features/forms/signOff';
 import { formatDateTime } from '../../../lib/format';
 import { label } from '../../../features/forms/types';
@@ -43,6 +45,7 @@ export default function ReportDetailScreen() {
   const enabledLanguages = config.languages.enabled;
   const [exportLocale, setExportLocale] = useState<string>('en');
 
+  const confirmSignOff = useConfirmSignOff();
   const doReturn = action('return');
   const doReceived = action('received');
 
@@ -62,6 +65,8 @@ export default function ReportDetailScreen() {
   const canReturn = (submission.can?.return ?? can('reports.return')) && submission.status === 'submitted';
   const canReceived = (submission.can?.receive ?? can('reports.mark_received')) && submission.status === 'submitted';
   const canExport = can('reports.export');
+  // D3: the pastor or an associate confirms a church treasury report (the server says whether this caller may).
+  const canSignOff = submission.can?.sign_off === true && submission.status === 'submitted';
 
   const exportFile = async (format: 'pdf' | 'xlsx') => {
     setActionError(null);
@@ -93,11 +98,13 @@ export default function ReportDetailScreen() {
         <StatusBadge status={submission.display_status} />
       </View>
 
+      <ProvenanceLine submission={submission} />
+
       {submission.pastors?.length ? (
         <GlassCard style={{ marginBottom: 12 }}>
           <Text style={[styles.actionsTitle, { color: theme.accent }]}>{t('reports.pastors')}</Text>
           {submission.pastors.map((p, i) => (
-            <Text key={i} style={styles.pastorLine}>
+            <Text key={i} style={[styles.pastorLine, { color: theme.accent }]}>
               {p.name}{p.phone ? ` · ${p.phone}` : ''}{p.email ? ` · ${p.email}` : ''}
             </Text>
           ))}
@@ -116,6 +123,18 @@ export default function ReportDetailScreen() {
       ) : null}
 
       {actionError ? <ErrorState message={actionError} /> : null}
+
+      {canSignOff ? (
+        <GlassCard style={{ marginBottom: 12 }}>
+          <Text style={[styles.actionsTitle, { color: theme.accent }]}>{t('signoff.confirm_title')}</Text>
+          <Text style={[styles.sub, { color: theme.textSoft, marginBottom: 10 }]}>{t('signoff.confirm_hint')}</Text>
+          <NeuButton
+            title={confirmSignOff.isPending ? t('common.submitting') : t('signoff.confirm')}
+            disabled={confirmSignOff.isPending}
+            onPress={() => confirmSignOff.mutate(numId, { onError: (e) => setActionError(e.message) })}
+          />
+        </GlassCard>
+      ) : null}
 
       {(canReturn || canReceived || canExport) ? (
         <View style={styles.actions}>
@@ -156,7 +175,7 @@ export default function ReportDetailScreen() {
           <Text style={[styles.actionsTitle, { color: theme.accent }]}>{t('reports.history')}</Text>
           {revisions!.map((r, i) => (
             <View key={i} style={[styles.revRow, { borderBottomColor: theme.glassBorder }]}>
-              <Text style={styles.revAction}>{r.action}</Text>
+              <Text style={[styles.revAction, { color: theme.accent }]}>{r.action}</Text>
               <Text style={[styles.revMeta, { color: theme.textSoft }]}>
                 {r.actor?.name ?? t('admin.system_actor')} · {formatDateTime(r.created_at, i18n.language, config.signed_in?.calendar.timezone)}{r.note ? ` — ${r.note}` : ''}
               </Text>
@@ -188,11 +207,11 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 12 },
   title: { fontSize: FontSize.lg, fontFamily: Fonts.headingExtra },
   sub: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
-  pastorLine: { fontSize: FontSize.sm, color: Colors.teal, fontFamily: Fonts.body, marginTop: 4 },
+  pastorLine: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 4 },
   actions: { flexDirection: 'row', gap: 10, marginBottom: 12, flexWrap: 'wrap' },
   actionsTitle: { fontFamily: Fonts.heading, marginBottom: 8, fontSize: FontSize.base },
   revRow: { flexDirection: 'row', gap: 10, paddingVertical: 6, borderBottomWidth: 1 },
-  revAction: { width: 90, fontFamily: Fonts.bodySemi, color: Colors.teal, fontSize: FontSize.xs, textTransform: 'uppercase' },
+  revAction: { width: 90, fontFamily: Fonts.bodySemi, fontSize: FontSize.xs, textTransform: 'uppercase' },
   revMeta: { flex: 1, fontSize: FontSize.xs, fontFamily: Fonts.body },
   noteInput: {
     minHeight: 88,
