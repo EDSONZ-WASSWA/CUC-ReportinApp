@@ -3,6 +3,7 @@
  * hidden) and sends `quarter_end`, `days_left` and `department`; this module only sorts them into the
  * filters and department cards.
  */
+import type { QueueStates } from '../../offline/queue';
 import { isSent, reportTone, type ReportTone } from '../../lib/reportTone';
 import type { MyFormItem } from './types';
 
@@ -117,8 +118,18 @@ export function reminders(items: MyFormItem[]): MyFormItem[] {
 export const HOME_REMINDERS = 5;
 
 /** Home's capped reminders: overdue first (oldest first), then due soonest; `total` counts them all. */
-export function topReminders(items: MyFormItem[], limit = HOME_REMINDERS): { shown: MyFormItem[]; total: number; more: boolean } {
-  const all = reminders(items);
+/** L207.3: the tab My Forms opens on when a refused report sits outside the usual one; undefined with none. */
+export function refusedFilter(items: MyFormItem[], filters: string[], states: QueueStates): string | undefined {
+  const refused = items.find((i) => i.submission_id !== null && states[i.submission_id] === 'refused');
+  return refused ? filters.find((f) => inFilter(refused, f)) : undefined;
+}
+
+export function topReminders(items: MyFormItem[], limit = HOME_REMINDERS, states: QueueStates = {}): { shown: MyFormItem[]; total: number; more: boolean } {
+  const stateOf = (i: MyFormItem) => (i.submission_id === null ? undefined : states[i.submission_id]);
+  // L207.3: a refused report comes first, sent or not, so the cap never hides it; a sent one with a queue is listed too.
+  const due = reminders(items);
+  const all = [...due, ...items.filter((i) => stateOf(i) && !due.includes(i))]
+    .sort((a, b) => Number(stateOf(b) === 'refused') - Number(stateOf(a) === 'refused'));
   return { shown: all.slice(0, limit), total: all.length, more: all.length > limit };
 }
 

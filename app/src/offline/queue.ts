@@ -1,4 +1,4 @@
-import { ownKey } from './owner';
+import { getOwner, ownKey, userPrefix } from './owner';
 import { storage } from './storage';
 
 /**
@@ -19,6 +19,46 @@ export type QueuedBatch = {
 
 /** The signed-in person's queue (L206): nobody else's is ever read or written. */
 const keyFor = (submissionId: number) => ownKey(`queue:${submissionId}`);
+
+/** L207.3: queued changes are waiting to be sent, or the server has refused them. */
+export type QueueState = 'waiting' | 'refused';
+export type QueueStates = Record<number, QueueState>;
+
+const listeners = new Set<() => void>();
+
+export function subscribeQueue(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function queueChanged(): void {
+  for (const listener of [...listeners]) listener();
+}
+
+/** The signed-in person's reports with a queue. */
+export async function queueStates(): Promise<QueueStates> {
+  const owner = getOwner();
+  if (owner === null) return {};
+  const keys = await storage.keys();
+  const prefix = `${userPrefix(owner)}queue:`;
+  return Object.fromEntries(keys.filter((k) => k.startsWith(prefix)).map((k) => {
+    const id = k.slice(prefix.length);
+    return [Number(id), keys.includes(`${userPrefix(owner)}refused:${id}`) ? 'refused' : 'waiting'];
+  }));
+}
+
+/** A conflict, a closed edit window or a validation error: any answer that sending again will not change. */
+export const isRefusal = (status: number): boolean => status >= 400 && status < 500 && ![401, 408, 429].includes(status);
+
+/** Marks a queued report as refused by the server; nothing to mark without a queue. */
+export async function markRefused(submissionId: number): Promise<void> {
+  const key = ownKey(`refused:${submissionId}`);
+  if (key === null || (await getQueue(submissionId)).length === 0) return;
+  await storage.set(key, true);
+  queueChanged();
+}
 
 export async function getQueue(submissionId: number): Promise<QueuedBatch[]> {
   const key = keyFor(submissionId);
@@ -44,12 +84,16 @@ export async function enqueue(submissionId: number, batch: Omit<QueuedBatch, 'qu
     queue.push({ ...batch, queued_at: new Date().toISOString() });
   }
   await storage.set(key, queue);
+  queueChanged();
   return queue;
 }
 
 export async function clearQueue(submissionId: number): Promise<void> {
   const key = keyFor(submissionId);
-  if (key !== null) await storage.remove(key);
+  if (key === null) return;
+  await storage.remove(key);
+  await storage.remove(ownKey(`refused:${submissionId}`)!);
+  queueChanged();
 }
 
 export async function queueLength(submissionId: number): Promise<number> {

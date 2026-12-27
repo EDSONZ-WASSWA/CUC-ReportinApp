@@ -4,9 +4,12 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
+import { queueRow, type QueueRow } from '../../../features/forms/queueRow';
+import { useQueueStates } from '../../../features/forms/useQueueStates';
+import type { QueueStates } from '../../../offline/queue';
 import { useDraft, useMyForms, useMyFormsMeta } from '../../../features/forms/api';
 import { dueText } from '../../../features/forms/dueText';
-import { attentionOrder, itemKey, defaultFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
+import { attentionOrder, itemKey, defaultFilter, refusedFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
 import type { MyFormItem } from '../../../features/forms/types';
 import { startFailText } from '../../../features/structure/model';
 import { ApiError } from '../../../lib/api';
@@ -62,13 +65,15 @@ export default function MyFormsScreen() {
   const hero = attentionOrder(items)[0];
 
   const filters = useMemo(() => filtersFor(items), [items]);
-  const filter = picked && filters.includes(picked) ? picked : defaultFilter(items);
+  const queue = useQueueStates();
+  const filter = picked && filters.includes(picked) ? picked : refusedFilter(items, filters, queue) ?? defaultFilter(items);
   const dot = quarterEndPending(items);
   const shown = useMemo(() => items.filter((i) => inFilter(i, filter)), [items, filter]);
   const groups = useMemo(() => departmentGroups(shown), [shown]);
   // The first department that still has something to send opens by itself; a tap toggles any card.
   const firstOpen = groups.find((g) => g.toSend > 0)?.key;
-  const isOpen = (g: DepartmentGroup) => openCards[g.key] ?? g.key === firstOpen;
+  // L207.3: a card with unsent or refused changes opens too, so they are not hidden in a closed one.
+  const isOpen = (g: DepartmentGroup) => openCards[g.key] ?? (g.key === firstOpen || g.items.some((i) => queueRow(i, queue) !== null));
 
   const remindersPanel = hero ? (
     <RemindersPanel item={hero} before={meta?.reminder_days_before ?? [7]} after={meta?.reminder_days_after ?? [5]} />
@@ -81,6 +86,7 @@ export default function MyFormsScreen() {
       open={isOpen(g)}
       onToggle={() => setOpenCards((s) => ({ ...s, [g.key]: !isOpen(g) }))}
       onOpenForm={open}
+      queue={queue}
       pending={draft.isPending}
     />
   ));
@@ -183,8 +189,8 @@ export default function MyFormsScreen() {
 }
 
 /** One department: its name, how many forms are still to send, and the forms below when it is open. */
-function DepartmentCard({ group, open, onToggle, onOpenForm, pending }: {
-  group: DepartmentGroup; open: boolean; onToggle: () => void; onOpenForm: (i: MyFormItem) => void; pending: boolean;
+function DepartmentCard({ group, open, onToggle, onOpenForm, pending, queue }: {
+  group: DepartmentGroup; open: boolean; onToggle: () => void; onOpenForm: (i: MyFormItem) => void; pending: boolean; queue: QueueStates;
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -210,7 +216,7 @@ function DepartmentCard({ group, open, onToggle, onOpenForm, pending }: {
       {open ? (
         <View style={styles.deptBody}>
           {group.items.map((item) => (
-            <FormRow key={itemKey(item)} item={item} onOpen={onOpenForm} pending={pending} />
+            <FormRow key={itemKey(item)} item={item} onOpen={onOpenForm} pending={pending} queued={queueRow(item, queue)} />
           ))}
         </View>
       ) : null}
@@ -218,7 +224,7 @@ function DepartmentCard({ group, open, onToggle, onOpenForm, pending }: {
   );
 }
 
-function FormRow({ item, onOpen, pending }: { item: MyFormItem; onOpen: (i: MyFormItem) => void; pending: boolean }) {
+function FormRow({ item, onOpen, pending, queued }: { item: MyFormItem; onOpen: (i: MyFormItem) => void; pending: boolean; queued: QueueRow | null }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const cd = useConfDate();
@@ -234,6 +240,7 @@ function FormRow({ item, onOpen, pending }: { item: MyFormItem; onOpen: (i: MyFo
           {!sent && item.completeness_pct > 0 ? ` · ${Math.round(item.completeness_pct)}%` : ''}
         </Text>
         <View style={styles.formBadges}>
+          {queued ? <ToneBadge tone={queued.tone} label={t(queued.labelKey)} /> : null}
           <ToneBadge
             tone={tone}
             label={sent

@@ -37,18 +37,25 @@ export async function waitingNames(): Promise<string[]> {
   return names;
 }
 
-/** The stored `/me` goes; with unsent changes only the name stays, for the sign-in note. */
+export type StoredIdentity = { id?: number; name?: string; email?: string; phone?: string };
+
+/**
+ * The stored `/me` goes. While anything of theirs is still on the device, who they are stays: the name for the
+ * sign-in note, the email and phone so a refused sign-in can find their data (L207.1).
+ */
 export async function dropStoredMe(userId: number): Promise<void> {
-  const me = await storage.get<{ name?: string }>(userKey(userId, 'me'));
-  if (me && (await queuedIds(userId)).length > 0) await storage.set(userKey(userId, 'me'), { id: userId, name: me.name });
-  else await storage.remove(userKey(userId, 'me'));
+  const key = userKey(userId, 'me');
+  const me = await storage.get<StoredIdentity>(key);
+  const kept = (await storage.keys()).some((k) => k !== key && k.startsWith(userPrefix(userId)));
+  if (me && kept) await storage.set(key, { id: userId, name: me.name, email: me.email, phone: me.phone });
+  else await storage.remove(key);
 }
 
 /** Signing out: the server data can be fetched again; the queue stays, with the reports it was made on. */
 export async function clearServerData(userId: number): Promise<void> {
   const queued = await queuedIds(userId);
   const prefix = userPrefix(userId);
-  const keep = new Set(queued.flatMap((id) => [`${prefix}queue:${id}`, `${prefix}sub:${id}`]));
+  const keep = new Set(queued.flatMap((id) => [`${prefix}queue:${id}`, `${prefix}sub:${id}`, `${prefix}refused:${id}`]));
   if (queued.length > 0) keep.add(`${prefix}me`);
   for (const key of await storage.keys()) {
     if (key.startsWith(prefix) && !keep.has(key)) await storage.remove(key);
@@ -60,6 +67,30 @@ export async function wipeUser(userId: number): Promise<void> {
   for (const key of await storage.keys()) {
     if (key.startsWith(userPrefix(userId))) await storage.remove(key);
   }
+}
+
+/** The same normalisation as the API's sign-in (`Support/Phone`). */
+function phoneKey(input: string): string | null {
+  const cleaned = input.trim().replace(/[\s().-]/g, '');
+  if (!/^\+?\d+$/.test(cleaned)) return null;
+  if (cleaned.startsWith('+')) return cleaned;
+  if (cleaned.startsWith('00')) return `+${cleaned.slice(2)}`;
+  return cleaned.startsWith('0') ? `+256${cleaned.slice(1)}` : `+${cleaned}`;
+}
+
+/** The stored people a sign-in identifier (email or phone as typed) belongs to. */
+export async function usersMatching(identifier: string): Promise<number[]> {
+  const email = identifier.includes('@') ? identifier.trim().toLowerCase() : null;
+  const phone = email ? null : phoneKey(identifier);
+  const found: number[] = [];
+  for (const key of await storage.keys()) {
+    const m = /^offline:u(\d+):me$/.exec(key);
+    if (!m) continue;
+    const me = await storage.get<StoredIdentity>(key);
+    const same = email ? me?.email?.toLowerCase() === email : phone !== null && phoneKey(me?.phone ?? '') === phone;
+    if (same) found.push(Number(m[1]));
+  }
+  return found;
 }
 
 /** Upgrade: items stored before L206 move under the stored token's user, once. */

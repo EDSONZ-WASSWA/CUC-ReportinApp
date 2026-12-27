@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { API_BASE, ApiError } from '../../lib/api';
+import { API_BASE, ApiError, tokenRefused } from '../../lib/api';
 import { getToken } from '../../lib/storage';
 
 /** Multipart POST for admin uploads (logo, church CSV import). */
@@ -16,6 +16,7 @@ export async function postFile<T>(path: string, field: string, file: File | { ur
     body,
   });
   const json = await res.json().catch(() => ({}));
+  if (res.status === 401 && token) await tokenRefused(json?.error?.code);
   if (!res.ok) {
     throw new ApiError(res.status, json?.error?.code ?? 'upload_failed', json?.error?.message ?? `Upload failed (${res.status})`);
   }

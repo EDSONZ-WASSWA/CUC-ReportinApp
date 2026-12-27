@@ -187,7 +187,8 @@
     "unsent_waiting": "Unsent changes from {{name}} are waiting on this device; they are sent when {{name}} signs in again.",
     "sign_out_unsent_title": "Sign out?",
     "sign_out_unsent_one": "You have {{count}} change not sent yet. It stays on this device and is sent when you sign in again.",
-    "sign_out_unsent_other": "You have {{count}} changes not sent yet. They stay on this device and are sent when you sign in again."
+    "sign_out_unsent_other": "You have {{count}} changes not sent yet. They stay on this device and are sent when you sign in again.",
+    "account_closed": "This account is no longer active."
   },
   "dashboard": {
     "welcome": "Welcome, {{name}}",
@@ -448,7 +449,9 @@
     "send_opens_on": "Can be sent from {{date}}",
     "printed_rows_one": "The paper form prints {{count}} row.",
     "printed_rows_other": "The paper form prints {{count}} rows.",
-    "church_status_needs_correction": "Needs correction"
+    "church_status_needs_correction": "Needs correction",
+    "waiting_to_send": "Waiting to send",
+    "needs_attention": "Needs your attention"
   },
   "reports": {
     "title": "Reports",

@@ -1,6 +1,7 @@
 import { test, type Page } from '@playwright/test';
 import path from 'node:path';
 
+import { API as P6_API, mockP6 } from './p6-mocks';
 import { mockP7 } from './p7-mocks';
 
 /**
@@ -15,7 +16,23 @@ const SCHEMES = ['light', 'dark'] as const;
 
 const press = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).click();
 
-const SHOTS: { name: string; route: string; emptyHome?: boolean; act?: (page: Page, width: number) => Promise<void> }[] = [
+/** L207.3: a pastor with one report waiting to send and one the server refused (the PUTs never get through). */
+async function mockQueued(page: Page) {
+  await mockP6(page, 'pastor');
+  await page.context().addInitScript(() => {
+    const batch = JSON.stringify([{ paths: ['a.a1'], values: { 'a.a1': 5 }, base_version: 1, queued_at: '2026-12-27T09:00:00Z' }]);
+    window.localStorage.setItem('offline:u1:queue:916', batch);
+    window.localStorage.setItem('offline:u1:queue:913', batch);
+    window.localStorage.setItem('offline:u1:refused:913', 'true');
+  });
+  await page.route(`${P6_API}/submissions/**`, (route) => (route.request().method() === 'PUT' ? route.abort() : route.fallback()));
+}
+
+const signOut = async (page: Page) => {
+  await page.getByRole('button', { name: 'Sign out' }).last().click();
+};
+
+const SHOTS: { name: string; route: string; queued?: boolean; emptyHome?: boolean; act?: (page: Page, width: number) => Promise<void> }[] = [
   { name: 'department-home', route: '/dashboard' },
   { name: 'department-home-empty', route: '/dashboard', emptyHome: true },
   { name: 'request-preset', route: '/requests/forms/new?kind=change&form=youth_q' },
@@ -28,6 +45,14 @@ const SHOTS: { name: string; route: string; emptyHome?: boolean; act?: (page: Pa
   { name: 'announcements-inbox', route: '/announcements' },
   { name: 'announcements-compose', route: '/announcements?tab=new', act: async (page) => { await press(page, 'Pastors'); } },
   { name: 'announcements-sent', route: '/announcements?tab=sent' },
+  { name: 'waiting-home', route: '/dashboard', queued: true },
+  { name: 'waiting-my-forms', route: '/forms', queued: true },
+  { name: 'signout-question', route: '/profile', queued: true, act: signOut },
+  { name: 'signin-note', route: '/profile', queued: true, act: async (page) => {
+    await signOut(page);
+    await page.waitForTimeout(1000);
+    await signOut(page);
+  } },
 ];
 
 test.describe('p7 screenshots', () => {
@@ -37,7 +62,8 @@ test.describe('p7 screenshots', () => {
     for (const s of SHOTS) {
       test(`${s.name} ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
-        await mockP7(page, { emptyHome: s.emptyHome });
+        if (s.queued) await mockQueued(page);
+        else await mockP7(page, { emptyHome: s.emptyHome });
         for (const v of SIZES) {
           if (s.name === 'my-reports-panel' && v.width < 1200) continue;
           // a tall window so the whole page is in one image (the page scrolls inside the shell)

@@ -8,7 +8,7 @@ import { removePath, writePath } from '../features/forms/paths';
 import type { Answers } from '../features/forms/types';
 import { getOwner, userKey } from './owner';
 import { queuedIds } from './person';
-import { collapseQueue, type QueuedBatch } from './queue';
+import { collapseQueue, isRefusal, queueChanged, type QueuedBatch } from './queue';
 import { storage } from './storage';
 
 export type QueuedPut = {
@@ -41,10 +41,16 @@ export async function sendQueued(userId: number, put: (submissionId: number, bod
       const status = (error as { status?: number }).status ?? 0;
       // No connection or no server: the rest would fail the same way. Anything else concerns this report only.
       if (status === 0 || status >= 500 || status === 401) break;
+      if (isRefusal(status)) {
+        await storage.set(userKey(userId, `refused:${id}`), true);
+        queueChanged();
+      }
       continue;
     }
     // Changes queued while this one was on its way are sent next time.
+    await storage.remove(userKey(userId, `refused:${id}`));
     if (JSON.stringify(await storage.get(key)) === JSON.stringify(queue)) await storage.remove(key);
+    queueChanged();
     sent.push(id);
   }
   return sent;
