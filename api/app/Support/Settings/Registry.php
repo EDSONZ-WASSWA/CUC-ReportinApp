@@ -14,7 +14,8 @@ namespace App\Support\Settings;
  */
 final class Registry
 {
-    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'exports', 'session', 'backups'];
+    // L204: `exports` left with its only item, exports.assembled_forms (L197).
+    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'backups'];
 
     public const LANGUAGES = ['en', 'lg'];
 

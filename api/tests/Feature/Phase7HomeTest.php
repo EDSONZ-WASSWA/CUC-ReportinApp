@@ -235,3 +235,38 @@ test('the shared vectors hold for HomeStats::problem (sanity: one case through t
     $fields = HomeStats::fieldsFrom([p7hIn(fn () => Form::query()->where('key', 'youth_q')->firstOrFail()->currentVersion->definition)]);
     expect(HomeStats::problem($fields, [['field_key' => 'a_persons.mg_syl.invested', 'denominator_key' => 'a.a2', 'kind' => 'ratio', 'total' => 'sum', 'label' => ['en' => 'MG']]]))->toBeNull();
 });
+
+test('L204: /me carries the views, the same list as the dashboard\'s context.views, at a fixed cost', function () {
+    $dual = $this->makeUser('district_pastor', $this->district('Makerere'));
+    $this->postToUnit($dual, 'youth_chaplaincy_music');
+    $registrar = app(PermissionRegistrar::class);
+    $registrar->setPermissionsTeamId($this->cuc()->id);
+    $dual->assignRole('departmental_director');
+    $registrar->setPermissionsTeamId(null);
+    $pastor = $this->makeUser('district_pastor', $this->district('Makerere'));
+    $officer = $this->makeUser('president');
+
+    $expected = ['dual' => ['district', 'department'], 'pastor' => ['district'], 'officer' => ['conference']];
+    foreach (['dual' => $dual, 'pastor' => $pastor, 'officer' => $officer] as $who => $user) {
+        $me = $this->getJson('/api/v1/me', p7hAs($user))->assertOk()->json('user.views');
+        $context = $this->getJson('/api/v1/dashboard', p7hAs($user))->assertOk()->json('context.views');
+        expect($me)->toBe($context, "{$who}: /me.views is context.views")->and($me)->toBe($expected[$who]);
+    }
+
+    // More postings, the same number of queries: the views read the postings once.
+    $count = function (User $user) {
+        $headers = p7hAs($user);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->getJson('/api/v1/me', $headers)->assertOk();
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $count($dual);
+    $before = $count($dual);
+    $this->postToUnit($dual, 'women_children');
+    $this->postToUnit($dual, 'communication_asi');
+    expect($count($dual))->toBe($before)
+        ->and($this->getJson('/api/v1/me', p7hAs($dual))->json('user.views'))->toBe(['district', 'department']);
+});
