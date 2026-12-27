@@ -6,8 +6,7 @@ import { FontSize, Fonts } from '../../constants/theme';
 import { provenance } from '../../features/forms/provenance';
 import { usePendingSignOffs } from '../../features/signoff/api';
 import { ApiError } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
-import { useConfig } from '../../lib/ConfigProvider';
+import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { Icon } from '../../ui/Icon';
@@ -21,10 +20,9 @@ import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/s
  * associate. Each opens on the paper view, where the pastor confirms it or returns it with a reason.
  */
 export default function SignOffScreen() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const cd = useConfDate();
   const { theme } = useTheme();
-  const { config } = useConfig();
-  const tz = config.signed_in?.calendar.timezone;
   const { data, isLoading, error, refetch } = usePendingSignOffs(true);
   const rows = data ?? [];
 
@@ -37,7 +35,7 @@ export default function SignOffScreen() {
       {!isLoading && !error && rows.length === 0 ? <EmptyState title={t('signoff.empty_title')} hint={t('signoff.empty_hint')} /> : null}
       {rows.map((s) => {
         const p = provenance(s);
-        const church = s.church?.name ?? s.district ?? '';
+        const church = s.subject?.church?.name ?? s.church ?? s.district ?? '';
         const sentBy = s.sent?.by?.name ?? p.sentBy;
         const sentAt = s.sent?.at ?? p.sentAt;
         return (
@@ -47,7 +45,7 @@ export default function SignOffScreen() {
                 <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>{church}</Text>
                 <Text style={[styles.meta, { color: theme.textSoft }]}>{s.form.title} · {s.period?.label}</Text>
                 {sentBy ? (
-                  <Text style={[styles.meta, { color: theme.textSoft }]}>{t('fill.sent_by', { name: sentBy, date: formatDateTime(sentAt, i18n.language, tz) })}</Text>
+                  <Text style={[styles.meta, { color: theme.textSoft }]}>{t('fill.sent_by', { name: sentBy, date: cd.dateTime(sentAt) })}</Text>
                 ) : null}
                 {s.sign_off?.treasurer?.by ? (
                   <Text style={[styles.meta, { color: theme.textSoft }]}>{t('signoff.treasurer_confirmed', { name: s.sign_off.treasurer.by })}</Text>

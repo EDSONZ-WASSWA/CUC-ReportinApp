@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { reportTone, isSent, URGENT_DAYS } from '../src/lib/reportTone';
 import { viewKind } from '../src/lib/viewScope';
 import {
-  defaultFilter, departmentGroups, filtersFor, inFilter, ordinalKey, quarterEndPending, reminders,
+  defaultFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, reminders,
 } from '../src/features/forms/myFormsModel';
 import type { MyFormItem } from '../src/features/forms/types';
 import {
@@ -71,6 +71,9 @@ describe('My Forms filters (L173)', () => {
     expect(defaultFilter([item({ cycle: 'monthly' })])).toBe('monthly');
     expect(defaultFilter([item({ cycle: 'quarterly' })])).toBe('quarterly');
     expect(defaultFilter([])).toBe('monthly');
+    // the most urgent unsent report decides, even when a monthly one is listed
+    expect(defaultFilter([item({ cycle: 'monthly', days_left: 20 }), item({ cycle: 'quarterly', days_left: -2 })])).toBe('quarterly');
+    expect(defaultFilter([item({ cycle: 'monthly', days_left: 3 }), item({ cycle: 'quarterly', days_left: 30 })])).toBe('monthly');
   });
 });
 
@@ -232,6 +235,24 @@ describe('church status on the real definitions (L186)', () => {
   }
 });
 
+describe('My Forms follows the view (L185)', () => {
+  const mk = (type: string) => ({ ...item({ cycle: 'monthly' }), subject: { type } }) as MyFormItem;
+  const all = [mk('church'), mk('district'), mk('zone')];
+  it('district view: district and church reports', () => {
+    expect(itemsForView(all, { station: false, scope: 'district' }).map((i) => i.subject?.type)).toEqual(['church', 'district']);
+  });
+  it('zone view: zone reports only', () => {
+    expect(itemsForView(all, { station: false, scope: 'zone' }).map((i) => i.subject?.type)).toEqual(['zone']);
+  });
+  it('station: nothing', () => {
+    expect(itemsForView(all, { station: true, scope: 'zone' })).toEqual([]);
+  });
+  it('a department card takes the tone of its most urgent unsent item', () => {
+    const g = departmentGroups([item({ cycle: 'monthly', days_left: 20 }), item({ cycle: 'monthly', days_left: 2 })]);
+    expect(g[0].tone).toBe('urgent');
+  });
+});
+
 describe('filled by, sent by (D24)', () => {
   it('names who filled, who sent and when, and who edited', () => {
     const p = provenance({
@@ -240,8 +261,16 @@ describe('filled by, sent by (D24)', () => {
       first_sent: { by: { id: 1, name: 'Pr. A' }, at: '2026-12-01T09:00:00Z' },
       edited: { count: 1, at: '2026-12-02T10:00:00Z', by: { id: 2, name: 'Pr. B' } },
     });
-    expect(p).toEqual({ filledBy: ['Pr. A', 'Pr. B'], sentBy: 'Pr. A', sentAt: '2026-12-01T09:00:00Z', editedBy: 'Pr. B', editedAt: '2026-12-02T10:00:00Z' });
+    expect(p).toEqual({
+      filledBy: ['Pr. A', 'Pr. B'], sentBy: 'Pr. B', sentAt: '2026-12-02T10:00:00Z', firstBy: 'Pr. A', firstAt: '2026-12-01T09:00:00Z',
+      editedBy: 'Pr. B', editedAt: '2026-12-02T10:00:00Z',
+    });
     expect(hasProvenance(p)).toBe(true);
+  });
+  it('first sent by is left out when the sender and date are the same', () => {
+    const at = '2026-12-01T09:00:00Z';
+    const who = { id: 1, name: 'Pr. A' };
+    expect(provenance({ sent: { by: who, at }, first_sent: { by: who, at } })).toMatchObject({ sentBy: 'Pr. A', firstBy: null, firstAt: null });
   });
   it('a draft with no send shows only who filled; nothing at all hides the line', () => {
     expect(provenance({ contributors: [{ name: 'X' }] })).toMatchObject({ filledBy: ['X'], sentBy: null });

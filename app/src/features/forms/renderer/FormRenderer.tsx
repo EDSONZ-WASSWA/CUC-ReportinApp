@@ -11,11 +11,10 @@ import { useViewportWidth } from '../../../lib/viewport';
 import { useTerms } from '../../../i18n/useTerms';
 import { Icon } from '../../../ui/Icon';
 import { NeuButton } from '../../../ui/NeuButton';
-import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { groupDigits } from '../numberFormat';
 import { senderPreview, withAutoValue, type AutoValues } from '../autoValues';
 import { fillLayout } from '../fillLayout';
-import { churchStatus, churchSummary, type ChurchStatus } from '../churchStatus';
+import { shownStatus, summaryOf, type ChurchRowStatus, type ChurchStatus } from '../churchStatus';
 import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
 import { confirmationText, type Confirmations } from '../signOff';
@@ -42,6 +41,9 @@ export type RendererProps = {
   newFields?: ReadonlySet<string>; // D45: paths the form's new version added to this draft (marked "New")
   /** L174: the form-level entry mode ("Whole district / Church by church"); when set, the sections follow it and show no switch of their own. */
   entryMode?: 'district' | 'per_church';
+  /** L186: the server's church status after a save, and the answer paths typed since (those rows use the local rule). */
+  churchRows?: ChurchRowStatus[];
+  pendingPaths?: () => string[];
   confirmations?: Confirmations; // sign_off sections: who confirmed, from the submission (the server stores no answers for them)
 };
 
@@ -450,8 +452,8 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   const totalsRow = data?._totals;
   const phone = usePhone();
   // A phone starts one church at a time: the district grid is wider than the screen.
-  const [chosen, setMode] = useState<'district' | 'per_church' | null>(null);
-  const mode = props.entryMode ?? chosen ?? (phone && !props.readOnly ? 'per_church' : 'district');
+  // L174: one switch for the whole form (in the fill screen); a section has none of its own.
+  const mode = props.entryMode ?? (phone && !props.readOnly ? 'per_church' : 'district');
   const [selectedRow, setSelectedRow] = useState<string | null>(null);
 
   if (section.card_layout) {
@@ -524,8 +526,10 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   // L174: church by church shows the list of churches with a status each, then one church at a time.
   const activeRow = selectedRow && rowKeys.includes(selectedRow) ? selectedRow : null;
   const activeIdx = activeRow ? rowKeys.indexOf(activeRow) : -1;
-  const statuses = Object.fromEntries(rowKeys.map((rk) => [rk, churchStatus(data?.[rk], columns)])) as Record<string, ChurchStatus>;
-  const summary = churchSummary(rowKeys.map((rk) => data?.[rk] ?? {}), columns);
+  const statuses = Object.fromEntries(rowKeys.map((rk) => [rk, shownStatus(
+    data?.[rk], columns, rk, props.churchRows, (props.pendingPaths?.() ?? []).some((p) => p.startsWith(`${prefix}.${rk}.`) || p === `${prefix}.${rk}`),
+  )])) as Record<string, ChurchStatus>;
+  const summary = summaryOf(rowKeys.map((rk) => statuses[rk]));
 
   const grid = (
     <ScrollView horizontal>
@@ -634,7 +638,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   ) : (
     <View>
       <Text style={[styles.churchSummary, { color: theme.textSoft }]}>
-        {t('forms.churches_filled', { filled: summary.filled, total: summary.total })}
+        {t('forms.churches_filled', { filled: summary.filled, total: summary.total, count: summary.total })}
       </Text>
       {rowKeys.map((rk) => (
         <Pressable
@@ -654,18 +658,6 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
 
   return (
     <View>
-      {!props.readOnly && rowKeys.length > 1 && props.entryMode === undefined ? (
-        <View style={styles.scopeSwitch}>
-          <SegmentedControl
-            options={[
-              { value: 'district', label: t('forms.scope_district') },
-              { value: 'per_church', label: t('forms.scope_church') },
-            ]}
-            value={mode}
-            onChange={(v) => setMode(v as 'district' | 'per_church')}
-          />
-        </View>
-      ) : null}
       {mode === 'per_church' && !props.readOnly ? perChurch : grid}
     </View>
   );
@@ -787,23 +779,11 @@ function BlocksSection({ section, blockAnswers, ...props }: { section: SectionDe
   const { t } = useTranslation();
   const { theme } = useTheme();
   const scope: 'per_church' | 'district' = props.entryMode ?? props.answers?._meta?.scope ?? 'district';
-  const setScope = (v: string) => props.onChange?.('_meta.scope', v);
   const blockKeys = Object.keys(blockAnswers).filter((k) => k !== '_district' && !k.startsWith('_'));
   const hasKeptOtherMode = scope === 'district' ? blockKeys.length > 0 : Boolean(blockAnswers._district);
 
   return (
     <View>
-      {props.entryMode === undefined ? (
-        <SegmentedControl
-          options={[
-            { value: 'per_church', label: t('forms.scope_church') },
-            { value: 'district', label: t('forms.scope_district') },
-          ]}
-          value={scope}
-          onChange={setScope}
-          disabled={props.readOnly}
-        />
-      ) : null}
       {hasKeptOtherMode ? (
         <Text style={[styles.switchWarn, { color: theme.warnText }]}>{t('forms.scope_warn')}</Text>
       ) : null}

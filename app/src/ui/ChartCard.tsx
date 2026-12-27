@@ -31,6 +31,8 @@ type Props = {
   footer?: ReactNode;
   /** Controls drawn between the title and the chart (a range menu, department chips). */
   controls?: ReactNode;
+  /** bar only: a reference line (the average) drawn across the bars, with its label. */
+  reference?: { value: number; label: string };
   height?: number;
 };
 
@@ -53,7 +55,7 @@ function pieSlice(cx: number, cy: number, r: number, a0: number, a1: number): st
  * chart ships a data-table alternative so screen readers and colour-blind
  * users get the same figures (7.9).
  */
-export function ChartCard({ title, kind, data = [], series = [], labels = [], progress, centerLabel, centerSub, subtitle, footer, controls, height = 180 }: Props) {
+export function ChartCard({ title, kind, data = [], series = [], labels = [], progress, centerLabel, centerSub, subtitle, footer, controls, reference, height = 180 }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [table, setTable] = useState(false);
@@ -72,7 +74,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
 
   const total = Math.max(1, data.reduce((sum, d) => sum + d.value, 0));
   const chart = () => {
-    const max = Math.max(1, ...data.map((d) => d.value), ...series.flatMap((s) => s.data));
+    const max = Math.max(1, ...data.map((d) => d.value), ...series.flatMap((s) => s.data), reference?.value ?? 0);
     switch (kind) {
       case 'bar': {
         const top = 12;
@@ -83,11 +85,16 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
             {ticks.map((tk) => (
               <G key={tk}>
                 <Line x1={34} x2={FW - 4} y1={base - tk * (base - top)} y2={base - tk * (base - top)} stroke={theme.border} strokeWidth={1} />
-                <SvgText fontFamily={Fonts.body} x={28} y={base - tk * (base - top) + 4} fontSize={10} fill={theme.textSoft} textAnchor="end">
+                <SvgText fontFamily={Fonts.body} x={32} y={base - tk * (base - top) + 4} fontSize={9} fill={theme.textSoft} textAnchor="end">
                   {Math.round(max * tk).toLocaleString()}
                 </SvgText>
               </G>
             ))}
+            {reference ? (
+              <G>
+                <Line x1={34} x2={FW - 4} y1={base - (reference.value / max) * (base - top)} y2={base - (reference.value / max) * (base - top)} stroke={theme.text} strokeWidth={1.5} strokeDasharray="5 4" />
+              </G>
+            ) : null}
             {data.map((d, i) => {
               const n = data.length;
               const slot = (FW - 44) / Math.max(1, n);
@@ -175,7 +182,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
                 {series.map((s, i) => (
                   <View key={`${s.name}-${i}`} style={styles.legendRow}>
                     <View style={[styles.swatch, { backgroundColor: s.color ?? seriesColor(i) }]} />
-                    <Text style={[styles.legendText, { color: theme.text }]}>{s.name}</Text>
+                    <Text style={[styles.legendText, { color: theme.text }]}>{s.data.length > 1 ? `${s.name} (${Math.min(...s.data).toLocaleString()}–${Math.max(...s.data).toLocaleString()})` : s.name}</Text>
                   </View>
                 ))}
               </View>
@@ -410,6 +417,14 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], pr
       >
         {chart()}
       </View>
+      {reference ? (
+        <View style={styles.legendBottom}>
+          <View style={styles.legendRow}>
+            <View style={[styles.refSwatch, { borderColor: theme.text }]} />
+            <Text style={[styles.legendText, { color: theme.text }]}>{reference.label}</Text>
+          </View>
+        </View>
+      ) : null}
       {footer}
       {table ? (
         <View style={[styles.tableWrap, { borderColor: theme.border }]}>
@@ -444,6 +459,7 @@ const styles = StyleSheet.create({
   tableBtnText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
   donutWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   legend: { flex: 1, minWidth: 150, marginLeft: 8, gap: 6 },
+  refSwatch: { width: 18, height: 0, borderTopWidth: 2, borderStyle: 'dashed', marginTop: 8 },
   legendBottom: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 6 },
   legendRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
   swatch: { width: 10, height: 10, borderRadius: 3, marginTop: 5 },

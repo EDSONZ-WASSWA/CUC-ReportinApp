@@ -24,6 +24,24 @@ class ConferenceSettingsSeeder extends Seeder
         'church_grid' => ['form_key' => 'church_monthly'],
         'presidents_report' => ['form_key' => 'church_monthly'],
         'district_monthly_report' => ['form_key' => 'district_monthly'],
+        // Phase 6 (L168, L169; migration 2026_12_27_600001 adds them to existing databases). Labels
+        // checked against INVENTORY.md: #7 for the statistics, #9 (the definition's) for the tithe.
+        'membership_opening' => ['form_key' => 'secretary_stats_q', 'field_key' => 'stats.3c'],
+        'gain_profession' => ['form_key' => 'secretary_stats_q', 'field_key' => 'stats.4b'],
+        'gain_letters' => ['form_key' => 'secretary_stats_q', 'field_key' => 'stats.4c'],
+        'gain_adjustments' => ['form_key' => 'secretary_stats_q', 'field_key' => 'stats.4d'],
+        'loss_letters' => ['form_key' => 'secretary_stats_q', 'field_key' => 'stats.5a'],
+        'loss_deaths' => ['form_key' => 'secretary_stats_q', 'field_key' => 'stats.5b'],
+        'loss_apostasy' => ['form_key' => 'secretary_stats_q', 'field_key' => 'stats.5c'],
+        'loss_missing' => ['form_key' => 'secretary_stats_q', 'field_key' => 'stats.5d'],
+        'loss_adjustments' => ['form_key' => 'secretary_stats_q', 'field_key' => 'stats.5e'],
+        'tithe_received_m1' => ['form_key' => 'church_tithe_q', 'field_key' => 'tithe.m1_received'],
+        'tithe_received_m2' => ['form_key' => 'church_tithe_q', 'field_key' => 'tithe.m2_received'],
+        'tithe_received_m3' => ['form_key' => 'church_tithe_q', 'field_key' => 'tithe.m3_received'],
+        'tithe_remitted_m1' => ['form_key' => 'church_tithe_q', 'field_key' => 'tithe.m1_remitted'],
+        'tithe_remitted_m2' => ['form_key' => 'church_tithe_q', 'field_key' => 'tithe.m2_remitted'],
+        'tithe_remitted_m3' => ['form_key' => 'church_tithe_q', 'field_key' => 'tithe.m3_remitted'],
+        'tithe_target' => ['form_key' => 'church_tithe_q', 'field_key' => 'tithe.quarterly_target'],
     ];
 
     /** The paper Cash Declaration's UGX notes and coins (INVENTORY row 18, L5). */

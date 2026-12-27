@@ -9,6 +9,7 @@ use App\Models\Department;
 use App\Models\District;
 use App\Models\DraftFieldEdit;
 use App\Models\Form;
+use App\Models\FormVersion;
 use App\Models\Metric;
 use App\Models\Period;
 use App\Models\Submission;
@@ -447,7 +448,7 @@ test('dashboard: pastor sees district view with KPIs and peers; officer sees con
     $mine->assertOk()->assertJsonPath('role_view', 'district');
     $kpis = collect($mine->json('kpis'))->keyBy('key');
     expect((float) $kpis['membership']['value'])->toBe(170.0)
-        ->and((float) $kpis['baptisms_ytd']['value'])->toBe(16.0)
+        ->and((float) $kpis['baptisms']['value'])->toBe(16.0) // year so far (phase 6: the key was baptisms_ytd)
         ->and($mine->json('peers'))->toBeNull()
         ->and($mine->json('period_summaries'))->not->toBeEmpty();
 
@@ -750,7 +751,8 @@ test('dashboard: officer sees status/tithe/membership by zone, trend, spark; zon
     $expectedDistricts = District::query()->whereNull('retired_on')->count();
     expect($status['expected'])->toBe($expectedDistricts)
         ->and($status['on_time'])->toBeGreaterThanOrEqual(1)
-        ->and($status['missing'])->toBe($status['expected'] - $status['on_time'] - $status['late'])
+        // Phase 6 (L171): missing only once past due, the rest not due yet.
+        ->and($status['missing'] + $status['not_due'])->toBe($status['expected'] - $status['on_time'] - $status['late'])
         ->and(collect($status['by_zone'])->sum('expected'))->toBe($status['expected'])
         ->and($status['form_key'])->toBe('secretary_stats_q');
 
@@ -764,10 +766,12 @@ test('dashboard: officer sees status/tithe/membership by zone, trend, spark; zon
     $makerereZone = collect($res->json('membership_by_zone'))->firstWhere('zone_id', $d1->zone_id);
     expect((float) $makerereZone['membership'])->toBe(110.0); // 100 + 40 - 3c... stats.6 = 110
 
+    // Phase 6 (L170): the trend draws the last 4 quarters by default, 8 on request.
     $trend = $res->json('trend');
-    expect($trend)->toHaveCount(6)
+    expect($trend)->toHaveCount(4)
         ->and($trend[0])->toHaveKeys(['period_id', 'label', 'membership', 'baptisms']);
     expect(collect($trend)->sum('membership'))->toEqual(110.0);
+    expect($this->getJson('/api/v1/dashboard?trend_range=8q', be($officer))->assertOk()->json('trend'))->toHaveCount(6);
 
     foreach ($res->json('kpis') as $kpi) {
         expect($kpi['spark'])->toHaveCount(6);
@@ -1034,7 +1038,9 @@ test('dashboard: department view is wide, scoped to owned forms; zone filter app
     $byForm = collect($status['by_form'])->keyBy('form_key');
     expect($byForm->keys()->all())->toEqualCanonicalizing(['sabbath_school_q', 'personal_ministries_q'])
         ->and($byForm['sabbath_school_q']['on_time'] + $byForm['sabbath_school_q']['late'])->toBe(1)
-        ->and($byForm['personal_ministries_q']['missing'])->toBe($districts);
+        // Phase 6 (L171): the quarter is not due yet, so its unsent reports are not missing.
+        ->and($byForm['personal_ministries_q']['missing'])->toBe(0)
+        ->and($byForm['personal_ministries_q']['not_due'])->toBe($districts);
 
     // ?zone narrows the department scope just like the conference view.
     $zoneDistricts = District::withoutGlobalScope('conference')->where('zone_id', $district->zone_id)->whereNull('retired_on')->count();
@@ -1044,6 +1050,12 @@ test('dashboard: department view is wide, scoped to owned forms; zone filter app
 });
 
 test('dashboard: department zone-level and monthly forms count subjects and periods right', function () {
+    // The youth forms live since before the quarter: a period that ended before a form was published
+    // owes nothing (phase 6). Women's Ministries keeps its seeded dates, so its zone-level version
+    // still governs this quarter (its district-level version applies only from the day after).
+    app(CurrentConference::class)->within($this->cuc()->id, fn () => FormVersion::query()->whereNotNull('published_at')
+        ->whereIn('form_id', Form::query()->whereIn('key', ['youth_q', 'youth_m'])->pluck('id'))
+        ->update(['published_at' => '2025-12-01 08:00:00']));
     $period = wflowPeriod();
     $districts = District::withoutGlobalScope('conference')->whereNull('retired_on')->count();
     $zones = Zone::withoutGlobalScope('conference')->count();
@@ -1113,7 +1125,8 @@ test('dashboard: pastor gets multi-form status plus per-church tithe and members
     $otherPastor = $this->makeUser('district_pastor', $other);
     SubmissionService::draft($otherPastor, $statsForm, $period);
 
-    $res = $this->getJson('/api/v1/dashboard', be($pastor))->assertOk();
+    // Phase 6 (L171): the district donut follows the range; this quarter's reports are counted with range=quarter.
+    $res = $this->getJson('/api/v1/dashboard?range=quarter', be($pastor))->assertOk();
     expect($res->json('role_view'))->toBe('district');
 
     $status = $res->json('submission_status');

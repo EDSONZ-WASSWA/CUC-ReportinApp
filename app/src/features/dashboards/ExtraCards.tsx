@@ -74,15 +74,26 @@ function PerMemberCard({ m }: { m: NonNullable<DashboardExtra['tithe_per_member'
   const { t } = useTranslation();
   const { theme } = useTheme();
   const { money } = useConfig();
+  // A church with no membership figure has no per-member figure: it is named under the chart, not drawn as a zero bar (L188).
+  const withFigure = m.by.filter((c) => c.per_member != null);
+  const noFigure = m.by.filter((c) => c.per_member == null);
   return (
     <ChartCard
       title={t('dashboard.per_member_title')}
       subtitle={m.average != null ? t('dashboard.per_member_average', { value: money(m.average) }) : undefined}
       kind="bar"
-      data={m.by.map((c) => ({ label: trunc(c.name, 9), value: Math.round(c.per_member ?? 0) }))}
-      footer={m.average != null ? (
-        <Text style={[styles.meta, { color: theme.textSoft }]}>{t('dashboard.per_member_hint')}</Text>
-      ) : null}
+      data={withFigure.map((c) => ({ label: trunc(c.name, 9), value: Math.round(c.per_member ?? 0) }))}
+      reference={m.average != null ? { value: Math.round(m.average), label: t('dashboard.per_member_average_line', { value: money(m.average) }) } : undefined}
+      footer={(
+        <View>
+          {m.average != null ? <Text style={[styles.meta, { color: theme.textSoft }]}>{t('dashboard.per_member_hint')}</Text> : null}
+          {noFigure.length > 0 ? (
+            <Text style={[styles.meta, { color: theme.textSoft }]}>
+              {t('dashboard.per_member_no_figure', { names: noFigure.map((c) => c.name).join(', ') })}
+            </Text>
+          ) : null}
+        </View>
+      )}
     />
   );
 }

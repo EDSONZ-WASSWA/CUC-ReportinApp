@@ -40,6 +40,8 @@ export default function ReportDetailScreen() {
   const [returnOpen, setReturnOpen] = useState(false);
   const [note, setNote] = useState('');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   // Prints default to English (the paper originals); the choice shows only when more than one language is enabled.
   const { config } = useConfig();
   const enabledLanguages = config.languages.enabled;
@@ -124,17 +126,31 @@ export default function ReportDetailScreen() {
 
       {actionError ? <ErrorState message={actionError} /> : null}
 
+      {confirmed ? (
+        <GlassCard style={{ marginBottom: 12 }}>
+          <Text accessibilityRole="alert" style={[styles.actionsTitle, { color: theme.good }]}>{t('signoff.confirmed_done')}</Text>
+        </GlassCard>
+      ) : null}
+
       {canSignOff ? (
         <GlassCard style={{ marginBottom: 12 }}>
           <Text style={[styles.actionsTitle, { color: theme.accent }]}>{t('signoff.confirm_title')}</Text>
           <Text style={[styles.sub, { color: theme.textSoft, marginBottom: 10 }]}>{t('signoff.confirm_hint')}</Text>
-          <NeuButton
-            title={confirmSignOff.isPending ? t('common.submitting') : t('signoff.confirm')}
-            disabled={confirmSignOff.isPending}
-            onPress={() => confirmSignOff.mutate(numId, { onError: (e) => setActionError(e.message) })}
-          />
+          <NeuButton title={t('signoff.confirm')} disabled={confirmSignOff.isPending} onPress={() => setConfirmOpen(true)} />
         </GlassCard>
       ) : null}
+
+      <Modal visible={confirmOpen} title={t('signoff.confirm_ask_title')} onClose={() => setConfirmOpen(false)}>
+        <Text style={[styles.sub, { color: theme.textSoft, marginBottom: 12 }]}>{t('signoff.confirm_ask_body')}</Text>
+        <NeuButton
+          title={confirmSignOff.isPending ? t('common.submitting') : t('signoff.confirm_ask_yes')}
+          disabled={confirmSignOff.isPending}
+          onPress={() => confirmSignOff.mutate(numId, {
+            onSuccess: () => { setConfirmOpen(false); setConfirmed(true); setActionError(null); },
+            onError: (e) => { setConfirmOpen(false); setActionError(e.message); },
+          })}
+        />
+      </Modal>
 
       {(canReturn || canReceived || canExport) ? (
         <View style={styles.actions}>

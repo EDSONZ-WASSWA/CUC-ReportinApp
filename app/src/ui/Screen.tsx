@@ -20,7 +20,7 @@ export function Screen({ children, scroll = true, style }: { children: ReactNode
   const { theme } = useTheme();
   const { phone, desktop } = useBreakpoint();
   const pad = phone ? 16 : desktop ? 32 : 24;
-  const column: StyleProp<ViewStyle> = [styles.column, { padding: pad }, style];
+  const column: StyleProp<ViewStyle> = [styles.column, { padding: pad, paddingBottom: phone ? pad + 72 : pad }, style];
 
   return (
     <View style={[styles.root, { backgroundColor: theme.page }]} {...({ dataSet: { printFlow: '1' } } as object)}>

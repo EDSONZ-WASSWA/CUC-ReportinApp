@@ -11,6 +11,7 @@ import { pickAndUploadAttachment } from '../../../../features/forms/upload';
 import { label, type Answers, type FormDefinition, type Violation } from '../../../../features/forms/types';
 import { ApiError } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
+import { useConfDate } from '../../../../lib/useConfDate';
 import { useTheme } from '../../../../lib/theme';
 import { isOnline } from '../../../../offline/net';
 import { GlassCard } from '../../../../ui/GlassCard';
@@ -55,6 +56,7 @@ function keyFigures(definition: FormDefinition | undefined, answers: Answers | u
 export default function PreviewScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useTranslation();
+  const cd = useConfDate();
   const { theme } = useTheme();
   const { user } = useAuth();
   const numId = Number(id);
@@ -282,7 +284,7 @@ export default function PreviewScreen() {
                   <Text style={[styles.confirmSub, { color: theme.textSoft }]}>
                     {t('fill.confirm_line', {
                       name: user?.name ?? '',
-                      date: new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+                      date: cd.dateTime(new Date().toISOString()),
                     })}
                   </Text>
                 </View>

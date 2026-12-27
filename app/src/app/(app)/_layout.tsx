@@ -17,6 +17,7 @@ import type { HostInstance } from 'react-native';
 import { NotificationBell } from '../../features/notifications/NotificationBell';
 import { SearchBox } from '../../features/search/SearchBox';
 import { useMyForms } from '../../features/forms/api';
+import { itemsForView } from '../../features/forms/myFormsModel';
 import { usePendingSignOffs } from '../../features/signoff/api';
 import { ViewScopeProvider, useViewScope } from '../../lib/ViewScopeProvider';
 import { SegmentedControl } from '../../ui/SegmentedControl';
@@ -85,12 +86,14 @@ function Shell() {
   const home = homeFor(user);
   if (home !== '/(app)/dashboard') return <Redirect href={home as never} />;
 
-  const visible = navFor({ roles: user.roles, can, view: scope, station, signOffPending: (pendingSignOffs ?? []).length > 0 });
+  // L185: My Forms and the phone button follow the view; a zone view with no zone-level report has no My Forms.
+  const viewForms = itemsForView(myForms ?? [], { station, scope });
+  const visible = navFor({ roles: user.roles, can, view: scope, station, signOffPending: (pendingSignOffs ?? []).length > 0, zoneForms: viewForms.length > 0 });
   // Phone tab bar: the entries when five fit, else the first four plus "More" (Notifications and Profile are in the top bar).
   const { tabs, more } = splitTabs(visible);
   const slot = width / Math.max(1, tabs.length + (more.length > 0 ? 1 : 0));
 
-  const urgent = (myForms ?? []).find((i) => ['returned', 'overdue', 'due_soon', 'draft'].includes(i.display_status));
+  const urgent = viewForms.find((i) => ['returned', 'overdue', 'due_soon', 'draft'].includes(i.display_status));
 
   const isActive = (href: string) => {
     const clean = href.replace('/(app)', '');
@@ -170,7 +173,7 @@ function Shell() {
           <NotificationBell />
           <AvatarMenu name={user.name} />
         </GlassSurface>
-        {dual && /^\/(dashboard|reports|forms)?$/.test(pathname.replace(/\/$/, '')) ? (
+        {dual && /^\/(dashboard|reports)?$/.test(pathname.replace(/\/$/, '')) ? (
           <View style={styles.scopeBar}>
             <SegmentedControl
               options={[

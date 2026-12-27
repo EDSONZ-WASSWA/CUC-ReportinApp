@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
@@ -25,10 +26,19 @@ export function ZoneStatusCard({ rows }: { rows: DistrictFormStatus[] }) {
               const tint = sent ? theme.report.pillGood : missing ? theme.report.pillBad : { bg: theme.hover, fg: theme.textSoft };
               const word = sent ? t('dashboard.zone_sent') : missing ? t('dashboard.missing') : t('dashboard.zone_not_due');
               return (
-                <View key={f.key} style={[styles.pill, { backgroundColor: tint.bg }]} accessibilityLabel={`${f.title}: ${word}`}>
+                <Pressable
+                  key={f.key}
+                  accessibilityRole={f.submission_id ? 'link' : 'text'}
+                  accessibilityLabel={`${f.title}${f.period?.label ? ` ${f.period.label}` : ''}: ${word}`}
+                  disabled={!f.submission_id}
+                  onPress={() => router.push(`/(app)/reports/${f.submission_id}` as never)}
+                  style={[styles.pill, { backgroundColor: tint.bg }]}
+                >
                   <Icon name={sent ? 'check' : missing ? 'close' : 'calendar'} size={13} color={tint.fg} />
-                  <Text style={[styles.pillText, { color: tint.fg }]} numberOfLines={1}>{f.title} · {word}</Text>
-                </View>
+                  <Text style={[styles.pillText, { color: tint.fg }]} numberOfLines={1}>
+                    {f.title}{f.period?.label ? ` · ${f.period.label}` : ''} · {word}
+                  </Text>
+                </Pressable>
               );
             })}
           </View>
@@ -44,6 +54,6 @@ const styles = StyleSheet.create({
   district: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, gap: 6 },
   name: { fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
   forms: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.pill, maxWidth: '100%' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: Radius.pill, maxWidth: '100%', minHeight: 32 },
   pillText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, flexShrink: 1 },
 });

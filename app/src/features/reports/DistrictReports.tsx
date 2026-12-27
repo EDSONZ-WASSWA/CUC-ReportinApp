@@ -6,6 +6,7 @@ import type { TFunction } from 'i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useRequestEdit } from '../forms/api';
+import { editErrorText } from '../forms/editErrors';
 import type { Submission } from '../forms/types';
 import { useConfDate } from '../../lib/useConfDate';
 import { useAuth } from '../../lib/auth';
@@ -186,7 +187,7 @@ function ReportRow({ s }: { s: Submission }) {
           multiline
           style={[styles.input, { backgroundColor: theme.inputBg, color: theme.text, borderColor: theme.borderStrong }]}
         />
-        {ask.error ? <Text accessibilityRole="alert" style={[styles.rowMeta, { color: theme.danger, marginBottom: 8 }]}>{ask.error.message}</Text> : null}
+        {ask.error ? <Text accessibilityRole="alert" style={[styles.rowMeta, { color: theme.danger, marginBottom: 8 }]}>{editErrorText(ask.error, t)}</Text> : null}
         <NeuButton
           title={t('reports.send_request')}
           disabled={reason.trim() === '' || ask.isPending}

@@ -379,7 +379,11 @@ test('the settings screen offers exactly the figure sources and assembled forms 
         ->pluck('items')->flatten(1)->keyBy('key');
     $options = collect($items['dashboard.figures']['options'])->keyBy('figure');
     expect($options->keys()->all())->toBe(['membership', 'baptisms', 'seventh_sabbath', 'tithe_received', 'tithe_remitted',
-        'statistics_report', 'church_grid', 'presidents_report', 'district_monthly_report']);
+        'statistics_report', 'church_grid', 'presidents_report', 'district_monthly_report',
+        // Phase 6 (L168, L169)
+        'membership_opening', 'gain_profession', 'gain_letters', 'gain_adjustments', 'loss_letters', 'loss_deaths',
+        'loss_apostasy', 'loss_missing', 'loss_adjustments', 'tithe_received_m1', 'tithe_received_m2', 'tithe_received_m3',
+        'tithe_remitted_m1', 'tithe_remitted_m2', 'tithe_remitted_m3', 'tithe_target']);
 
     $membership = collect($options['membership']['fields']);
     expect($membership->first(fn ($f) => $f['field_key'] === 'stats.6'))->toMatchArray([
@@ -406,7 +410,7 @@ test('the settings screen offers exactly the figure sources and assembled forms 
 
 test('the dashboard money unit is the conference currency', function () {
     p2Fresh();
-    $kpi = p2Kpi($this->getJson('/api/v1/dashboard', $this->tokenHeaders($this->president))->assertOk()->json(), 'tithe_received_quarter');
+    $kpi = p2Kpi($this->getJson('/api/v1/dashboard', $this->tokenHeaders($this->president))->assertOk()->json(), 'tithe');
     expect($kpi['unit'])->toBe('UGX');
 });
 

@@ -9,45 +9,80 @@ use App\Models\Form;
 use App\Models\Metric;
 use App\Models\Period;
 use App\Models\Submission;
+use App\Models\Translation;
 use App\Models\User;
 use App\Models\Zone;
 use App\Services\Forms\HomeCards;
 use App\Services\Structure\StructureTimeline;
+use App\Services\Translations\Terms;
 use App\Support\ConferenceClock;
 use App\Support\FiscalCalendar;
 use App\Support\Settings\FigureSources;
 use App\Support\Settings\Settings;
 use Brick\Math\BigDecimal;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 /**
- * Role-shaped dashboard figures (build prompt section 11.2). Figures come only from the
- * metrics table — never the answers JSON — and compliance counts from the submissions table.
+ * Role-shaped dashboard figures (build prompt section 11.2, phase 6 L168 to L171 and L177). Figures
+ * come only from the metrics table of sent reports, never the answers JSON, and compliance counts
+ * from the submissions table.
  *
- * The optional $period anchors every figure to a selected quarterly period; $zoneFilter
- * (conference view only) narrows the whole scope to one zone.
+ * The dashboard quarter ($period, default the quarter holding the anchor month) anchors the charts
+ * and the per-zone, per-district and per-church bars; the anchor month and a range (`month`,
+ * `quarter`, `ytd`) give the window of each KPI card, of the district and zone donut and of the
+ * extra statistics. $zoneFilter (conference and department views) narrows the scope to one zone.
  *
- * One instance per request: the conference's forms, districts, zones and quarterly periods are
- * read once, and every count or sum is one grouped query for all forms, districts or periods at
- * once, so the number of queries does not grow with the number of forms, districts or zones.
+ * One instance per request: the conference's forms, districts, zones and quarterly periods are read
+ * once, every figure series of the response is one grouped query (one more per church on the district
+ * view), and every count is one grouped query for all forms, districts or periods at once, so the
+ * number of queries does not grow with the number of forms, districts, zones or periods.
  */
 final class DashboardService
 {
-    /** The figures this service quotes; their forms and fields are the `dashboard.figures` setting (D81, L9). */
-    private const FIGURES = ['membership', 'baptisms', 'tithe_received', 'tithe_remitted', 'statistics_report'];
+    public const RANGES = ['month', 'quarter', 'ytd'];
 
-    /** @var array<string, array{form: ?Form, field: ?string, row: string}> figure => its source */
+    /** The KPI cards in their order: the English label and the app catalogue key of the label. */
+    public const KPIS = [
+        'membership' => ['Church membership', 'dashboard.kpi_membership'],
+        'baptisms' => ['Baptisms', 'dashboard.kpi_baptisms'],
+        'tithe' => ['Tithe received', 'dashboard.kpi_tithe'],
+        'reports_submitted' => ['Reports submitted', 'dashboard.reports_submitted'],
+    ];
+
+    /** The reserved department key of the officers' forms (owned by an office, or by no unit). */
+    public const OFFICERS = 'officers';
+
+    /** The English name of the officers' group and its app catalogue key. */
+    private const OFFICERS_LABEL = ['Officers', 'forms.officers_card'];
+
+    /** The figures this service quotes; their forms and fields are the `dashboard.figures` setting (D81, L9, L168). */
+    private const FIGURES = [
+        'membership', 'baptisms', 'tithe_received', 'tithe_remitted', 'statistics_report',
+        'membership_opening', 'gain_profession', 'gain_letters', 'gain_adjustments',
+        'loss_letters', 'loss_deaths', 'loss_apostasy', 'loss_missing', 'loss_adjustments',
+        'tithe_received_m1', 'tithe_received_m2', 'tithe_received_m3',
+        'tithe_remitted_m1', 'tithe_remitted_m2', 'tithe_remitted_m3', 'tithe_target',
+    ];
+
+    /** Figures read over every period (the latest at or before a date, the trend and its years); the others only over the windows. */
+    private const HISTORY = ['membership', 'baptisms'];
+
+    /** Figures read per church on the district view (church rows, never a member's giving: D2). */
+    private const CHURCH_FIGURES = ['membership', 'tithe_received', 'tithe_remitted', 'tithe_received_m1', 'tithe_received_m2', 'tithe_received_m3'];
+
+    /** @var array<string, array{form: ?Form, field: ?string, row: ?string}> figure => its source */
     private array $figures = [];
 
-    /** Every form row of the conference (any status), by id. */
+    /** Every form row of the conference (any status) with its department, by id. */
     private Collection $forms;
 
     /** Every district of the conference (retired included), ordered by name, as stored. */
     private Collection $districtModels;
 
     /**
-     * The same districts placed on the period's start (L17), built by placeOn(): plain rows
+     * The same districts placed on the dashboard quarter's start (L17), built by placeOn(): plain rows
      * `{id, name, zone_id (the zone then), listed}`; the loaded models are never changed.
      */
     private Collection $districts;
@@ -58,19 +93,37 @@ final class DashboardService
     /** Every quarterly period, newest first. */
     private Collection $quarters;
 
+    /** Today in the conference's timezone (D82), `Y-m-d`. */
+    private string $today;
+
+    /** The anchor month (its first day). */
+    private CarbonImmutable $month;
+
+    private string $locale = 'en';
+
+    /**
+     * Figure series by set (`district`: the totals rows per district; `church`: the church rows per
+     * church), then source key, then district or church id: list of `{p, y, s, e, c, v}` (period id,
+     * year, start, end, cycle, summed value as a decimal string).
+     *
+     * @var array<string, array<string, array<int, list<object>>>>
+     */
+    private array $series = ['district' => [], 'church' => []];
+
     /** @var array<string, mixed> values computed once per build */
     private array $memo = [];
 
     private function __construct(private readonly User $user)
     {
         // With their versions' shapes: per period, which version governs it and whether its reports
-        // are about districts or zones (D65, L118).
-        $this->forms = Form::withVersionShapes(Form::query()->orderBy('id')->get())->keyBy('id');
+        // are about districts or zones (D65, L118); with their department for the donut's chips (L171).
+        $this->forms = Form::withVersionShapes(Form::query()->with('department')->orderBy('id')->get())->keyBy('id');
         $this->districtModels = District::query()->orderBy('name')->orderBy('id')->get(['id', 'conference_id', 'zone_id', 'name', 'retired_on']);
         $this->districts = collect();
-        $this->zones = Zone::query()->orderBy('sort')->orderBy('id')->get(['id', 'code', 'name', 'sort']);
+        $this->zones = Zone::query()->orderBy('sort')->orderBy('id')->get(['id', 'code', 'name', 'type', 'sort']);
         $this->quarters = Period::query()->where('cycle', 'quarterly')
             ->orderByDesc('year')->orderByDesc('number')->get();
+        $this->today = ConferenceClock::today((int) $user->conference_id);
         foreach (self::FIGURES as $figure) {
             $formKey = FigureSources::form($figure);
             $this->figures[$figure] = [
@@ -101,21 +154,39 @@ final class DashboardService
         return $source['field'] !== null ? $source['form'] : null;
     }
 
+    /** "form_id|field_key|row_key" of a figure's totals (null: no source); the church set leaves the row out. */
+    private function sourceKey(string $set, string $figure): ?string
+    {
+        $form = $this->figureForm($figure);
+        if ($form === null) {
+            return null;
+        }
+        $source = $this->figure($figure);
+
+        return $set === 'church' ? $form->id.'|'.$source['field'] : $form->id.'|'.$source['field'].'|'.$source['row'];
+    }
+
     /**
-     * @param  string  $locale  the language of the Home statistics' labels (D41)
+     * @param  string  $locale  the language of the labels (D41)
+     * @param  array{month?: ?string, range?: ?string, ranges?: array<string, string>, trend_range?: ?string}  $options
      * @return array<string, mixed>
      */
-    public static function build(User $user, ?Period $period = null, ?int $zoneFilter = null, ?string $scope = null, string $locale = 'en'): array
+    public static function build(User $user, ?Period $period = null, ?int $zoneFilter = null, ?string $scope = null, string $locale = 'en', array $options = []): array
     {
-        return $user->withPostingMemo(fn () => (new self($user))->run($period, $zoneFilter, $scope, $locale));
+        return $user->withPostingMemo(fn () => (new self($user))->run($period, $zoneFilter, $scope, $locale, $options));
     }
 
     /** @return array<string, mixed> */
-    private function run(?Period $period, ?int $zoneFilter, ?string $scope, string $locale): array
+    private function run(?Period $period, ?int $zoneFilter, ?string $scope, string $locale, array $options): array
     {
+        $this->locale = $locale;
         $view = $this->roleView($scope);
-        $period ??= $this->currentQuarterPeriod();
-        $this->placeOn($period?->starts_on->toDateString() ?? StructureTimeline::today((int) $this->user->conference_id));
+        $period = $this->anchor($period, $options['month'] ?? null);
+        $range = $options['range'] ?? 'ytd';
+        $ranges = array_intersect_key($options['ranges'] ?? [], self::KPIS);
+        $trendRange = $options['trend_range'] ?? '4q';
+
+        $this->placeOn($period?->starts_on->toDateString() ?? $this->today);
         $districtIds = $this->districtScope($view);
         $zoneIds = $this->zoneScope($view);
         if (in_array($view, ['conference', 'department'], true) && $zoneFilter !== null) {
@@ -124,34 +195,165 @@ final class DashboardService
         }
         $forms = $this->relevantForms($view);
         $six = $period ? $this->quartersThrough($period, 6) : collect();
-        $prevQuarter = $period ? $this->quarterBefore($period) : null;
+        $trendQuarters = $period ? $this->trendQuarters($trendRange, $period) : collect();
+        $window = $this->window($range);
         $wide = in_array($view, ['conference', 'zone', 'department'], true) && $period !== null;
+        $districtLike = in_array($view, ['district', 'zone'], true);
+
+        // Every window this response reads: each KPI card's and the one before it, the extra cards',
+        // the six charted quarters and the dashboard quarter. The figures are read once over all of them.
+        $kpiWindows = [];
+        foreach (array_keys(self::KPIS) as $key) {
+            $w = $this->window($ranges[$key] ?? $range);
+            $kpiWindows[$key] = [$w, $this->previousWindow($w)];
+        }
+        $spans = collect($kpiWindows)->flatten(1)->push($window)
+            ->map(fn (array $w) => [$w['from'], $w['to']])
+            ->merge($six->map(fn (Period $q) => [$q->starts_on->toDateString(), $q->ends_on->toDateString()]))
+            ->when($period !== null, fn ($c) => $c->push([$period->starts_on->toDateString(), $period->ends_on->toDateString()]));
+        $from = $spans->min(fn ($s) => $s[0]);
+        $to = $spans->max(fn ($s) => $s[1]);
+        $this->loadSeries($districtIds, $from, $to);
+        if ($view === 'district') {
+            $this->loadChurchSeries($districtIds, $from, $to);
+        }
 
         return array_filter([
             'role_view' => $view,
-            'context' => $this->context($view, $period, $zoneFilter),
+            'context' => $this->context($view, $period, $zoneFilter, $range, $window, $trendRange),
             'period_summaries' => $this->periodSummaries($forms, $districtIds, $zoneIds),
-            'kpis' => $this->kpis($districtIds, $period, $prevQuarter, $six),
+            'kpis' => $this->kpis($view, $kpiWindows, $districtIds, $zoneIds, $forms, $six),
             'membership_trend' => $this->membershipTrend($districtIds),
-            'trend' => $period ? $this->trend($districtIds, $six) : null,
+            'trend' => $period ? $this->trend($districtIds, $trendQuarters) : null,
             'submission_status' => $period === null ? null : match ($view) {
-                'conference', 'zone' => $this->submissionStatus($districtIds, $period, $six),
-                'department' => $this->multiFormStatus($forms, $period, $districtIds, $zoneIds, $six, true),
-                'district' => $this->multiFormStatus(
-                    $this->publishedForms()->filter(fn (Form $f) => $f->subjectLevelFor($period) === 'district')->values(),
-                    $period, $districtIds, $zoneIds, $six, false),
+                'conference' => $this->submissionStatus($districtIds, $period, $six),
+                'department' => $this->multiFormStatus($forms, $this->quarterWindow($period), $period->label, $districtIds, $zoneIds, $six, true, ['district', 'zone']),
+                // L171: the district's and the zone's donut follow the range.
+                'district' => $this->multiFormStatus($this->publishedForms(), $window, $period->label, $districtIds, collect(), $six, false, ['district']),
+                'zone' => $this->multiFormStatus($this->publishedForms(), $window, $period->label, $districtIds, $zoneIds, $six, true, ['district', 'zone']),
                 default => null,
             },
             'tithe_by_zone' => $wide ? $this->titheByZone($districtIds, $period) : null,
             'membership_by_zone' => $wide ? $this->membershipByZone($districtIds, $period) : null,
             'tithe_by_church' => $view === 'district' && $period ? $this->titheByChurch($districtIds, $period) : null,
             'membership_by_church' => $view === 'district' && $period ? $this->membershipByChurch($districtIds, $period) : null,
+            // L177: the zone (or station) view, per district; it never offers filling.
+            'tithe_by_district' => $view === 'zone' && $period ? $this->titheByDistrict($districtIds, $period) : null,
+            'membership_by_district' => $view === 'zone' && $period ? $this->membershipByDistrict($districtIds, $period) : null,
+            'district_status' => $view === 'zone' && $period ? $this->districtStatus($districtIds) : null,
             'districts' => in_array($view, ['zone', 'conference'], true)
                 ? $this->districtBreakdown($forms, $districtIds)
                 : null,
             'home_stats' => $view === 'department' ? $this->homeStats($forms, $districtIds, $zoneIds, $period, $locale) : null,
+            'extra' => $districtLike ? $this->extra($view, $districtIds, $window) : null,
             // District scope only: pastors see their own district and its churches, nothing else.
         ], fn ($v) => $v !== null);
+    }
+
+    /**
+     * The dashboard quarter and the anchor month (contract "Phase 6", GET /dashboard): the month
+     * defaults to the current one when the quarter is absent or current, else the quarter's last
+     * month; the quarter defaults to the one holding the month.
+     */
+    private function anchor(?Period $period, ?string $month): ?Period
+    {
+        $current = $this->currentQuarterPeriod();
+        $m = $month !== null ? CarbonImmutable::createFromFormat('!Y-m', $month) : null;
+        if ($period === null) {
+            $period = $m !== null ? $this->quarterHolding($m) : $current;
+        }
+        if ($m === null) {
+            $m = $period === null || ($current !== null && $period->id === $current->id)
+                ? CarbonImmutable::parse($this->today)
+                : CarbonImmutable::parse($period->ends_on->toDateString());
+        }
+        $this->month = $m->startOfMonth();
+
+        return $period;
+    }
+
+    /** The quarterly period holding a day, or null when none is stored. */
+    private function quarterHolding(CarbonImmutable $day): ?Period
+    {
+        $date = $day->toDateString();
+
+        return $this->quarters->first(fn (Period $q) => $q->starts_on->toDateString() <= $date && $q->ends_on->toDateString() >= $date);
+    }
+
+    /**
+     * A range's window around a month: `month` the month, `quarter` the quarterly period holding it,
+     * `ytd` the fiscal year's first day to the month's last day. `m` is the month, `q` its quarter.
+     *
+     * @return array{range: string, from: string, to: string, m: CarbonImmutable, q: ?Period}
+     */
+    private function window(string $range, ?CarbonImmutable $month = null): array
+    {
+        $m = ($month ?? $this->month)->startOfMonth();
+        $q = $this->quarterHolding($m);
+        $monthEnd = $m->endOfMonth()->toDateString();
+        if ($range === 'month') {
+            return ['range' => 'month', 'from' => $m->toDateString(), 'to' => $monthEnd, 'm' => $m, 'q' => $q];
+        }
+        if ($range === 'quarter') {
+            // A month with no stored quarter falls back to its calendar quarter.
+            $start = $m->month(intdiv($m->month - 1, 3) * 3 + 1);
+
+            return ['range' => 'quarter', 'from' => $q?->starts_on->toDateString() ?? $start->toDateString(),
+                'to' => $q?->ends_on->toDateString() ?? $start->addMonths(2)->endOfMonth()->toDateString(), 'm' => $m, 'q' => $q];
+        }
+
+        return ['range' => 'ytd', 'from' => FiscalCalendar::yearStart($m->toDateString(), (int) $this->user->conference_id)->toDateString(),
+            'to' => $monthEnd, 'm' => $m, 'q' => $q];
+    }
+
+    /** The dashboard quarter as a `quarter` window (the conference and department donuts). */
+    private function quarterWindow(Period $period): array
+    {
+        return ['range' => 'quarter', 'from' => $period->starts_on->toDateString(), 'to' => $period->ends_on->toDateString(),
+            'm' => CarbonImmutable::parse($period->ends_on->toDateString())->startOfMonth(), 'q' => $period];
+    }
+
+    /** The window before: the previous month, the previous quarter, the same span of the previous fiscal year. */
+    private function previousWindow(array $w): array
+    {
+        if ($w['range'] === 'month') {
+            return $this->window('month', $w['m']->subMonthNoOverflow());
+        }
+        if ($w['range'] === 'quarter') {
+            $before = $w['q'] !== null ? $this->quarterBefore($w['q']) : null;
+            $start = $before !== null ? CarbonImmutable::parse($before->starts_on->toDateString()) : CarbonImmutable::parse($w['from'])->subMonthsNoOverflow(3);
+
+            return $this->window('quarter', $start);
+        }
+        $conferenceId = (int) $this->user->conference_id;
+        $dayBefore = CarbonImmutable::parse($w['from'])->subDay();
+        $start = FiscalCalendar::yearStart($dayBefore->toDateString(), $conferenceId);
+        $end = $w['m']->subYearNoOverflow()->endOfMonth();
+        $end = $end->lt($dayBefore) ? $end : $dayBefore;
+        $m = $end->startOfMonth();
+
+        return ['range' => 'ytd', 'from' => $start->toDateString(), 'to' => $end->toDateString(), 'm' => $m, 'q' => $this->quarterHolding($m)];
+    }
+
+    /** The dates a quarterly figure covers in a window: the month's quarter for `month`, else the window. */
+    private static function quarterSpan(array $w): array
+    {
+        if ($w['range'] === 'ytd' || $w['q'] === null) {
+            return [$w['from'], $w['to']];
+        }
+
+        return [$w['q']->starts_on->toDateString(), $w['q']->ends_on->toDateString()];
+    }
+
+    /** The day a window's "latest membership" is read on: the end of the month's quarter (L169), else the window's end. */
+    private static function membershipDay(array $w): string
+    {
+        return $w['q']?->ends_on->toDateString() ?? $w['to'];
+    }
+
+    private function asOf(array $w): string
+    {
+        return $w['to'] < $this->today ? $w['to'] : $this->today;
     }
 
     /**
@@ -163,9 +365,8 @@ final class DashboardService
     private function homeStats(Collection $forms, Collection $districtIds, Collection $zoneIds, ?Period $period, string $locale): array
     {
         $conferenceId = (int) $this->user->conference_id;
-        $today = ConferenceClock::today($conferenceId);
         $end = $period?->ends_on->toDateString();
-        $anchor = $end !== null && $end < $today ? $end : $today;
+        $anchor = $end !== null && $end < $this->today ? $end : $this->today;
         $ids = $districtIds->flip();
 
         return HomeCards::forDashboard(
@@ -235,7 +436,7 @@ final class DashboardService
     {
         return match ($view) {
             'conference', 'department' => $this->zones->pluck('id')
-                ->intersect(StructureTimeline::listedZoneIds($this->memo['on'] ?? StructureTimeline::today((int) $this->user->conference_id), (int) $this->user->conference_id))->values(),
+                ->intersect(StructureTimeline::listedZoneIds($this->memo['on'] ?? $this->today, (int) $this->user->conference_id))->values(),
             'zone' => $this->user->currentZoneIds(),
             default => collect(),
         };
@@ -289,28 +490,35 @@ final class DashboardService
         return $forms->values();
     }
 
-    /** Selector data for the header chips: the chosen period/zone plus the pickable options. */
-    private function context(string $view, ?Period $period, ?int $zoneFilter): array
+    /** Selector data for the header chips: the chosen period, month, range and zone plus the pickable options. */
+    private function context(string $view, ?Period $period, ?int $zoneFilter, string $range, array $window, string $trendRange): array
     {
         $zone = null;
         if (in_array($view, ['conference', 'department'], true) && $zoneFilter !== null) {
             $zone = $this->zones->firstWhere('id', $zoneFilter);
         }
-        $today = ConferenceClock::today($this->user->conference_id);
+        if ($view === 'zone') {
+            // The zone or station the caller leads (the first by sort when they lead several).
+            $zone = $this->zones->whereIn('id', $this->user->currentZoneIds())->first();
+        }
+        $zoneRow = fn (Zone $z) => ['id' => $z->id, 'code' => $z->code, 'name' => $z->name, 'type' => $z->type];
 
         return [
             'period' => $period ? ['id' => $period->id, 'label' => $period->label] : null,
-            'zone' => $zone ? ['id' => $zone->id, 'code' => $zone->code, 'name' => $zone->name] : null,
+            'zone' => $zone ? $zoneRow($zone) : null,
             'periods' => $this->quarters
-                ->filter(fn (Period $p) => $p->starts_on->toDateString() <= $today)
+                ->filter(fn (Period $p) => $p->starts_on->toDateString() <= $this->today)
                 ->take(8)
                 ->map(fn (Period $p) => ['id' => $p->id, 'label' => $p->label])
                 ->values()->all(),
             'zones' => in_array($view, ['conference', 'department'], true)
-                ? $this->zones
-                    ->map(fn (Zone $z) => ['id' => $z->id, 'code' => $z->code, 'name' => $z->name])
-                    ->values()->all()
+                ? $this->zones->map($zoneRow)->values()->all()
                 : [],
+            'range' => $range,
+            'month' => $this->month->format('Y-m'),
+            'window' => ['from' => $window['from'], 'to' => $window['to']],
+            'trend_range' => $trendRange,
+            'trend_years' => $this->trendYears(),
         ];
     }
 
@@ -330,6 +538,19 @@ final class DashboardService
             ->values();
     }
 
+    /** The quarters the trend draws (L170): the last 4 or 8 through the dashboard quarter, or one year's. */
+    private function trendQuarters(string $trendRange, Period $period): Collection
+    {
+        if (str_starts_with($trendRange, 'year:')) {
+            $year = (int) substr($trendRange, 5);
+
+            return $this->quarters->filter(fn (Period $p) => (int) $p->year === $year)
+                ->sortBy([['year', 'asc'], ['number', 'asc']])->values();
+        }
+
+        return $this->quartersThrough($period, $trendRange === '8q' ? 8 : 4);
+    }
+
     /** The quarterly period immediately before $period (by year/number order). */
     private function quarterBefore(Period $period): ?Period
     {
@@ -339,9 +560,7 @@ final class DashboardService
 
     private function currentQuarterPeriod(): ?Period
     {
-        $today = ConferenceClock::today($this->user->conference_id);
-
-        return $this->quarters->first(fn (Period $p) => $p->starts_on->toDateString() <= $today);
+        return $this->quarters->first(fn (Period $p) => $p->starts_on->toDateString() <= $this->today);
     }
 
     /** The latest started period of every published form's cycle, keyed by cycle (one query). */
@@ -421,134 +640,402 @@ final class DashboardService
         return $rows;
     }
 
-    /** @return list<array<string, mixed>> */
-    private function kpis(Collection $districtIds, ?Period $period, ?Period $prevQuarter, Collection $six): array
-    {
-        $tithe = $this->titheTotals($districtIds, $period, $prevQuarter);
-        $baptisms = $period ? $this->baptismsTotals($districtIds, $period) : null;
+    /* ----------------------------------------------------------------------------------------
+     * Figure series: read once, then summed in memory for every card, chart and bar.
+     * ------------------------------------------------------------------------------------- */
 
-        return [
-            [
-                'key' => 'membership',
-                'label' => 'Church membership',
-                'value' => $this->membershipLatest($districtIds, $period)->sum(),
-                'previous' => $prevQuarter ? $this->membershipLatest($districtIds, $prevQuarter)->sum() : null,
-                'unit' => null,
-                'spark' => $this->sparkSeries($districtIds, 'membership', $six),
-            ],
-            [
-                'key' => 'baptisms_ytd',
-                'label' => 'Baptisms this year',
-                'value' => $baptisms ? $baptisms[0] : 0.0,
-                'previous' => $baptisms ? $baptisms[1] : null,
-                'unit' => null,
-                'spark' => $this->sparkSeries($districtIds, 'baptisms', $six),
-            ],
-            [
-                'key' => 'tithe_received_quarter',
-                'label' => 'Tithe received this quarter',
-                'value' => $tithe[0],
-                'previous' => $tithe[1],
-                'unit' => Settings::instance()->get('money.default_currency'),
-                'spark' => $this->sparkSeries($districtIds, 'tithe_received', $six),
-            ],
+    /**
+     * The totals rows of every figure for the districts in scope, from sent reports only: the
+     * history figures over every period, the others over the periods starting in [$from, $to].
+     */
+    private function loadSeries(Collection $districtIds, string $from, string $to): void
+    {
+        $sources = [];
+        foreach (self::FIGURES as $figure) {
+            $key = $this->sourceKey('district', $figure);
+            if ($key !== null) {
+                $sources[$key] = ($sources[$key] ?? false) || in_array($figure, self::HISTORY, true);
+            }
+        }
+        if ($sources === [] || $districtIds->isEmpty()) {
+            return;
+        }
+        $rows = Metric::query()
+            ->join('periods', 'periods.id', '=', 'metrics.period_id')
+            ->whereIn('metrics.district_id', $districtIds)
+            ->whereIn('metrics.submission_id', Submission::query()->where('status', 'submitted')->select('id'))
+            ->where(function (Builder $q) use ($sources, $from, $to) {
+                foreach ($sources as $key => $history) {
+                    [$formId, $field, $row] = explode('|', $key, 3);
+                    $q->orWhere(function (Builder $f) use ($formId, $field, $row, $history, $from, $to) {
+                        self::whereRow($f->where('metrics.form_id', (int) $formId)->where('metrics.field_key', $field), 'metrics.row_key', $row === '' ? null : $row);
+                        if (! $history) {
+                            $f->whereBetween('periods.starts_on', [$from, $to]);
+                        }
+                    });
+                }
+            })
+            ->selectRaw('metrics.district_id as entity, metrics.form_id, metrics.field_key, metrics.row_key, metrics.period_id, periods.year, periods.starts_on, periods.ends_on, periods.cycle, sum(metrics.value_num) as total')
+            ->groupBy('metrics.district_id', 'metrics.form_id', 'metrics.field_key', 'metrics.row_key', 'metrics.period_id', 'periods.year', 'periods.starts_on', 'periods.ends_on', 'periods.cycle')
+            ->toBase()->get();
+        foreach ($rows as $r) {
+            $this->series['district'][$r->form_id.'|'.$r->field_key.'|'.$r->row_key][(int) $r->entity][] = self::point($r);
+        }
+    }
+
+    /** The church rows (never the totals) of the church figures for the district view, from sent reports. */
+    private function loadChurchSeries(Collection $districtIds, string $from, string $to): void
+    {
+        $sources = [];
+        foreach (self::CHURCH_FIGURES as $figure) {
+            $key = $this->sourceKey('church', $figure);
+            if ($key !== null) {
+                $sources[$key] = ($sources[$key] ?? false) || $figure === 'membership';
+            }
+        }
+        if ($sources === [] || $districtIds->isEmpty()) {
+            return;
+        }
+        $rows = Metric::query()
+            ->join('periods', 'periods.id', '=', 'metrics.period_id')
+            ->whereIn('metrics.district_id', $districtIds)
+            ->whereNotNull('metrics.church_id')->where('metrics.row_key', '!=', FigureSources::TOTALS_ROW)
+            ->whereIn('metrics.submission_id', Submission::query()->where('status', 'submitted')->select('id'))
+            ->where(function (Builder $q) use ($sources, $from, $to) {
+                foreach ($sources as $key => $history) {
+                    [$formId, $field] = explode('|', $key, 2);
+                    $q->orWhere(function (Builder $f) use ($formId, $field, $history, $from, $to) {
+                        $f->where('metrics.form_id', (int) $formId)->where('metrics.field_key', $field);
+                        if (! $history) {
+                            $f->whereBetween('periods.starts_on', [$from, $to]);
+                        }
+                    });
+                }
+            })
+            ->selectRaw('metrics.church_id as entity, metrics.form_id, metrics.field_key, metrics.period_id, periods.year, periods.starts_on, periods.ends_on, periods.cycle, sum(metrics.value_num) as total')
+            ->groupBy('metrics.church_id', 'metrics.form_id', 'metrics.field_key', 'metrics.period_id', 'periods.year', 'periods.starts_on', 'periods.ends_on', 'periods.cycle')
+            ->toBase()->get();
+        foreach ($rows as $r) {
+            $this->series['church'][$r->form_id.'|'.$r->field_key][(int) $r->entity][] = self::point($r);
+        }
+    }
+
+    private static function point(object $r): object
+    {
+        return (object) [
+            'p' => (int) $r->period_id,
+            'y' => (int) $r->year,
+            's' => substr((string) $r->starts_on, 0, 10),
+            'e' => substr((string) $r->ends_on, 0, 10),
+            'c' => (string) $r->cycle,
+            'v' => $r->total === null ? null : (string) $r->total,
         ];
     }
 
-    /** Per-period _totals sum of one metric field across the six charted quarters (oldest first). */
-    private function sparkSeries(Collection $districtIds, string $figure, Collection $periods): array
+    /** @return array<int, list<object>> entity => the figure's points (only the given entities, when given) */
+    private function points(string $set, string $figure, ?iterable $entities = null): array
     {
-        if ($periods->isEmpty()) {
+        $key = $this->sourceKey($set, $figure);
+        $all = $key === null ? [] : ($this->series[$set][$key] ?? []);
+        if ($entities === null) {
+            return $all;
+        }
+        $out = [];
+        foreach ($entities as $id) {
+            if (isset($all[(int) $id])) {
+                $out[(int) $id] = $all[(int) $id];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * entity => the figure summed over the periods starting inside [$from, $to]; with $covering also
+     * a longer period holding the whole window (a quarter for a month). Null when the figure has no source.
+     *
+     * @return ?array<int, string>
+     */
+    private function sumsIn(string $set, string $figure, string $from, string $to, ?iterable $entities = null, bool $covering = false): ?array
+    {
+        if ($this->sourceKey($set, $figure) === null) {
+            return null;
+        }
+        $out = [];
+        foreach ($this->points($set, $figure, $entities) as $id => $points) {
+            $sum = null;
+            foreach ($points as $pt) {
+                if ($pt->v !== null && (($pt->s >= $from && $pt->s <= $to) || ($covering && $pt->s <= $from && $pt->e >= $to))) {
+                    $sum = self::add($sum, $pt->v);
+                }
+            }
+            if ($sum !== null) {
+                $out[$id] = $sum;
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return array<int, string> entity => the value of the figure's latest period ending on or before $day */
+    private function latestOn(string $set, string $figure, string $day, ?iterable $entities = null): array
+    {
+        $out = [];
+        foreach ($this->points($set, $figure, $entities) as $id => $points) {
+            $best = null;
+            foreach ($points as $pt) {
+                if ($pt->v !== null && $pt->e <= $day && ($best === null || [$pt->e, $pt->s] > [$best->e, $best->s])) {
+                    $best = $pt;
+                }
+            }
+            if ($best !== null) {
+                $out[$id] = $best->v;
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return array<int, string> period id => the figure summed over the entities */
+    private function byPeriod(string $set, string $figure, ?iterable $entities = null): array
+    {
+        $out = [];
+        foreach ($this->points($set, $figure, $entities) as $points) {
+            foreach ($points as $pt) {
+                if ($pt->v !== null) {
+                    $out[$pt->p] = self::add($out[$pt->p] ?? null, $pt->v);
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Tithe received or remitted ($base) over a window, per entity, by the KPI rule (contract
+     * "Phase 6", kpis.tithe): `quarter` the month's quarter; `month` the month's detail column of the
+     * quarter (`_m1` to `_m3`) when all three are configured, else the quarter; `ytd` the year's
+     * periods before the quarter in full plus the quarter's months up to the month (detail), else the
+     * quarter in full.
+     *
+     * @return array{0: ?array<int, string>, 1: ?string} [entity => sum, or null without a source; source_cycle]
+     */
+    private function titheIn(string $set, string $base, array $w, ?iterable $entities = null): array
+    {
+        if ($this->sourceKey($set, $base) === null) {
+            return [null, null];
+        }
+        $q = $w['q'];
+        if ($q === null) {
+            return [$this->sumsIn($set, $base, $w['from'], $w['to'], $entities, $w['range'] === 'month'), 'quarterly'];
+        }
+        $qFrom = $q->starts_on->toDateString();
+        $qTo = $q->ends_on->toDateString();
+        $k = self::monthIndex($q, $w['m']);
+        $detail = $k !== null && collect([1, 2, 3])->every(fn (int $i) => $this->sourceKey($set, "{$base}_m{$i}") !== null);
+        if ($w['range'] === 'quarter') {
+            return [$this->sumsIn($set, $base, $qFrom, $qTo, $entities), 'quarterly'];
+        }
+        if ($w['range'] === 'month') {
+            return $detail
+                ? [$this->sumsIn($set, "{$base}_m{$k}", $qFrom, $qTo, $entities), 'monthly']
+                : [$this->sumsIn($set, $base, $w['from'], $w['to'], $entities, true), 'quarterly'];
+        }
+        $parts = $qFrom > $w['from']
+            ? [$this->sumsIn($set, $base, $w['from'], CarbonImmutable::parse($qFrom)->subDay()->toDateString(), $entities)]
+            : [];
+        if ($detail) {
+            foreach (range(1, $k) as $i) {
+                $parts[] = $this->sumsIn($set, "{$base}_m{$i}", $qFrom, $qTo, $entities);
+            }
+        } else {
+            $parts[] = $this->sumsIn($set, $base, $qFrom, $qTo, $entities);
+        }
+
+        return [self::merge($parts), $detail ? 'monthly' : 'quarterly'];
+    }
+
+    /** The month's place in its quarter (1 to 3), or null when the month is outside it. */
+    private static function monthIndex(Period $quarter, CarbonImmutable $month): ?int
+    {
+        $start = CarbonImmutable::parse($quarter->starts_on->toDateString());
+        $k = ($month->year - $start->year) * 12 + $month->month - $start->month + 1;
+
+        return $k >= 1 && $k <= 3 ? $k : null;
+    }
+
+    /** Decimal string sum; null + null is null. */
+    private static function add(?string $a, ?string $b): ?string
+    {
+        if ($a === null || $b === null) {
+            return $a ?? $b;
+        }
+
+        return (string) BigDecimal::of($a)->plus($b);
+    }
+
+    /** @param  list<?array<int, string>>  $parts  @return array<int, string> entity-wise sums */
+    private static function merge(array $parts): array
+    {
+        $out = [];
+        foreach ($parts as $part) {
+            foreach ($part ?? [] as $id => $v) {
+                $out[$id] = self::add($out[$id] ?? null, $v);
+            }
+        }
+
+        return $out;
+    }
+
+    /** The sum of an entity map, as a float; $empty when there is no source (null map). */
+    private static function total(?array $sums, ?float $empty = 0.0): ?float
+    {
+        if ($sums === null) {
+            return $empty;
+        }
+        $sum = null;
+        foreach ($sums as $v) {
+            $sum = self::add($sum, $v);
+        }
+
+        return $sum === null ? 0.0 : (float) $sum;
+    }
+
+    /** $a × $factor ÷ $b rounded to $places, null when $b is 0 or either is null. */
+    private static function ratio(?float $a, ?float $b, int $places, float $factor = 1.0): ?float
+    {
+        if ($a === null || $b === null || $b == 0.0) {
+            return null;
+        }
+
+        return round($a * $factor / $b, $places);
+    }
+
+    /* ----------------------------------------------------------------------------------------
+     * KPI cards, trend and labels.
+     * ------------------------------------------------------------------------------------- */
+
+    /**
+     * The four KPI cards (L169), each over its own range.
+     *
+     * @param  array<string, array{0: array, 1: array}>  $windows  KPI key => [window, previous window]
+     * @return list<array<string, mixed>>
+     */
+    private function kpis(string $view, array $windows, Collection $districtIds, Collection $zoneIds, Collection $forms, Collection $six): array
+    {
+        $currency = Settings::instance()->get('money.default_currency');
+        $reportZones = $view === 'district' ? collect() : $zoneIds;
+        $reportForms = $forms->pluck('id');
+        $reportSpans = collect($windows['reports_submitted'])->map(fn (array $w) => [$w['from'], $w['to']])
+            ->merge($six->map(fn (Period $q) => [$q->starts_on->toDateString(), $q->ends_on->toDateString()]));
+        $reports = $this->reportCounts($districtIds, $reportZones, $reportForms, $reportSpans->min(fn ($s) => $s[0]), $reportSpans->max(fn ($s) => $s[1]));
+        $count = fn (string $from, string $to) => array_sum(array_filter($reports, fn ($e) => $e >= $from && $e <= $to, ARRAY_FILTER_USE_KEY));
+
+        $out = [];
+        foreach (self::KPIS as $key => [$label, $labelKey]) {
+            [$w, $before] = $windows[$key];
+            [$value, $previous, $unit, $cycle, $spark] = match ($key) {
+                'membership' => [
+                    self::total($this->latestOn('district', 'membership', self::membershipDay($w), $districtIds)),
+                    self::total($this->latestOn('district', 'membership', $w['range'] === 'ytd'
+                        // Year so far: against the membership at the end of the previous fiscal year.
+                        ? CarbonImmutable::parse($w['from'])->subDay()->toDateString()
+                        : self::membershipDay($before), $districtIds)),
+                    null, 'quarterly', $this->spark($districtIds, 'membership', $six),
+                ],
+                'baptisms' => [
+                    self::total($this->sumsIn('district', 'baptisms', self::quarterSpan($w)[0], self::quarterSpan($w)[1], $districtIds)),
+                    self::total($this->sumsIn('district', 'baptisms', self::quarterSpan($before)[0], self::quarterSpan($before)[1], $districtIds)),
+                    null, 'quarterly', $this->spark($districtIds, 'baptisms', $six),
+                ],
+                'tithe' => (function () use ($w, $before, $districtIds, $currency, $six) {
+                    [$now, $cycle] = $this->titheIn('district', 'tithe_received', $w, $districtIds);
+                    [$then] = $this->titheIn('district', 'tithe_received', $before, $districtIds);
+
+                    return [self::total($now, null), self::total($then, null), $currency, $cycle, $this->spark($districtIds, 'tithe_received', $six)];
+                })(),
+                default => [
+                    $count($w['from'], $w['to']),
+                    $count($before['from'], $before['to']),
+                    null, null,
+                    $six->map(fn (Period $q) => $count($q->starts_on->toDateString(), $q->ends_on->toDateString()))->values()->all(),
+                ],
+            };
+            $out[] = [
+                'key' => $key,
+                'label' => $this->label($labelKey, $label),
+                'label_key' => $labelKey,
+                'value' => $value,
+                'previous' => $previous,
+                'unit' => $unit,
+                'spark' => $spark,
+                'range' => $w['range'],
+                'from' => $w['from'],
+                'to' => $w['to'],
+                'as_of' => $this->asOf($w),
+                'source_cycle' => $cycle,
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Sent reports by their period's end day (`Y-m-d` => count), for the view's subjects: district
+     * reports of the districts in scope and zone reports of the zones in scope (one query).
+     *
+     * @return array<string, int>
+     */
+    private function reportCounts(Collection $districtIds, Collection $zoneIds, Collection $formIds, string $from, string $to): array
+    {
+        if (($districtIds->isEmpty() && $zoneIds->isEmpty()) || $formIds->isEmpty()) {
             return [];
         }
-        $sums = $this->periodMetricSums($districtIds, $figure, $periods);
 
-        return $periods->map(fn (Period $p) => (float) ($sums[$p->id] ?? 0))->values()->all();
-    }
-
-    /**
-     * _totals sums of $fieldKey for $formKey over the six charted quarters, by period_id. Every
-     * series the KPIs and the trend chart draw comes from one grouped query.
-     */
-    private function periodMetricSums(Collection $districtIds, string $figure, Collection $six): Collection
-    {
-        $form = $this->figureForm($figure);
-        if (! $form || $districtIds->isEmpty() || $six->isEmpty()) {
-            return collect();
-        }
-        $this->memo['series'] ??= $this->seriesSums($districtIds, $six);
-        $source = $this->figure($figure);
-
-        return $this->memo['series']->get($form->id.'|'.$source['field'].'|'.$source['row'], collect());
-    }
-
-    /** "form_id|field_key|row_key" => (period_id => sum) for the charted figure series (one query). */
-    private function seriesSums(Collection $districtIds, Collection $six): Collection
-    {
-        $sources = collect(['membership', 'baptisms', 'tithe_received'])
-            ->filter(fn ($figure) => $this->figureForm($figure) !== null)
-            ->map(fn ($figure) => [$this->figure($figure)['form']->id, $this->figure($figure)['field'], $this->figure($figure)['row']])
-            ->unique(fn ($s) => implode('|', $s))->values();
-        if ($sources->isEmpty()) {
-            return collect();
-        }
-
-        return Metric::query()
-            ->where(function (Builder $q) use ($sources) {
-                foreach ($sources as [$formId, $field, $row]) {
-                    $q->orWhere(fn (Builder $f) => self::whereRow($f->where('form_id', $formId)->where('field_key', $field), 'row_key', $row));
+        return Submission::query()
+            ->join('periods', 'periods.id', '=', 'submissions.period_id')
+            ->where('submissions.status', 'submitted')
+            ->whereIn('submissions.form_id', $formIds)
+            ->whereBetween('periods.ends_on', [$from, $to])
+            ->where(function (Builder $q) use ($districtIds, $zoneIds) {
+                if ($districtIds->isNotEmpty()) {
+                    $q->orWhere(fn (Builder $d) => $d->where('submissions.subject_type', 'district')->whereIn('submissions.district_id', $districtIds));
+                }
+                if ($zoneIds->isNotEmpty()) {
+                    $q->orWhere(fn (Builder $z) => $z->where('submissions.subject_type', 'zone')->whereIn('submissions.zone_id', $zoneIds));
                 }
             })
-            ->whereIn('district_id', $districtIds)
-            ->whereIn('period_id', $six->pluck('id'))
-            ->selectRaw('form_id, field_key, row_key, period_id, sum(value_num) as total')
-            ->groupBy('form_id', 'field_key', 'row_key', 'period_id')
-            ->get()
-            ->groupBy(fn ($row) => $row->form_id.'|'.$row->field_key.'|'.$row->row_key)
-            ->map(fn ($rows) => $rows->pluck('total', 'period_id'));
+            ->selectRaw('periods.ends_on as ends_on, count(*) as n')
+            ->groupBy('periods.ends_on')
+            ->toBase()->get()
+            ->mapWithKeys(fn ($r) => [substr((string) $r->ends_on, 0, 10) => (int) $r->n])
+            ->all();
     }
 
-    /**
-     * Membership definition (shared by the KPI and membership_by_zone):
-     * for each district, the stats.6 _totals metric of its LATEST period at or before
-     * $period — district_id => value. The rows up to the selected quarter are read once and
-     * serve the previous quarter too.
-     */
-    private function membershipLatest(Collection $districtIds, ?Period $period): Collection
+    /** A figure's totals in each of the six charted quarters (oldest first). */
+    private function spark(Collection $districtIds, string $figure, Collection $six): array
     {
-        $form = $this->figureForm('membership');
-        if (! $form || ! $period || $districtIds->isEmpty()) {
-            return collect();
+        if ($six->isEmpty()) {
+            return [];
         }
-        $rows = $this->membershipRows($form->id, $districtIds, $period);
+        $sums = $this->byPeriod('district', $figure, $districtIds);
 
-        return $rows
-            ->filter(fn ($row) => $row->p_year < $period->year
-                || ($row->p_year == $period->year && $row->p_number <= $period->number))
-            ->groupBy('district_id')
-            ->map(fn ($rows) => (float) $rows->sortByDesc('ord')->first()->value_num);
+        return $six->map(fn (Period $p) => (float) ($sums[$p->id] ?? 0))->values()->all();
     }
 
-    /** stats.6 _totals rows of the districts at or before the latest $period asked for (read once). */
-    private function membershipRows(int $formId, Collection $districtIds, Period $period): Collection
+    /** A label in the request's language: a saved app translation of its catalogue key, else English. */
+    private function label(string $key, string $english): string
     {
-        $through = $this->memo['membership_through'] ?? null;
-        if ($through !== null && self::atOrBefore($period, $through)) {
-            return $this->memo['membership_rows'];
+        if ($this->locale === 'en') {
+            return $english;
         }
-        $rows = Metric::query()
-            ->join('periods', 'metrics.period_id', '=', 'periods.id')
-            ->where('metrics.form_id', $formId)
-            ->where('metrics.field_key', $this->figure('membership')['field'])
-            ->where(fn (Builder $r) => self::whereRow($r, 'metrics.row_key', $this->figure('membership')['row']))
-            ->whereIn('metrics.district_id', $districtIds)
-            ->where(fn ($q) => $q->where('periods.year', '<', $period->year)
-                ->orWhere(fn ($qq) => $qq->where('periods.year', $period->year)->where('periods.number', '<=', $period->number)))
-            ->selectRaw('metrics.district_id, metrics.value_num, (periods.year * 10 + periods.number) as ord, periods.year as p_year, periods.number as p_number')
-            ->get();
-        $this->memo['membership_through'] = $period;
+        $this->memo['labels'] ??= Translation::withoutGlobalScope('conference')
+            ->where('conference_id', $this->user->conference_id)->where('namespace', 'app')->where('locale', $this->locale)
+            ->whereIn('key', [...array_column(self::KPIS, 1), self::OFFICERS_LABEL[1]])
+            ->pluck('value', 'key')->all();
+        $value = $this->memo['labels'][$key] ?? null;
 
-        return $this->memo['membership_rows'] = $rows;
+        return is_string($value) && $value !== '' ? $value : $english;
     }
 
     /**
@@ -590,74 +1077,93 @@ final class DashboardService
             ->all();
     }
 
-    /** Membership + baptisms reported in each of the six charted quarters (oldest first). */
-    private function trend(Collection $districtIds, Collection $six): array
+    /** Membership and baptisms reported in each quarter of the trend range (L170), oldest first. */
+    private function trend(Collection $districtIds, Collection $quarters): array
     {
-        $membership = $this->periodMetricSums($districtIds, 'membership', $six);
-        $baptisms = $this->periodMetricSums($districtIds, 'baptisms', $six);
+        $membership = $this->byPeriod('district', 'membership', $districtIds);
+        $baptisms = $this->byPeriod('district', 'baptisms', $districtIds);
 
-        return $six->map(fn (Period $p) => [
+        return $quarters->map(fn (Period $p) => [
             'period_id' => $p->id,
             'label' => $p->label,
+            'year' => (int) $p->year,
+            'number' => (int) $p->number,
             'membership' => (float) ($membership[$p->id] ?? 0),
             'baptisms' => (float) ($baptisms[$p->id] ?? 0),
         ])->values()->all();
     }
 
+    /** The years, newest first, with membership or baptisms figures in the view's scope (the trend menu). */
+    private function trendYears(): array
+    {
+        $years = [];
+        foreach (self::HISTORY as $figure) {
+            foreach ($this->points('district', $figure) as $points) {
+                foreach ($points as $pt) {
+                    $years[$pt->y] = true;
+                }
+            }
+        }
+        $years = array_keys($years);
+        rsort($years);
+
+        return $years;
+    }
+
+    /* ----------------------------------------------------------------------------------------
+     * Submission status (L171): sent, missing only once past due, not due yet apart.
+     * ------------------------------------------------------------------------------------- */
+
+    /** A form's department `{key, name}`, null for an officer's form (MyFormsList's rule). */
+    private static function departmentOf(Form $form): ?array
+    {
+        return MyFormsList::departmentOf($form->department);
+    }
+
+    /** The donut-chip group of a form: its department, or the reserved `officers`. */
+    private static function groupOf(Form $form): string
+    {
+        return (self::departmentOf($form) ?? ['key' => self::OFFICERS])['key'];
+    }
+
     /**
-     * Baptisms reported in the fiscal year holding $period and in the fiscal year before (L7;
-     * January start: the calendar year): [this year, last year]. A period counts in the year its
-     * start date falls in.
+     * `by_department` rows from per-form rows, by the departments' sort, the officers last; names
+     * in the request's language (term `department.<key>`).
+     *
+     * @param  list<array{0: Form, 1: array<string, int>}>  $rows
+     * @return list<array<string, mixed>>
      */
-    private function baptismsTotals(Collection $districtIds, Period $period): array
+    private function byDepartment(array $rows): array
     {
-        $form = $this->figureForm('baptisms');
-        if (! $form || $districtIds->isEmpty()) {
-            return [0.0, 0.0];
+        $groups = [];
+        foreach ($rows as [$form, $counts]) {
+            $key = self::groupOf($form);
+            $groups[$key] ??= ['sort' => $key === self::OFFICERS ? PHP_INT_MAX : (int) ($form->department?->sort ?? 0), 'counts' => array_fill_keys(['expected', 'on_time', 'late', 'missing', 'not_due'], 0)];
+            foreach ($groups[$key]['counts'] as $k => $v) {
+                $groups[$key]['counts'][$k] = $v + (int) ($counts[$k] ?? 0);
+            }
         }
-        $conferenceId = (int) $form->conference_id;
-        $start = FiscalCalendar::yearStart($period->starts_on->toDateString(), $conferenceId);
-        $end = FiscalCalendar::yearEnd($start, $conferenceId);
-        $previousStart = FiscalCalendar::yearStart($start->subDay()->toDateString(), $conferenceId);
+        uksort($groups, fn ($a, $b) => [$groups[$a]['sort'], $a] <=> [$groups[$b]['sort'], $b]);
+        $conferenceId = (int) $this->user->conference_id;
+        $out = [];
+        foreach ($groups as $key => $group) {
+            $out[] = ['key' => $key, 'name' => $key === self::OFFICERS
+                ? $this->label(self::OFFICERS_LABEL[1], self::OFFICERS_LABEL[0])
+                : Terms::get($conferenceId, "department.{$key}", $this->locale)] + $group['counts'];
+        }
 
-        $sums = Metric::query()
-            ->join('periods as by_year', 'by_year.id', '=', 'metrics.period_id')
-            ->where('metrics.form_id', $form->id)
-            ->where('metrics.field_key', $this->figure('baptisms')['field'])->where(fn (Builder $r) => self::whereRow($r, 'metrics.row_key', $this->figure('baptisms')['row']))
-            ->whereIn('metrics.district_id', $districtIds)
-            ->whereHas('period', fn ($q) => $q->whereBetween('starts_on', [$previousStart->toDateString(), $end->toDateString()]))
-            ->selectRaw('case when by_year.starts_on >= ? then 1 else 0 end as current_year, sum(metrics.value_num) as total', [$start->toDateString()])
-            ->groupBy('current_year')
-            ->pluck('total', 'current_year');
-
-        return [(float) ($sums[1] ?? 0), (float) ($sums[0] ?? 0)];
+        return $out;
     }
 
-    /** Tithe received in the selected and the previous quarter: [selected, previous] (null when not computed). */
-    private function titheTotals(Collection $districtIds, ?Period $period, ?Period $prevQuarter): array
+    /** Is the report past its due date (end of the due day, conference time)? */
+    private static function pastDue(Form $form, Period $period): bool
     {
-        $form = $this->figureForm('tithe_received');
-        if (! $form || $districtIds->isEmpty() || (! $period && ! $prevQuarter)) {
-            return [null, null];
-        }
-
-        $sums = Metric::query()
-            ->where('form_id', $form->id)->whereIn('period_id', collect([$period?->id, $prevQuarter?->id])->filter()->values())
-            ->where('field_key', $this->figure('tithe_received')['field'])->where(fn (Builder $r) => self::whereRow($r, 'row_key', $this->figure('tithe_received')['row']))
-            ->whereIn('district_id', $districtIds)
-            ->selectRaw('period_id, sum(value_num) as total')
-            ->groupBy('period_id')
-            ->pluck('total', 'period_id');
-
-        return [
-            $period ? (float) ($sums[$period->id] ?? 0) : null,
-            $prevQuarter ? (float) ($sums[$prevQuarter->id] ?? 0) : null,
-        ];
+        return $form->dueOn($period)->copy()->endOfDay()->isPast();
     }
 
     /**
-     * Headline submission status: the statistics report at the selected period, headline
-     * counts plus a per-zone breakdown (conference/zone views).
+     * Headline submission status of the conference view: the statistics report at the dashboard
+     * quarter, headline counts plus a per-zone breakdown.
      */
     private function submissionStatus(Collection $districtIds, Period $period, Collection $six): ?array
     {
@@ -675,11 +1181,13 @@ final class DashboardService
             ->pluck('is_late', 'district_id');
 
         $districts = $this->districts->whereIn('id', $districtIds)->groupBy('zone_id');
+        $pastDue = self::pastDue($form, $period);
+        $split = fn (int $unsent) => $pastDue ? [$unsent, 0] : [0, $unsent];
 
         $zones = $this->zones->whereIn('id', $districts->keys());
         $onTime = 0;
         $late = 0;
-        $byZone = $zones->map(function (Zone $zone) use ($districts, $submitted, &$onTime, &$late) {
+        $byZone = $zones->map(function (Zone $zone) use ($districts, $submitted, $split, &$onTime, &$late) {
             $expected = $districts->get($zone->id, collect())->count();
             $zOnTime = 0;
             $zLate = 0;
@@ -690,6 +1198,7 @@ final class DashboardService
             }
             $onTime += $zOnTime;
             $late += $zLate;
+            [$missing, $notDue] = $split($expected - $zOnTime - $zLate);
 
             return [
                 'zone_id' => $zone->id,
@@ -698,40 +1207,49 @@ final class DashboardService
                 'expected' => $expected,
                 'on_time' => $zOnTime,
                 'late' => $zLate,
-                'missing' => $expected - $zOnTime - $zLate,
+                'missing' => $missing,
+                'not_due' => $notDue,
             ];
         })->values()->all();
 
         $expected = $districtIds->count();
+        [$missing, $notDue] = $split($expected - $onTime - $late);
+        $counts = ['expected' => $expected, 'on_time' => $onTime, 'late' => $late, 'missing' => $missing, 'not_due' => $notDue];
+        $window = $this->quarterWindow($period);
 
         return [
             'form_key' => $form->key,
             'form_title' => $form->name,
             'period_label' => $period->label,
             'due_on' => $form->dueOn($period)->toDateString(),
-            'expected' => $expected,
-            'on_time' => $onTime,
-            'late' => $late,
-            'missing' => $expected - $onTime - $late,
+            ...$counts,
+            'range' => $window['range'],
+            'from' => $window['from'],
+            'to' => $window['to'],
             'by_zone' => $byZone,
+            'by_department' => $this->byDepartment([[$form, $counts]]),
             'spark' => $this->submittedSpark($districtIds, $form->id, $six),
         ];
     }
 
-    /**
-     * Periods of $cycles whose ends_on falls inside the selected quarter or any charted quarter,
-     * read in one query (multi-form status and its spark filter them per window).
-     */
-    private function windowPeriods(Collection $cycles, Period $quarter, Collection $six): Collection
+    /** @return list<string> the cycles of the form: its row's, then its published versions' (D70) */
+    private static function cyclesOf(Form $form): array
     {
-        $windows = $six->concat([$quarter]);
-        $from = $windows->map(fn (Period $q) => $q->starts_on->toDateString())->min();
-        $to = $windows->map(fn (Period $q) => $q->ends_on->toDateString())->max();
+        return collect([$form->cycle])
+            ->merge($form->versions->whereNotNull('published_at')->pluck('cycle'))
+            ->filter()->unique()->values()->all();
+    }
 
-        return Period::query()
-            ->whereIn('cycle', $cycles)
-            ->whereBetween('ends_on', [$from, $to])
-            ->get();
+    /**
+     * Periods of $cycles ending inside the window or any charted quarter, read in one query (the
+     * status and its spark filter them).
+     */
+    private function periodsEnding(Collection $cycles, array $w, Collection $six): Collection
+    {
+        $from = $six->map(fn (Period $q) => $q->starts_on->toDateString())->push($w['from'])->min();
+        $to = $six->map(fn (Period $q) => $q->ends_on->toDateString())->push($w['to'])->max();
+
+        return Period::query()->whereIn('cycle', $cycles)->whereBetween('ends_on', [$from, $to])->get();
     }
 
     /** $periods whose ends_on is inside $quarter's dates (inclusive). */
@@ -744,14 +1262,19 @@ final class DashboardService
     }
 
     /**
-     * Submission status across a set of forms at once (department view: the user's owned
-     * forms; pastor view: every published district-level form). For each form, every period
-     * of the form's own cycle whose ends_on falls inside the selected quarter counts —
-     * a monthly form contributes 3 periods, a quarterly 1. Zone-level forms count zones.
+     * Submission status across a set of forms at once (department view: the owned forms over the
+     * dashboard quarter; district and zone views: every readable form over the range window, L171).
+     * For each form, every period of its cycles ending inside the window counts, at the subject level
+     * of the version governing it ($levels: the levels counted); a zone-level period counts zones, a
+     * district-level one districts. A period the form was not open for (L145), or that ended before
+     * the form was first published, counts only the reports sent for it. An unsent report is
+     * `missing` once past its due date, else `not_due`.
+     *
+     * @param  list<string>  $levels
      */
     private function multiFormStatus(
-        Collection $forms, Period $quarter,
-        Collection $districtIds, Collection $zoneIds, Collection $six, bool $withZones,
+        Collection $forms, array $w, string $periodLabel,
+        Collection $districtIds, Collection $zoneIds, Collection $six, bool $withZones, array $levels,
     ): ?array {
         $forms = $forms->values();
         if ($forms->isEmpty()) {
@@ -760,82 +1283,94 @@ final class DashboardService
 
         $districtZone = $this->districts->whereIn('id', $districtIds)->pluck('zone_id', 'id');
         $zoneRows = $this->zones->whereIn('id', $zoneIds)->keyBy('id');
-        $window = $this->windowPeriods($forms->pluck('cycle')->unique()->values(), $quarter, $six);
-        $inQuarter = self::endingIn($window, $quarter);
+        $periods = $this->periodsEnding($forms->flatMap(fn (Form $f) => self::cyclesOf($f))->unique()->values(), $w, $six);
+        $inWindow = $periods->filter(fn (Period $p) => $p->ends_on->toDateString() >= $w['from'] && $p->ends_on->toDateString() <= $w['to']);
+        $conferenceId = (int) $this->user->conference_id;
 
-        $formPeriods = [];
-        $zoneLevel = []; // form id => its reports in this quarter are about zones (the period's version)
+        $counted = []; // form id => list of [Period, is zone level, open]
         foreach ($forms as $form) {
-            $periods = $inQuarter->where('cycle', $form->cycle)->values();
-            if ($periods->isNotEmpty()) {
-                $formPeriods[$form->id] = $periods;
-                $zoneLevel[$form->id] = $form->subjectLevelFor($periods->last()) === 'zone';
+            $first = $form->versions->whereNotNull('published_at')->min('published_at');
+            foreach (self::cyclesOf($form) as $cycle) {
+                foreach ($inWindow->where('cycle', $cycle) as $p) {
+                    // Another cycle of the form's versions counts only where a version of it governs.
+                    if ($cycle !== $form->cycle && ! $form->appliesToPeriod($p)) {
+                        continue;
+                    }
+                    $level = $form->subjectLevelFor($p);
+                    if (! in_array($level, $levels, true)) {
+                        continue;
+                    }
+                    $open = $form->isOpenFor($p) && ($first === null
+                        || ! ConferenceClock::parse($p->ends_on->toDateString(), $conferenceId)->endOfDay()->lt($first));
+                    $counted[$form->id][] = [$p, $level === 'zone', $open];
+                }
             }
         }
 
-        // One query for every form's submitted reports in the quarter, grouped in memory.
-        $zoneFormIds = $forms->filter(fn (Form $f) => isset($formPeriods[$f->id]) && $zoneLevel[$f->id])->pluck('id');
-        $districtFormIds = $forms->filter(fn (Form $f) => isset($formPeriods[$f->id]) && ! $zoneLevel[$f->id])->pluck('id');
-        $allSubs = $formPeriods === [] ? collect() : Submission::query()
-            ->whereIn('period_id', $inQuarter->pluck('id'))
+        // One query for every form's sent reports in the window, grouped in memory.
+        $pairs = collect($counted)->flatMap(fn ($entries, $formId) => collect($entries)->map(fn ($e) => [$formId, $e[0]->id, $e[1]]));
+        $zonePairs = $pairs->filter(fn ($p) => $p[2]);
+        $districtPairs = $pairs->reject(fn ($p) => $p[2]);
+        $subs = $pairs->isEmpty() ? collect() : Submission::query()
+            ->whereIn('period_id', $pairs->pluck(1)->unique()->values())
             ->where('status', 'submitted')
-            ->where(function (Builder $q) use ($zoneFormIds, $districtFormIds, $zoneIds, $districtIds) {
-                if ($zoneFormIds->isNotEmpty()) {
-                    $q->orWhere(fn (Builder $z) => $z->whereIn('form_id', $zoneFormIds)->whereIn('zone_id', $zoneIds));
+            ->where(function (Builder $q) use ($zonePairs, $districtPairs, $zoneIds, $districtIds) {
+                if ($zonePairs->isNotEmpty() && $zoneIds->isNotEmpty()) {
+                    $q->orWhere(fn (Builder $z) => $z->where('subject_type', 'zone')
+                        ->whereIn('form_id', $zonePairs->pluck(0)->unique()->values())->whereIn('zone_id', $zoneIds));
                 }
-                if ($districtFormIds->isNotEmpty()) {
-                    $q->orWhere(fn (Builder $d) => $d->whereIn('form_id', $districtFormIds)->whereIn('district_id', $districtIds));
+                if ($districtPairs->isNotEmpty() && $districtIds->isNotEmpty()) {
+                    $q->orWhere(fn (Builder $d) => $d->where('subject_type', 'district')
+                        ->whereIn('form_id', $districtPairs->pluck(0)->unique()->values())->whereIn('district_id', $districtIds));
                 }
             })
-            ->get(['form_id', 'period_id', 'district_id', 'zone_id', 'is_late'])
-            ->groupBy('form_id');
+            ->get(['id', 'form_id', 'period_id', 'district_id', 'zone_id', 'subject_type', 'is_late'])
+            ->groupBy(fn (Submission $s) => $s->form_id.'|'.$s->period_id);
+        $this->memo['status'] = ['counted' => $counted, 'subs' => $subs];
 
-        $expected = 0;
-        $onTime = 0;
-        $late = 0;
-        $perZone = []; // zone_id => [expected, on_time, late]
+        $zero = fn () => ['expected' => 0, 'on_time' => 0, 'late' => 0, 'missing' => 0, 'not_due' => 0];
+        $totals = $zero();
+        $perZone = [];
         $byForm = [];
+        $groupRows = [];
         $dueDates = collect();
         $formIds = collect();
 
         foreach ($forms as $form) {
-            $periods = $formPeriods[$form->id] ?? null;
-            if ($periods === null) {
+            if (! isset($counted[$form->id])) {
                 continue;
             }
             $formIds->push($form->id);
-            $isZone = $zoneLevel[$form->id];
-            $subjectCount = $isZone ? $zoneIds->count() : $districtIds->count();
-            $subs = $allSubs->get($form->id, collect())->groupBy('period_id');
-
-            $row = ['form_key' => $form->key, 'form_title' => $form->name, 'expected' => 0, 'on_time' => 0, 'late' => 0, 'missing' => 0];
-            foreach ($periods as $p) {
-                $row['expected'] += $subjectCount;
+            $row = $zero();
+            foreach ($counted[$form->id] as [$p, $isZone, $open]) {
                 $dueDates->push($form->dueOn($p));
-                if ($withZones) {
-                    // Every subject owes one report this period, grouped under its zone
-                    // (zone-level forms owe one per zone; district forms one per district).
-                    foreach ($isZone ? $zoneIds : $districtZone->values() as $zoneId) {
-                        $perZone[$zoneId]['expected'] = ($perZone[$zoneId]['expected'] ?? 0) + 1;
+                $pastDue = self::pastDue($form, $p);
+                $sent = $subs->get($form->id.'|'.$p->id, collect())->keyBy(fn (Submission $s) => $isZone ? (int) $s->zone_id : (int) $s->district_id);
+                // Every subject owes one report this period, grouped under its zone (zone-level
+                // periods owe one per zone; district ones one per district).
+                foreach ($isZone ? $zoneIds : $districtIds as $subjectId) {
+                    $s = $sent->get((int) $subjectId);
+                    if ($s === null && ! $open) {
+                        continue;
                     }
-                }
-                foreach ($subs->get($p->id, collect()) as $s) {
-                    $subjectId = $isZone ? $s->zone_id : $s->district_id;
-                    $isLate = (bool) $s->is_late;
-                    $isLate ? $row['late']++ : $row['on_time']++;
+                    $state = $s !== null ? ($s->is_late ? 'late' : 'on_time') : ($pastDue ? 'missing' : 'not_due');
+                    $row['expected']++;
+                    $row[$state]++;
                     if ($withZones) {
-                        $zid = $isZone ? $subjectId : ($districtZone[$subjectId] ?? null);
+                        $zid = $isZone ? (int) $subjectId : ($districtZone[$subjectId] ?? null);
                         if ($zid !== null) {
-                            $perZone[$zid][$isLate ? 'late' : 'on_time'] = ($perZone[$zid][$isLate ? 'late' : 'on_time'] ?? 0) + 1;
+                            $perZone[$zid] ??= $zero();
+                            $perZone[$zid]['expected']++;
+                            $perZone[$zid][$state]++;
                         }
                     }
                 }
             }
-            $row['missing'] = $row['expected'] - $row['on_time'] - $row['late'];
-            $expected += $row['expected'];
-            $onTime += $row['on_time'];
-            $late += $row['late'];
-            $byForm[] = $row;
+            foreach ($row as $k => $v) {
+                $totals[$k] += $v;
+            }
+            $byForm[] = ['form_key' => $form->key, 'form_title' => $form->name, 'department' => self::departmentOf($form)] + $row;
+            $groupRows[] = [$form, $row];
         }
 
         if ($byForm === []) {
@@ -843,31 +1378,70 @@ final class DashboardService
         }
 
         $byZone = $withZones
-            ? $zoneRows->map(fn (Zone $z) => [
-                'zone_id' => $z->id,
-                'code' => $z->code,
-                'name' => $z->name,
-                'expected' => (int) ($perZone[$z->id]['expected'] ?? 0),
-                'on_time' => (int) ($perZone[$z->id]['on_time'] ?? 0),
-                'late' => (int) ($perZone[$z->id]['late'] ?? 0),
-                'missing' => (int) ($perZone[$z->id]['expected'] ?? 0)
-                    - (int) ($perZone[$z->id]['on_time'] ?? 0) - (int) ($perZone[$z->id]['late'] ?? 0),
-            ])->values()->all()
+            ? $zoneRows->map(fn (Zone $z) => ['zone_id' => $z->id, 'code' => $z->code, 'name' => $z->name] + ($perZone[$z->id] ?? $zero()))
+                ->values()->all()
             : [];
 
         return [
             'form_key' => null,
             'form_title' => $this->statusTitle(),
-            'period_label' => $quarter->label,
-            'due_on' => $dueDates->isNotEmpty() ? $dueDates->max()->toDateString() : $quarter->ends_on->toDateString(),
-            'expected' => $expected,
-            'on_time' => $onTime,
-            'late' => $late,
-            'missing' => $expected - $onTime - $late,
+            'period_label' => $periodLabel,
+            'due_on' => $dueDates->isNotEmpty() ? $dueDates->max()->toDateString() : $w['to'],
+            ...$totals,
+            'range' => $w['range'],
+            'from' => $w['from'],
+            'to' => $w['to'],
             'by_zone' => $byZone,
             'by_form' => $byForm,
-            'spark' => $this->multiSpark($window, $districtIds, $zoneIds, $formIds, $six),
+            'by_department' => $this->byDepartment($groupRows),
+            'spark' => $this->multiSpark($periods, $districtIds, $zoneIds, $formIds, $six),
         ];
+    }
+
+    /**
+     * Which forms each district of the zone has sent (L177): per district, for each readable
+     * district-level form, the latest started period of its cycles ending inside the window. A form
+     * not open for that period with no report is left out. Read from the zone donut's counts.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function districtStatus(Collection $districtIds): array
+    {
+        ['counted' => $counted, 'subs' => $subs] = $this->memo['status'] ?? ['counted' => [], 'subs' => collect()];
+        $latest = [];
+        foreach ($counted as $formId => $entries) {
+            $started = array_filter($entries, fn ($e) => ! $e[1] && $e[0]->starts_on->toDateString() <= $this->today);
+            usort($started, fn ($a, $b) => [$b[0]->starts_on->toDateString(), $b[0]->ends_on->toDateString()] <=> [$a[0]->starts_on->toDateString(), $a[0]->ends_on->toDateString()]);
+            if ($started !== []) {
+                $latest[$formId] = $started[0];
+            }
+        }
+        $ids = $districtIds->map(fn ($id) => (int) $id)->flip();
+
+        return $this->districts->filter(fn ($d) => isset($ids[$d->id]))->map(function ($district) use ($latest, $subs) {
+            $forms = [];
+            $counts = ['sent' => 0, 'missing' => 0, 'not_due' => 0];
+            foreach ($latest as $formId => [$period, , $open]) {
+                $form = $this->forms->get($formId);
+                $sent = $subs->get($formId.'|'.$period->id, collect())->first(fn (Submission $s) => (int) $s->district_id === $district->id);
+                if ($sent === null && ! $open) {
+                    continue;
+                }
+                $status = $sent !== null ? ($sent->is_late ? 'late' : 'on_time') : (self::pastDue($form, $period) ? 'missing' : 'not_due');
+                $counts[$sent !== null ? 'sent' : $status]++;
+                $forms[] = [
+                    'key' => $form->key,
+                    'title' => $form->name,
+                    'department' => self::departmentOf($form),
+                    'period' => ['id' => $period->id, 'label' => $period->label, 'due_on' => $form->dueOn($period)->toDateString()],
+                    'status' => $status,
+                    // The zone leader reads every district report of the zone (Access: the zones they lead).
+                    'submission_id' => $sent?->id,
+                ];
+            }
+
+            return ['district' => ['id' => $district->id, 'name' => $district->name]] + $counts + ['forms' => $forms];
+        })->values()->all();
     }
 
     /** Card title for a multi-form status: the user's department name(s), else their district. */
@@ -922,13 +1496,19 @@ final class DashboardService
         return $spark;
     }
 
-    /** Received vs remitted tithe per church for the pastor's district(s), selected quarter. */
+    /* ----------------------------------------------------------------------------------------
+     * Bars per church, district and zone (the dashboard quarter).
+     * ------------------------------------------------------------------------------------- */
+
+    /** Received vs remitted tithe per church for the pastor's district(s), dashboard quarter. */
     private function titheByChurch(Collection $districtIds, Period $period): array
     {
-        $received = $this->churchFigure($districtIds, $period, 'tithe_received');
-        $remitted = $this->churchFigure($districtIds, $period, 'tithe_remitted');
+        $churches = $this->churchesOf($districtIds);
+        [$from, $to] = [$period->starts_on->toDateString(), $period->ends_on->toDateString()];
+        $received = $this->sumsIn('church', 'tithe_received', $from, $to, $churches->pluck('id')) ?? [];
+        $remitted = $this->sumsIn('church', 'tithe_remitted', $from, $to, $churches->pluck('id')) ?? [];
 
-        return $this->churchesOf($districtIds)->map(fn ($church) => [
+        return $churches->map(fn ($church) => [
             'church_id' => $church->id,
             'name' => $church->name,
             'received' => (float) ($received[$church->id] ?? 0),
@@ -936,69 +1516,23 @@ final class DashboardService
         ])->values()->all();
     }
 
-    /** Reported membership per church for the pastor's district(s), selected quarter. */
+    /** Reported membership per church for the pastor's district(s), dashboard quarter. */
     private function membershipByChurch(Collection $districtIds, Period $period): array
     {
-        $membership = $this->churchFigure($districtIds, $period, 'membership');
+        $churches = $this->churchesOf($districtIds);
+        $membership = $this->sumsIn('church', 'membership', $period->starts_on->toDateString(), $period->ends_on->toDateString(), $churches->pluck('id')) ?? [];
 
-        return $this->churchesOf($districtIds)->map(fn ($church) => [
+        return $churches->map(fn ($church) => [
             'church_id' => $church->id,
             'name' => $church->name,
             'membership' => (float) ($membership[$church->id] ?? 0),
         ])->values()->all();
     }
 
-    /** church_id => sum of one figure in the selected quarter (empty when the figure has no source). */
-    private function churchFigure(Collection $districtIds, Period $period, string $figure): Collection
-    {
-        $form = $this->figureForm($figure);
-        if (! $form || $districtIds->isEmpty()) {
-            return collect();
-        }
-        $field = $this->figure($figure)['field'];
-
-        return $this->churchSums($districtIds, $period)->get($form->id, collect())
-            ->map(fn ($byField) => $byField[$field] ?? null)->filter(fn ($v) => $v !== null);
-    }
-
-    /**
-     * Per-church sums of the church figures (tithe received/remitted, membership) from submitted
-     * reports in the selected quarter, one query for both cards: form_id => church_id => field_key => sum.
-     */
-    private function churchSums(Collection $districtIds, Period $period): Collection
-    {
-        if (isset($this->memo['church_sums'])) {
-            return $this->memo['church_sums'];
-        }
-        $fields = [];
-        foreach (['tithe_received', 'tithe_remitted', 'membership'] as $figure) {
-            if ($form = $this->figureForm($figure)) {
-                $fields[$form->id][] = $this->figure($figure)['field'];
-            }
-        }
-        $fields = array_map(fn ($keys) => array_values(array_unique($keys)), $fields);
-
-        return $this->memo['church_sums'] = Metric::query()
-            ->where('period_id', $period->id)
-            ->where(function (Builder $q) use ($fields) {
-                foreach ($fields as $formId => $keys) {
-                    $q->orWhere(fn (Builder $f) => $f->where('form_id', $formId)->whereIn('field_key', $keys));
-                }
-            })
-            ->whereNotNull('church_id')->where('row_key', '!=', '_totals')
-            ->whereIn('district_id', $districtIds)
-            ->whereIn('submission_id', Submission::query()->where('status', 'submitted')->select('id'))
-            ->selectRaw('form_id, church_id, field_key, sum(value_num) as total')
-            ->groupBy('form_id', 'church_id', 'field_key')
-            ->get()
-            ->groupBy('form_id')
-            ->map(fn ($rows) => $rows->groupBy('church_id')->map(fn ($r) => $r->pluck('total', 'field_key')));
-    }
-
     /** Active churches of the given districts, ordered the same as ChurchFiguresController. */
     private function churchesOf(Collection $districtIds): Collection
     {
-        $on = $this->memo['on'] ?? StructureTimeline::today((int) $this->user->conference_id);
+        $on = $this->memo['on'] ?? $this->today;
 
         return $this->memo['churches'] ??= Church::query()
             ->whereIn('id', StructureTimeline::churchIdsOf($districtIds, $on, (int) $this->user->conference_id))
@@ -1032,62 +1566,236 @@ final class DashboardService
         return $this->zones->whereIn('id', $zoneIds)->values();
     }
 
-    /** Received vs remitted tithe per zone for the selected period (the tithe figures' totals rows). */
+    /** Received vs remitted tithe per zone for the dashboard quarter (each district under its zone then, L17). */
     private function titheByZone(Collection $districtIds, Period $period): array
     {
-        $zones = $this->zonesOf($districtIds);
+        [$from, $to] = [$period->starts_on->toDateString(), $period->ends_on->toDateString()];
         $districtZone = $this->districts->pluck('zone_id', 'id');
-        $sources = collect(['tithe_received', 'tithe_remitted'])
-            ->filter(fn ($figure) => $this->figureForm($figure) !== null)
-            ->mapWithKeys(fn ($figure) => [$figure => [$this->figure($figure)['form']->id, $this->figure($figure)['field'], $this->figure($figure)['row']]]);
+        $perZone = function (string $figure) use ($districtIds, $from, $to, $districtZone) {
+            $out = [];
+            foreach ($this->sumsIn('district', $figure, $from, $to, $districtIds) ?? [] as $districtId => $sum) {
+                $zoneId = (int) ($districtZone[$districtId] ?? 0);
+                $out[$zoneId] = self::add($out[$zoneId] ?? null, $sum);
+            }
 
-        $sums = $sources->isNotEmpty() && $districtIds->isNotEmpty()
-            ? Metric::query()
-                ->where('metrics.period_id', $period->id)
-                ->where(function (Builder $q) use ($sources) {
-                    foreach ($sources as [$formId, $field, $row]) {
-                        $q->orWhere(fn (Builder $f) => self::whereRow($f->where('metrics.form_id', $formId)->where('metrics.field_key', $field), 'metrics.row_key', $row));
-                    }
-                })
-                ->whereIn('metrics.district_id', $districtIds)
-                ->selectRaw('metrics.district_id, metrics.form_id, metrics.field_key, metrics.row_key, sum(metrics.value_num) as total')
-                ->groupBy('metrics.district_id', 'metrics.form_id', 'metrics.field_key', 'metrics.row_key')
-                ->get()
-                // Zone of each district on the period's start (L17), summed per zone in PHP.
-                ->groupBy(fn ($r) => (int) ($districtZone[$r->district_id] ?? 0))
-                ->map(fn ($rows) => $rows->groupBy(fn ($r) => $r->form_id.'|'.$r->field_key.'|'.$r->row_key)
-                    ->map(fn ($group) => $group->reduce(fn ($carry, $r) => $r->total === null ? $carry : ($carry === null ? $r->total : (string) BigDecimal::of((string) $carry)->plus((string) $r->total)))))
-            : collect();
-        $sum = fn (Zone $zone, string $figure) => isset($sources[$figure])
-            ? (float) ($sums[$zone->id][implode('|', $sources[$figure])] ?? 0)
-            : 0.0;
+            return $out;
+        };
+        $received = $perZone('tithe_received');
+        $remitted = $perZone('tithe_remitted');
 
-        return $zones->map(fn (Zone $zone) => [
+        return $this->zonesOf($districtIds)->map(fn (Zone $zone) => [
             'zone_id' => $zone->id,
             'code' => $zone->code,
             'name' => $zone->name,
-            'received' => $sum($zone, 'tithe_received'),
-            'remitted' => $sum($zone, 'tithe_remitted'),
+            'received' => (float) ($received[$zone->id] ?? 0),
+            'remitted' => (float) ($remitted[$zone->id] ?? 0),
         ])->values()->all();
     }
 
     /** Membership (latest-at-or-before per district) grouped by zone, with share %. */
     private function membershipByZone(Collection $districtIds, Period $period): array
     {
-        $perDistrict = $this->membershipLatest($districtIds, $period);
-        $zones = $this->zonesOf($districtIds);
+        $perDistrict = collect($this->latestOn('district', 'membership', $period->ends_on->toDateString(), $districtIds))->map(fn ($v) => (float) $v);
         $districtZone = $this->districts->whereIn('id', $districtIds)->pluck('zone_id', 'id');
 
-        $perZone = $perDistrict->groupBy(fn ($v, $districtId) => $districtZone[$districtId] ?? 0)->map->sum();
+        $perZone = $perDistrict->groupBy(fn ($v, $districtId) => $districtZone[$districtId] ?? 0, true)->map->sum();
         $total = max(1, $perZone->sum());
 
-        return $zones->map(fn (Zone $zone) => [
+        return $this->zonesOf($districtIds)->map(fn (Zone $zone) => [
             'zone_id' => $zone->id,
             'code' => $zone->code,
             'name' => $zone->name,
             'membership' => (float) ($perZone[$zone->id] ?? 0),
             'share_pct' => round(((float) ($perZone[$zone->id] ?? 0)) / $total * 100, 1),
         ])->values()->all();
+    }
+
+    /** The districts in scope, by name. */
+    private function districtRows(Collection $districtIds): Collection
+    {
+        $ids = $districtIds->map(fn ($id) => (int) $id)->flip();
+
+        return $this->districts->filter(fn ($d) => isset($ids[$d->id]))->values();
+    }
+
+    /** Zone view (L177): tithe received and remitted per district of the zone, dashboard quarter. */
+    private function titheByDistrict(Collection $districtIds, Period $period): array
+    {
+        [$from, $to] = [$period->starts_on->toDateString(), $period->ends_on->toDateString()];
+        $received = $this->sumsIn('district', 'tithe_received', $from, $to, $districtIds) ?? [];
+        $remitted = $this->sumsIn('district', 'tithe_remitted', $from, $to, $districtIds) ?? [];
+
+        return $this->districtRows($districtIds)->map(fn ($d) => [
+            'district_id' => $d->id,
+            'name' => $d->name,
+            'received' => (float) ($received[$d->id] ?? 0),
+            'remitted' => (float) ($remitted[$d->id] ?? 0),
+        ])->all();
+    }
+
+    /** Zone view (L177): each district's latest membership at or before the dashboard quarter, with its share. */
+    private function membershipByDistrict(Collection $districtIds, Period $period): array
+    {
+        $membership = $this->latestOn('district', 'membership', $period->ends_on->toDateString(), $districtIds);
+        $total = max(1.0, self::total($membership));
+
+        return $this->districtRows($districtIds)->map(fn ($d) => [
+            'district_id' => $d->id,
+            'name' => $d->name,
+            'membership' => (float) ($membership[$d->id] ?? 0),
+            'share_pct' => round(((float) ($membership[$d->id] ?? 0)) / $total * 100, 1),
+        ])->all();
+    }
+
+    /* ----------------------------------------------------------------------------------------
+     * Extra statistics (L168): district and zone views, over the range window.
+     * ------------------------------------------------------------------------------------- */
+
+    private function extra(string $view, Collection $districtIds, array $w): array
+    {
+        $currency = Settings::instance()->get('money.default_currency');
+
+        return [
+            'range' => $w['range'],
+            'from' => $w['from'],
+            'to' => $w['to'],
+            'as_of' => $this->asOf($w),
+            'membership_growth' => $this->membershipGrowth($districtIds, $w),
+            'tithe_per_member' => $this->tithePerMember($view, $districtIds, $w, $currency),
+            'tithe_ratios' => $this->titheRatios($districtIds, $w, $currency),
+        ];
+    }
+
+    /**
+     * Opening against closing membership over the window's quarters (month: its quarter), with the
+     * gains and losses of those quarters. Each district opens with its first quarter with a report in
+     * the window and closes with its last. Baptisms are the statistics report's only (no double counting).
+     */
+    private function membershipGrowth(Collection $districtIds, array $w): array
+    {
+        [$from, $to] = self::quarterSpan($w);
+        $hasOpening = $this->sourceKey('district', 'membership_opening') !== null;
+        $opening = null;
+        $closing = null;
+        $openingPoints = $this->points('district', 'membership_opening', $districtIds);
+        foreach ($this->points('district', 'membership', $districtIds) as $districtId => $points) {
+            $inside = array_values(array_filter($points, fn ($pt) => $pt->v !== null && $pt->s >= $from && $pt->s <= $to));
+            if ($inside === []) {
+                continue;
+            }
+            usort($inside, fn ($a, $b) => [$a->s, $a->e] <=> [$b->s, $b->e]);
+            $closing = self::add($closing, end($inside)->v);
+            $first = $inside[0];
+            foreach ($openingPoints[$districtId] ?? [] as $pt) {
+                if ($pt->p === $first->p && $pt->v !== null) {
+                    $opening = self::add($opening, $pt->v);
+                }
+            }
+        }
+        $sum = fn (string $figure) => $this->sourceKey('district', $figure) === null
+            ? null : self::total($this->sumsIn('district', $figure, $from, $to, $districtIds));
+        $gains = ['baptism' => $sum('baptisms'), 'profession_of_faith' => $sum('gain_profession'),
+            'letters_in' => $sum('gain_letters'), 'adjustments' => $sum('gain_adjustments')];
+        $losses = ['letters_out' => $sum('loss_letters'), 'deaths' => $sum('loss_deaths'), 'apostasy' => $sum('loss_apostasy'),
+            'missing' => $sum('loss_missing'), 'adjustments' => $sum('loss_adjustments')];
+        $opening = $hasOpening && $opening !== null ? (float) $opening : null;
+        $closing = $closing !== null ? (float) $closing : null;
+
+        return [
+            'opening' => $opening,
+            'closing' => $closing,
+            'net' => $opening !== null && $closing !== null ? $closing - $opening : null,
+            'source_cycle' => 'quarterly',
+            'gains' => $gains + ['total' => (float) array_sum(array_filter($gains, fn ($v) => $v !== null))],
+            'losses' => $losses + ['total' => (float) array_sum(array_filter($losses, fn ($v) => $v !== null))],
+        ];
+    }
+
+    /**
+     * Tithe received in the window ÷ the latest membership at or before the month's quarter: one bar
+     * per church on the district view, per district on the zone view, with the scope's average.
+     * Church and district totals only: no member's giving is read (D2).
+     */
+    private function tithePerMember(string $view, Collection $districtIds, array $w, ?string $currency): array
+    {
+        $day = self::membershipDay($w);
+        if ($view === 'district') {
+            $set = 'church';
+            $rows = $this->churchesOf($districtIds)->map(fn ($c) => (object) ['id' => $c->id, 'name' => $c->name]);
+        } else {
+            $set = 'district';
+            $rows = $this->districtRows($districtIds)->map(fn ($d) => (object) ['id' => $d->id, 'name' => $d->name]);
+        }
+        $ids = $rows->pluck('id');
+        [$tithe, $cycle] = $this->titheIn($set, 'tithe_received', $w, $ids);
+        $membership = $this->latestOn($set, 'membership', $day, $ids);
+
+        $totalTithe = null;
+        $totalMembers = null;
+        $by = $rows->map(function ($row) use ($tithe, $membership, &$totalTithe, &$totalMembers) {
+            $t = $tithe === null ? null : (float) ($tithe[$row->id] ?? 0);
+            $m = isset($membership[$row->id]) ? (float) $membership[$row->id] : null;
+            if ($t !== null) {
+                $totalTithe = ($totalTithe ?? 0.0) + $t;
+            }
+            if ($m !== null) {
+                $totalMembers = ($totalMembers ?? 0.0) + $m;
+            }
+
+            return ['id' => $row->id, 'name' => $row->name, 'tithe' => $t, 'membership' => $m, 'per_member' => self::ratio($t, $m, 2)];
+        })->values()->all();
+
+        return [
+            'level' => $view === 'district' ? 'church' : 'district',
+            'unit' => $currency,
+            'source_cycle' => $cycle,
+            'by' => $by,
+            'average' => self::ratio($totalTithe, $totalMembers, 2),
+        ];
+    }
+
+    /**
+     * Tithe remitted ÷ received over the window, and received ÷ the quarterly target in the
+     * district quarters (month: its quarter) that have a target above 0.
+     */
+    private function titheRatios(Collection $districtIds, array $w, ?string $currency): array
+    {
+        [$received, $cycle] = $this->titheIn('district', 'tithe_received', $w, $districtIds);
+        [$remitted] = $this->titheIn('district', 'tithe_remitted', $w, $districtIds);
+        $received = $received === null ? null : self::total($received);
+        $remitted = $remitted === null ? null : self::total($remitted);
+
+        [$from, $to] = self::quarterSpan($w);
+        $target = null;
+        $targetReceived = null;
+        $receivedPoints = $this->points('district', 'tithe_received', $districtIds);
+        foreach ($this->points('district', 'tithe_target', $districtIds) as $districtId => $points) {
+            foreach ($points as $pt) {
+                if ($pt->v === null || $pt->s < $from || $pt->s > $to || BigDecimal::of($pt->v)->isLessThanOrEqualTo(0)) {
+                    continue;
+                }
+                $target = self::add($target, $pt->v);
+                foreach ($receivedPoints[$districtId] ?? [] as $r) {
+                    if ($r->p === $pt->p && $r->v !== null) {
+                        $targetReceived = self::add($targetReceived, $r->v);
+                    }
+                }
+                $targetReceived ??= '0';
+            }
+        }
+        $target = $target === null ? null : (float) $target;
+        $targetReceived = $target === null ? null : (float) ($targetReceived ?? 0);
+
+        return [
+            'unit' => $currency,
+            'source_cycle' => $cycle,
+            'received' => $received,
+            'remitted' => $remitted,
+            'remitted_pct' => self::ratio($remitted, $received, 1, 100.0),
+            'target' => $target,
+            'target_received' => $targetReceived,
+            'target_pct' => self::ratio($targetReceived, $target, 1, 100.0),
+        ];
     }
 
     /** Per-district compliance across the current set of latest periods (zone/conference views). */

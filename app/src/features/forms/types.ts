@@ -159,6 +159,10 @@ export type Submission = {
   form_key: string;
   period: { id: number; label: string; due_on: string; ends_on?: string | null } | null;
   district: string | null;
+  /** L186: the status of each church row, derived on the server on every save. */
+  church_rows?: { church_id: number; name: string; status: 'not_started' | 'in_progress' | 'filled' }[];
+  /** What the report is about; a church report names its church. */
+  subject?: { type?: string; id?: number; name?: string; church?: { id: number; name: string } | null } | null;
   district_id: number | null;
   zone_id: number | null;
   zone: string | null;
@@ -217,7 +221,7 @@ export type DisplayStatus =
 
 export type MyFormItem = {
   form: { key: string; title: string; cycle?: string; goes_to?: string };
-  period: { id: number; label: string; due_on: string };
+  period: { id: number; label: string; due_on: string; ends_on?: string };
   submission_id: number | null;
   display_status: DisplayStatus;
   completeness_pct: number;
@@ -229,6 +233,10 @@ export type MyFormItem = {
   days_left?: number | null;
   /** The send gate: false while the report cannot be sent yet. */
   send_open?: boolean;
+  /** The day the send gate opens, when it is closed. */
+  send_opens_on?: string | null;
+  /** What the report is about: the view decides which items My Forms shows (L185). */
+  subject?: { type: 'church' | 'district' | 'zone' | string; id?: number; name?: string } | null;
   /** True for a report that closes a quarter (a quarterly form, or a monthly form of the quarter's last month). */
   quarter_end?: boolean;
 };
