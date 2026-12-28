@@ -1,9 +1,27 @@
 /** Rules of the registration cascade zone -> district -> church (D25, API_CONTRACT "Phase 2B: structure", L71). Pure, tested in node. */
 
+import type { RoleOption } from '../features/accounts/model';
+
 export type RegisterPosition = 'district_pastor' | 'associate_pastor' | 'church_treasurer' | 'assistant_treasurer';
 export type ChurchStep = 'required' | 'optional' | 'none';
 
 export const REGISTER_POSITIONS: readonly RegisterPosition[] = ['district_pastor', 'associate_pastor', 'church_treasurer', 'assistant_treasurer'];
+
+/**
+ * The fixed roles self-registration offers the shared cascade (L259.2); the two treasurer posts are one role
+ * with two positions.
+ */
+export const REGISTER_ROLES: RoleOption[] = [
+  { role: 'district_pastor', steps: ['zone', 'district'], optional: ['zone_leader'], positions: [], privileged: false, can_create: true },
+  { role: 'associate_pastor', steps: ['zone', 'district'], optional: ['church'], positions: [], privileged: false, can_create: true },
+  { role: 'church_treasurer', steps: ['zone', 'district', 'church'], optional: [], positions: ['church_treasurer', 'assistant_treasurer'], privileged: false, can_create: true },
+];
+
+/** The `position` of `POST /auth/register` the choice stands for; null while no role is chosen. */
+export function registerPosition(pick: { role: string; position: string }): RegisterPosition | null {
+  const position = pick.role === 'church_treasurer' ? pick.position || 'church_treasurer' : pick.role;
+  return (REGISTER_POSITIONS as readonly string[]).includes(position) ? (position as RegisterPosition) : null;
+}
 
 /** Whether the church step is needed: treasurers must pick one, an associate pastor may, a district pastor never. */
 export function churchStep(position: RegisterPosition): ChurchStep {

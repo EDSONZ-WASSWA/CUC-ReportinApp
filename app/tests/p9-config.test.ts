@@ -5,6 +5,7 @@ import { changeLines, departmentActions, inUseOf } from '../src/features/admin/d
 import { controlFor, historyText, localizedOf, localizedValue } from '../src/features/settings/model';
 import { notificationHref } from '../src/features/notifications/href';
 import { helpLines, lengthOk, privacyText } from '../src/features/privacy/model';
+import { REGISTER_ROLES, registerPosition } from '../src/lib/registration';
 import { approvalBody, approvalReady, draftOf, inForce, pendingRows, policyBody, valueOf, type Policies, type PolicyRow } from '../src/features/reporting/model';
 
 const row = (patch: Partial<PolicyRow>): PolicyRow => ({ id: 1, scope: 'cycle', cycle: 'monthly', form: null, key: 'due_rule', value: { type: 'days_after_end', days: 5 }, effective_from: '2026-01-01', note: null, ...patch });
@@ -151,5 +152,14 @@ describe('privacy, help and account deletion (L254, L255)', () => {
     expect(notificationHref({ type: 'account_deletion_decided', data: { deletion_request_id: 3, decision: 'refused' } })).toBe('/(app)/profile?tab=security');
     expect(notificationHref({ type: '', data: { deletion_request_id: 3 } })).toBe('/(app)/admin/deletion-requests');
     expect(notificationHref({ type: 'backup_failed', data: { backup_id: 8 } })).toBe('/(app)/admin/backups');
+  });
+});
+
+describe('self-registration over the shared cascade (L259.2)', () => {
+  it('offers the three fixed roles, the treasurers as one role with two posts', () => {
+    expect(REGISTER_ROLES.map((r) => r.role)).toEqual(['district_pastor', 'associate_pastor', 'church_treasurer']);
+    expect(registerPosition({ role: 'district_pastor', position: '' })).toBe('district_pastor');
+    expect(registerPosition({ role: 'church_treasurer', position: 'assistant_treasurer' })).toBe('assistant_treasurer');
+    expect(registerPosition({ role: '', position: '' })).toBeNull();
   });
 });
