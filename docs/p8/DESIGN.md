@@ -190,6 +190,14 @@ Much of phase 8 exists from phases 1–7:
 8. **The IT admin's "Add church"** shows disabled until a district is chosen, with the hint "Choose a district first", instead of disappearing.
 9. **Staff is ordered by name by the server**, and its columns are not sorted on the device. Sorting 50 loaded rows would mislead.
 
+**L233. The backend as built (the engineer's report).**
+1. **Accepted: the Home's query budget is 33 (was 31).** The two new queries, the live waivers and the fiscal years, have a fixed cost. The test that the count does not grow with more forms or districts still holds.
+2. **Accepted: `context.years` lists every fiscal year with a sent report anywhere in the conference.** It carries years only, no figures, so it shows nothing beyond the caller's view.
+3. **Accepted: the Home loads the conference's district and zone waivers in one query per build**, not filtered by period, because waivers are rare. The performance pass (L101) adds a period filter if their number grows.
+4. **Accepted: the IT admin may read the district page** (`structure.manage`). It shows the structure and the pastors' contacts, which the admin maintains, and never report content or giving.
+5. **Accepted: `form=` names a published or retired form of the conference.** A readable form outside the chosen unit or department gives an empty roster, not `404`, as any filter that matches nothing does.
+6. **Accepted: in the roster's Excel, "Submitted at" and "Received at"** are filled only for sent entries.
+
 ## 5. Tests the acceptance needs
 - **Pest:**
   - the routed cards per office, and the "not ready yet" card;
