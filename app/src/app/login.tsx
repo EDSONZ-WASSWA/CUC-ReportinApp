@@ -28,7 +28,7 @@ export default function Login() {
   useEffect(() => {
     void waitingPeople().then(setWaiting);
   }, [closed]);
-  const { reset } = useLocalSearchParams<{ reset?: string }>();
+  const { reset, expired } = useLocalSearchParams<{ reset?: string; expired?: string }>();
   const { t } = useTranslation();
   const { appName, config } = useConfig();
   const { theme } = useTheme();
@@ -42,6 +42,11 @@ export default function Login() {
     setBusy(true);
     try {
       const user = await signIn(identifier.trim(), password);
+      if (!user) {
+        setPassword('');
+        router.push('/second-step' as never);
+        return;
+      }
       const home = homeFor(user);
       // A visitor sent here from a verify link (D13) goes back to it, once the account may use the app.
       const back = home === '/(app)/dashboard' ? takeReturnTo() : null;
@@ -72,6 +77,7 @@ export default function Login() {
       <GlassCard style={styles.card}>
         <Text style={[styles.heading, { color: theme.text }]}>{t('auth.login_title', { app: appName })}</Text>
         {reset === '1' && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.reset_success')}</Text> : null}
+        {expired === '1' && !error ? <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{t('second_step.error.challenge_expired')}</Text> : null}
         {offline && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t(serverDown ? 'auth.server_unavailable' : 'auth.no_connection')}</Text> : null}
         {waiting.map(({ id, name }) => <Text key={id} style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.unsent_waiting', { name })}</Text>)}
         {closed ? <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{t('auth.account_closed')}</Text> : null}

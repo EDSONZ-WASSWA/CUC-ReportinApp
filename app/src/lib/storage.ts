@@ -1,5 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 
+import { newDeviceId } from './deviceId';
+
 const TOKEN_KEY = 'auth.token';
 /** Pre-phase-2 key; read once so signed-in users are not signed out, then removed. */
 const LEGACY_TOKEN_KEY = 'cuc.auth.token';
@@ -34,4 +36,16 @@ export async function clearToken(): Promise<void> {
   const results = await Promise.allSettled([SecureStore.deleteItemAsync(TOKEN_KEY), SecureStore.deleteItemAsync(LEGACY_TOKEN_KEY)]);
   const failed = results.find((r) => r.status === 'rejected');
   if (failed && failed.status === 'rejected') throw failed.reason;
+}
+
+const DEVICE_KEY = 'device.id';
+
+/** L239.1: this device's random id, made once. It outlives sign-out. */
+export async function getDeviceId(): Promise<string> {
+  const stored = await SecureStore.getItemAsync(DEVICE_KEY).catch(() => null);
+  if (stored) return stored;
+  const made = newDeviceId();
+  // A store that will not keep it only means the next sign-in counts as a new device.
+  await SecureStore.setItemAsync(DEVICE_KEY, made).catch(() => undefined);
+  return made;
 }

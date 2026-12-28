@@ -79,6 +79,9 @@ export default function RootLayout() {
             <Stack.Screen name="pending" />
             {/* D76: cannot be swiped away; the only way out is a new password or signing out. */}
             <Stack.Screen name="change-password" options={{ gestureEnabled: false }} />
+            <Stack.Screen name="second-step" />
+            {/* L238.4: like D76, the only ways out are setting it up or signing out. */}
+            <Stack.Screen name="enrol-second-step" options={{ gestureEnabled: false }} />
             <Stack.Screen name="(app)" />
           </Stack>
           </ToastProvider>

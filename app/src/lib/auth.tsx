@@ -9,10 +9,11 @@ import { sendQueued } from '../offline/send';
 import { api, ApiError, assertSignedIn } from './api';
 import './exportsFolder';
 import { watchOtherTabs } from './otherTabs';
+import { challengeIn, clientFor, type Challenge, type Method } from './secondStep';
 import { closeRefusedSignIn, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
-import { onAccountClosed, onPasswordChangeRequired, onSessionEnded } from './session';
-import { clearToken, getToken, setToken } from './storage';
+import { homeFor, onAccountClosed, onPasswordChangeRequired, onSecondStepEnrolmentRequired, onSessionEnded } from './session';
+import { clearToken, getDeviceId, getToken, setToken } from './storage';
 
 export type User = {
   id: number;
@@ -35,6 +36,10 @@ export type User = {
   /** Every current posting of any type (D40); a unit posting carries the department or office. */
   /** L204: the views the user may switch between, the same list as the dashboard's `context.views`; absent on an older server. */
   views?: string[];
+  /** L238.4. */
+  second_step?: { required: boolean; enabled: boolean; enrolment_required: boolean };
+  /** L239: the session of this device's token. */
+  session?: { id: number; client: string; class: 'privileged' | 'other' | 'native'; idle_minutes: number | null; expires_at: string };
   all_postings?: { post_type: string; position: string; unit: { id: number; key: string; name: string; kind: string } | null }[];
 };
 
@@ -47,7 +52,14 @@ type AuthState = {
   serverDown: boolean;
   /** L207.1: the account was found deactivated or rejected and its data has left the device. */
   closed: boolean;
-  signIn: (identifier: string, password: string) => Promise<User>;
+  /** The signed-in user; null when a second step is asked first (`challenge`). */
+  signIn: (identifier: string, password: string) => Promise<User | null>;
+  /** L238.3: the second step waited for. In memory only; there is no token yet. */
+  challenge: Challenge | null;
+  verifySecondStep: (method: Method, code: string) => Promise<User>;
+  /** Asks for an email code; resolves with the contract's `resend_after`. */
+  emailSecondStepCode: () => Promise<unknown>;
+  cancelSecondStep: () => void;
   signOut: () => Promise<void>;
   /** Asks `/me` again and returns who is signed in. */
   refresh: () => Promise<User | null>;
@@ -55,6 +67,13 @@ type AuthState = {
 };
 
 const AuthContext = createContext<AuthState | null>(null);
+
+/** L239.3: the name a phone is listed by; a browser is named by the server from its user agent. */
+async function deviceName(): Promise<string> {
+  if (Platform.OS === 'web') return 'web';
+  const Device = await import('expo-device');
+  return Device.modelName ?? Platform.OS;
+}
 
 /** While `/me` is unanswered it is asked again this often: a weak signal gives no "online" event. */
 const STALE_RETRY_MS = 60_000;
@@ -66,6 +85,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [offline, setOffline] = useState(false);
   const [serverDown, setServerDown] = useState(false);
   const [closed, setClosed] = useState(false);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  // Whose challenge it is, for an account closed between the two steps.
+  const identifierRef = useRef('');
   const online = useOnline();
   const qc = useQueryClient();
   const [cameBack] = useState(reconnectWatcher);
@@ -122,7 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     show(answer.closed ? null : answer.user);
     setOffline(answer.stale);
     setServerDown(!!answer.serverDown);
-    if (!answer.stale && answer.user?.status === 'approved' && !answer.user.must_change_password) void registerForPush();
+    if (!answer.stale && answer.user && homeFor(answer.user) === '/(app)/dashboard') void registerForPush();
     return answer.closed ? null : answer.user;
   }, [show]);
 
@@ -150,7 +172,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [returned, offline, online, refresh]);
 
   // L206: the signed-in person's queued changes go out when they are signed in and the server answers.
-  const sender = user && !offline && user.status === 'approved' && !user.must_change_password ? user.id : null;
+  const sender = user && !offline && homeFor(user) === '/(app)/dashboard' ? user.id : null;
   const send = useCallback(async (userId: number) => {
     if (getOwner() !== userId) return;
     const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body, anySession: true }));
@@ -187,31 +209,91 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const signIn = useCallback(async (identifier: string, password: string) => {
-    setClosed(false);
-    let data: { token: string; user: User };
-    try {
-      data = await api<{ token: string; user: User }>('auth/login', {
-        method: 'POST',
-        auth: false,
-        body: { identifier, password, device_name: 'app' },
-      });
-      assertSignedIn(data);
-    } catch (error) {
-      if (error instanceof ApiError && await closeRefusedSignIn({ getToken, clearToken }, identifier, error)) {
-        setClosed(true);
-      }
-      throw error;
+  // L238.4: a user who becomes required while signed in (a new role) is sent to enrolment.
+  useEffect(
+    () =>
+      onSecondStepEnrolmentRequired(() =>
+        setUser((current) => (current && !current.second_step?.enrolment_required
+          ? { ...current, second_step: { required: true, enabled: false, enrolment_required: true } }
+          : current)),
+      ),
+    [],
+  );
+
+  const refused = useCallback(async (identifier: string, error: unknown) => {
+    if (error instanceof ApiError && await closeRefusedSignIn({ getToken, clearToken }, identifier, error)) {
+      setClosed(true);
     }
+  }, []);
+
+  /** A token has arrived: it is stored, and the person is signed in. */
+  const admit = useCallback(async (data: { token: string; user: User }) => {
+    assertSignedIn(data);
     await setToken(data.token);
     await rememberSignIn(data.user);
     heldRef.current = data.token;
     show(data.user);
     setOffline(false);
     setServerDown(false);
-    if (data.user.status === 'approved' && !data.user.must_change_password) void registerForPush();
+    if (homeFor(data.user) === '/(app)/dashboard') void registerForPush();
     return data.user;
   }, [show]);
+
+  const signIn = useCallback(async (identifier: string, password: string) => {
+    setClosed(false);
+    setChallenge(null);
+    let data: { token: string; user: User };
+    try {
+      data = await api<{ token: string; user: User }>('auth/login', {
+        method: 'POST',
+        auth: false,
+        body: { identifier, password, client: clientFor(Platform.OS), device_id: await getDeviceId(), device_name: await deviceName() },
+      });
+      // L238.3: no token and nothing stored until the second step is passed.
+      const asked = challengeIn(data);
+      if (asked) {
+        identifierRef.current = identifier;
+        setChallenge(asked);
+        return null;
+      }
+      assertSignedIn(data);
+    } catch (error) {
+      await refused(identifier, error);
+      throw error;
+    }
+    return admit(data);
+  }, [admit, refused]);
+
+  const verifySecondStep = useCallback(async (method: Method, code: string) => {
+    let data: { token: string; user: User };
+    try {
+      data = await api<{ token: string; user: User }>('auth/second-step', {
+        method: 'POST',
+        auth: false,
+        body: { challenge: challenge?.challenge, method, code, device_name: await deviceName() },
+      });
+      assertSignedIn(data);
+    } catch (error) {
+      await refused(identifierRef.current, error);
+      throw error;
+    }
+    const signed = await admit(data);
+    setChallenge(null);
+    return signed;
+  }, [challenge, admit, refused]);
+
+  const emailSecondStepCode = useCallback(async () => {
+    const sent = await api<{ expires_at?: string; resend_after?: unknown }>('auth/second-step/email', {
+      method: 'POST',
+      auth: false,
+      body: { challenge: challenge?.challenge },
+    });
+    // The challenge lives as long as the newest code.
+    if (sent.expires_at) setChallenge((current) => (current ? { ...current, expires_at: sent.expires_at! } : current));
+    return sent.resend_after;
+  }, [challenge]);
+
+  const cancelSecondStep = useCallback(() => setChallenge(null), []);
 
   const signOut = useCallback(async () => {
     // Who is signing out, taken before the request (L210.1).
@@ -232,8 +314,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const can = useCallback((permission: string) => user?.permissions.includes(permission) ?? false, [user]);
 
   const value = useMemo(
-    () => ({ user, loading, offline, serverDown, closed, signIn, signOut, refresh, can }),
-    [user, loading, offline, serverDown, closed, signIn, signOut, refresh, can],
+    () => ({ user, loading, offline, serverDown, closed, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can }),
+    [user, loading, offline, serverDown, closed, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

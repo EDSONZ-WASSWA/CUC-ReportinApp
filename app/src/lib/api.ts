@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import { refuseToken, refuseUnsigned } from './meSession';
-import { emitPasswordChangeRequired, isPasswordChangeRequired } from './session';
+import { emitPasswordChangeRequired, emitSecondStepEnrolmentRequired, isEnrolmentRequired, isPasswordChangeRequired } from './session';
 import { REQUEST_MS, TRANSFER_MS, withTimeLimit } from './timeLimit';
 import { getOwner } from '../offline/owner';
 import { clearToken, getToken } from './storage';
@@ -172,6 +172,8 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
   if (!response.ok) {
     // D76: a temporary password is in force; the auth provider sends the user to "Choose a new password".
     if (isPasswordChangeRequired(response.status, err.code) && (await getToken()) === token && getOwner() === sender) emitPasswordChangeRequired();
+    // L238.4: the session is restricted until the second step is set up.
+    if (isEnrolmentRequired(response.status, err.code) && (await getToken()) === token && getOwner() === sender) emitSecondStepEnrolmentRequired();
     throw new ApiError(
       response.status,
       String(err.code ?? 'error'),
