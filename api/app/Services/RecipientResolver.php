@@ -72,6 +72,34 @@ final class RecipientResolver
     }
 
     /**
+     * Ids of forms a unit member's units receive (`unit=received`, L225.1): a recipient row for one
+     * of the units (whole report or a section), or no recipient row and owned by one (sent to its
+     * owner, the rule of recipientUnitIds). Not the forms they are only ticked on as viewers.
+     */
+    public static function receivedFormIdsQuery(User $user): ?Builder
+    {
+        $units = $user->currentUnitIds();
+        if ($units->isEmpty()) {
+            return null;
+        }
+        $recipients = fn () => FormAudience::query()->select('form_id')
+            ->where('relation', FormAudience::RECIPIENT)->where('audience', FormAudience::AUDIENCE_UNIT)->whereNotNull('department_id');
+
+        return Form::query()->select('forms.id')->where(fn (Builder $q) => $q
+            ->whereIn('id', $recipients()->whereIn('department_id', $units))
+            ->orWhere(fn (Builder $o) => $o->whereIn('department_id', $units)->whereNotIn('id', $recipients())));
+    }
+
+    /**
+     * The forms of a `unit` filter (L199, L225.1): `mine` owned, received or ticked; `received`
+     * received only. Null when the caller has no unit posting.
+     */
+    public static function unitFormIdsQuery(User $user, string $unit): ?Builder
+    {
+        return $unit === 'received' ? self::receivedFormIdsQuery($user) : self::visibleFormIdsQuery($user);
+    }
+
+    /**
      * Sections this viewer may see, or null for every section. Owner members see everything; a form
      * without section rows is shown whole to whoever may open it; otherwise a section shows when a
      * row for it (or a whole-form row) matches the viewer's units, or the zone_leaders audience.

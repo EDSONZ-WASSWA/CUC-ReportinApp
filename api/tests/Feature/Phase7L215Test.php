@@ -266,7 +266,7 @@ test('the roster across forms and the district screens leave out what was not ex
     expect($without['expected'])->toBeGreaterThan(1)->and($without['sent'] + $without['late'])->toBe(1);
     p7wStart('2026-11-01');
     $with = $roster();
-    expect($with['totals'])->toBe(['expected' => 1, 'sent' => 1, 'late' => 0, 'not_submitted' => 0, 'not_due' => 0]);
+    expect($with['totals'])->toBe(['expected' => 1, 'sent' => 1, 'late' => 0, 'not_submitted' => 0, 'not_due' => 0, 'waived' => 0, 'returned' => 0]);
     $entries = collect($with['zones'])->flatMap(fn ($z) => collect($z['districts'])->flatMap(fn ($d) => $d['forms']));
     expect($entries)->toHaveCount(1)->and($entries->first()['submission_id'])->toBe($sent->id);
 

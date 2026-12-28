@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\PaperController;
 use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\RegistrationController;
+use App\Http\Controllers\Api\V1\RoutedReportsController;
 use App\Http\Controllers\Api\V1\SearchController;
 use App\Http\Controllers\Api\V1\StaffController;
 use App\Http\Controllers\Api\V1\SubmissionController;
@@ -125,6 +126,8 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
                 ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:compiled-files');
             Route::get('forms/{form:key}/periods/{period}/assembled.{format}', [ExportController::class, 'compiledFile'])
                 ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:compiled-files');
+            // Phase 8 (L225.3): the roster across forms as Excel, the compiled files' limit.
+            Route::get('submissions/roster.xlsx', [ExportController::class, 'rosterXlsx'])->middleware('throttle:compiled-files');
         });
 
         Route::get('my/forms', [MyFormsController::class, 'forms']);
@@ -162,6 +165,8 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::put('churches/{church}', [ChurchController::class, 'update'])->whereNumber('church');
         // Phase 2B (D29, L70): officers rename a district or change its type.
         Route::put('districts/{district}', [DistrictController::class, 'update'])->whereNumber('district');
+        // Phase 8 (L224): My Reports' routed cards.
+        Route::get('reports/routed', [RoutedReportsController::class, 'index']);
 
         Route::get('directory/org', [DirectoryController::class, 'org']);
         Route::get('announcements', [AnnouncementController::class, 'index']);

@@ -458,8 +458,9 @@ final class ReportScope
                 [$from, $to] = self::quarterSpan((string) $filters['quarter']);
                 $q->whereHas('period', fn (Builder $p) => $p->whereBetween('ends_on', [$from, $to]));
             })
-            // L199: `unit=mine`, the forms the caller's own units own, receive or are ticked on.
-            ->when(($filters['unit'] ?? null) === 'mine', fn (Builder $q) => ($forms = RecipientResolver::visibleFormIdsQuery($user)) === null
+            // L199: `unit=mine`, the forms the caller's own units own, receive or are ticked on;
+            // L225.1: `unit=received`, the forms they receive.
+            ->when(in_array($filters['unit'] ?? null, ['mine', 'received'], true), fn (Builder $q) => ($forms = RecipientResolver::unitFormIdsQuery($user, (string) $filters['unit'])) === null
                 ? $q->whereRaw('1 = 0') : $q->whereIn('submissions.form_id', $forms))
             ->when(! empty($filters['department']), fn (Builder $q) => $q->whereHas('form', fn (Builder $f) => $filters['department'] === 'officers'
                 // Officers' forms: owned by an office, or by no unit.
