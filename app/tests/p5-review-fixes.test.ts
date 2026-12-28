@@ -229,7 +229,7 @@ describe('L164: giving_marker_removed in the issue list', () => {
     expect(found?.[0]).toMatchObject({ path: 'sections[2].personal_data', code: 'giving_marker_removed', severity: 'error', meta: { keys: ['gv', 'g1'] } });
     expect(issueTarget('sections[2].personal_data')).toEqual({ select: ['sections', 2], prop: 'personal_data' });
     expect(issueTarget('sections[0].fields[3].calc')).toEqual({ select: ['sections', 0] });
-    expect(issueTarget('title')).toBeNull();
+    expect(issueTarget('subtitle')).toBeNull();
     expect(issueTarget(null)).toBeNull();
   });
   it('has a translated sentence, in the issue list and the error lookup, in both languages', () => {
