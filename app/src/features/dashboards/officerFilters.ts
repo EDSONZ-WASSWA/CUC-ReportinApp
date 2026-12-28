@@ -1,15 +1,13 @@
 /**
- * The officer Home's one filter bar (L222), pure: the place (zone, district, church, cascading) and one window
- * of time (a fiscal year, a quarter or a month of it). Not yet tied to the query: the API names come with the
- * contract.
+ * The officer Home's one filter bar (L222, L230.4), pure: the place (zone, district, church, cascading) and one
+ * window of time (a fiscal year, a quarter or a month of it), and the `GET /dashboard` query they make.
  */
-import { safeLocale } from '../../lib/calendar';
 import { fiscalYearOf, periodOptions, type FiscalSetting, type PeriodOption } from '../../lib/period-options';
 
 export type OfficerSpan =
   | { kind: 'year' }
-  /** Quarter 1 to 4 of the fiscal year. */
-  | { kind: 'quarter'; quarter: number }
+  /** A quarterly period of the year, from `context.quarters`. */
+  | { kind: 'quarter'; periodId: number }
   /** Calendar month 1 to 12, within the fiscal year. */
   | { kind: 'month'; month: number };
 
@@ -46,41 +44,39 @@ export function chooseChurch(f: OfficerFilters, church: { id: number; district_i
   return { ...chooseDistrict(f, church.district_id, zones), churchId: church.id };
 }
 
-function periodOf(year: number, span: OfficerSpan, fiscal: FiscalSetting): PeriodOption {
-  const found = span.kind === 'quarter'
-    ? periodOptions('quarter', year, fiscal).find((o) => o.number === span.quarter)
-    : span.kind === 'month'
-      ? periodOptions('month', year, fiscal).find((o) => o.number === span.month)
-      : undefined;
-  return found ?? periodOptions('year', year, fiscal)[0]!;
+/** The months of a fiscal year that have begun. */
+export function monthChoices(year: number, today: string, fiscal: FiscalSetting): PeriodOption[] {
+  return periodOptions('month', year, fiscal).filter((o) => o.start <= today);
 }
 
-/** First and last day of the window; a window still running ends today ("so far"). */
-export function officerWindow(f: Pick<OfficerFilters, 'year' | 'span'>, today: string, fiscal: FiscalSetting): { from: string; to: string } {
-  const p = periodOf(f.year, f.span, fiscal);
-  return { from: p.start, to: today >= p.start && today < p.end ? today : p.end };
-}
+const monthOf = (year: number, month: number, fiscal: FiscalSetting): PeriodOption | undefined =>
+  periodOptions('month', year, fiscal).find((o) => o.number === month);
 
-/** The quarters and months of a year that have begun. */
-export function spanChoices(year: number, today: string, fiscal: FiscalSetting): { quarters: PeriodOption[]; months: PeriodOption[] } {
-  const begun = (o: PeriodOption) => o.start <= today;
-  return { quarters: periodOptions('quarter', year, fiscal).filter(begun), months: periodOptions('month', year, fiscal).filter(begun) };
-}
-
-/** Another year keeps the quarter or month when it has begun there, else shows the whole year. */
+/** Another year keeps the month when it has begun there; a quarter belongs to its year, so it goes. */
 export function chooseYear(f: OfficerFilters, year: number, today: string, fiscal: FiscalSetting): OfficerFilters {
   if (year === f.year) return f;
-  const span: OfficerSpan = f.span.kind !== 'year' && periodOf(year, f.span, fiscal).start <= today ? f.span : { kind: 'year' };
-  return { ...f, year, span };
+  const keep = f.span.kind === 'month' && (monthOf(year, f.span.month, fiscal)?.start ?? '9999') <= today;
+  return { ...f, year, span: keep ? f.span : { kind: 'year' } };
 }
 
 export const chooseSpan = (f: OfficerFilters, span: OfficerSpan): OfficerFilters => ({ ...f, span });
 
-/** "2026", or the span it covers where the fiscal year does not start in January: "Jul 2026 – Jun 2027". */
-export function fiscalYearLabel(year: number, fiscal: FiscalSetting, language = 'en'): string {
-  const { start, end } = periodOptions('year', year, fiscal)[0]!;
-  if (start.endsWith('-01-01')) return String(year);
-  const month = new Intl.DateTimeFormat(safeLocale(language), { month: 'short', year: 'numeric', timeZone: 'UTC' });
-  const of = (iso: string) => month.format(new Date(`${iso}T00:00:00Z`));
-  return `${of(start)} – ${of(end)}`;
+/** The query of `GET /dashboard`: one `range` for the page, and the deepest places chosen. */
+export function officerQuery(f: OfficerFilters, fiscal: FiscalSetting, locale?: string): string {
+  const q = new URLSearchParams();
+  if (f.span.kind === 'quarter') {
+    q.set('range', 'quarter');
+    q.set('period', String(f.span.periodId));
+  } else if (f.span.kind === 'month') {
+    q.set('range', 'month');
+    q.set('month', (monthOf(f.year, f.span.month, fiscal)?.start ?? `${f.year}-${String(f.span.month).padStart(2, '0')}`).slice(0, 7));
+  } else {
+    q.set('range', 'year');
+    q.set('year', String(f.year));
+  }
+  if (f.zoneId) q.set('zone', String(f.zoneId));
+  if (f.districtId) q.set('district', String(f.districtId));
+  if (f.churchId) q.set('church', String(f.churchId));
+  if (locale) q.set('locale', locale);
+  return q.toString();
 }

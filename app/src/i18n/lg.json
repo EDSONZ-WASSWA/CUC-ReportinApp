@@ -302,7 +302,15 @@
     "no_forms_department": "No forms are set up for your department yet",
     "ratio_points_one": "{{count}} point on the period before",
     "ratio_points_other": "{{count}} points on the period before",
-    "ratio_of": "{{part}} of {{whole}}"
+    "ratio_of": "{{part}} of {{whole}}",
+    "waived_count": "{{count}} waived",
+    "place_conference": "Whole conference",
+    "place_zone": "{{name}}",
+    "place_district": "{{name}} district",
+    "place_church": "{{name}}",
+    "not_for_one_church": "Not available for one church",
+    "target_progress": "Received {{received}} of the {{amount}} target ({{pct}}%)",
+    "unit_millions_value": "{{value}} million"
   },
   "profile": {
     "title": "Profile",

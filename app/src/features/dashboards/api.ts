@@ -14,7 +14,16 @@ export type Kpi = {
   to?: string | null;
   as_of?: string | null;
   source_cycle?: 'monthly' | 'quarterly' | 'biannual' | string | null;
+  /** L223, conference view: what the figure covers; `available: false` where one church has no figure. */
+  place?: { type: PlaceLevel; id: number | null; name: string | null };
+  available?: boolean;
+  /** L223.4, the tithe card. */
+  target?: { amount: number; received: number; pct: number } | null;
 };
+
+export type PlaceLevel = 'conference' | 'zone' | 'district' | 'church';
+export type YearChoice = { year: number; label: string; starts_on: string; ends_on: string };
+export type QuarterChoice = { id: number; label: string; starts_on: string; ends_on: string };
 
 export type StatusCounts = { on_time: number; late: number; missing: number; not_due?: number };
 
@@ -51,6 +60,13 @@ export type Dashboard = {
     zones: { id: number; code: string; name: string }[];
     /** L198: the views the caller may switch between. */
     views?: string[];
+    /** L222, L230.4: the place chosen, and the window's year with the choices of years and quarters. */
+    level?: PlaceLevel;
+    district?: { id: number; name: string } | null;
+    church?: { id: number; name: string } | null;
+    year?: number;
+    years?: YearChoice[];
+    quarters?: QuarterChoice[];
     /** L170: years the trend can show, newest first. */
     trend_years?: number[];
   };
@@ -69,6 +85,8 @@ export type Dashboard = {
     expected: number; on_time: number; late: number; missing: number;
     /** L171: reports not yet due are left out of the donut and named in a small line. */
     not_due?: number;
+    /** L230.1: waived subjects, in none of the counts above. */
+    waived?: number;
     /** L171, L188: the range and window counted. */
     range?: KpiRange;
     from?: string | null;
@@ -151,6 +169,12 @@ export function useDashboard(params?: DashboardParams) {
     queryKey: keyFor(params, locale),
     queryFn: () => api<Dashboard>(dashboardPath(params, locale)),
   });
+}
+
+/** The officer Home (L222): `query` from `officerQuery`; every card and chart redraws on this one key. */
+export function useOfficerDashboard(query: string, trendRange: TrendRange) {
+  const path = `dashboard?${query}&trend_range=${encodeURIComponent(trendRange)}`;
+  return useQuery({ queryKey: ['dashboard', 'officer', path], queryFn: () => api<Dashboard>(path) });
 }
 
 /** The KPI of a card: the base word ("membership", "baptisms", "tithe", "reports_submitted") matches the server's key by prefix. */

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  chooseChurch, chooseDistrict, chooseSpan, chooseYear, chooseZone, defaultOfficerFilters, fiscalYearLabel,
-  officerWindow, spanChoices, type OfficerFilters,
+  chooseChurch, chooseDistrict, chooseSpan, chooseYear, chooseZone, defaultOfficerFilters, monthChoices, officerQuery,
+  type OfficerFilters,
 } from '../src/features/dashboards/officerFilters';
 
 const zones = [{ id: 1, districts: [{ id: 10 }, { id: 11 }] }, { id: 2, districts: [{ id: 20 }] }];
@@ -35,34 +35,36 @@ describe('officer filters: the place (L222)', () => {
   });
 });
 
-describe('officer filters: the window (L222)', () => {
-  it('the running year, quarter or month ends today', () => {
-    expect(officerWindow({ year: 2026, span: { kind: 'year' } }, '2026-08-15', JAN)).toEqual({ from: '2026-01-01', to: '2026-08-15' });
-    expect(officerWindow({ year: 2026, span: { kind: 'quarter', quarter: 3 } }, '2026-08-15', JAN)).toEqual({ from: '2026-07-01', to: '2026-08-15' });
-    expect(officerWindow({ year: 2026, span: { kind: 'month', month: 2 } }, '2026-08-15', JAN)).toEqual({ from: '2026-02-01', to: '2026-02-28' });
+describe('officer filters: the window and its query (L222, L230.4)', () => {
+  const today = '2026-05-02';
+  const base: OfficerFilters = { year: 2026, span: { kind: 'year' } };
+  const query = (f: OfficerFilters, fiscal = JAN) => Object.fromEntries(new URLSearchParams(officerQuery(f, fiscal)));
+
+  it('sends one range for the page: year, quarter by period, or month', () => {
+    expect(query(base)).toEqual({ range: 'year', year: '2026' });
+    expect(query(chooseSpan(base, { kind: 'quarter', periodId: 7 }))).toEqual({ range: 'quarter', period: '7' });
+    expect(query(chooseSpan(base, { kind: 'month', month: 2 }))).toEqual({ range: 'month', month: '2026-02' });
   });
 
-  it('follows the fiscal year', () => {
-    expect(officerWindow({ year: 2026, span: { kind: 'year' } }, '2028-01-01', JUL)).toEqual({ from: '2026-07-01', to: '2027-06-30' });
-    expect(officerWindow({ year: 2026, span: { kind: 'quarter', quarter: 3 } }, '2028-01-01', JUL)).toEqual({ from: '2027-01-01', to: '2027-03-31' });
-    expect(officerWindow({ year: 2026, span: { kind: 'month', month: 2 } }, '2028-01-01', JUL)).toEqual({ from: '2027-02-01', to: '2027-02-28' });
+  it('a month of a fiscal year that starts in July falls in the next calendar year', () => {
+    expect(query(chooseSpan(base, { kind: 'month', month: 2 }), JUL)).toEqual({ range: 'month', month: '2027-02' });
   });
 
-  it('offers only quarters and months that have begun', () => {
-    const { quarters, months } = spanChoices(2026, '2026-05-02', JAN);
-    expect(quarters.map((q) => q.number)).toEqual([1, 2]);
-    expect(months.map((m) => m.number)).toEqual([1, 2, 3, 4, 5]);
+  it('sends the places chosen, and the language', () => {
+    expect(query(full)).toEqual({ range: 'year', year: '2026', zone: '1', district: '10', church: '100' });
+    expect(query({ ...base, zoneId: 2 })).toEqual({ range: 'year', year: '2026', zone: '2' });
+    expect(officerQuery(base, JAN, 'lg')).toContain('locale=lg');
   });
 
-  it('keeps the quarter or month on a year change only when it has begun there', () => {
-    const today = '2026-05-02';
-    const q4 = chooseSpan({ year: 2025, span: { kind: 'year' } }, { kind: 'quarter', quarter: 4 });
-    expect(chooseYear(q4, 2026, today, JAN).span).toEqual({ kind: 'year' });
-    expect(chooseYear(q4, 2024, today, JAN).span).toEqual({ kind: 'quarter', quarter: 4 });
+  it('offers only months that have begun', () => {
+    expect(monthChoices(2026, today, JAN).map((m) => m.number)).toEqual([1, 2, 3, 4, 5]);
   });
 
-  it('labels a year by its number, or by its span when it does not start in January', () => {
-    expect(fiscalYearLabel(2026, JAN)).toBe('2026');
-    expect(fiscalYearLabel(2026, JUL)).toBe('Jul 2026 – Jun 2027');
+  it('keeps a month on a year change only when it has begun there; a quarter goes with its year', () => {
+    const month = chooseSpan({ year: 2025, span: { kind: 'year' } }, { kind: 'month', month: 11 });
+    expect(chooseYear(month, 2026, today, JAN).span).toEqual({ kind: 'year' });
+    expect(chooseYear(month, 2024, today, JAN).span).toEqual({ kind: 'month', month: 11 });
+    const quarter = chooseSpan(base, { kind: 'quarter', periodId: 7 });
+    expect(chooseYear(quarter, 2025, today, JAN).span).toEqual({ kind: 'year' });
   });
 });

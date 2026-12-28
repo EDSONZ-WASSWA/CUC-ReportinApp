@@ -24,7 +24,8 @@ export function statusCounts(status: Status, dept: string | null): { on_time: nu
 /** The submission donut with department chips (L171). No progress bars. */
 export function StatusDonut({ status, footer, range, onRange, rangeOptions, windowLabel }: {
   status: Status; footer?: React.ReactNode;
-  range: KpiRange; onRange: (r: KpiRange) => void; rangeOptions: { value: KpiRange; label: string }[]; windowLabel?: string;
+  /** Absent on the officer view: the page has one window (L222). */
+  range?: KpiRange; onRange?: (r: KpiRange) => void; rangeOptions?: { value: KpiRange; label: string }[]; windowLabel?: string;
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -48,9 +49,11 @@ export function StatusDonut({ status, footer, range, onRange, rangeOptions, wind
       ]}
       controls={(
         <View>
-          <View style={styles.chips}>
-            <RangeMenu options={rangeOptions} value={range} onChange={onRange} title={t('dashboard.submission_status_title')} />
-          </View>
+          {range && onRange && rangeOptions ? (
+            <View style={styles.chips}>
+              <RangeMenu options={rangeOptions} value={range} onChange={onRange} title={t('dashboard.submission_status_title')} />
+            </View>
+          ) : null}
           {departments.length > 0 ? (
         <View style={styles.chips} accessibilityRole="radiogroup">
           <Chip label={t('dashboard.all_departments')} selected={active === null} onPress={() => setDept(null)} />
@@ -69,6 +72,7 @@ export function StatusDonut({ status, footer, range, onRange, rangeOptions, wind
       footer={(
         <View>
           {c.not_due > 0 ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('dashboard.not_due_yet', { count: c.not_due })}</Text> : null}
+          {status.waived ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('dashboard.waived_count', { count: status.waived })}</Text> : null}
           {footer}
         </View>
       )}

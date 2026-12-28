@@ -11,6 +11,7 @@ import { RangeMenu } from '../../features/dashboards/RangeMenu';
 import { itemsForView } from '../../features/forms/myFormsModel';
 import { latestRows, trendFigures } from '../../features/dashboards/departmentHome';
 import { RemindersCard } from '../../features/dashboards/Reminders';
+import { OfficerHome } from '../../features/dashboards/OfficerHome';
 import { HomeNotSent } from '../../features/forms/HomeNotSent';
 import { homeNeedsNotSentCard } from '../../features/forms/notSent';
 import { LatestReports } from '../../features/reports/LatestReports';
@@ -64,6 +65,13 @@ function compactValue(v: number | null): number | null {
 const NO_FORMS: MyFormItem[] = [];
 
 export default function Dashboard() {
+  const { can } = useAuth();
+  // L222: the officers have their own Home, with one filter bar.
+  return can('reports.view.all') ? <OfficerHome /> : <UnitHome />;
+}
+
+/** The Home of a district, a zone, a department or a delegate. */
+function UnitHome() {
   const { user, can } = useAuth();
   const { t } = useTranslation();
   const terms = useTerms();
@@ -96,8 +104,8 @@ export default function Dashboard() {
     retry: false,
   });
   const isPastor = user?.postings?.some((p) => p.position === 'district_pastor' || p.position === 'associate_pastor');
-  // Only a pastor's banner reads the churches: an officer's list would be the whole conference (G9).
-  const { data: churches } = useChurches(undefined, { enabled: !!isPastor && !can('reports.view.all') });
+  // Only a pastor's banner reads the churches (G9).
+  const { data: churches } = useChurches(undefined, { enabled: !!isPastor });
   // Only when the query has answered — undefined means still loading, not "no churches".
   const noChurches = isPastor && churches !== undefined && churches.length === 0;
 
