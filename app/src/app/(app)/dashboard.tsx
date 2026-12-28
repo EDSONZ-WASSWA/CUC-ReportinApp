@@ -111,7 +111,7 @@ function UnitHome() {
 
   const posting = user?.postings?.[0];
   const view = data?.role_view;
-  const wide = view === 'conference' || view === 'zone' || view === 'department';
+  const wide = view === 'zone' || view === 'department';
 
   // District view only: the same list My Forms shows, with the days left the server counted (D82).
   const { data: myForms, isError: myFormsFailed } = useMyForms(view === 'district');
@@ -186,7 +186,7 @@ function UnitHome() {
     </>
   );
 
-  // ---- shared pieces (officer/zone/department/district all draw from these) ----
+  // ---- shared pieces (zone/department/district draw from these) ----
 
   /** "1 Jan to 30 Nov 2026": the window a card counts, from the server's `from` and `to` (L188). */
   const windowText = (from?: string | null, to?: string | null) =>
@@ -472,7 +472,7 @@ function UnitHome() {
             accessibilityLabel={t('dashboard.pick_period')}
             onPress={() => setPicker('period')}
           />
-          {view === 'conference' || view === 'department' ? (
+          {view === 'department' ? (
             <FilterChip
               label={ctx?.zone?.code ?? t('dashboard.all_zones', { zones: terms.level('zone', 2).toLowerCase() })}
               accessibilityLabel={t('dashboard.pick_zone', { zone: terms.level('zone').toLowerCase() })}
@@ -490,7 +490,7 @@ function UnitHome() {
       {!isLoading && !error && data && !hasContent ? (
         <EmptyState title={t('dashboard.empty_title')} hint={t('dashboard.empty_hint')} />
       ) : null}
-      {(view === 'department' && !noForms) || view === 'conference' ? <RequestsLink /> : null}
+      {view === 'department' && !noForms ? <RequestsLink /> : null}
       {noForms ? (
         <EmptyState
           title={t('dashboard.no_forms_department')}

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts, Radius, statusTone } from '../../constants/theme';
 import { useAuth } from '../../lib/auth';
+import { mayOpen } from '../../lib/adminAccess';
 import { api, ApiError } from '../../lib/api';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
@@ -29,7 +30,7 @@ type PendingRegistration = {
 /** G8, L228: only for who may use it; anyone else goes to Home. */
 export default function Approvals() {
   const { can } = useAuth();
-  if (!can('users.approve')) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/approvals', can)) return <Redirect href="/(app)/dashboard" />;
   return <PendingList />;
 }
 

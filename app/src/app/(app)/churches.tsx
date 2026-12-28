@@ -40,7 +40,7 @@ function Register() {
   /** " · Retired on …" once retired; " · Retires on …" while it is only scheduled (the church stays usable until then). */
   const retirementNote = (on: string | null | undefined) =>
     !on ? '' : ` · ${t(isRetired({ retired_on: on }, today) ? 'structure.retired_on' : 'structure.retires_on', { date: on })}`;
-  const canPickDistrict = can('structure.manage') || can('reports.view.all');
+  const canPickDistrict = can('structure.manage');
   const canMove = can('structure.manage');
   const [districtId, setDistrictId] = useState<number | undefined>(undefined);
   const list = useChurches(districtId);
