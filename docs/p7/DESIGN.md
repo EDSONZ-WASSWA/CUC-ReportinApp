@@ -275,3 +275,16 @@ The work is mostly:
 4. **Unsent numbers use the grid's number format** (thousands separators and the field's decimals).
 5. **The "Not sent" card shows on every Home view** for a person with queued items, not only the district view, alongside the zone and department views.
 6. **Accepted as built:** "Ask to edit" carries the changed fields. "Discard these changes" is counted, confirmed and limited to that report. "Review and send" is the normal edit mode, so it sends `POST /submissions/{id}/edits` with the `base_version` of the report as the person reviewed it, not the queued one. `PUT` refuses a sent report (`422 report_sent`). The contract says so.
+
+**L210. Decided after the phase 7 review.**
+1. **An answer belongs to the session that asked.**
+   - The app records the token and the person before each request, and acts on the answer only if both are still the ones stored. The answers this covers: a `401`, a wipe code, a `/me`, a cache write, a queue write and a queue clear.
+   - A request that ends after a change of person does nothing to the new person's session or data.
+   - Every request has a time limit: 30 seconds, and 120 seconds for uploads and PDF or Excel downloads. A request that runs out of time counts as no connection.
+   - Reason: on a weak signal a request can hang for minutes. That is long enough for one person to sign out and another to sign in on a shared phone (L206).
+2. **A compiled report has no declaration or signature section.** The zone summary and the Union report leave out the form's declaration and signature sections (D3). They carry the note "Compiled from N of M district reports" instead.
+   - Reason: no one declared the compiled sum, so printing "I declare that the information above is correct" over it would be false.
+3. **A server that cannot answer while someone fills a report counts as no connection.** A `5xx`, maintenance included, queues the change (L205).
+4. **A plain `401` signs the person out on screen at once,** not only in storage. The guard in item 1 applies.
+5. **"The report already holds these changes"** is said only when the report's values really equal the queued ones. An empty dry run alone is not enough, because sections the person may not see and keys renamed by a newer form version also come back empty.
+6. **A refused queue on a report the person can no longer open** (403 or 404) still shows its panel from the cached copy, with Discard.
