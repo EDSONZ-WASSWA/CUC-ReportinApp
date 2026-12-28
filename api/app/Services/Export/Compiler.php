@@ -403,7 +403,7 @@ final class Compiler
         if ($value === null) {
             return null;
         }
-        $stripped = $value->stripTrailingZeros();
+        $stripped = $value->strippedOfTrailingZeros();
 
         return $stripped->getScale() === 0 ? $stripped->toInt() : (string) $stripped;
     }
