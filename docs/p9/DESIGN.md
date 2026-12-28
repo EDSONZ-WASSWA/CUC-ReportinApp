@@ -418,6 +418,21 @@ Q3 is answered by D62 and D69. The other "Ask first" item (which parts of backup
 8. **The intervention paper view hides members' names only (D69).** Staff names (the sender, the sign-offs) still show, as in the JSON view.
 9. **The audit `from` and `to` filters** are conference calendar days, and both are included.
 
+### L261 After the console and configuration screens (frontend part 6)
+
+1. **The approval on the settings shortcuts is one field:** `approval: {by, reference, on}`. It is the same object as on `PUT /admin/reporting-policies` (L256.15). The contract names it on every route that writes policy.
+2. **The send gate's monthly forms are policy.** `send_gate_monthly_forms` decides which monthly reports must be in before a quarterly report can be sent.
+   - It is edited on the reporting screen with the other policy keys, and it needs the same approval.
+   - Reason: the setting changes what every pastor must send, so it is the officers' decision, as due rules are.
+3. **Recording restore tests in the app.**
+   - The Backups screen gets "Record a restore test" (`POST /backups/{id}/restore-tests`), shown only with `system.portal`. The IT admin reads the tests but does not record them.
+   - Reason: the 90-day warning (L242) cannot be cleared without a way to record a test, and phase 10 is a phase away.
+4. **`GET /admin/overview` drops three fields.**
+   - `attention.returned_open` is report content (L250.4).
+   - `duplicate_pastor_districts` and `pending_approvals` are replaced by the work queues.
+
+   The contract lists all three as removed.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).
