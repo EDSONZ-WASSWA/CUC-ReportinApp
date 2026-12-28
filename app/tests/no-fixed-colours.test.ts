@@ -19,7 +19,7 @@ const BASELINE: Record<string, number> = {
   'app/forgot-password.tsx': 1,
   'app/index.tsx': 1,
   'app/login.tsx': 2,
-  'app/register.tsx': 2,
+  'app/register.tsx': 1,
   'app/reset-password.tsx': 1,
   'features/admin/UserPicker.tsx': 1,
   'features/announcements/Inbox.tsx': 2,

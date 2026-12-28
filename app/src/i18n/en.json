@@ -180,7 +180,9 @@
     "account_closed": "This account is no longer active.",
     "signed_out_idle": "You were signed out after a time without use.",
     "account_suspended": "This account is suspended.",
-    "account_suspended_until": "This account is suspended until {{date}}."
+    "account_suspended_until": "This account is suspended until {{date}}.",
+    "position_church_treasurer": "Church Treasurer",
+    "position_assistant_treasurer": "Assistant Treasurer"
   },
   "dashboard": {
     "welcome": "Welcome, {{name}}",
