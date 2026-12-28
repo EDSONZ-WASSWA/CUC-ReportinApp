@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { userQuery, zoneLabel, zoneOptions } from '../src/features/accounts/model';
-import { delegationBody, EMPTY_DELEGATION, firstExpiry } from '../src/features/admin/delegations';
+import { delegationBody, EMPTY_DELEGATION, firstExpiry, scopeText } from '../src/features/admin/delegations';
 import { mayOpen } from '../src/lib/adminAccess';
 import { refusal } from '../src/lib/secondStep';
 
@@ -36,6 +36,21 @@ describe('a new delegation (L262.6)', () => {
     for (const field of ['user_id', 'requested_by', 'district_id'] as const) {
       expect(delegationBody({ ...full, [field]: null }, today)).toBeNull();
     }
+  });
+});
+
+describe('what a delegation covers', () => {
+  const zones = [{ districts: [{ id: 7, name: 'Makerere' }] }, { districts: [{ id: 11, name: 'Bombo Barracks' }] }];
+
+  it('names the district, and keeps the number for one the directory no longer lists', () => {
+    expect(scopeText({ scope_type: 'district', scope_id: 11 }, zones, 'District')).toBe('Bombo Barracks');
+    expect(scopeText({ scope_type: 'district', scope_id: 99 }, zones, 'District')).toBe('District #99');
+    expect(scopeText({ scope_type: 'district', scope_id: 7 }, [], 'District')).toBe('District #7');
+  });
+
+  it('never takes a district’s name for another kind of scope', () => {
+    expect(scopeText({ scope_type: 'zone', scope_id: 7 }, zones, 'Zone')).toBe('Zone #7');
+    expect(scopeText({ scope_type: 'conference', scope_id: null }, zones, 'Conference')).toBe('Conference');
   });
 });
 

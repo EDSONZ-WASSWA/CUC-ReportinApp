@@ -9,7 +9,7 @@ import {
 } from '../../../features/admin/api';
 import { DepartmentsTab } from '../../../features/admin/DepartmentsTab';
 import { UserPicker, type PickedUser } from '../../../features/admin/UserPicker';
-import { delegationBody, EMPTY_DELEGATION, firstExpiry, type DelegationInput } from '../../../features/admin/delegations';
+import { delegationBody, EMPTY_DELEGATION, firstExpiry, scopeText, type DelegationInput } from '../../../features/admin/delegations';
 import { zoneLabel, zoneOptions } from '../../../features/accounts/model';
 import { useFormChoices } from '../../../features/settings/api';
 import { useTerms } from '../../../i18n/useTerms';
@@ -264,7 +264,7 @@ function DelegationsTab() {
           <View style={{ flex: 1 }}>
             <Text style={[styles.name, { color: theme.text }]}>{d.user.name}</Text>
             <Text style={[styles.meta, { color: theme.textSoft }]}>
-              {d.form?.key ?? t('admin.all_forms')} · {t(`common.${d.scope_type}`, d.scope_type)}{d.scope_id ? ` #${d.scope_id}` : ''}
+              {d.form?.key ?? t('admin.all_forms')} · {scopeText(d, zones, t(`common.${d.scope_type}`, d.scope_type))}
               {d.expires_on ? ` · ${t('admin.expires_on', { date: d.expires_on })}` : ''}
               {d.revoked ? ` · ${t('admin.revoked')}` : d.live ? ` · ${t('admin.live')}` : ` · ${t('admin.expired')}`}
             </Text>

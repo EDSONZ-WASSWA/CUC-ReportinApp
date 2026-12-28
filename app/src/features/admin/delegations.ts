@@ -24,3 +24,15 @@ export function delegationBody(d: DelegationDraft, today: string): DelegationInp
   if (!d.user_id || !d.requested_by || !d.district_id || !isIsoDate(d.expires_on) || d.expires_on < firstExpiry(today)) return null;
   return { user_id: d.user_id, requested_by: d.requested_by, scope_type: 'district', scope_id: d.district_id, ...(d.form_key ? { form_key: d.form_key } : {}), expires_on: d.expires_on };
 }
+
+/**
+ * What a delegation covers, in words: the district's name, or "district #id" when the directory no longer lists
+ * it (a retired one). Other scopes keep their number.
+ */
+export function scopeText(
+  d: { scope_type: string; scope_id: number | null }, zones: readonly { districts: readonly { id: number; name: string }[] }[], scopeType: string,
+): string {
+  if (!d.scope_id) return scopeType;
+  const found = d.scope_type === 'district' ? zones.flatMap((z) => z.districts).find((x) => x.id === d.scope_id) : undefined;
+  return found?.name ?? `${scopeType} #${d.scope_id}`;
+}
