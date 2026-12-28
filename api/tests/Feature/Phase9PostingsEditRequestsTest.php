@@ -81,7 +81,7 @@ it('pages "All postings" with filters in {data, meta}, keeping the row shape', f
     expect(array_keys($page))->toBe(['data', 'meta'])
         ->and(array_keys($page['meta']))->toBe(['current_page', 'last_page', 'per_page', 'total'])
         ->and($page['meta']['per_page'])->toBe(5)->and(count($page['data']))->toBeLessThanOrEqual(5)
-        ->and(array_keys($page['data'][0]))->toBe(['id', 'user', 'post_type', 'position', 'district', 'church', 'zone', 'unit', 'status', 'starts_on', 'ends_on', 'handover_from_id', 'end_reason']);
+        ->and(array_keys($page['data'][0]))->toBe(['id', 'user', 'post_type', 'position', 'district', 'church', 'zone', 'unit', 'status', 'starts_on', 'ends_on', 'handover_from_id', 'end_reason', 'can']);
 
     $ids = fn (string $query) => collect($this->getJson("/api/v1/admin/postings?per_page=200&{$query}", $headers)->assertOk()->json('data'))->pluck('id');
     $mine = Posting::withoutGlobalScope('conference')->where('user_id', $this->pastor->id)->sole();
@@ -94,6 +94,44 @@ it('pages "All postings" with filters in {data, meta}, keeping the row shape', f
         ->and($ids('position=associate_pastor'))->not->toContain($mine->id);
     $this->getJson('/api/v1/admin/postings?per_page=201', $headers)->assertUnprocessable();
     $this->getJson('/api/v1/admin/postings?status=gone', $headers)->assertUnprocessable();
+});
+
+it('says on each posting row whether the caller may end or transfer it (L262.5)', function () {
+    /** @var TestCase $this */
+    $office = Posting::withoutGlobalScope('conference')->where('user_id', $this->officer->id)->sole();
+    $mine = Posting::withoutGlobalScope('conference')->where('user_id', $this->pastor->id)->sole();
+    // A privileged holder's other posting is refused too (an IT admin posted to a district).
+    $otherAdmin = $this->makeUser('it_admin');
+    $adminsPost = p9eWithin(fn () => Posting::query()->create([
+        'user_id' => $otherAdmin->id, 'post_type' => Posting::TYPE_DISTRICT, 'district_id' => $this->district('Makerere')->id,
+        'position' => 'district_pastor', 'status' => 'active', 'starts_on' => now()->subDay()->toDateString(),
+    ]));
+    $can = fn (User $caller, Posting $posting) => collect($this->getJson("/api/v1/admin/postings?user_id={$posting->user_id}", p9eH($caller))
+        ->assertOk()->json('data'))->firstWhere('id', $posting->id)['can'] ?? null;
+
+    expect($can($this->admin, $office))->toBe(['end' => false, 'transfer' => false])
+        ->and($can($this->admin, $adminsPost))->toBe(['end' => false, 'transfer' => false])
+        ->and($can($this->admin, $mine))->toBe(['end' => true, 'transfer' => true]);
+    // The flag matches the server: the refused end answers 403 privileged_account.
+    $this->postJson("/api/v1/admin/postings/{$office->id}/end", [], p9eH($this->admin))->assertForbidden()
+        ->assertJsonPath('error.code', 'privileged_account');
+
+    // "To fix" gives each of a row's postings the same flags: a second secretary over-fills the office.
+    $second = $this->makeUser('executive_secretary');
+    $suspended = $this->makeUser('district_pastor', $this->district('Masaka'));
+    $suspended->forceFill(['status' => 'suspended', 'suspended_until' => now()->addDays(5)->toDateString(), 'suspension_reason' => 'Review'])->save();
+    $fix = collect($this->getJson('/api/v1/admin/postings/to-fix', p9eH($this->admin))->assertOk()->json('data'));
+    expect($fix->every(fn (array $r) => collect($r['postings'])->every(fn (array $p) => is_bool($p['can']['end'] ?? null) && is_bool($p['can']['transfer'] ?? null))))->toBeTrue();
+    $flags = $fix->flatMap(fn (array $r) => $r['postings'])->keyBy(fn (array $p) => $p['user']['id'] ?? 0);
+    expect($flags[$this->officer->id]['can'])->toBe(['end' => false, 'transfer' => false])
+        ->and($flags[$second->id]['can'])->toBe(['end' => false, 'transfer' => false])
+        ->and($flags[$suspended->id]['can'])->toBe(['end' => true, 'transfer' => true]);
+
+    $owner = $this->makeUser('system_owner');
+    app(PermissionRegistrar::class)->setPermissionsTeamId($owner->conference_id);
+    $owner->givePermissionTo('postings.manage');
+    app(PermissionRegistrar::class)->setPermissionsTeamId(null);
+    expect($can($owner, $office))->toBe(['end' => true, 'transfer' => true]);
 });
 
 it('counts approved holders only on "To fix", and gives every row its postings (G10, L259.3)', function () {

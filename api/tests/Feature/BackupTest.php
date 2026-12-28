@@ -4,9 +4,12 @@ use App\Models\AppNotification;
 use App\Models\AuditLog;
 use App\Models\Backup;
 use App\Models\BackupRestoreTest;
+use App\Models\User;
 use App\Notifications\SystemAlertNotification;
 use App\Services\BackupService;
+use App\Support\ConferenceClock;
 use App\Support\Security\BackupCipher;
+use Carbon\CarbonImmutable;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -22,7 +25,7 @@ use Tests\TestCase;
  * key pair and written under storage/framework/testing/backups (TestCase), never the real folder.
  */
 
-function p9bH(App\Models\User $user): array
+function p9bH(User $user): array
 {
     Auth::forgetGuards();
 
@@ -268,10 +271,10 @@ it('keeps the newest 14 and the newest of each of the last 12 months, and failed
     $alive = Backup::query()->pluck('id')->flip();
     // The run itself and the 13 newest older ones make the 14 daily ones.
     expect($daily->take(13)->every(fn (Backup $b) => isset($alive[$b->id])))->toBeTrue();
-    $tz = App\Support\ConferenceClock::scheduleTimezone();
-    $from = Carbon\CarbonImmutable::now($tz)->startOfMonth()->subMonths(11)->format('Y-m');
+    $tz = ConferenceClock::scheduleTimezone();
+    $from = CarbonImmutable::now($tz)->startOfMonth()->subMonths(11)->format('Y-m');
     foreach ($monthly as $b) {
-        $month = Carbon\CarbonImmutable::parse($b->started_at)->setTimezone($tz)->format('Y-m');
+        $month = CarbonImmutable::parse($b->started_at)->setTimezone($tz)->format('Y-m');
         expect(isset($alive[$b->id]))->toBe($month >= $from, "monthly {$month}");
         if (! isset($alive[$b->id])) {
             expect(is_file(BackupService::absolutePath($b)))->toBeFalse()
@@ -314,6 +317,42 @@ it('lets the system owners record restore tests, which the IT admin reads, and w
 
     BackupRestoreTest::query()->update(['tested_on' => now()->subDays(91)->toDateString()]);
     expect(BackupService::summary()['restore_test_due'])->toBeTrue();
+});
+
+it('lets a system owner list, open and download backups and record a restore test, but not start a backup; the IT admin records none (L262.1)', function () {
+    /** @var TestCase $this */
+    $admin = $this->makeUser('it_admin');
+    $owner = $this->makeUser('system_owner');
+    $president = $this->makeUser('president');
+    $backup = p9bFake(now()->subHour()->toDateTimeString());
+    try {
+        $list = $this->getJson('/api/v1/backups', p9bH($owner))->assertOk();
+        expect(collect($list->json('data'))->pluck('id')->all())->toContain($backup->id)
+            ->and($list->json('summary.restore_test_due'))->toBeTrue();
+        $this->getJson("/api/v1/backups/{$backup->id}", p9bH($owner))->assertOk()->assertJsonPath('backup.id', $backup->id);
+        $download = $this->get("/api/v1/backups/{$backup->id}/download", p9bH($owner))->assertOk();
+        expect($download->streamedContent())->toBe('enc')
+            ->and(AuditLog::query()->where('action', 'backup.download')->where('subject_id', (string) $backup->id)->value('user_id'))->toBe($owner->id);
+        // Starting a backup stays with the IT admin.
+        $this->postJson('/api/v1/backups', [], p9bH($owner))->assertForbidden();
+        // The console's queue shows the owners the restore test that is due.
+        $this->getJson('/api/v1/admin/overview', p9bH($owner))->assertOk()->assertJsonPath('queues.backups.restore_test_due', true);
+
+        $body = ['tested_on' => now()->subDay()->toDateString(), 'result' => 'passed', 'notes' => null];
+        $this->postJson("/api/v1/backups/{$backup->id}/restore-tests", $body, p9bH($admin))->assertForbidden();
+        $made = $this->postJson("/api/v1/backups/{$backup->id}/restore-tests", $body, p9bH($owner))->assertCreated();
+        expect($made->json('restore_test.by.id'))->toBe($owner->id);
+        $this->getJson('/api/v1/backups', p9bH($admin))->assertOk()->assertJsonPath('summary.last_restore_test.result', 'passed');
+        $this->getJson('/api/v1/admin/overview', p9bH($owner))->assertOk()->assertJsonPath('queues.backups.restore_test_due', false);
+
+        // Neither permission: nothing to read.
+        $this->getJson('/api/v1/backups', p9bH($president))->assertForbidden();
+        $this->getJson("/api/v1/backups/{$backup->id}", p9bH($president))->assertForbidden();
+        $this->get("/api/v1/backups/{$backup->id}/download", p9bH($president))->assertForbidden();
+        expect($this->getJson('/api/v1/admin/overview', p9bH($president))->assertOk()->json('queues.backups'))->toBeNull();
+    } finally {
+        @unlink(BackupService::absolutePath($backup));
+    }
 });
 
 it('prints a key pair and decrypts a backup offline with it, checking the sha256', function () {

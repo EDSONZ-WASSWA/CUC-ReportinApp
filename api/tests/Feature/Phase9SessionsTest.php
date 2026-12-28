@@ -91,7 +91,7 @@ test('idle limits are read on every request; a changed setting applies at once',
     ($this->setting)('session.web_idle_minutes_other', 45);
     $this->getJson('/api/v1/me', ($this->bearer)($web['token']))->assertOk()->assertJsonPath('user.session.idle_minutes', 45);
     $this->travel(46)->minutes();
-    $this->getJson('/api/v1/me', ($this->bearer)($web['token']))->assertUnauthorized()->assertJsonPath('error.code', 'session_expired');
+    $this->getJson('/api/v1/me', ($this->bearer)($web['token']))->assertUnauthorized()->assertJsonPath('error.code', 'session_expired')->assertJsonPath('error.details.reason', 'idle');
     expect(p9dToken($web['token']))->toBeNull();
 });
 
@@ -102,13 +102,13 @@ test('a web session ends 12 hours after sign-in however busy, a phone after 30 d
     $this->travel(12)->hours();
     $this->travel(1)->seconds();
     DB::table('personal_access_tokens')->where('id', p9dToken($web['token'])->id)->update(['last_used_at' => now()->subMinute()]);
-    $this->getJson('/api/v1/me', ($this->bearer)($web['token']))->assertUnauthorized()->assertJsonPath('error.code', 'session_expired');
+    $this->getJson('/api/v1/me', ($this->bearer)($web['token']))->assertUnauthorized()->assertJsonPath('error.code', 'session_expired')->assertJsonPath('error.details.reason', 'absolute');
 
     // Ten days without use: a phone stays signed in (no idle limit until the app lock exists).
     $this->travel(10)->days();
     $this->getJson('/api/v1/me', ($this->bearer)($phone['token']))->assertOk()->assertJsonPath('user.session.class', 'native');
     $this->travel(20)->days();
-    $this->getJson('/api/v1/me', ($this->bearer)($phone['token']))->assertUnauthorized()->assertJsonPath('error.code', 'session_expired');
+    $this->getJson('/api/v1/me', ($this->bearer)($phone['token']))->assertUnauthorized()->assertJsonPath('error.code', 'session_expired')->assertJsonPath('error.details.reason', 'absolute');
 
     // The absolute limit is fixed at sign-in: a later change applies to new sessions only.
     ($this->setting)('session.web_max_hours', 2);
@@ -122,7 +122,7 @@ test('a token made outside sign-in (no class) is held to the strictest web limit
         ->and(Sessions::endOf($token->accessToken)->equalTo(now()->addHours(12)))->toBeTrue();
 
     $this->travel(16)->minutes();
-    $this->getJson('/api/v1/me', ($this->bearer)($token->plainTextToken))->assertUnauthorized()->assertJsonPath('error.code', 'session_expired');
+    $this->getJson('/api/v1/me', ($this->bearer)($token->plainTextToken))->assertUnauthorized()->assertJsonPath('error.code', 'session_expired')->assertJsonPath('error.details.reason', 'idle');
 });
 
 // ---------------------------------------------------------------- the devices signed in (L239.3)

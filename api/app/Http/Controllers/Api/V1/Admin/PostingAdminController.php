@@ -3,14 +3,17 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Church;
 use App\Models\District;
 use App\Models\Posting;
 use App\Models\User;
+use App\Services\Accounts\AccountControl;
 use App\Services\Postings\PostingRules;
 use App\Services\Postings\PostingService;
 use App\Support\Like;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 
 /** D31, D40: every post (district, church, zone, unit) is a posting with dates (postings.manage). */
@@ -18,8 +21,9 @@ class PostingAdminController extends Controller
 {
     /**
      * "All postings" (L247.1): filtered and paged in SQL. `zone` takes the zone's own postings and
-     * the district and church postings of its districts. Ids of another conference find nothing
-     * (the conference scope).
+     * the district and church postings of its districts (a church posting also by its church's
+     * district today). Ids of another conference find nothing (the conference scope). Rows carry
+     * `can {end, transfer}` (L262.5).
      */
     public function index(Request $request): JsonResponse
     {
@@ -42,7 +46,8 @@ class PostingAdminController extends Controller
             ->when($input['post_type'] ?? null, fn ($q, $type) => $q->where('post_type', $type))
             ->when($request->boolean('current'), fn ($q) => $q->current())
             ->when($input['zone'] ?? null, fn ($q, $zone) => $q->where(fn ($w) => $w->where('postings.zone_id', $zone)
-                ->orWhereIn('postings.district_id', District::query()->where('zone_id', $zone)->select('id'))))
+                ->orWhereIn('postings.district_id', District::query()->where('zone_id', $zone)->select('id'))
+                ->orWhereIn('postings.church_id', Church::query()->whereIn('district_id', District::query()->where('zone_id', $zone)->select('id'))->select('id'))))
             ->when($input['district'] ?? null, fn ($q, $id) => $q->where('postings.district_id', $id))
             ->when($input['church'] ?? null, fn ($q, $id) => $q->where('postings.church_id', $id))
             ->when($input['department'] ?? null, fn ($q, $id) => $q->where('postings.department_id', $id))
@@ -52,8 +57,10 @@ class PostingAdminController extends Controller
             ->orderByDesc('starts_on')->orderByDesc('id')
             ->paginate((int) ($input['per_page'] ?? 50));
 
+        $can = self::can($request->user(), $page->getCollection());
+
         return response()->json([
-            'data' => $page->getCollection()->map(fn (Posting $p) => self::present($p))->values(),
+            'data' => $page->getCollection()->map(fn (Posting $p) => self::present($p) + ['can' => $can[$p->id]])->values(),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
         ]);
     }
@@ -105,9 +112,40 @@ class PostingAdminController extends Controller
         return response()->json(['posting' => self::present($to->load(['user', 'district', 'church', 'zone', 'unit'])), 'warnings' => $to->warnings], 201);
     }
 
-    public function toFix(): JsonResponse
+    /** Every row's `postings` carry `can {end, transfer}` too (L262.5), for the transfer tool. */
+    public function toFix(Request $request): JsonResponse
     {
-        return response()->json(['data' => PostingRules::toFix()]);
+        $rows = PostingRules::toFix();
+        $ids = collect($rows)->flatMap(fn (array $row) => array_column($row['postings'], 'id'))->unique()->values()->all();
+        $can = self::can($request->user(), Posting::query()->whereIn('id', $ids)->get());
+        foreach ($rows as $r => $row) {
+            foreach ($row['postings'] as $i => $brief) {
+                $rows[$r]['postings'][$i]['can'] = $can[$brief['id']] ?? ['end' => false, 'transfer' => false];
+            }
+        }
+
+        return response()->json(['data' => $rows]);
+    }
+
+    /**
+     * L262.5: what the caller may do with each posting, as PostingService::end and transfer decide
+     * (AccountControl::assertCanPost): without `accounts.privileged.manage`, nothing on an office
+     * posting or a privileged holder's posting. The holders are read in full once, for their roles.
+     *
+     * @param  Collection<int, Posting>  $postings
+     * @return array<int, array{end: bool, transfer: bool}>
+     */
+    private static function can(User $actor, Collection $postings): array
+    {
+        $rights = AccountControl::canManagePrivileged($actor);
+        $privilegedHolders = $rights ? [] : User::query()->whereIn('id', $postings->pluck('user_id')->unique()->values()->all())->get()
+            ->filter(fn (User $u) => AccountControl::isPrivileged($u))->pluck('id')->flip()->all();
+
+        return $postings->mapWithKeys(function (Posting $p) use ($rights, $privilegedHolders) {
+            $allowed = $rights || (! AccountControl::isPrivilegedPosting($p) && ! isset($privilegedHolders[$p->user_id]));
+
+            return [$p->id => ['end' => $allowed, 'transfer' => $allowed]];
+        })->all();
     }
 
     /** @return array<string, mixed> */

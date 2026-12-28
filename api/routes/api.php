@@ -194,13 +194,15 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::delete('devices/{device}', [DeviceController::class, 'destroy'])->whereNumber('device');
         Route::get('push/config', [DeviceController::class, 'config']);
 
-        Route::middleware('permission:backups.manage')->group(function () {
+        // L262.1: the list, one backup and its sealed file are read by the IT admin (backups.manage)
+        // and by the system owners (system.portal), who hold the key and record the restore tests.
+        Route::middleware('permission:backups.manage|system.portal')->group(function () {
             Route::get('backups', [BackupController::class, 'index']);
-            Route::post('backups', [BackupController::class, 'store']);
             // Phase 9 (L242): one backup with its manifest and restore tests; the file is ciphertext.
             Route::get('backups/{backup}', [BackupController::class, 'show'])->whereNumber('backup');
             Route::get('backups/{backup}/download', [BackupController::class, 'download'])->whereNumber('backup');
         });
+        Route::post('backups', [BackupController::class, 'store'])->middleware('permission:backups.manage');
         // L242.5, L256.13: the system owners, who hold the key, record restore tests.
         Route::post('backups/{backup}/restore-tests', [BackupController::class, 'storeRestoreTest'])
             ->whereNumber('backup')->middleware('permission:system.portal');

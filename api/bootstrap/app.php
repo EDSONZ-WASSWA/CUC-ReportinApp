@@ -82,10 +82,15 @@ return Application::configure(basePath: dirname(__DIR__))
         });
         // L207.1: a token deleted with its account (deactivated or rejected) says so, so the app wipes
         // that person's data; read only here, when authentication has already failed.
-        $exceptions->render(fn (AuthenticationException $e, Request $request) => $error(
-            $request->attributes->get(IdleTokens::EXPIRED_FLAG) ? 'session_expired' : (RevokedTokens::codeFor($request) ?? 'unauthenticated'),
-            401,
-        ));
+        // L262.3: an ended session says why (`idle` or `absolute`), so the app words its notice.
+        $exceptions->render(function (AuthenticationException $e, Request $request) use ($error) {
+            $expired = $request->attributes->get(IdleTokens::EXPIRED_FLAG);
+            if (in_array($expired, [IdleTokens::IDLE, IdleTokens::ABSOLUTE], true)) {
+                return $error('session_expired', 401, ['reason' => $expired]);
+            }
+
+            return $error(RevokedTokens::codeFor($request) ?? 'unauthenticated', 401);
+        });
         $exceptions->render(fn (AuthorizationException|UnauthorizedException|AccessDeniedHttpException $e) => $error('forbidden', 403));
         // L193: every other 403 (`abort(403, …)`) under the API uses the same envelope, with its own
         // message when it has one (L196: only under api/*, like the 404 one). A more specific code

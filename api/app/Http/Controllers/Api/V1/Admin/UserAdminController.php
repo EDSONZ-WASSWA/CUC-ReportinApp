@@ -91,7 +91,13 @@ class UserAdminController extends Controller
             })
             ->when($request->filled('status'), fn (Builder $q) => $q->where('users.status', $request->input('status')))
             ->when($request->filled('district'), fn (Builder $q) => $q->whereHas('postings', fn ($p) => $p->where('status', 'active')->where('district_id', (int) $request->input('district'))))
-            ->when($request->filled('zone') && ! $request->filled('district'), fn (Builder $q) => $q->whereHas('postings', fn ($p) => $p->where('status', 'active')->whereHas('district', fn ($d) => $d->where('zone_id', (int) $request->input('zone')))))
+            // L262.4: a current posting to the zone itself, or to a district or a church in it today.
+            ->when($request->filled('zone') && ! $request->filled('district'), function (Builder $q) use ($request) {
+                $zone = (int) $request->input('zone');
+                $q->whereHas('postings', fn ($p) => $p->current()->where(fn ($w) => $w->where('postings.zone_id', $zone)
+                    ->orWhereHas('district', fn ($d) => $d->where('zone_id', $zone))
+                    ->orWhereHas('church', fn ($c) => $c->whereHas('district', fn ($d) => $d->where('zone_id', $zone)))));
+            })
             ->when($request->filled('church'), fn (Builder $q) => $q->whereHas('postings', fn ($p) => $p->current()->where('church_id', (int) $request->input('church'))))
             ->when($request->filled('department'), fn (Builder $q) => $q->whereHas('postings', fn ($p) => $p->current()->where('post_type', Posting::TYPE_UNIT)->where('department_id', (int) $request->input('department'))))
             ->when($request->filled('role'), fn (Builder $q) => $q->whereHas('roles', fn ($r) => $r->where('name', $request->input('role'))))
