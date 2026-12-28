@@ -328,3 +328,23 @@ The work is mostly:
 7. **Accepted:**
    - The church monthly paper starts its table on page 2, as the paper's own layout does.
    - The pastor's district Reports screen has no status filter, so "Draft only for those who fill" (L203.3) applies to the screens that have one. It is proven by tests, not in the browser.
+
+**L214. Closing the L213 round.**
+1. **The Home speed target is met once the figures are in the database's memory.**
+   - Measured on the scratch demo database: every view answers in 0.3 to 0.6 s of server time once warm (department, officer, zone, district).
+   - The first read on the development machine takes 2 to 7 s. That comes from XAMPP's 16 MB InnoDB buffer pool (MariaDB's own default is 128 MB), which empties within a second, so each Home reads its pages from the hard disk again.
+   - The team does not change the owner's XAMPP setup. The owner may raise `innodb_buffer_pool_size` in `D:/XAMPP/mysql/bin/my.ini` and restart MariaDB.
+   - `docs/deployment.md` gets a check that the host's pool is at least 128 MB.
+   - The Pest timing test (budget 2 s on the test seed) guards against gross regressions.
+   - Reason: production is a hosted MariaDB whose pool is the host's, not XAMPP's default. The code fix removed the large read, which was about 20,800 metrics rows by conference. What remains is disk speed on this machine.
+2. **No covering index and no figures cache now.**
+   - A covering index on metrics roughly halved disk reads but stayed over 1 s cold here. The submissions lookups only use it when forced.
+   - A cache of the figures risks showing stale figures.
+   - Both are revisited in the performance pass (L101) with production-sized data and the real host's numbers.
+3. **Display names reach the remaining lists.**
+   - Where:
+     - the form review queue and the builder's request lists carry `display_name` beside `name`;
+     - intervention answers carry it too;
+     - the app's lists name the form with `formName()`.
+   - In-app and push notification texts name a form by its display name, falling back to its title. Reason: a message must say which report it means, and youth_m and youth_q share one paper title.
+   - Unchanged, so that they match the paper (D9, D30): the paper, its PDF and Excel, and the QR verification page.

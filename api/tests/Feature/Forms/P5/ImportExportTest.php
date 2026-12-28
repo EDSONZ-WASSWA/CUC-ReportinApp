@@ -266,6 +266,8 @@ test('duplicate copies the definition only, as version 1 of a new draft form, an
     $expected['key'] = 'youth_q_camp';
     $expected['title'] = ['en' => 'YOUTH CAMP REPORT', 'lg' => null];
     $expected['owner_department'] = 'youth_chaplaincy_music';
+    // L213.1: the copy leaves out the source's display name (it lists under its new title).
+    unset($expected['display_name']);
     expect($draft->definition)->toBe($expected)
         ->and($draft->version)->toBe(1)
         ->and($draft->state)->toBe('draft')

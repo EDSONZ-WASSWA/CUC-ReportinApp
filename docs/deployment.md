@@ -43,6 +43,11 @@ In cPanel → **Select PHP Version** / **MultiPHP INI Editor**:
 - **SSL** — enable AutoSSL/Let's Encrypt in cPanel → SSL/TLS Status. The app
   works over HTTP but push notifications and secure storage require HTTPS.
 - Cron access — cPanel → **Cron Jobs**.
+- **Database memory** — the Home figures read a lot of report data, so the
+  database's InnoDB buffer pool should be at least **128 MB** (MariaDB's own
+  default). Check it in cPanel → phpMyAdmin → SQL:
+  `SELECT @@innodb_buffer_pool_size / 1024 / 1024 AS mb;`. On shared hosting
+  the pool is the host's: if it is below 128 MB, ask the host (L214).
 
 ## 3. Upload
 
@@ -231,3 +236,5 @@ timezone, translations) is a setting the IT admin edits in the app, with no buil
       `php artisan backup:run` manually once to confirm)
 - [ ] `php artisan schedule:list` shows the four scheduled commands
 - [ ] Submit a test report as a pastor → officer can review it
+- [ ] `SELECT @@innodb_buffer_pool_size / 1024 / 1024;` shows 128 or more (L214)
+- [ ] A director's Home opens in under 2 seconds after the first visit

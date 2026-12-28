@@ -65,6 +65,7 @@ final class FormReviewFlow
             if ($errors !== []) {
                 throw new AppException(422, 'definition_invalid', details: $errors);
             }
+            FormChecks::assertDisplayNameFree($draft->definition ?? [], $form); // L213.1
             $first = FormImpact::isFirstVersion($form, $draft);
             // The owner of a form never published follows its draft; a published form keeps its
             // owner until the version is published, so the current owner approves a hand-over.

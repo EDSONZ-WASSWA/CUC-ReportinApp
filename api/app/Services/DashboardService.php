@@ -520,7 +520,7 @@ final class DashboardService
             ->limit(5)->toBase()
             ->get([
                 'submissions.id', 'submissions.reference_no', 'submissions.subject_type', 'submissions.submitted_at', 'submissions.is_late',
-                'submissions.district_id', 'submissions.church_id', 'forms.key as form_key', 'forms.name as form_name',
+                'submissions.district_id', 'submissions.church_id', 'forms.key as form_key', 'forms.name as form_name', 'forms.display_name as form_display_name',
                 'periods.id as period_id', 'periods.label as period_label', 'periods.ends_on as period_ends_on',
                 'districts.name as district_name', 'churches.name as church_name',
                 'zones.id as zone_id', 'zones.name as zone_name', 'zones.type as zone_type',
@@ -529,7 +529,8 @@ final class DashboardService
         return $rows->map(fn ($r) => [
             'id' => (int) $r->id,
             'reference_no' => $r->reference_no,
-            'form' => ['key' => $r->form_key, 'title' => $r->form_name],
+            // L213.1: the listing name beside the paper title.
+            'form' => ['key' => $r->form_key, 'title' => $r->form_name, 'display_name' => $r->form_display_name ?? $r->form_name],
             'period' => ['id' => (int) $r->period_id, 'label' => $r->period_label, 'ends_on' => substr((string) $r->period_ends_on, 0, 10)],
             'subject' => match ($r->subject_type) {
                 'church' => ['type' => 'church', 'id' => (int) $r->church_id, 'name' => $r->church_name],
@@ -756,6 +757,7 @@ final class DashboardService
             $rows[] = [
                 'form_key' => $form->key,
                 'form_title' => $form->name,
+                'display_name' => $form->displayName(),
                 'period_label' => $period->label,
                 'due_on' => $dueOn->toDateString(),
                 'expected' => $expected,
@@ -1351,6 +1353,7 @@ final class DashboardService
         return [
             'form_key' => $form->key,
             'form_title' => $form->name,
+            'display_name' => $form->displayName(),
             'period_label' => $period->label,
             'due_on' => $form->dueOn($period)->toDateString(),
             ...$counts,
@@ -1497,7 +1500,7 @@ final class DashboardService
             foreach ($row as $k => $v) {
                 $totals[$k] += $v;
             }
-            $byForm[] = ['form_key' => $form->key, 'form_title' => $form->name, 'department' => self::departmentOf($form)] + $row;
+            $byForm[] = ['form_key' => $form->key, 'form_title' => $form->name, 'display_name' => $form->displayName(), 'department' => self::departmentOf($form)] + $row;
             $groupRows[] = [$form, $row];
         }
 
@@ -1510,9 +1513,12 @@ final class DashboardService
                 ->values()->all()
             : [];
 
+        $title = $this->statusTitle();
+
         return [
             'form_key' => null,
-            'form_title' => $this->statusTitle(),
+            'form_title' => $title,
+            'display_name' => $title,
             'period_label' => $periodLabel,
             'due_on' => $dueDates->isNotEmpty() ? $dueDates->max()->toDateString() : $w['to'],
             ...$totals,
@@ -1568,6 +1574,7 @@ final class DashboardService
                 $forms[] = [
                     'key' => $form->key,
                     'title' => $form->name,
+                    'display_name' => $form->displayName(),
                     'department' => self::departmentOf($form),
                     'period' => ['id' => $period->id, 'label' => $period->label, 'due_on' => $form->dueOn($period)->toDateString()],
                     'status' => $status,

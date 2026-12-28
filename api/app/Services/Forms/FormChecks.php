@@ -2,6 +2,7 @@
 
 namespace App\Services\Forms;
 
+use App\Exceptions\AppException;
 use App\Forms\DefinitionUpgrader;
 use App\Forms\DefinitionValidator;
 use App\Forms\GivingMarker;
@@ -78,6 +79,43 @@ final class FormChecks
             ->all();
 
         return GivingMarker::removed($published, DefinitionUpgrader::toV2($definition));
+    }
+
+    /**
+     * L213.1: a display name lists one form only. The other form of the conference already listed
+     * under the definition's `display_name` (its display name, else its title), ignoring case and
+     * spacing; null when the name is free, or when the definition sets none (it lists under its title).
+     */
+    public static function displayNameOwner(array $definition, ?Form $self = null): ?Form
+    {
+        $wanted = self::listingKey($definition['display_name'] ?? null);
+        if ($wanted === null) {
+            return null;
+        }
+
+        return Form::query()->when($self?->id, fn ($q, $id) => $q->whereKeyNot($id))
+            ->get(['id', 'key', 'name', 'display_name'])
+            ->first(fn (Form $f) => self::listingKey($f->displayName()) === $wanted);
+    }
+
+    /** 422 `display_name_taken` naming the other form, when the definition's display name lists another form. */
+    public static function assertDisplayNameFree(array $definition, ?Form $self = null): void
+    {
+        $other = self::displayNameOwner($definition, $self);
+        if ($other !== null) {
+            throw new AppException(422, 'display_name_taken', details: ['field' => 'display_name', 'form_key' => $other->key]);
+        }
+    }
+
+    /** A listing name as compared: trimmed, inner spaces as one, lower case; null when blank or not text. */
+    private static function listingKey(mixed $name): ?string
+    {
+        if (! is_string($name)) {
+            return null;
+        }
+        $name = trim((string) preg_replace('/\s+/u', ' ', $name));
+
+        return $name === '' ? null : mb_strtolower($name);
     }
 
     /** The 422 `definition_invalid` answer (errors only, so older clients keep working). */

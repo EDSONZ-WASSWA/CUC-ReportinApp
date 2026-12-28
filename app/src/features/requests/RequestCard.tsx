@@ -20,6 +20,7 @@ import type { FormRequest } from '../builder/api';
 import { useRemoveRequestFile, useWithdrawRequest } from './api';
 import { canAddScans, isClosed, timeline } from './model';
 import { MAX_SCANS, pickAndUploadScan } from './scans';
+import { formName } from '../../lib/formName';
 import { useQueryClient } from '@tanstack/react-query';
 
 const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -62,7 +63,7 @@ export function RequestCard({ request: r }: { request: FormRequest }) {
         <Text style={[styles.kind, { color: theme.accent, borderColor: theme.accent }]}>{t(`builder.req.kind.${r.kind}`)}</Text>
       </View>
       <Text style={[styles.meta, { color: theme.textSoft }]}>
-        {r.unit.name}{r.form ? ` · ${r.form.name}` : ''} · {day(r.created_at)}
+        {r.unit.name}{r.form ? ` · ${formName(r.form)}` : ''} · {day(r.created_at)}
       </Text>
       {r.details ? <Text style={[styles.details, { color: theme.text }]}>{r.details}</Text> : null}
 

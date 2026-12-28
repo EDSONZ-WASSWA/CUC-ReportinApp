@@ -86,7 +86,7 @@ export type FormRequest = {
   kind: 'new' | 'change' | 'retire' | 'settings';
   status: 'open' | 'building' | 'in_review' | 'approved' | 'published' | 'declined' | 'withdrawn';
   unit: Unit;
-  form: { key: string; name: string } | null;
+  form: { key: string; name: string; display_name?: string | null } | null;
   title: string;
   details: string;
   requested_by: UserRef;

@@ -27,6 +27,7 @@ import { NeuInput } from '../../../../ui/NeuInput';
 import { Screen } from '../../../../ui/Screen';
 import { SegmentedControl } from '../../../../ui/SegmentedControl';
 import { EmptyState, ErrorState, SkeletonBlock } from '../../../../ui/states';
+import { formName } from '../../../../lib/formName';
 
 type Filter = 'all' | 'draft' | 'in_review' | 'published' | 'retired';
 
@@ -119,7 +120,7 @@ export default function DesignForms() {
             <GlassCard key={r.id} style={styles.card}>
               <Text style={[styles.name, { color: theme.text }]}>#{r.id} {r.title}</Text>
               <Text style={[styles.hint, { color: theme.textSoft }]}>
-                {t(`builder.req.kind.${r.kind}`)} · {r.unit.name}{r.form ? ` · ${r.form.name}` : ''} · {t(`builder.req.status.${r.status}`)} · {t('builder.req.scans', { count: r.files.length })}
+                {t(`builder.req.kind.${r.kind}`)} · {r.unit.name}{r.form ? ` · ${formName(r.form)}` : ''} · {t(`builder.req.status.${r.status}`)} · {t('builder.req.scans', { count: r.files.length })}
               </Text>
               {r.details ? <Text style={[styles.details, { color: theme.text }]} numberOfLines={3}>{r.details}</Text> : null}
               <RequestScans request={r} />

@@ -608,7 +608,7 @@ class DistrictReportsController extends Controller
                 $submitted++;
             }
             $items[] = [
-                'form' => ['key' => $f->key, 'title' => $f->displayName()],
+                'form' => ['key' => $f->key, 'title' => $f->displayName(), 'display_name' => $f->displayName()],
                 'submission_id' => $sub?->id,
                 'display_status' => $status,
                 'completeness_pct' => (float) ($sub?->completeness_pct ?? 0),
