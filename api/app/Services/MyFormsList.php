@@ -321,6 +321,7 @@ final class MyFormsList
             'form' => [
                 'key' => $form->key,
                 'title' => $form->name,
+                'display_name' => $form->displayName(), // L213.1: the listing name
                 'cycle' => $form->cycle,
                 'goes_to' => $form->department?->name ?? 'Officers',
             ],

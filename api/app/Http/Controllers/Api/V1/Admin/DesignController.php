@@ -159,6 +159,7 @@ class DesignController extends Controller
         if ($blocking !== []) {
             return FormChecks::invalid($blocking);
         }
+        FormChecks::assertDisplayNameFree($definition, $form); // L213.1
         if ($form->draftVersion()?->state === FormVersion::STATE_IN_REVIEW) {
             throw AppException::conflict('draft_in_review');
         }
@@ -269,6 +270,8 @@ class DesignController extends Controller
             if ($issues !== []) {
                 throw new AppException(422, 'definition_invalid', details: array_values($issues));
             }
+            // L213.1: another form may have taken the display name since the draft was saved.
+            FormChecks::assertDisplayNameFree($draft->definition ?? [], $form);
 
             $cycle = FormImpact::cycleOf($draft, $form);
             $own = $draft->definition['applies_from'] ?? null;

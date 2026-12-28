@@ -223,7 +223,7 @@ final class StructureRules
 
         return $submissions->map(fn (Submission $s) => array_filter([
             'submission_id' => $s->id,
-            'form' => ['key' => $s->form?->key, 'title' => $s->form?->displayName()],
+            'form' => ['key' => $s->form?->key, 'title' => $s->form?->displayName(), 'display_name' => $s->form?->displayName()],
             'period' => ['id' => $s->period_id, 'label' => $s->period?->label],
             'subject' => match ($s->subject_type) {
                 'church' => ['type' => 'church', 'id' => $s->church_id, 'name' => $s->church?->name],

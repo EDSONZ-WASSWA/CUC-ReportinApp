@@ -105,7 +105,7 @@ final class RosterAcrossForms
                 $sent = $report?->status === 'submitted';
                 $status = $sent ? ($report->is_late ? 'late' : 'sent') : ($pastDue ? 'not_submitted' : 'not_due');
                 $entry = [
-                    'form' => ['key' => $form->key, 'title' => $form->name],
+                    'form' => ['key' => $form->key, 'title' => $form->name, 'display_name' => $form->displayName()],
                     'period' => ['id' => $period->id, 'label' => $period->label, 'due_on' => $due, 'ends_on' => $period->ends_on->toDateString()],
                     'status' => $status,
                     'returned' => $report?->status === 'returned',
@@ -169,7 +169,7 @@ final class RosterAcrossForms
         }
 
         $formList = collect($countedForms)->sortBy(fn (Form $f) => [$f->department?->sort ?? PHP_INT_MAX, $f->name, $f->id])->values()
-            ->map(fn (Form $f) => ['key' => $f->key, 'title' => $f->name, 'cycle' => $f->cycle, 'department' => MyFormsList::departmentOf($f->department)])
+            ->map(fn (Form $f) => ['key' => $f->key, 'title' => $f->name, 'display_name' => $f->displayName(), 'cycle' => $f->cycle, 'department' => MyFormsList::departmentOf($f->department)])
             ->all();
 
         return ['window' => $window, 'forms' => $formList, 'zones' => $out, 'totals' => $totals];

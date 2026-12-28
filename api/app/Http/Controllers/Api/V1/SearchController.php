@@ -25,11 +25,12 @@ class SearchController extends Controller
 
         $data = ReportScope::submissionsQuery($request->user())
             // period.due_on/ends_on must ride along: displayStatus() calls Form::dueOn().
-            ->with(['form:id,name,due_rule', 'period:id,label,starts_on,ends_on,due_on', 'district:id,name', 'zone:id,name'])
+            ->with(['form:id,name,display_name,due_rule', 'period:id,label,starts_on,ends_on,due_on', 'district:id,name', 'zone:id,name'])
             ->where(function (Builder $query) use ($like) {
                 $query->where('reference_no', 'like', $like)
                     ->orWhereHas('district', fn (Builder $d) => $d->where('name', 'like', $like))
-                    ->orWhereHas('form', fn (Builder $f) => $f->where('name', 'like', $like));
+                    // L213.1: the listing name finds the form too.
+                    ->orWhereHas('form', fn (Builder $f) => $f->where(fn (Builder $n) => $n->where('name', 'like', $like)->orWhere('display_name', 'like', $like)));
             })
             ->orderByDesc('period_id')
             ->orderBy('district_id')
@@ -39,6 +40,7 @@ class SearchController extends Controller
                 'id' => $s->id,
                 'reference_no' => $s->reference_no,
                 'form' => $s->form?->name,
+                'form_display_name' => $s->form?->displayName(),
                 'period' => $s->period?->label,
                 'subject' => $s->district?->name ?? $s->zone?->name,
                 'status' => ReportScope::displayStatus($s),

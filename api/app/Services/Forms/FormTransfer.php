@@ -54,6 +54,8 @@ final class FormTransfer
 
         $definition['key'] = $input['key'];
         $definition['title'] = ['en' => $input['title'], 'lg' => $input['title_lg'] ?? null];
+        // L213.1: a display name lists one form; the copy lists under its new title until it gets one.
+        unset($definition['display_name']);
         $definition['owner_department'] = $owner?->key ?? ($definition['owner_department'] ?? null);
 
         return DB::transaction(function () use ($source, $version, $definition, $owner, $user, $input) {
@@ -122,6 +124,11 @@ final class FormTransfer
 
         $settings = is_array($file['settings'] ?? null) ? $file['settings'] : [];
         $warnings = [];
+        // L213.1: a display name another form lists under is left out, with a warning.
+        if (($taken = FormChecks::displayNameOwner($definition, $form)) !== null) {
+            unset($definition['display_name']);
+            $warnings[] = ['code' => 'display_name_taken', 'key' => $taken->key];
+        }
         $units = Department::query()->pluck('id', 'key');
         $warnUnit = function (mixed $unitKey) use ($units, &$warnings): bool {
             if (is_string($unitKey) && isset($units[$unitKey])) {

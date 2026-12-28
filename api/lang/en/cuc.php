@@ -106,6 +106,7 @@ return [
         'owner_request_required' => 'This needs a request from the form\'s owner.',
         'not_owner' => 'Only the department or office that owns this form can ask for this.',
         'key_taken' => 'A form with this key already exists (keys are never reused).',
+        'display_name_taken' => 'Another form is already listed under this name. Choose a different display name.',
         'draft_exists' => 'This form already has an unpublished version.',
         'request_closed' => 'This request is closed.',
         'too_many_files' => 'A request takes at most 10 files.',
