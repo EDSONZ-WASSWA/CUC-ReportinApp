@@ -6,8 +6,10 @@ import { useTranslation } from 'react-i18next';
 
 import { Pager, Line, Heading, Buttons } from '../../../features/accounts/parts';
 import { canDownload, megabytes, runErrorKey, type Backup, type BackupList } from '../../../features/backups/model';
+import { RestoreTestDialog } from '../../../features/backups/RestoreTestDialog';
 import { downloadExport } from '../../../features/reports/download';
 import { api, ApiError } from '../../../lib/api';
+import { useAuth } from '../../../lib/auth';
 import { notStored } from '../../../lib/loadState';
 import { useConfDate } from '../../../lib/useConfDate';
 import { GlassCard } from '../../../ui/GlassCard';
@@ -25,6 +27,10 @@ export default function Backups() {
   const date = useConfDate();
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
+  // L261.3: restore tests are recorded by system owners; the IT admin only reads them.
+  const { can } = useAuth();
+  const [testing, setTesting] = useState<Backup | null>(null);
+  const [recorded, setRecorded] = useState(false);
   const list = useQuery({
     queryKey: ['backups', page],
     queryFn: () => api<BackupList>(`backups?page=${page}`),
@@ -53,6 +59,7 @@ export default function Backups() {
       />
       {run.error ? <InlineMessage kind="error">{errorKey ? t(errorKey) : run.error.message}</InlineMessage> : null}
       {run.isSuccess ? <InlineMessage kind="ok">{t('backups.done')}</InlineMessage> : null}
+      {recorded ? <InlineMessage kind="ok">{t('backups.restore_recorded')}</InlineMessage> : null}
 
       {summary ? (
         <GlassCard style={styles.card}>
@@ -86,19 +93,30 @@ export default function Backups() {
           {b.status === 'succeeded' && !b.encrypted ? <Line>{t('backups.not_encrypted')}</Line> : null}
           {b.downloaded_at ? <Line>{t('backups.downloaded', { date: date.day(b.downloaded_at, true) })}</Line> : null}
           {b.last_restore_test ? <Line>{t(`backups.restore_${b.last_restore_test.result}`, { date: date.day(b.last_restore_test.tested_on, true) })}</Line> : null}
-          {canDownload(b) ? (
+          {canDownload(b) || (b.status === 'succeeded' && can('system.portal')) ? (
             <Buttons>
-              <NeuButton
-                title={t('backups.download')}
-                variant="secondary"
-                accessibilityLabel={`${t('backups.download')} ${b.file_name ?? ''}`}
-                onPress={() => void downloadExport(`backups/${b.id}/download`, b.file_name ?? 'backup.sql.gz.enc')}
-              />
+              {canDownload(b) ? (
+                <NeuButton
+                  title={t('backups.download')}
+                  variant="secondary"
+                  accessibilityLabel={`${t('backups.download')} ${b.file_name ?? ''}`}
+                  onPress={() => void downloadExport(`backups/${b.id}/download`, b.file_name ?? 'backup.sql.gz.enc')}
+                />
+              ) : null}
+              {b.status === 'succeeded' && can('system.portal') ? (
+                <NeuButton
+                  title={t('backups.record_restore')}
+                  variant="secondary"
+                  accessibilityLabel={`${t('backups.record_restore')} ${b.file_name ?? ''}`}
+                  onPress={() => { setRecorded(false); setTesting(b); }}
+                />
+              ) : null}
             </Buttons>
           ) : null}
         </GlassCard>
       ))}
       {meta && meta.last_page > 1 ? <Pager page={meta.current_page} last={meta.last_page} total={meta.total} onPage={setPage} /> : null}
+      <RestoreTestDialog backup={testing} onClose={() => setTesting(null)} onSaved={() => { setTesting(null); setRecorded(true); }} />
     </Screen>
   );
 }

@@ -7,10 +7,8 @@ import type { Queues } from './console';
 export type AdminOverview = {
   queues?: Queues;
   attention?: {
-    pending_approvals?: number;
     backup_never_downloaded?: boolean;
     backup_days_since_download?: number | null;
-    duplicate_pastor_districts?: { id: number; name: string }[];
   };
   users?: { active: number; pending: number };
   teams?: { departments: number; active_delegations: number };

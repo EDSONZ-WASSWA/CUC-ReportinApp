@@ -6,7 +6,7 @@ import { mayOpen } from '../src/lib/adminAccess';
 import { isConsoleUser } from '../src/lib/nav';
 
 const can = (perms: string[]) => (p: string) => perms.includes(p);
-const IT = can(['users.manage', 'users.approve', 'postings.manage', 'edit_requests.decide', 'forms.design', 'structure.manage', 'departments.manage', 'delegations.manage', 'settings.manage', 'reporting_policies.manage', 'currencies.manage', 'audit.view', 'backups.manage', 'data.purge', 'interventions.request']);
+const IT = can(['users.manage', 'users.approve', 'postings.manage', 'edit_requests.decide', 'forms.design', 'structure.manage', 'departments.manage', 'delegations.manage', 'settings.manage', 'reporting_policies.manage', 'currencies.manage', 'audit.view', 'backups.manage', 'data.purge', 'interventions.request', 'support.manage']);
 
 describe('console work queues (L250.1)', () => {
   const all = {
@@ -21,11 +21,11 @@ describe('console work queues (L250.1)', () => {
     expect(items[5]!.lines).toEqual([{ key: 'backup_overdue' }, { key: 'backup_restore_test_due' }]);
   });
 
-  it('links each queue to its page; the support log has none yet', () => {
+  it('links each queue to its page; the support log among them', () => {
     const href = Object.fromEntries(queueItems(all).map((i) => [i.key, i.href]));
     expect(href.registrations).toBe('/(app)/admin/approvals');
     expect(href.locked_accounts).toBe('/(app)/admin/users?locked=1');
-    expect(href.support_issues).toBeNull();
+    expect(href.support_issues).toBe('/(app)/admin/support');
   });
 
   it('adds the off-server copy to the backups queue, only for one who holds it', () => {
@@ -44,7 +44,7 @@ describe('console work queues (L250.1)', () => {
 
 describe('console sections (L250.2)', () => {
   it('shows the sections with a built screen, in order', () => {
-    expect(consoleSections(IT).map((s) => s.key)).toEqual(['accounts', 'postings', 'edit_requests', 'forms', 'structure', 'configuration', 'audit', 'backups', 'system', 'interventions']);
+    expect(consoleSections(IT).map((s) => s.key)).toEqual(['accounts', 'postings', 'edit_requests', 'forms', 'structure', 'configuration', 'security', 'audit', 'backups', 'system', 'support', 'interventions']);
   });
 
   it('shows only the pages a person may open, and each may be opened', () => {
@@ -59,7 +59,8 @@ describe('console sections (L250.2)', () => {
   it('marks the section of the open page', () => {
     const sections = consoleSections(IT);
     expect(activeSection(sections, '/admin/users/44')).toBe('accounts');
-    expect(activeSection(sections, '/admin/system', 'audit')).toBe('audit');
+    expect(activeSection(sections, '/admin/audit')).toBe('audit');
+    expect(activeSection(sections, '/admin/support/12')).toBe('support');
     expect(activeSection(sections, '/admin/system', 'import')).toBe('system');
     expect(activeSection(sections, '/admin')).toBeNull();
   });

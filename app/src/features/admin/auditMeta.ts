@@ -38,8 +38,10 @@ export function beforeAfterRows(before: unknown, after: unknown): AuditRow[] {
   return [{ label: '', before: formatValue(before), after: formatValue(after) }];
 }
 
-export function auditDetail(meta: unknown): AuditDetailModel {
-  const m = isObj(meta) ? meta : {};
+/** `redacted` keys (L243.3) came back null: each shows `hidden` in words, never an empty value. */
+export function auditDetail(meta: unknown, redacted: readonly string[] = [], hidden = ''): AuditDetailModel {
+  const m: Record<string, unknown> = { ...(isObj(meta) ? meta : {}) };
+  for (const key of redacted) m[key] = hidden;
   const rows = 'before' in m || 'after' in m ? beforeAfterRows(m.before, m.after) : [];
   const changes: AuditRow[] = Array.isArray(m.changes)
     ? (m.changes as unknown[]).filter(isObj).map((c) => ({ label: formatValue(c.path), before: formatValue(c.before), after: formatValue(c.after) }))

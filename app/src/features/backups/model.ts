@@ -37,3 +37,10 @@ const RUN_CODES = ['backup_key_missing', 'encryption_unavailable', 'backup_faile
 
 /** The key of the message for a refused run; null to show the server's own. */
 export const runErrorKey = (code: string | undefined): string | null => (code && RUN_CODES.includes(code) ? `backups.error.${code}` : null);
+
+export type RestoreDraft = { tested_on: string; result: 'passed' | 'failed'; notes: string };
+
+/** `POST /backups/{id}/restore-tests` (L261.3): a date on or before today, notes up to 2000 characters. */
+export const restoreReady = (d: RestoreDraft, today: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(d.tested_on) && d.tested_on <= today && d.notes.length <= 2000;
+
+export const restoreBody = (d: RestoreDraft): RestoreDraft => ({ ...d, notes: d.notes.trim() });

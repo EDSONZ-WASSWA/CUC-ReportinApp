@@ -7,7 +7,7 @@
 type Can = (permission: string) => boolean;
 
 /** Permissions that open at least one console page (the IT admin's Home). */
-export const ADMIN_PERMISSIONS = ['users.manage', 'departments.manage', 'delegations.manage', 'currencies.manage', 'settings.manage', 'audit.view', 'data.purge', 'structure.manage', 'interventions.request', 'postings.manage', 'edit_requests.decide', 'reporting_policies.manage', 'users.approve', 'backups.manage', 'forms.design'];
+export const ADMIN_PERMISSIONS = ['users.manage', 'departments.manage', 'delegations.manage', 'currencies.manage', 'settings.manage', 'audit.view', 'data.purge', 'structure.manage', 'interventions.request', 'postings.manage', 'edit_requests.decide', 'reporting_policies.manage', 'users.approve', 'backups.manage', 'forms.design', 'support.manage'];
 
 /** First path segment after `/admin`, to the permissions any one of which opens it. */
 const PAGES: Record<string, readonly string[]> = {
@@ -19,6 +19,10 @@ const PAGES: Record<string, readonly string[]> = {
   terminology: ['settings.manage'],
   reference: ['currencies.manage'],
   system: ['audit.view', 'settings.manage', 'data.purge'],
+  audit: ['audit.view'],
+  security: ['audit.view'],
+  status: ['settings.manage'],
+  support: ['support.manage'],
   forms: ['forms.design'],
   interventions: ['interventions.request'],
   postings: ['postings.manage'],
