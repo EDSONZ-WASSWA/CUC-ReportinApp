@@ -2,7 +2,6 @@
 
 namespace App\Services\Forms;
 
-use App\Forms\MetricFields;
 use App\Models\District;
 use App\Models\Form;
 use App\Models\FormHomeStat;
@@ -96,8 +95,8 @@ final class HomeCards
             $fields[$formId] = HomeStats::fields($byId[$formId], $versions->get($formId, collect()));
         }
         $items = self::items($byId->all(), $fields, $stats->map(fn (FormHomeStat $s) => [
-            'id' => $s->id, 'form_id' => $s->form_id, 'field_key' => $s->field_key, 'kind' => $s->kind,
-            'label' => $s->label, 'total' => $s->total,
+            'id' => $s->id, 'form_id' => $s->form_id, 'field_key' => $s->field_key, 'denominator_key' => $s->denominator_key,
+            'kind' => $s->kind, 'label' => $s->label, 'total' => $s->total,
         ])->all());
         if ($items === []) {
             return [];
@@ -139,21 +138,50 @@ final class HomeCards
         foreach ($stats as $stat) {
             $form = $forms[$stat['form_id']] ?? null;
             $known = $fields[$stat['form_id']] ?? [];
-            if ($form === null || HomeStats::refusal($known, (string) $stat['field_key']) !== null) {
+            $ratio = ($stat['kind'] ?? null) === 'ratio';
+            $denominator = $ratio ? ($stat['denominator_key'] ?? null) : null;
+            if ($form === null || HomeStats::refusal($known, (string) $stat['field_key'], $ratio) !== null
+                || ($ratio && (! is_string($denominator) || HomeStats::refusal($known, $denominator, true) !== null))) {
                 continue;
             }
-            $field = $known[$stat['field_key']];
             $out[] = [
                 'id' => $stat['id'] ?? null,
                 'form' => $form,
                 'field_key' => $stat['field_key'],
+                'denominator_key' => $denominator,
                 'kind' => $stat['kind'],
                 'label' => $stat['label'],
-                'total' => $stat['total'],
-                'row' => $field['read'] === MetricFields::SCALAR ? null : '_totals',
-                'currency' => $field['type'] === 'currency',
-                'key' => $form->id.'|'.$stat['field_key'],
+                'total' => $ratio ? 'sum' : $stat['total'],
+                'currency' => ! $ratio && $known[$stat['field_key']]['type'] === 'currency',
+                // L198: a ratio reads two figures, its numerator and its denominator.
+                'parts' => array_map(fn (string $key) => self::part($form, $known[$key], $key),
+                    $ratio ? ['numerator' => $stat['field_key'], 'denominator' => $denominator] : ['value' => $stat['field_key']]),
             ];
+        }
+
+        return $out;
+    }
+
+    /** One figure a card reads: the metric's field and row, keyed `form|field|row`. */
+    private static function part(Form $form, array $field, string $fieldKey): array
+    {
+        [$metric, $row] = HomeStats::metricOf($field, $fieldKey);
+
+        return ['form' => $form, 'field_key' => $metric, 'row' => $row, 'key' => $form->id.'|'.$metric.'|'.($row ?? '')];
+    }
+
+    /**
+     * The figures the cards read, once each: a card's own figure, or a ratio's two (as `sum`).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function figures(array $items): array
+    {
+        $out = [];
+        foreach ($items as $item) {
+            foreach ($item['parts'] as $part) {
+                $out[] = ['kind' => $item['kind'] === 'ratio' ? 'kpi' : $item['kind'], 'total' => $item['total']] + $part;
+            }
         }
 
         return $out;
@@ -165,8 +193,9 @@ final class HomeCards
      * @param  list<array<string, mixed>>  $items
      * @return list<array<string, mixed>>
      */
-    private static function build(array $items, Collection $districts, Collection $zones, string $anchor, string $locale, int $conferenceId): array
+    private static function build(array $cardItems, Collection $districts, Collection $zones, string $anchor, string $locale, int $conferenceId): array
     {
+        $items = self::figures($cardItems);
         $windows = self::windows($items, $anchor, $conferenceId);
         $districtIds = $districts->pluck('id')->all();
         $zoneIds = $zones->pluck('id')->all();
@@ -199,7 +228,7 @@ final class HomeCards
         };
         $usable = array_values(array_filter($items, fn ($i) => $windows[$i['form']->cycle]['current'] !== null));
         if ($usable === []) {
-            return array_map(fn ($i) => self::card($i, $locale, null, null, null, [], [], false), $items);
+            return array_map(fn ($i) => self::card($i, $locale, null, null, null, [], [], false), $cardItems);
         }
 
         // The latest period with reports of each figure drawn by zone or district.
@@ -207,10 +236,10 @@ final class HomeCards
         $latestWithData = [];
         if ($byItems !== []) {
             $found = $sources($base(), $byItems, fn (Builder $s, array $i) => $s->whereIn('metrics.period_id', $windows[$i['form']->cycle]['all']->pluck('id')))
-                ->toBase()->selectRaw('metrics.form_id, metrics.field_key, metrics.period_id')
-                ->groupBy('metrics.form_id', 'metrics.field_key', 'metrics.period_id')->get();
+                ->toBase()->selectRaw('metrics.form_id, metrics.field_key, metrics.row_key, metrics.period_id')
+                ->groupBy('metrics.form_id', 'metrics.field_key', 'metrics.row_key', 'metrics.period_id')->get();
             foreach ($byItems as $item) {
-                $ids = $found->where('form_id', $item['form']->id)->where('field_key', $item['field_key'])->pluck('period_id')->map(fn ($id) => (int) $id)->all();
+                $ids = $found->where('form_id', $item['form']->id)->where('field_key', $item['field_key'])->where('row_key', $item['row'])->pluck('period_id')->map(fn ($id) => (int) $id)->all();
                 $latestWithData[$item['key']] = $windows[$item['form']->cycle]['all']->filter(fn (Period $p) => in_array($p->id, $ids, true))->last();
             }
         }
@@ -230,7 +259,7 @@ final class HomeCards
         $rows = $sources($base(), $usable, fn (Builder $s, array $i) => $s->whereIn('metrics.period_id',
             $windows[$i['form']->cycle]['all']->filter(fn (Period $p) => $p->starts_on->toDateString() >= $from[$i['key']])->pluck('id')->values(),
         ))->toBase()->get([
-            'metrics.form_id', 'metrics.field_key', 'metrics.period_id', 'metrics.district_id', 'metrics.zone_id',
+            'metrics.form_id', 'metrics.field_key', 'metrics.row_key', 'metrics.period_id', 'metrics.district_id', 'metrics.zone_id',
             'submissions.subject_key', 'metrics.value_num', 'periods.starts_on',
         ]);
 
@@ -240,14 +269,15 @@ final class HomeCards
             $before = fn (Builder $s, array $i) => $s->where('periods.cycle', $i['form']->cycle)
                 ->where('periods.starts_on', '<', $from[$i['key']]);
             $last = $sources($base(), $latestItems, $before)->toBase()
-                ->selectRaw('submissions.subject_key as last_subject, metrics.form_id as last_form, metrics.field_key as last_field, max(periods.starts_on) as last_on')
-                ->groupBy('submissions.subject_key', 'metrics.form_id', 'metrics.field_key');
+                ->selectRaw("submissions.subject_key as last_subject, metrics.form_id as last_form, metrics.field_key as last_field, coalesce(metrics.row_key, '') as last_row, max(periods.starts_on) as last_on")
+                ->groupBy('submissions.subject_key', 'metrics.form_id', 'metrics.field_key', 'last_row');
             $carried = $sources($base(), $latestItems, $before)
                 ->joinSub($last, 'last', fn ($join) => $join->on('last.last_subject', '=', 'submissions.subject_key')
                     ->on('last.last_form', '=', 'metrics.form_id')->on('last.last_field', '=', 'metrics.field_key')
+                    ->whereRaw("last.last_row = coalesce(metrics.row_key, '')")
                     ->on('last.last_on', '=', 'periods.starts_on'))
                 ->toBase()->get([
-                    'metrics.form_id', 'metrics.field_key', 'metrics.period_id', 'metrics.district_id', 'metrics.zone_id',
+                    'metrics.form_id', 'metrics.field_key', 'metrics.row_key', 'metrics.period_id', 'metrics.district_id', 'metrics.zone_id',
                     'submissions.subject_key', 'metrics.value_num', 'periods.starts_on',
                 ]);
             $rows = $rows->concat($carried);
@@ -256,15 +286,21 @@ final class HomeCards
             $r->starts_on = substr((string) $r->starts_on, 0, 10);
 
             return $r;
-        })->groupBy(fn ($r) => $r->form_id.'|'.$r->field_key);
+        })->groupBy(fn ($r) => $r->form_id.'|'.$r->field_key.'|'.($r->row_key ?? ''));
 
         $zoneOf = $districts->pluck('zone_id', 'id');
         $cards = [];
-        foreach ($items as $item) {
+        foreach ($cardItems as $card) {
+            if ($card['kind'] === 'ratio') {
+                $cards[] = self::ratioCard($card, $windows, $rows, $locale);
+
+                continue;
+            }
+            $item = $card;
             $window = $windows[$item['form']->cycle];
-            $data = $rows->get($item['key'], collect());
+            $data = $rows->get($item['parts']['value']['key'], collect());
             $by = in_array($item['kind'], self::BY_KINDS, true);
-            $period = $by ? ($latestWithData[$item['key']] ?? null) : $window['current'];
+            $period = $by ? ($latestWithData[$item['parts']['value']['key']] ?? null) : $window['current'];
             if ($period === null) {
                 $cards[] = self::card($item, $locale, null, null, null, [], self::groups($item, $districts, $zones, $data, null, $zoneOf), false);
 
@@ -420,6 +456,7 @@ final class HomeCards
             'id' => $item['id'],
             'form_key' => $item['form']->key,
             'field_key' => $item['field_key'],
+            'denominator_key' => $item['denominator_key'] ?? null,
             'kind' => $item['kind'],
             'label' => FormLabels::text($item['label'], $locale),
             'total' => $item['total'],
@@ -430,6 +467,35 @@ final class HomeCards
             'series' => $series,
             'by' => $by,
             'sample' => $sample,
+        ];
+    }
+
+    /**
+     * A `ratio` card (L198): the numerator and the denominator each summed over the current period's
+     * reports, the value their quotient as a percentage to one place (null when the denominator is 0
+     * or no report has it), and the same for the period before.
+     */
+    private static function ratioCard(array $card, array $windows, Collection $rows, string $locale): array
+    {
+        $window = $windows[$card['form']->cycle];
+        $period = $window['current'];
+        $previous = $window['previous'];
+        $at = fn (string $part, ?Period $p) => $p === null ? null
+            : self::figure($rows->get($card['parts'][$part]['key'], collect()), 'sum', $p);
+        $pct = function (?BigDecimal $num, ?BigDecimal $den): ?float {
+            if ($num === null || $den === null || $den->isZero()) {
+                return null;
+            }
+
+            return $num->multipliedBy(100)->dividedBy($den, 1, RoundingMode::HALF_UP)->toFloat();
+        };
+        [$n, $d, $pn, $pd] = [$at('numerator', $period), $at('denominator', $period), $at('numerator', $previous), $at('denominator', $previous)];
+
+        return [
+            ...self::card($card, $locale, $period, $pct($n, $d), $pct($pn, $pd), [], [], false),
+            'unit' => '%',
+            'numerator' => self::number($n), 'denominator' => self::number($d),
+            'previous_numerator' => self::number($pn), 'previous_denominator' => self::number($pd),
         ];
     }
 

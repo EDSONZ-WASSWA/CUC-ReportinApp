@@ -37,7 +37,7 @@ const COMMON_ROUTES = [
   '/admin/settings',
   '/admin/translations',
   '/admin/terminology',
-  '/admin/comms',
+  '/union-reports',
   '/admin/system',
   '/admin/forms',
   '/admin/forms/district_monthly',

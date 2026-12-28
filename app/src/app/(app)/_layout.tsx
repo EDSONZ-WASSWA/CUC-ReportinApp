@@ -22,6 +22,7 @@ import { usePendingSignOffs } from '../../features/signoff/api';
 import { ViewScopeProvider, useViewScope } from '../../lib/ViewScopeProvider';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { useOnline } from '../../offline/net';
+import type { ViewScope } from '../../lib/viewScope';
 import { Avatar } from '../../ui/Avatar';
 import { GlassSurface } from '../../ui/GlassSurface';
 import { Icon } from '../../ui/Icon';
@@ -64,7 +65,7 @@ function Shell() {
   const expanded = expandedPref ?? layout.sidebarExpanded;
   const [moreOpen, setMoreOpen] = useState(false);
   const { data: myForms } = useMyForms();
-  const { dual, station, scope, setScope } = useViewScope();
+  const { dual, views, station, scope, setScope } = useViewScope();
   const isPastor = user?.roles.some((r) => r === 'district_pastor' || r === 'associate_pastor') ?? false;
   // L175: the menu entry shows for pastors and associates only while something waits for them.
   const { data: pendingSignOffs } = usePendingSignOffs(isPastor);
@@ -176,12 +177,9 @@ function Shell() {
         {dual && /^\/(dashboard|reports)?$/.test(pathname.replace(/\/$/, '')) ? (
           <View style={styles.scopeBar}>
             <SegmentedControl
-              options={[
-                { value: 'district', label: t('dashboard.scope_my_district') },
-                { value: 'zone', label: t('dashboard.scope_my_zone') },
-              ]}
+              options={views.map((v) => ({ value: v, label: t(`dashboard.scope_my_${v}`) }))}
               value={scope}
-              onChange={(v) => setScope(v as 'district' | 'zone')}
+              onChange={(v) => setScope(v as ViewScope)}
             />
           </View>
         ) : null}

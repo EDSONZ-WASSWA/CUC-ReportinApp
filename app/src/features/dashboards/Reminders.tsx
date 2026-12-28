@@ -5,33 +5,34 @@ import { FontSize, Fonts } from '../../constants/theme';
 import { isSent, reportTone } from '../../lib/reportTone';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
+import { NeuButton } from '../../ui/NeuButton';
 import { ToneBadge } from '../../ui/ToneBadge';
 import { dueText } from '../forms/dueText';
 import { useConfDate } from '../../lib/useConfDate';
 import type { MyFormItem } from '../forms/types';
-import { reminders } from '../forms/myFormsModel';
+import { topReminders } from '../forms/myFormsModel';
 
 /**
  * L172: every report of the current and open periods that is not yet sent, soonest due first, coloured by the
  * L173 rule. Tapping a reminder opens the report. Nothing to send: "Everything is sent."
  */
-export function RemindersCard({ items, onOpen, busy }: { items: MyFormItem[]; onOpen: (item: MyFormItem) => void; busy?: boolean }) {
+export function RemindersCard({ items, onOpen, onSeeAll, busy }: { items: MyFormItem[]; onOpen: (item: MyFormItem) => void; onSeeAll: () => void; busy?: boolean }) {
   const { t } = useTranslation();
   const cd = useConfDate();
   const { theme } = useTheme();
-  const list = reminders(items);
+  const { shown, total, more } = topReminders(items);
   return (
     <GlassCard style={styles.card}>
       <View style={styles.head}>
         <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">{t('dashboard.reminders_title')}</Text>
-        {list.length > 0 ? <Text style={[styles.count, { color: theme.textSoft }]}>{t('dashboard.reminders_count', { count: list.length })}</Text> : null}
+        {total > 0 ? <Text style={[styles.count, { color: theme.textSoft }]}>{t('dashboard.reminders_count', { count: total })}</Text> : null}
       </View>
-      {list.length === 0 ? (
+      {total === 0 ? (
         <View style={styles.doneRow}>
           <ToneBadge tone="sent" label={t('dashboard.reminders_done')} />
         </View>
       ) : null}
-      {list.map((item) => {
+      {shown.map((item) => {
         const tone = reportTone({ sent: isSent(item.display_status), daysLeft: item.days_left });
         return (
           <Pressable
@@ -52,6 +53,7 @@ export function RemindersCard({ items, onOpen, busy }: { items: MyFormItem[]; on
           </Pressable>
         );
       })}
+      {more ? <View style={styles.all}><NeuButton title={t('dashboard.reminders_see_all', { count: total })} variant="secondary" onPress={onSeeAll} /></View> : null}
     </GlassCard>
   );
 }
@@ -66,4 +68,5 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, minWidth: 0 },
   rowTitle: { fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
   rowMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
+  all: { marginTop: 10, alignSelf: 'flex-start' },
 });

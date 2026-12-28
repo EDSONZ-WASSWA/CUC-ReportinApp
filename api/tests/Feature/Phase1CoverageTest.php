@@ -81,7 +81,7 @@ function covFormPolicy(string $formKey, string $key, mixed $value): void
 dataset('grant table', [
     'system_owner' => ['system_owner', ['audit.view', 'conferences.manage', 'demo.manage', 'interventions.request', 'it_admins.manage', 'system.portal']],
     'it_admin' => ['it_admin', [
-        'announcements.send', 'audit.view', 'backups.manage', 'currencies.manage', 'data.purge', 'delegations.manage',
+        'announcements.moderate', 'announcements.send', 'audit.view', 'backups.manage', 'currencies.manage', 'data.purge', 'delegations.manage',
         'departments.manage', 'edit_requests.decide', 'form_audiences.manage', 'forms.design', 'interventions.request',
         'postings.manage', 'reminders.send', 'reporting_policies.manage', 'settings.manage', 'staff.view',
         'structure.manage', 'structure.rename', 'users.approve', 'users.manage',

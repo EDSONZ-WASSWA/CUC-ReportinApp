@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\DB;
  */
 beforeEach(function () {
     $this->admin = $this->makeUser('it_admin');
+    // These tests start from forms with no Home statistics; the seeded proposal (L198) is tested in Phase7HomeTest.
+    FormHomeStat::withoutGlobalScope('conference')->withTrashed()->forceDelete();
 });
 
 function p5hsAs(User $user): array
@@ -333,7 +335,7 @@ test('with no submitted report the preview draws a sample of the same shape; mon
     [$districts, $zones] = p5hsIn(fn () => array_map('count', HomeCards::conferenceScope($this->cuc()->id, now()->toDateString())));
 
     expect($cards)->toBe($again)
-        ->and(array_keys($cards[0]))->toBe(['id', 'form_key', 'field_key', 'kind', 'label', 'total', 'value', 'previous', 'period', 'unit', 'series', 'by', 'sample'])
+        ->and(array_keys($cards[0]))->toBe(['id', 'form_key', 'field_key', 'denominator_key', 'kind', 'label', 'total', 'value', 'previous', 'period', 'unit', 'series', 'by', 'sample'])
         ->and(collect($cards)->every(fn ($c) => $c['sample'] === true && $c['unit'] === $currency && $c['value'] !== null))->toBeTrue()
         ->and(count($cards[1]['series']))->toBeGreaterThan(1)
         ->and($cards[2]['by'])->toHaveCount($zones)

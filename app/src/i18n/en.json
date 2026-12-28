@@ -103,7 +103,8 @@
     "my_reports": "My Reports",
     "staff": "Staff",
     "profile_menu": "Account menu",
-    "sign_off": "Waiting for you"
+    "sign_off": "Waiting for you",
+    "union_reports": "Union reports"
   },
   "auth": {
     "login_title": "Sign in to {{app}}",
@@ -287,7 +288,14 @@
     "unit_millions": "M {{unit}}",
     "window": "{{from}} to {{to}}",
     "per_member_average_line": "Average {{value}}",
-    "per_member_no_figure": "No figure: {{names}}"
+    "per_member_no_figure": "No figure: {{names}}",
+    "scope_my_department": "My department",
+    "reminders_see_all_one": "See all ({{count}})",
+    "reminders_see_all_other": "See all ({{count}})",
+    "no_forms_department": "No forms are set up for your department yet",
+    "ratio_points_one": "{{count}} point on the period before",
+    "ratio_points_other": "{{count}} points on the period before",
+    "ratio_of": "{{part}} of {{whole}}"
   },
   "profile": {
     "title": "Profile",
@@ -587,7 +595,31 @@
     "field_changes": "Field changes",
     "edit_conflict_recheck_by": "{{name}} changed this report while you were editing. Check the changes again before you save.",
     "edit_hidden_blocked_one": "{{count}} problem in a part of the report you cannot see blocks this edit. Someone who can see that part must make it.",
-    "edit_hidden_blocked_other": "{{count}} problems in parts of the report you cannot see block this edit. Someone who can see those parts must make it."
+    "edit_hidden_blocked_other": "{{count}} problems in parts of the report you cannot see block this edit. Someone who can see those parts must make it.",
+    "latest_title": "Latest reports",
+    "latest_empty": "No reports yet.",
+    "department_description": "Your department's reports across the conference.",
+    "request_form": "Request a new form or a change",
+    "filter_span": "Month or quarter",
+    "span_year": "Whole year",
+    "span_quarter": "Quarter {{n}}",
+    "entry_sent": "Submitted",
+    "entry_late": "Submitted late",
+    "entry_returned": "Returned for correction",
+    "entry_not_submitted": "Not submitted",
+    "entry_not_due": "Not due yet",
+    "truncated": "Only the first {{limit}} reports are shown. Narrow the filters.",
+    "zone_summary": "Zone summary",
+    "zone_summary_description": "One zone's sent reports added up in the form's own layout.",
+    "union_description": "The conference's sent reports added up in the form's own layout.",
+    "whole_conference": "Whole conference",
+    "compiled_from_one": "Compiled from {{sent}} of {{count}} {{level}} report",
+    "compiled_from_other": "Compiled from {{sent}} of {{count}} {{level}} reports",
+    "not_compilable": "This form is filled church by church and cannot be compiled.",
+    "compiled_forbidden": "You cannot see this form for every district in this scope.",
+    "download_pdf_full": "Download PDF",
+    "download_xlsx_full": "Download Excel",
+    "no_forms_department": "No forms to compile yet"
   },
   "notifications": {
     "title": "Notifications",
@@ -607,7 +639,47 @@
     "inbox": "Inbox",
     "new": "New",
     "sent": "Sent",
-    "description": "Send messages and reminders to pastors across the conference."
+    "description_sender": "Write announcements and follow what you have sent.",
+    "description_reader": "Messages from the conference office and departments.",
+    "audience": "Audience",
+    "audience_everyone": "Everyone",
+    "audience_departmentals": "Departments",
+    "audience_pastors": "Pastors",
+    "audience_officers": "Officers",
+    "audience_legacy": "Earlier audience",
+    "audience_locked": "Sent to: {{audience}}. The audience cannot change after publishing.",
+    "attachment": "Attachment",
+    "add_attachment": "Add attachment",
+    "replace_attachment": "Replace attachment",
+    "remove_attachment": "Remove attachment",
+    "attachment_hint": "One PDF, JPEG or PNG, at most 5 MB.",
+    "open_attachment": "Open {{name}}",
+    "save_draft": "Save draft",
+    "published_done": "Published.",
+    "draft_done": "Draft saved.",
+    "edited": "edited",
+    "edit_title": "Edit announcement",
+    "delete_title": "Delete announcement?",
+    "delete_body": "Delete \"{{title}}\" for everyone?",
+    "sent_empty": "You have not sent any announcement yet.",
+    "load_more": "Show more",
+    "gone": "This announcement is no longer available.",
+    "by": "by {{name}}",
+    "state_draft": "Draft",
+    "state_published": "Published",
+    "state_hidden": "Hidden",
+    "action_publish": "Publish",
+    "action_edit": "Edit",
+    "action_hide": "Hide",
+    "action_unhide": "Unhide",
+    "action_delete": "Delete",
+    "err": {
+      "audience_locked": "The audience cannot change after publishing.",
+      "already_published": "This announcement is already published.",
+      "announcement_hidden": "Unhide the announcement before publishing it.",
+      "invalid_file": "Attach a PDF, JPEG or PNG file.",
+      "file_too_large": "The file is larger than 5 MB."
+    }
   },
   "approvals": {
     "title": "Approvals",
@@ -719,11 +791,6 @@
     "reminders": "Reminders",
     "announcement_title": "Title",
     "announcement_body": "Body",
-    "audience_all": "Everyone",
-    "audience_pastors": "Pastors",
-    "audience_zones": "Zones",
-    "published_done": "Published.",
-    "published_on": "published {{date}}",
     "reads": "{{count}} read",
     "remind_unsubmitted": "Remind unsubmitted districts",
     "form_key": "Form key",
@@ -2328,7 +2395,8 @@
         "line": "Line over the year",
         "bars_zone": "Bars by zone",
         "bars_district": "Bars by district",
-        "donut": "Donut by zone"
+        "donut": "Donut by zone",
+        "ratio": "Percentage of one figure over another"
       },
       "totals": {
         "sum": "Sum",
@@ -2349,11 +2417,14 @@
         "no_total_row": "A table column needs a sum total to be shown.",
         "missing_label": "Every card needs a label.",
         "too_many": "At most 20 cards.",
-        "validation_failed": "Check the cards and try again."
+        "validation_failed": "Check the cards and try again.",
+        "missing_denominator": "Choose what to divide by."
       },
       "hidden": "hidden",
       "staged_title": "Waiting for the owner's approval",
-      "staged_hint": "These came with an imported file and apply when the owner approves the version. Saving below changes the live statistics."
+      "staged_hint": "These came with an imported file and apply when the owner approves the version. Saving below changes the live statistics.",
+      "numerator": "Divide this",
+      "denominator": "By this"
     },
     "io": {
       "export": "Export a file",

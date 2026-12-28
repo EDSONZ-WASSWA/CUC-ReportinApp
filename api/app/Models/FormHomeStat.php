@@ -15,7 +15,8 @@ class FormHomeStat extends Model
 {
     use BelongsToConference, SoftDeletes;
 
-    public const KINDS = ['kpi', 'line', 'bars_zone', 'bars_district', 'donut'];
+    /** L198 adds `ratio`: two number fields of the form, each summed, as a percentage (denominator_key). */
+    public const KINDS = ['kpi', 'line', 'bars_zone', 'bars_district', 'donut', 'ratio'];
 
     public const TOTALS = ['sum', 'average', 'latest'];
 

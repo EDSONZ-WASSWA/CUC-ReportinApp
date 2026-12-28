@@ -47,9 +47,9 @@ export function defaultFilter(items: MyFormItem[]): string {
 
 /**
  * My Forms follows the view (L185). District view: district and church reports. Zone view: zone reports only.
- * Station: none. An item without `subject.type` (an older server) counts as a district report.
+ * Department view (L198): the district list, as a director who also pastors still owes it. Station: none. An item without `subject.type` (an older server) counts as a district report.
  */
-export function itemsForView(items: MyFormItem[], view: { station: boolean; scope: 'district' | 'zone' }): MyFormItem[] {
+export function itemsForView(items: MyFormItem[], view: { station: boolean; scope: 'district' | 'zone' | 'department' }): MyFormItem[] {
   if (view.station) return [];
   const type = (i: MyFormItem) => i.subject?.type ?? 'district';
   return items.filter((i) => (view.scope === 'zone' ? type(i) === 'zone' : type(i) !== 'zone'));
@@ -111,6 +111,15 @@ export function reminders(items: MyFormItem[]): MyFormItem[] {
   return items
     .filter((i) => !isSent(i.display_status))
     .sort((a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999) || a.period.due_on.localeCompare(b.period.due_on));
+}
+
+/** L201: how many reminders Home shows before "See all (N)". */
+export const HOME_REMINDERS = 5;
+
+/** Home's capped reminders: overdue first (oldest first), then due soonest; `total` counts them all. */
+export function topReminders(items: MyFormItem[], limit = HOME_REMINDERS): { shown: MyFormItem[]; total: number; more: boolean } {
+  const all = reminders(items);
+  return { shown: all.slice(0, limit), total: all.length, more: all.length > limit };
 }
 
 /** English ordinals live in i18n (L181): this gives the key for the nth reminder. */

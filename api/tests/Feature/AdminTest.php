@@ -193,11 +193,15 @@ it('cruds targets', function () {
 // ---------- announcements, reminders, audit, purge, support ----------
 
 it('publishes an announcement to the role audience with read tracking', function () {
-    $res = postJson('/api/v1/admin/announcements', [
+    // L200: the old `audience` picker is gone; old rows stay readable as legacy.
+    postJson('/api/v1/admin/announcements', [
         'title' => 'Quarter close', 'body' => 'Submit by Friday.',
         'audience' => ['roles' => ['district_pastor']], 'publish' => true,
+    ], $this->tokenHeaders($this->officer))->assertUnprocessable();
+    $res = postJson('/api/v1/admin/announcements', [
+        'title' => 'Quarter close', 'body' => 'Submit by Friday.', 'audience_kind' => 'pastors', 'publish' => true,
     ], $this->tokenHeaders($this->officer))->assertCreated();
-    expect(Announcement::query()->find($res->json('announcement.id'))->audience_kind)->toBe('legacy');
+    expect(Announcement::query()->find($res->json('announcement.id'))->audience_kind)->toBe('pastors');
 
     expect(DB::table('app_notifications')->where('type', 'announcement')->where('user_id', $this->pastor->id)->exists())->toBeTrue();
 
@@ -210,15 +214,13 @@ it('publishes an announcement to the role audience with read tracking', function
 it('lets a departmental director notify all pastors, but not pastors themselves', function () {
     $dept = $this->makeUser('departmental_director');
     postJson('/api/v1/admin/announcements', [
-        'title' => 'Health week', 'body' => 'All districts join the health emphasis.',
-        'audience' => ['roles' => ['district_pastor', 'associate_pastor']], 'publish' => true,
+        'title' => 'Health week', 'body' => 'All districts join the health emphasis.', 'audience_kind' => 'pastors', 'publish' => true,
     ], $this->tokenHeaders($dept))->assertCreated();
     expect(DB::table('app_notifications')->where('type', 'announcement')->where('user_id', $this->pastor->id)->exists())->toBeTrue();
 
     Auth::forgetGuards();
     postJson('/api/v1/admin/announcements', [
-        'title' => 'Nope', 'body' => 'Pastors cannot send.',
-        'audience' => ['roles' => ['district_pastor']], 'publish' => true,
+        'title' => 'Nope', 'body' => 'Pastors cannot send.', 'audience_kind' => 'pastors', 'publish' => true,
     ], $this->tokenHeaders($this->pastor))->assertForbidden();
 });
 

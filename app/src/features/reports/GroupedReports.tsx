@@ -9,6 +9,7 @@ import type { Submission } from '../forms/types';
 import { GlassCard } from '../../ui/GlassCard';
 import { StatusBadge } from '../../ui/StatusBadge';
 import { useTerms } from '../../i18n/useTerms';
+import { useConfDate } from '../../lib/useConfDate';
 import { currencyKey } from '../../lib/config';
 import { useConfig } from '../../lib/ConfigProvider';
 import { useChurchFigures, type ChurchFigureRow, type ReportGroup, type RosterStatus } from './api';
@@ -30,13 +31,8 @@ type Path = { zone?: string; district?: string };
 const isDept = (node: ReportGroup) => node.key.startsWith('dept:');
 const zonesOf = (groups: ReportGroup[]) => groups.flatMap((g) => (isDept(g) ? g.children : [g]));
 
-export function formatDay(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
 const formatNumber = (n: number) => n.toLocaleString();
+const formatTotal = (n: number | null) => (n === null ? '—' : formatNumber(n));
 
 /** Monogram badge letters: the zone code when there is one, else word initials. */
 function monogram(zone: ReportGroup): string {
@@ -220,6 +216,7 @@ function ZoneCard({ zone, isOpen, open, periodId, p, onToggleZone, onToggleDistr
   onToggleDistrict: (key: string) => void;
 }) {
   const { t } = useTranslation();
+  const terms = useTerms();
   const roster = zone.expected !== undefined;
   const districtCount = roster ? zone.expected ?? 0 : zone.children.length;
   const submitted = zone.submitted ?? 0;
@@ -242,6 +239,7 @@ function ZoneCard({ zone, isOpen, open, periodId, p, onToggleZone, onToggleDistr
         <View style={styles.zoneTitleWrap}>
           <View style={styles.zoneTitleRow}>
             <Text style={[styles.zoneName, { color: p.theme.text }]} numberOfLines={1}>{label}</Text>
+            {zone.type === 'station' ? <Text style={[styles.small, { color: p.theme.textSoft }]}>{terms.level('station')}</Text> : null}
             {status ? (
               <View style={[styles.statePill, { backgroundColor: zonePill(status, p).bg }]}>
                 <Text style={[styles.statePillText, { color: zonePill(status, p).fg }]}>
@@ -297,9 +295,9 @@ function ZoneCard({ zone, isOpen, open, periodId, p, onToggleZone, onToggleDistr
   );
 }
 
-function statusPill(status: RosterStatus, dueOn: string | undefined, p: ReportsPalette, t: TFunction) {
+function statusPill(status: RosterStatus, date: string, p: ReportsPalette, t: TFunction) {
   const color = status === 'on_time' ? p.submitted : status === 'missing' ? p.bad : status === 'late' || status === 'returned' ? p.late : p.missing;
-  return { label: t(rosterPillKey(status), { date: formatDay(dueOn) }), color };
+  return { label: t(rosterPillKey(status), { date }), color };
 }
 
 function pastorLine(district: ReportGroup, t: TFunction): string | null {
@@ -314,7 +312,8 @@ function DistrictRow({ district, isOpen, p, onPress }: { district: ReportGroup; 
   const { t } = useTranslation();
   // Nothing to expand for a district with no report, past due or not.
   const missing = district.status === 'missing' || district.status === 'not_due';
-  const pill = district.status ? statusPill(district.status, district.due_on, p, t) : null;
+  const cd = useConfDate();
+  const pill = district.status ? statusPill(district.status, cd.day(district.due_on, true), p, t) : null;
   const pillColors = district.status ? districtPill(district.status, p) : null;
   const contact = pastorLine(district, t);
   const label = district.label ?? '—';
@@ -360,6 +359,7 @@ function DistrictRow({ district, isOpen, p, onPress }: { district: ReportGroup; 
 function DistrictDetail({ district, periodId, p }: { district: ReportGroup; periodId?: number; p: ReportsPalette }) {
   const { t } = useTranslation();
   const [printError, setPrintError] = useState<string | null>(null);
+  const cd = useConfDate();
   // Outside roster mode a district simply lists its reports.
   if (!district.status) {
     return <View>{district.submissions.map((s) => <SubmissionRow key={`ds-${s.id}`} submission={s} p={p} indent />)}</View>;
@@ -367,7 +367,7 @@ function DistrictDetail({ district, periodId, p }: { district: ReportGroup; peri
   const submissionId = district.submission_id;
   const districtId = Number(district.key.replace('district:', ''));
   const reference = submissionId
-    ? t('reports.reference_line', { ref: district.reference ?? '—', date: formatDay(district.submitted_at) || '—' })
+    ? t('reports.reference_line', { ref: district.reference ?? '—', date: cd.day(district.submitted_at, true) || '—' })
     : null;
   return (
     <View style={styles.detail}>
@@ -386,7 +386,8 @@ function DistrictDetail({ district, periodId, p }: { district: ReportGroup; peri
         </View>
       ) : null}
       {printError ? <Text style={[styles.small, { color: p.bad }]}>{printError}</Text> : null}
-      <ChurchTable districtId={districtId} periodId={periodId} p={p} />
+      {/* G7: no table for a caller who may see none of the forms its figures come from. */}
+      {district.can?.church_figures === false ? null : <ChurchTable districtId={districtId} periodId={periodId} p={p} />}
     </View>
   );
 }
@@ -411,11 +412,13 @@ function ChurchTable({ districtId, periodId, p }: { districtId: number; periodId
   const rows = figures.data?.data ?? [];
   if (!rows.length) return <Text style={[styles.small, { color: p.theme.textSoft }]}>{t('reports.no_churches')}</Text>;
   const totals = figures.data?.totals;
+  // G10: a column whose form the caller may not see is left out.
+  const columns = COLUMNS.filter((c) => !figures.data?.hidden?.includes(c.key));
 
   const cellText = (row: ChurchFigureRow, key: keyof ChurchFigureRow) => {
     const value = row[key];
     if (key === 'type') return t(`churches_page.${String(value)}`, { defaultValue: String(value) });
-    return typeof value === 'number' ? formatNumber(value) : String(value);
+    return value === null || value === undefined ? '—' : typeof value === 'number' ? formatNumber(value) : String(value);
   };
   const hasData = (row: ChurchFigureRow) =>
     Boolean(row.members || row.baptisms || row.tithe_received || row.tithe_remitted || row.seventh_sabbath);
@@ -424,7 +427,7 @@ function ChurchTable({ districtId, periodId, p }: { districtId: number; periodId
     <ScrollView horizontal contentContainerStyle={styles.tableScroll} showsHorizontalScrollIndicator={false}>
       <View style={[styles.table, { borderColor: p.tableBorder }]} role="table">
         <View style={[styles.tr, { backgroundColor: p.raised, borderBottomColor: p.tableBorder, borderBottomWidth: 1 }]} role="row">
-          {COLUMNS.map((c) => (
+          {columns.map((c) => (
             <Text
               key={c.key}
               role="columnheader"
@@ -436,7 +439,7 @@ function ChurchTable({ districtId, periodId, p }: { districtId: number; periodId
         </View>
         {rows.map((row, ri) => (
           <View key={`${row.church_id}-${ri}`} style={[styles.tr, { borderBottomColor: p.tableRow, borderBottomWidth: 1 }]} role="row">
-            {COLUMNS.map((c) => (
+            {columns.map((c) => (
               <Text
                 key={c.key}
                 role={c.key === 'name' ? 'rowheader' : 'cell'}
@@ -455,9 +458,9 @@ function ChurchTable({ districtId, periodId, p }: { districtId: number; periodId
         ))}
         {totals ? (
           <View style={[styles.tr, { backgroundColor: p.raised }]} role="row">
-            {COLUMNS.map((c) => (
+            {columns.map((c) => (
               <Text key={c.key} role="cell" style={[styles.td, styles.bold, { flex: c.flex, color: p.theme.text }, c.numeric && styles.num]}>
-                {c.key === 'name' ? t('reports.district_total') : c.numeric ? formatNumber(totals[c.key as keyof typeof totals]) : ''}
+                {c.key === 'name' ? t('reports.district_total') : c.numeric ? formatTotal(totals[c.key as keyof typeof totals]) : ''}
               </Text>
             ))}
           </View>

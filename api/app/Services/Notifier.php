@@ -22,6 +22,8 @@ final class Notifier
                 'conference_id' => $conferenceId,
                 'user_id' => $userId,
                 'type' => $type,
+                // G5 (L200): an announcement's notifications follow it (hide, unhide, delete, edit).
+                'announcement_id' => $type === 'announcement' && is_int($data['announcement_id'] ?? null) ? $data['announcement_id'] : null,
                 'title' => __("cuc.notifications.{$type}.title", $replace),
                 'body' => __("cuc.notifications.{$type}.body", $replace),
                 'data' => $data,

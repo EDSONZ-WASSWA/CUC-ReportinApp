@@ -19,6 +19,8 @@ use Illuminate\Testing\TestResponse;
  */
 beforeEach(function () {
     $this->admin = $this->makeUser('it_admin');
+    // These tests start from forms with no Home statistics; the seeded proposal (L198) is tested in Phase7HomeTest.
+    FormHomeStat::withoutGlobalScope('conference')->withTrashed()->forceDelete();
 });
 
 function p5ieAs(User $user): array

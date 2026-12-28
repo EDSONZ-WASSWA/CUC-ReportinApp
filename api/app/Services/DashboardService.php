@@ -23,6 +23,7 @@ use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Role-shaped dashboard figures (build prompt section 11.2, phase 6 L168 to L171 and L177). Figures
@@ -194,6 +195,8 @@ final class DashboardService
             $zoneIds = collect([$zoneFilter]);
         }
         $forms = $this->relevantForms($view);
+        // L198: on the department view a conference figure shows only from a form the caller may see.
+        $sees = fn (string $figure) => $view !== 'department' || $this->seesFigure($figure);
         $six = $period ? $this->quartersThrough($period, 6) : collect();
         $trendQuarters = $period ? $this->trendQuarters($trendRange, $period) : collect();
         $window = $this->window($range);
@@ -218,13 +221,24 @@ final class DashboardService
             $this->loadChurchSeries($districtIds, $from, $to);
         }
 
+        $kpis = array_values(array_filter($this->kpis($view, $kpiWindows, $districtIds, $zoneIds, $forms, $six),
+            fn (array $card) => match ($card['key']) {
+                'membership' => $sees('membership'), 'baptisms' => $sees('baptisms'), 'tithe' => $sees('tithe_received'), default => true,
+            }));
+        $trend = $period && ($sees('membership') || $sees('baptisms')) ? array_map(fn (array $q) => [
+            ...$q, 'membership' => $sees('membership') ? $q['membership'] : null, 'baptisms' => $sees('baptisms') ? $q['baptisms'] : null,
+        ], $this->trend($districtIds, $trendQuarters)) : null;
+        $department = $view === 'department';
+
         return array_filter([
             'role_view' => $view,
             'context' => $this->context($view, $period, $zoneFilter, $range, $window, $trendRange),
+            // L198, D23, D52: a department that owns no published form yet.
+            'empty' => $department ? $this->ownedForms()->isEmpty() : null,
             'period_summaries' => $this->periodSummaries($forms, $districtIds, $zoneIds),
-            'kpis' => $this->kpis($view, $kpiWindows, $districtIds, $zoneIds, $forms, $six),
-            'membership_trend' => $this->membershipTrend($districtIds),
-            'trend' => $period ? $this->trend($districtIds, $trendQuarters) : null,
+            'kpis' => $kpis,
+            'membership_trend' => $sees('membership') ? $this->membershipTrend($districtIds) : null,
+            'trend' => $trend,
             'submission_status' => $period === null ? null : match ($view) {
                 'conference' => $this->submissionStatus($districtIds, $period, $six),
                 'department' => $this->multiFormStatus($forms, $this->quarterWindow($period), $period->label, $districtIds, $zoneIds, $six, true, ['district', 'zone']),
@@ -233,8 +247,8 @@ final class DashboardService
                 'zone' => $this->multiFormStatus($this->publishedForms(), $window, $period->label, $districtIds, $zoneIds, $six, true, ['district', 'zone']),
                 default => null,
             },
-            'tithe_by_zone' => $wide ? $this->titheByZone($districtIds, $period) : null,
-            'membership_by_zone' => $wide ? $this->membershipByZone($districtIds, $period) : null,
+            'tithe_by_zone' => $wide && $sees('tithe_received') ? $this->titheByZone($districtIds, $period) : null,
+            'membership_by_zone' => $wide && $sees('membership') ? $this->membershipByZone($districtIds, $period) : null,
             'tithe_by_church' => $view === 'district' && $period ? $this->titheByChurch($districtIds, $period) : null,
             'membership_by_church' => $view === 'district' && $period ? $this->membershipByChurch($districtIds, $period) : null,
             // L177: the zone (or station) view, per district; it never offers filling.
@@ -244,7 +258,8 @@ final class DashboardService
             'districts' => in_array($view, ['zone', 'conference'], true)
                 ? $this->districtBreakdown($forms, $districtIds)
                 : null,
-            'home_stats' => $view === 'department' ? $this->homeStats($forms, $districtIds, $zoneIds, $period, $locale) : null,
+            'home_stats' => $department ? $this->homeStats($this->ownedForms(), $districtIds, $zoneIds, $period, $locale) : null,
+            'latest' => $department ? $this->latest() : null,
             'extra' => $districtLike ? $this->extra($view, $districtIds, $window) : null,
             // District scope only: pastors see their own district and its churches, nothing else.
         ], fn ($v) => $v !== null);
@@ -397,6 +412,10 @@ final class DashboardService
         if ($user->hasPermissionTo('reports.view.all')) {
             return 'conference';
         }
+        // L198: a director who is also a pastor or a zone leader chooses "My department".
+        if ($scope === 'department' && in_array('department', $this->views(), true)) {
+            return 'department';
+        }
         $leadsZone = $user->currentZoneIds()->isNotEmpty();
         $pastorsDistrict = $user->hasPermissionTo('reports.view.district')
             && $user->hasActivePastorate();
@@ -416,6 +435,105 @@ final class DashboardService
         }
 
         return 'delegated';
+    }
+
+    /**
+     * The views this caller may switch between (`context.views`, L198), in order: district, zone,
+     * department; officers have the conference view, a delegate with none of these the delegated one.
+     *
+     * @return list<string>
+     */
+    private function views(): array
+    {
+        $user = $this->user;
+        if ($user->hasPermissionTo('reports.view.all')) {
+            return ['conference'];
+        }
+        $views = [];
+        if ($user->hasPermissionTo('reports.view.district') && $user->hasActivePastorate()) {
+            $views[] = 'district';
+        }
+        if ($user->currentZoneIds()->isNotEmpty()) {
+            $views[] = 'zone';
+        }
+        if ($user->hasPermissionTo('reports.view.seen_by') && $user->currentUnitIds()->isNotEmpty()) {
+            $views[] = 'department';
+        }
+        if ($views === [] && $user->hasPermissionTo('reports.view.district')) {
+            $views[] = 'district';
+        }
+
+        return $views === [] ? [$user->hasPermissionTo('reports.view.seen_by') ? 'department' : 'delegated'] : $views;
+    }
+
+    /** The readable published forms the caller's units own (D41: their Home statistics; L198: `empty`). */
+    private function ownedForms(): Collection
+    {
+        return $this->memo['owned'] ??= $this->publishedForms()
+            ->whereIn('department_id', $this->user->currentUnitIds())
+            ->filter(fn (Form $f) => $f->current_version_id !== null)->values();
+    }
+
+    /**
+     * May the caller see the form a figure comes from (L198)? Its source form is owned by, sent to
+     * or ticked for one of the caller's units (D27).
+     */
+    private function seesFigure(string $figure): bool
+    {
+        $form = $this->figure($figure)['form'];
+        if ($form === null) {
+            return false;
+        }
+        $form->loadMissing('audiences');
+
+        return RecipientResolver::viewerUnitIds($form)->intersect($this->user->currentUnitIds())->isNotEmpty();
+    }
+
+    /**
+     * The five latest sent reports of the caller's own units' forms (L198, L199 `unit=mine`), within
+     * the caller's view, newest first: one query.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function latest(): array
+    {
+        $forms = RecipientResolver::visibleFormIdsQuery($this->user);
+        if ($forms === null) {
+            return [];
+        }
+        $rows = ReportScope::submissionsQuery($this->user)
+            ->where('submissions.status', 'submitted')
+            ->whereIn('submissions.form_id', $forms)
+            ->join('forms', 'forms.id', '=', 'submissions.form_id')
+            ->join('periods', 'periods.id', '=', 'submissions.period_id')
+            ->leftJoin('districts', 'districts.id', '=', 'submissions.district_id')
+            ->leftJoin('churches', 'churches.id', '=', 'submissions.church_id')
+            ->leftJoin('zones', 'zones.id', '=', DB::raw('coalesce(submissions.zone_id, districts.zone_id)'))
+            ->orderByDesc('submissions.submitted_at')->orderByDesc('submissions.id')
+            ->limit(5)->toBase()
+            ->get([
+                'submissions.id', 'submissions.reference_no', 'submissions.subject_type', 'submissions.submitted_at', 'submissions.is_late',
+                'submissions.district_id', 'submissions.church_id', 'forms.key as form_key', 'forms.name as form_name',
+                'periods.id as period_id', 'periods.label as period_label', 'periods.ends_on as period_ends_on',
+                'districts.name as district_name', 'churches.name as church_name',
+                'zones.id as zone_id', 'zones.name as zone_name', 'zones.type as zone_type',
+            ]);
+
+        return $rows->map(fn ($r) => [
+            'id' => (int) $r->id,
+            'reference_no' => $r->reference_no,
+            'form' => ['key' => $r->form_key, 'title' => $r->form_name],
+            'period' => ['id' => (int) $r->period_id, 'label' => $r->period_label, 'ends_on' => substr((string) $r->period_ends_on, 0, 10)],
+            'subject' => match ($r->subject_type) {
+                'church' => ['type' => 'church', 'id' => (int) $r->church_id, 'name' => $r->church_name],
+                'zone' => ['type' => 'zone', 'id' => (int) $r->zone_id, 'name' => $r->zone_name],
+                default => ['type' => 'district', 'id' => (int) $r->district_id, 'name' => $r->district_name],
+            },
+            'zone' => $r->zone_id !== null ? ['id' => (int) $r->zone_id, 'name' => $r->zone_name, 'type' => $r->zone_type] : null,
+            'submitted_at' => $r->submitted_at !== null ? CarbonImmutable::parse((string) $r->submitted_at, 'UTC')
+                ->setTimezone(ConferenceClock::timezone((int) $this->user->conference_id))->toIso8601String() : null,
+            'display_status' => $r->is_late ? 'late' : 'submitted',
+        ])->values()->all();
     }
 
     /** Districts this user's view covers — the scope every metric and count runs over. */
@@ -470,13 +588,15 @@ final class DashboardService
         return $this->forms->firstWhere('key', $key);
     }
 
-    /** Departmental dashboards cover only the forms their departments own. */
+    /** Departmental dashboards cover the forms their units own or receive (L198, D68: any section). */
     private function relevantForms(string $view): Collection
     {
         $forms = $this->publishedForms();
         if ($view === 'department') {
-            $departmentIds = $this->user->currentUnitIds();
-            $forms = $forms->whereIn('department_id', $departmentIds);
+            $units = $this->user->currentUnitIds();
+            $forms->load('audiences');
+            $forms = $forms->filter(fn (Form $f) => $units->contains((int) $f->department_id)
+                || RecipientResolver::recipientUnitIds($f)->intersect($units)->isNotEmpty());
         }
         if ($view === 'delegated') {
             $delegations = ReportScope::activeDelegations($this->user);
@@ -519,6 +639,7 @@ final class DashboardService
             'window' => ['from' => $window['from'], 'to' => $window['to']],
             'trend_range' => $trendRange,
             'trend_years' => $this->trendYears(),
+            'views' => $this->views(),
         ];
     }
 

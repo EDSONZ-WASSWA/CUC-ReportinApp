@@ -20,7 +20,8 @@ class DashboardController extends Controller
         }
         $zone = $request->filled('zone') ? $request->integer('zone') : null;
         $scope = $request->query('scope');
-        abort_unless($scope === null || in_array($scope, ['district', 'zone'], true), 422, 'scope must be district or zone');
+        // L198: a dual-role director may ask for their department's view.
+        abort_unless($scope === null || in_array($scope, ['district', 'zone', 'department'], true), 422, 'scope must be district, zone or department');
         $range = ['nullable', 'string', Rule::in(DashboardService::RANGES)];
         $data = $request->validate([
             // The language of the labels and the Home statistics (D41): an enabled language, English by default.

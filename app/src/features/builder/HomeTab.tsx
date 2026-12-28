@@ -23,7 +23,7 @@ import { useToast } from '../../ui/ToastProvider';
 import type { FormDefinition } from '../forms/types';
 import { useHomeStats, type DesignFormDetail, type HomeCard, type HomeStat } from './api';
 import {
-  HOME_KINDS, HOME_TOTALS, MAX_HOME_STATS, homeFields, homeStatProblem, newHomeStat, normaliseStats, type HomeFieldOption,
+  HOME_KINDS, HOME_TOTALS, MAX_HOME_STATS, homeCells, homeFields, homeStatProblem, newHomeStat, normaliseStats, withKind, type HomeFieldOption,
 } from './homeStats';
 
 type Props = { formKey: string; detail: DesignFormDetail; definition: FormDefinition; readOnly: boolean };
@@ -45,7 +45,7 @@ export function HomeTab({ formKey, detail, definition, readOnly }: Props) {
     const out = new Map<string, HomeFieldOption>();
     for (const d of [definition, detail.published?.definition]) {
       if (!d) continue;
-      for (const f of homeFields(d)) if (!out.has(f.value)) out.set(f.value, f);
+      for (const f of [...homeFields(d), ...homeCells(d)]) if (!out.has(f.value)) out.set(f.value, f);
     }
     return [...out.values()];
   }, [definition, detail.published?.definition]);
@@ -58,7 +58,8 @@ export function HomeTab({ formKey, detail, definition, readOnly }: Props) {
 
   const edit = (next: HomeStat[]) => { setStats(next); setChanged(true); setCards(null); setError(null); };
   const update = (i: number, patch: Partial<HomeStat>) => edit(stats.map((s, n) => (n === i ? { ...s, ...patch } : s)));
-  const problem = homeStatProblem(stats, fields, (detail.home_stats ?? []).map((s) => s.field_key));
+  const trusted = (detail.home_stats ?? []).flatMap((s) => [s.field_key, ...(s.denominator_key ? [s.denominator_key] : [])]);
+  const problem = homeStatProblem(stats, fields, trusted);
 
   const fail = (e: unknown) => {
     const where = e instanceof ApiError && e.details && typeof e.details === 'object' && 'index' in (e.details as object) ? ` (#${Number((e.details as { index: number }).index) + 1})` : '';
@@ -104,7 +105,7 @@ export function HomeTab({ formKey, detail, definition, readOnly }: Props) {
       {stats.map((s, i) => {
         const f = fields.find((x) => x.value === s.field_key);
         return (
-          <GlassCard key={`${s.field_key}-${i}`} style={styles.card}>
+          <GlassCard key={`${s.field_key}-${s.denominator_key ?? ''}-${i}`} style={styles.card}>
             <Text style={[styles.name, { color: theme.text }]}>{f ? `${f.section} · ${f.label}` : s.field_key}</Text>
             <NeuToggle label={t('builder.home.show')} value={s.active} disabled={readOnly} onChange={(v) => update(i, { active: v })} />
             <NeuSelect
@@ -112,13 +113,19 @@ export function HomeTab({ formKey, detail, definition, readOnly }: Props) {
               value={s.kind}
               options={HOME_KINDS.map((k) => ({ value: k, label: t(`builder.home.kinds.${k}`) }))}
               disabled={readOnly}
-              onChange={(v) => update(i, { kind: v as HomeStat['kind'] })}
+              onChange={(v) => edit(stats.map((x, n) => (n === i ? withKind(x, v as HomeStat['kind']) : x)))}
             />
+            {s.kind === 'ratio' ? (
+              <>
+                <Combobox label={t('builder.home.numerator')} value={s.field_key} options={options} disabled={readOnly} onChange={(v) => { if (v) update(i, { field_key: v }); }} />
+                <Combobox label={t('builder.home.denominator')} value={s.denominator_key ?? null} options={options} placeholder={t('builder.home.pick_field')} disabled={readOnly} onChange={(v) => update(i, { denominator_key: v })} />
+              </>
+            ) : null}
             <NeuSelect
               label={t('builder.home.total')}
               value={s.total}
               options={HOME_TOTALS.map((k) => ({ value: k, label: t(`builder.home.totals.${k}`) }))}
-              disabled={readOnly}
+              disabled={readOnly || s.kind === 'ratio'}
               onChange={(v) => update(i, { total: v as HomeStat['total'] })}
             />
             <NeuInput label={`${t('builder.home.label')} (${t('builder.english')})`} value={s.label.en} editable={!readOnly} onChangeText={(v) => update(i, { label: { ...s.label, en: v } })} />

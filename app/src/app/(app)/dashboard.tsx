@@ -9,7 +9,10 @@ import { pickKpi, useDashboard, type Kpi } from '../../features/dashboards/api';
 import { DEFAULT_KPI_RANGE, defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
 import { RangeMenu } from '../../features/dashboards/RangeMenu';
 import { itemsForView } from '../../features/forms/myFormsModel';
+import { latestRows, trendFigures } from '../../features/dashboards/departmentHome';
 import { RemindersCard } from '../../features/dashboards/Reminders';
+import { LatestReports } from '../../features/reports/LatestReports';
+import { requestHref } from '../../features/reports/departmentModel';
 import { StatusDonut } from '../../features/dashboards/StatusDonut';
 import { ExtraCards } from '../../features/dashboards/ExtraCards';
 import { ZoneStatusCard } from '../../features/dashboards/ZoneStatus';
@@ -124,7 +127,10 @@ export default function Dashboard() {
   };
 
   const trend6 = data?.trend ?? [];
-  const hasContent = (data?.kpis ?? []).length > 0 || !!status || trend6.length > 1;
+  const figures = trendFigures(trend6);
+  const hasContent = (data?.kpis ?? []).length > 0 || !!status || (trend6.length > 1 && figures.length > 0) || view === 'department';
+  // L198: a department with no published form sees only the empty state and the request button.
+  const noForms = view === 'department' && data?.empty === true;
   const trendLabels = trend6.map((p) => shortQuarter(p.label));
   const trendYears = ctx?.trend_years ?? [nowYear, nowYear - 1];
   const trendChoices = trendOptions(trendYears).map((v) => ({
@@ -210,7 +216,7 @@ export default function Dashboard() {
     </View>
   );
 
-  const trendChart = trend6.length > 1 ? (
+  const trendChart = trend6.length > 1 && figures.length > 0 ? (
     <ChartCard
       title={t('dashboard.trend_mb_title_q')}
       kind="line"
@@ -221,10 +227,9 @@ export default function Dashboard() {
           <RangeMenu options={trendChoices} value={trendRange} onChange={setTrendRange} title={t('dashboard.trend_range_title')} />
         </View>
       )}
-      series={[
-        { name: t('dashboard.legend_membership'), data: trend6.map((p) => p.membership) },
-        { name: t('dashboard.legend_baptisms'), color: theme.warn, data: trend6.map((p) => p.baptisms) },
-      ]}
+      series={figures.map((f) => (f === 'membership'
+        ? { name: t('dashboard.legend_membership'), data: trend6.map((p) => p.membership ?? 0) }
+        : { name: t('dashboard.legend_baptisms'), color: theme.warn, data: trend6.map((p) => p.baptisms ?? 0) }))}
     />
   ) : null;
 
@@ -327,6 +332,10 @@ export default function Dashboard() {
       ) : null}
       </View>
 
+      {view === 'department' ? (
+        <LatestReports rows={latestRows(data?.latest)} onOpen={(id) => router.push(`/(app)/reports/${id}` as never)} />
+      ) : null}
+
       {view === 'zone' ? <ZoneStatusCard rows={data?.district_status ?? []} /> : null}
 
       {view === 'zone' && (data?.districts ?? []).length > 0 ? (
@@ -355,7 +364,7 @@ export default function Dashboard() {
 
   const districtBody = (
     <>
-      <RemindersCard items={itemsForView(myForms ?? [], { station, scope })} onOpen={openDueNow} busy={draft.isPending} />
+      <RemindersCard items={itemsForView(myForms ?? [], { station, scope })} onOpen={openDueNow} busy={draft.isPending} onSeeAll={() => router.push('/(app)/forms' as never)} />
       {draft.error ? <Text accessibilityRole="alert" style={[styles.dueError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
 
       {kpiRow}
@@ -404,7 +413,7 @@ export default function Dashboard() {
         <ChartCard
           title={t('dashboard.trend_title')}
           kind="line"
-          data={trend6.map((p) => ({ label: p.label, value: p.membership }))}
+          data={trend6.map((p) => ({ label: p.label, value: p.membership ?? 0 }))}
         />
       ) : (data?.membership_trend ?? []).length > 1 ? (
         <ChartCard
@@ -437,7 +446,7 @@ export default function Dashboard() {
           ? `${ctx?.zone?.type === 'station' || station ? `${t('dashboard.station')} · ` : ''}${ctx?.zone ? ctx.zone.name : user?.conference?.name ?? ''} · ${ctx?.period?.label ?? ''}`
           : user?.conference?.name}
       />
-      {wide || view === 'district' ? (
+      {(wide && !noForms) || view === 'district' ? (
         <View style={styles.filters}>
           <FilterChip
             label={ctx?.period?.label ?? t('common.period')}
@@ -464,8 +473,13 @@ export default function Dashboard() {
       {!isLoading && !error && data && !hasContent ? (
         <EmptyState title={t('dashboard.empty_title')} hint={t('dashboard.empty_hint')} />
       ) : null}
-      {view === 'department' || view === 'conference' ? <RequestsLink /> : null}
-      {wide ? wideBody : view === 'district' ? districtBody : legacyBody}
+      {(view === 'department' && !noForms) || view === 'conference' ? <RequestsLink /> : null}
+      {noForms ? (
+        <EmptyState
+          title={t('dashboard.no_forms_department')}
+          action={can('forms.request') ? { label: t('reports.request_form'), onPress: () => router.push(requestHref(null) as never) } : undefined}
+        />
+      ) : wide ? wideBody : view === 'district' ? districtBody : legacyBody}
 
       <Modal visible={picker === 'period'} title={t('dashboard.pick_period')} onClose={() => setPicker(null)}>
         {(ctx?.periods ?? []).map((p, i) => (

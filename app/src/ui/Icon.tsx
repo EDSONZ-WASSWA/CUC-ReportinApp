@@ -4,7 +4,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 export type IconName =
   | 'home' | 'forms' | 'reports' | 'churches' | 'approvals' | 'announcements'
   | 'admin' | 'backups' | 'bell' | 'user' | 'menu' | 'chevron-left' | 'chevron-right'
-  | 'chevron-down' | 'arrow-up-right' | 'search' | 'more' | 'close' | 'alert' | 'calendar' | 'check' | 'chevron-up';
+  | 'chevron-down' | 'arrow-up-right' | 'search' | 'more' | 'close' | 'alert' | 'calendar' | 'check' | 'chevron-up' | 'union';
 
 /** Small 24px outline icon set (stroke 1.75), drawn with react-native-svg so no icon font is bundled. */
 export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color?: string }) {
@@ -34,6 +34,7 @@ export function Icon({ name, size = 22, color }: { name: IconName; size?: number
       {name === 'calendar' && <><Rect x="4" y="5.5" width="16" height="14.5" rx="2" {...p} /><Path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" {...p} /></>}
       {name === 'check' && <Path d="m5 12.5 4.5 4.5L19 7.5" {...p} />}
       {name === 'chevron-up' && <Path d="m5 15 7-7 7 7" {...p} />}
+      {name === 'union' && <><Circle cx="12" cy="12" r="9" {...p} /><Path d="M3 12h18M12 3c2.8 2.8 2.8 15.2 0 18M12 3c-2.8 2.8-2.8 15.2 0 18" {...p} /></>}
       {name === 'close' && <Path d="M6 6l12 12M18 6 6 18" {...p} />}
     </Svg>
   );

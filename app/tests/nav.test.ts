@@ -15,8 +15,17 @@ describe('navFor', () => {
     expect(labels(['district_pastor'], PASTOR)).toEqual(['home', 'my_forms', 'reports', 'churches']);
     expect(labels(['associate_pastor'], PASTOR)).toEqual(['home', 'my_forms', 'reports', 'churches']);
   });
-  it('departmental directors: Home, My Reports, Announcements', () => {
-    expect(labels(['departmental_director'], DEPARTMENTAL)).toEqual(['home', 'my_reports', 'announcements']);
+  it('departmental directors: Home, My Reports, Union reports, Announcements (L197, L200)', () => {
+    expect(labels(['departmental_director'], DEPARTMENTAL)).toEqual(['home', 'my_reports', 'union_reports', 'announcements']);
+  });
+  it('a director without reports.export has no Union reports', () => {
+    expect(labels(['departmental_director'], DEPARTMENTAL.filter((p) => p !== 'reports.export'))).toEqual(['home', 'my_reports', 'announcements']);
+  });
+  it('a director who also pastors follows the view: the pastor menu in the district view, the director menu in the department view', () => {
+    const who = { roles: ['district_pastor', 'departmental_director'], can: (p: string) => [...PASTOR, ...DEPARTMENTAL].includes(p) };
+    const at = (view: 'district' | 'department') => navFor({ ...who, view }).map((i) => i.labelKey.replace('nav.', ''));
+    expect(at('district')).toEqual(['home', 'my_forms', 'reports', 'churches', 'announcements']);
+    expect(at('department')).toEqual(['home', 'my_reports', 'union_reports', 'announcements']);
   });
   it('officers (L23): Home, My Reports, Churches, Staff, Announcements; no Approvals or Admin', () => {
     for (const role of ['president', 'executive_secretary', 'executive_treasurer']) {

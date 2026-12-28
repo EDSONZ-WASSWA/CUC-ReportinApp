@@ -1,50 +1,98 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts } from '../../constants/theme';
-import { api } from '../../lib/api';
+import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
-import { EmptyState, SkeletonBlock } from '../../ui/states';
-import { useAnnouncements } from '../admin/api';
+import { Modal } from '../../ui/Modal';
+import { NeuButton } from '../../ui/NeuButton';
+import { EmptyState, ErrorState, SkeletonBlock } from '../../ui/states';
+import { useInbox, useMarkAnnouncementRead } from './api';
+import { AttachmentLink } from './Attachment';
+import type { InboxAnnouncement } from './model';
 
-/** Everyone's announcement inbox — unread items are emphasised, tapping marks read. */
-export function AnnouncementInbox() {
-  const { data, isLoading } = useAnnouncements();
+/**
+ * Everyone's announcement inbox, 25 a page. Unread items are emphasised and tapping marks them read.
+ * `openId` (from a notification) opens that announcement, reading further pages until it is found.
+ */
+export function AnnouncementInbox({ openId, onClose }: { openId?: number; onClose?: () => void }) {
+  const { data, isLoading, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useInbox();
   const { t } = useTranslation();
-  const { theme } = useTheme();
-  const qc = useQueryClient();
-  const markRead = useMutation({
-    mutationFn: (id: number) => api(`announcements/${id}/read`, { method: 'POST' }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['announcements'] }),
-  });
+  const markRead = useMarkAnnouncementRead();
+  const rows = (data?.pages ?? []).flatMap((p) => p.data);
+  const target = openId ? rows.find((a) => a.id === openId) : undefined;
+  const searching = !!openId && !target && !!hasNextPage;
+
+  useEffect(() => {
+    if (searching && !isFetchingNextPage) void fetchNextPage();
+  }, [searching, isFetchingNextPage, fetchNextPage]);
+
+  const unread = target && !target.read ? target.id : undefined;
+  const { mutate } = markRead;
+  useEffect(() => {
+    if (unread) mutate(unread);
+  }, [unread, mutate]);
 
   return (
     <>
       {isLoading ? <SkeletonBlock lines={4} /> : null}
-      {!isLoading && (data ?? []).length === 0 ? <EmptyState title={t('announcements.empty')} /> : null}
-      {(data ?? []).map((a) => (
-        <Pressable key={a.id} onPress={() => !a.read && markRead.mutate(a.id)} accessibilityRole="button">
-          <GlassCard style={[styles.card, !a.read && styles.unread]}>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.name, { color: !a.read ? theme.accent : theme.text }]}>{a.title}</Text>
-              <Text style={[styles.meta, { color: theme.textSoft }]}>{a.author ?? t('announcements.office')} · {a.published_at?.slice(0, 10)}</Text>
-              <Text style={[styles.body, { color: theme.text }]}>{a.body}</Text>
-            </View>
-            {!a.read ? <Text style={styles.dot}>●</Text> : null}
-          </GlassCard>
-        </Pressable>
+      {error ? <ErrorState message={error.message} onRetry={() => void refetch()} /> : null}
+      {!isLoading && !error && rows.length === 0 ? <EmptyState title={t('announcements.empty')} /> : null}
+      {openId && data && !target && !hasNextPage ? <EmptyState title={t('announcements.gone')} /> : null}
+      {rows.map((a) => (
+        <GlassCard key={a.id} style={[styles.card, !a.read && styles.unread]}>
+          <Pressable onPress={() => !a.read && mutate(a.id)} accessibilityRole="button" accessibilityState={{ selected: !a.read }}>
+            <Body a={a} />
+          </Pressable>
+          {a.attachment ? <AttachmentLink id={a.id} attachment={a.attachment} /> : null}
+        </GlassCard>
       ))}
+      {hasNextPage ? (
+        <View style={styles.more}>
+          <NeuButton title={t('announcements.load_more')} variant="secondary" loading={isFetchingNextPage} onPress={() => void fetchNextPage()} />
+        </View>
+      ) : null}
+      <Modal visible={!!target} title={target?.title ?? ''} onClose={() => onClose?.()}>
+        {target ? (
+          <>
+            <Body a={target} hideTitle />
+            {target.attachment ? <AttachmentLink id={target.id} attachment={target.attachment} /> : null}
+          </>
+        ) : null}
+      </Modal>
     </>
   );
 }
 
+function Body({ a, hideTitle }: { a: InboxAnnouncement; hideTitle?: boolean }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const cd = useConfDate();
+  return (
+    <View>
+      {hideTitle ? null : (
+        <View style={styles.titleRow}>
+          <Text style={[styles.name, { color: !a.read ? theme.accent : theme.text }]}>{a.title}</Text>
+          {!a.read ? <Text style={styles.dot} aria-hidden>●</Text> : null}
+        </View>
+      )}
+      <Text style={[styles.meta, { color: theme.textSoft }]}>
+        {[a.author ?? t('announcements.office'), cd.day(a.published_at, true), a.edited_at ? t('announcements.edited') : null].filter(Boolean).join(' · ')}
+      </Text>
+      <Text style={[styles.body, { color: theme.text }]}>{a.body}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  card: { marginBottom: 8, flexDirection: 'row', alignItems: 'flex-start' },
+  card: { marginBottom: 8 },
   unread: { borderLeftWidth: 3, borderLeftColor: Colors.teal },
-  name: { fontFamily: Fonts.bodySemi },
+  titleRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  name: { flex: 1, fontFamily: Fonts.bodySemi },
   meta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
   body: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 6 },
-  dot: { color: Colors.teal, fontSize: 10, marginLeft: 8, marginTop: 4 },
+  dot: { color: Colors.teal, fontSize: 10, marginTop: 4 },
+  more: { alignItems: 'center', marginVertical: 8 },
 });

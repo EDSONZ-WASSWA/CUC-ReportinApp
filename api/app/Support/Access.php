@@ -86,7 +86,7 @@ final class Access
         'structure.rename', 'structure.manage',
         'users.manage', 'users.approve', 'postings.manage', 'departments.manage', 'it_admins.manage',
         'forms.design', 'forms.request', 'form_audiences.manage',
-        'announcements.send', 'reminders.send', 'delegations.manage', 'targets.manage', 'audit.view',
+        'announcements.send', 'announcements.moderate', 'reminders.send', 'delegations.manage', 'targets.manage', 'audit.view',
         'edit_requests.decide', 'interventions.request', 'interventions.decide',
         'settings.manage', 'reporting_policies.manage', 'currencies.manage', 'backups.manage', 'data.purge',
         'conferences.manage', 'demo.manage', 'system.portal',
@@ -107,7 +107,8 @@ final class Access
         'staff.view', 'structure.rename', 'structure.manage',
         'users.manage', 'users.approve', 'postings.manage', 'departments.manage',
         'forms.design', 'form_audiences.manage',
-        'announcements.send', 'reminders.send', 'delegations.manage', 'audit.view',
+        // G2, G3 (L200): the IT admin lists and manages every author's announcements.
+        'announcements.send', 'announcements.moderate', 'reminders.send', 'delegations.manage', 'audit.view',
         'edit_requests.decide', 'interventions.request',
         'settings.manage', 'reporting_policies.manage', 'currencies.manage', 'backups.manage',
         // N14 (recommended, unconfirmed): hard purge of soft-deleted rows stays with the IT admin.

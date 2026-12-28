@@ -160,3 +160,14 @@ The work is mostly:
   - Reason: the final phase 6 check on real data found 72 owed reports pushing the Home figures off a phone screen, now that My Forms lists every period still owed (L194.8).
 - **A form version with no `applies_from` has always applied.** My Forms' earlier-period bound (L194.8) then comes from the user's posting start alone.
   - Reason: version 1 of a seeded form carries no date. Reading that as "from the seed date" hid every earlier period owed on the demo data, while those periods' reports exist.
+
+**L202. Raised by the phase 7 backend.**
+- **A viewer never sees a draft on the district screens either.** This covers `GET /districts`, `GET /districts/{id}/overview` and `GET /districts/{id}/quarter`. To a caller who may not fill the report, a period whose report is still a draft looks exactly like a period with no report:
+  - it shows `display_status: not_started` and is counted in `missing`;
+  - it has no submission id, raw status, answers version or row status;
+  - it has no link into the draft.
+  
+  Those who may fill it keep `draft`, `due_soon` and `overdue`: the district's pastors and associates, and a fill delegate. Sent and returned reports show to everyone as today.
+  - Reason: L199 already keeps drafts out of My Reports for viewers. The district screens were the one place a director or officer could still see half-filled work, or that a pastor had started. A viewer acts on "sent or not sent", and the date makes the rest plain.
+- **A department's status counts the forms it receives as well as the forms it owns.** That status is `reports_submitted` on its Home and the roster. "Receives" means the department is a recipient of the form or of one of its sections (D68).
+  - Reason: a director who receives the district monthly report's sections treats those reports as their own. Leaving them out would show "0 sent" beside a list of sent reports.
