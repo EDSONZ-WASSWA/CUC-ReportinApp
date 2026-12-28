@@ -4,11 +4,11 @@ namespace App\Services;
 
 use App\Exceptions\AppException;
 use App\Models\User;
+use App\Services\Auth\SignInLocks;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Support\Timebox;
 
@@ -75,7 +75,7 @@ final class PasswordResetService
                             'tokens_revoked' => true,
                         ]);
                     });
-                    RateLimiter::clear(LoginService::identifierKey($user->email));
+                    SignInLocks::clearSignIn($user);
                     event(new PasswordReset($user));
                 },
             );

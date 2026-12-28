@@ -196,7 +196,8 @@ final class SettingsService
         if ($entry['type'] === 'enum') {
             return in_array($value, $entry['options'] ?? [], true) ? [$value, null] : [null, 'Choose one of: '.implode(', ', $entry['options'] ?? []).'.'];
         }
-        if ($entry['type'] === 'list') {
+        // `roles` (L238.2): a list of role keys from the entry's options, as a list is.
+        if ($entry['type'] === 'list' || $entry['type'] === 'roles') {
             if (! array_is_list($value) || array_filter($value, fn ($v) => ! in_array($v, $entry['options'], true)) !== []) {
                 return [null, 'Choose from: '.implode(', ', $entry['options']).'.'];
             }

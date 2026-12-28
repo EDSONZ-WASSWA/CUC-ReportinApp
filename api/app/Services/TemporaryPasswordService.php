@@ -4,9 +4,9 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Notifications\TemporaryPasswordNotification;
+use App\Services\Auth\SignInLocks;
 use App\Support\Rules\PasswordRule;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\RateLimiter;
 use Random\Randomizer;
 
 /**
@@ -66,10 +66,8 @@ final class TemporaryPasswordService
     {
         $user->forceFill(self::attributes($password))->save();
         $user->tokens()->delete();
-        // The IT admin's reset is the way out of a lockout too.
-        foreach (array_filter([$user->email, $user->phone]) as $identifier) {
-            RateLimiter::clear(LoginService::identifierKey($identifier));
-        }
+        // The IT admin's reset is the way out of a lockout too, the second step's included (L240.2).
+        SignInLocks::clearFor($user);
         $this->announce($user, $by, 'reset');
     }
 

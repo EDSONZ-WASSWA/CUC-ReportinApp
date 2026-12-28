@@ -130,6 +130,16 @@ return [
         'unknown_field' => 'This field is not a number field of the form.',
         'giving_not_allowed' => 'A field of members\' giving can never be shown on a Home.',
         'no_total_row' => 'This table column has no totals row, so it cannot be shown as one figure.',
+        // Phase 9: the second step at sign-in and sessions (L238, L239, L240).
+        'second_step_enrolment_required' => 'Set up the second sign-in step before you continue.',
+        'second_step_required' => 'Your account must use the second sign-in step, so it cannot be turned off.',
+        'second_step_challenge_expired' => 'This sign-in has expired. Enter your password again.',
+        'second_step_code_invalid' => 'The code is not correct.',
+        'second_step_method_unavailable' => 'This way of confirming your sign-in is not available.',
+        'second_step_locked' => 'Too many wrong codes. Please wait :minutes minute(s) and try again.',
+        'second_step_no_pending' => 'Start setting up the authenticator app again.',
+        'second_step_not_enabled' => 'The second sign-in step is not turned on for this account.',
+        'mail_unavailable' => 'The email could not be sent. Try again later, or use your authenticator app or a recovery code.',
     ],
 
     'password_reset' => [
@@ -146,6 +156,32 @@ return [
             'expires' => 'The temporary password stops working on :expires (:timezone time) if it has not been used.',
             'action' => 'Sign in',
             'not_expected' => 'If you did not expect this, contact the Conference office.',
+        ],
+        // Phase 9 (L238, L239.4): security notices by email. Never a code or a secret, except the
+        // sign-in code itself.
+        'security' => [
+            'greeting' => 'Hello :name,',
+            'not_you' => 'If this was not you, change your password and contact the IT admin at once.',
+            'action' => 'Sign in',
+        ],
+        'security_new_device' => [
+            'subject' => 'New sign-in to your :app account',
+            'line' => 'Your account was signed in from :label (:client) on :at (:timezone time).',
+        ],
+        'security_second_step_changed' => [
+            'subject' => 'Your :app sign-in security changed',
+            'line' => ':what',
+        ],
+        'sign_in_code' => [
+            'subject' => 'Your :app sign-in code',
+            'code' => 'Your sign-in code is :code.',
+            'expires' => 'It works once, until :expires (:timezone time).',
+            'not_you' => 'If you are not signing in, someone else may know your password: change it and contact the IT admin.',
+        ],
+        'email_changed' => [
+            'subject' => 'The email of your :app account was changed',
+            'line' => 'The email address of your :app account was changed by the IT admin. This address will no longer receive its messages.',
+            'fallback_off' => 'For the next 72 hours, sign-in codes are not sent by email to the new address.',
         ],
     ],
 
@@ -252,6 +288,29 @@ return [
         'intervention_decided' => [
             'title' => 'Technical access :decision',
             'body' => ':reference (:subject). :note',
+        ],
+        // Phase 9 (L238, L239.4).
+        'security_new_device' => [
+            'title' => 'New sign-in to your account',
+            'body' => ':label (:client) signed in on :at. If this was not you, change your password and tell the IT admin.',
+        ],
+        'security_second_step_changed' => [
+            'title' => 'Your sign-in security changed',
+            'body' => ':what If this was not you, tell the IT admin at once.',
+        ],
+    ],
+
+    // Phase 9: words the security notices fill in.
+    'security' => [
+        'client' => [
+            'web' => 'web browser',
+            'ios' => 'iPhone or iPad app',
+            'android' => 'Android app',
+        ],
+        'second_step_change' => [
+            'enrolled' => 'An authenticator app was set up for your account, with new recovery codes.',
+            'disabled' => 'The second sign-in step was turned off for your account.',
+            'recovery_codes_regenerated' => 'New recovery codes were made for your account; the old ones no longer work.',
         ],
     ],
 

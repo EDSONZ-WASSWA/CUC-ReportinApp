@@ -2,6 +2,8 @@
 
 namespace App\Support\Settings;
 
+use App\Services\Auth\SecondStep;
+
 /**
  * Every conference setting, listed once (docs/p2/DESIGN.md L2, API_CONTRACT.md "Settings registry").
  * Only neutral defaults live here: no conference's own text. A conference's values are rows in
@@ -15,7 +17,8 @@ namespace App\Support\Settings;
 final class Registry
 {
     // L204: `exports` left with its only item, exports.assembled_forms (L197).
-    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'backups'];
+    // L239, L238.2 (phase 9): `security` holds the roles that must also use the second step.
+    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups'];
 
     public const LANGUAGES = ['en', 'lg'];
 
@@ -92,7 +95,16 @@ final class Registry
             'dashboard.figures' => self::entry('dashboard', 'figures', [], rules: ['present', 'array']),
             // L197: `exports.assembled_forms` left the registry (every form compiles); stored values stay unread.
 
-            'session.idle_timeout_minutes' => self::entry('session', 'integer', 120, rules: ['required', 'integer', 'min:5', 'max:1440']),
+            // L239.2 (D46's defaults): web sessions end after these minutes idle, by class, and after
+            // web_max_hours in any case; phones after native_days. `session.idle_timeout_minutes`
+            // left the registry; its stored rows stay, unread.
+            'session.web_idle_minutes_privileged' => self::entry('session', 'integer', 15, rules: ['required', 'integer', 'min:5', 'max:240']),
+            'session.web_idle_minutes_other' => self::entry('session', 'integer', 30, rules: ['required', 'integer', 'min:5', 'max:240']),
+            'session.web_max_hours' => self::entry('session', 'integer', 12, rules: ['required', 'integer', 'min:1', 'max:72']),
+            'session.native_days' => self::entry('session', 'integer', 30, rules: ['required', 'integer', 'min:1', 'max:90']),
+
+            // L238.2: roles that must use the second step as well; the required ones cannot be removed.
+            'security.second_step_extra_roles' => self::entry('security', 'roles', [], rules: ['present', 'array'], options: SecondStep::EXTRA_ROLE_OPTIONS),
 
             'backups.file_prefix' => self::entry('backups', 'string', 'backup-', rules: ['required', 'string', 'regex:/^[a-z0-9][a-z0-9-]{0,39}$/']),
             'backups.retention' => self::entry('backups', 'integer', 10, rules: ['required', 'integer', 'min:1', 'max:100']),
