@@ -33,6 +33,10 @@ return [
         'late_not_exportable' => 'Exports never show which reports were late. Choose Submitted, or another status, to export.',
         // L234.4.
         'already_waived' => 'This report has already been waived for that period.',
+        // L234.5: messages that were written in the controllers.
+        'district_outside_scope' => 'This district is outside your scope.',
+        'roster_needs_unit' => 'Choose unit=mine, unit=received or a department.',
+        'own_district_register' => 'You can only maintain the register of your own district.',
         'already_decided' => 'This registration was already :status.',
         'no_claim' => 'This registration has no district claim to approve.',
         'own_registration' => 'You cannot decide on your own registration.',

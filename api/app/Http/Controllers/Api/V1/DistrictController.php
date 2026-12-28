@@ -8,6 +8,7 @@ use App\Models\Church;
 use App\Models\District;
 use App\Models\Posting;
 use App\Models\Zone;
+use App\Policies\ChurchPolicy;
 use App\Services\Structure\StructurePresenter;
 use App\Services\Structure\StructureService;
 use App\Services\Structure\StructureTimeline;
@@ -29,7 +30,7 @@ class DistrictController extends Controller
     public function show(Request $request, District $district): JsonResponse
     {
         $user = $request->user();
-        abort_unless(Gate::forUser($user)->allows('view', $district), 403, 'This district is outside your scope.');
+        abort_unless(Gate::forUser($user)->allows('view', $district), 403, __('cuc.errors.district_outside_scope'));
         $conferenceId = (int) $user->conference_id;
         $today = StructureTimeline::today($conferenceId);
 
@@ -68,7 +69,7 @@ class DistrictController extends Controller
             'can' => [
                 'rename' => Gate::forUser($user)->allows('rename', $district),
                 // The same rule for every church of the district (ChurchPolicy::rename).
-                'rename_churches' => Gate::forUser($user)->allows('rename', new Church(['district_id' => $district->id])),
+                'rename_churches' => ChurchPolicy::renamesInDistrict($user, (int) $district->id),
             ],
         ]);
     }
