@@ -455,9 +455,11 @@ test('dashboard: pastor sees district view with KPIs and peers; officer sees con
     $officer = $this->makeUser('executive_secretary');
     $wide = $this->getJson('/api/v1/dashboard', be($officer));
     $wide->assertOk()->assertJsonPath('role_view', 'conference');
-    expect(collect($wide->json('districts'))->pluck('id')->all())->toContain($district->id);
-    $makerereRow = collect($wide->json('districts'))->firstWhere('id', $district->id);
-    expect($makerereRow['submitted'])->toBeGreaterThan(0);
+    // Phase 8 (L223.5): the conference view lists no districts; the district filter shows the one (L222).
+    expect($wide->json())->not->toHaveKey('districts');
+    $one = $this->getJson("/api/v1/dashboard?district={$district->id}", be($officer))->assertOk();
+    expect((float) collect($one->json('kpis'))->firstWhere('key', 'membership')['value'])->toBe(170.0)
+        ->and($one->json('context.district.id'))->toBe($district->id);
 });
 
 test('church register: pastors maintain their district, officers rename any, the IT admin retires', function () {
@@ -745,7 +747,8 @@ test('dashboard: officer sees status/tithe/membership by zone, trend, spark; zon
     $this->postJson("/api/v1/submissions/{$id2}/submit", [], $h2)->assertOk();
 
     $officer = $this->makeUser('executive_secretary');
-    $res = $this->getJson('/api/v1/dashboard', be($officer))->assertOk();
+    // Phase 8 (L223.2): the conference view's bars follow the window; the quarter's here.
+    $res = $this->getJson('/api/v1/dashboard?range=quarter', be($officer))->assertOk();
 
     $status = $res->json('submission_status');
     $expectedDistricts = District::query()->whereNull('retired_on')->count();
@@ -785,7 +788,9 @@ test('dashboard: officer sees status/tithe/membership by zone, trend, spark; zon
     $zoneExpected = District::query()->where('zone_id', $d1->zone_id)->whereNull('retired_on')->count();
     expect($zoned->json('submission_status.expected'))->toBe($zoneExpected)
         ->and($zoned->json('context.zone.id'))->toBe($d1->zone_id)
-        ->and(collect($zoned->json('membership_by_zone'))->pluck('zone_id')->all())->toBe([$d1->zone_id]);
+        // Phase 8 (L223.2): a zone shows its districts' bars.
+        ->and($zoned->json('membership_by_zone'))->toBeNull()
+        ->and(collect($zoned->json('membership_by_district'))->pluck('district_id')->all())->toContain($d1->id);
 
     // Pastor: their own multi-form submission_status (scoped to the district); no sibling-district data.
     $mine = $this->getJson('/api/v1/dashboard', be($p1))->assertOk();

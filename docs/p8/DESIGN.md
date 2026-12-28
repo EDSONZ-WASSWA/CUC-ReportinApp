@@ -160,8 +160,9 @@ Much of phase 8 exists from phases 1–7:
 1. **Accepted: the trend keeps its own range menu (L170).** A trend over one month or one quarter would be a single point, so the line chart keeps Last 4 quarters, Last 8 quarters or a year. It follows the place.
 2. **Accepted: another year clears a chosen quarter** back to the whole year, because a quarter belongs to one year.
 3. **Accepted: the officer's status filter offers "Submitted late" on screen.** It is the case that hides the export (L225.3). Prints and exports never show it (D53).
-4. **The old grouped inbox's officer branches go.** An officer's My Reports is now the cards and the roster; the latest reports on the cards replace the recent strip.
-   - The officer branches of the old inbox, its recent strip and its church figures table, can no longer be reached, so they are removed in this phase.
+4. **The old grouped inbox's officer-only branches go.** An officer's My Reports is now the cards and the roster; the latest reports on the cards replace the recent strip.
+   - Removed: what only an officer could reach, which is the grouping by department and its sections, the officer conditions, and their strings.
+   - Kept: the grouped inbox, its recent strip and its church figures table. Zone leaders, station directors and a director who is also a pastor still use them in the zone and district views. (Corrected after the frontend found them still in use.)
    - Reason: code nobody can reach is still code someone must maintain for 20 years (D55).
 5. **Accepted: officers keep the Union reports and zone summary buttons.** The compile is open to everyone with `reports.export` and every covered district visible (L197).
 6. **An officer who also pastors a district.** The officer view of Churches gives name and type edits only, as the district page's `can` says.

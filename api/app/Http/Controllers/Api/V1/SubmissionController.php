@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exceptions\AppException;
 use App\Forms\Definition;
 use App\Forms\LabelTokens;
 use App\Forms\NaFlags;
@@ -306,7 +307,7 @@ class SubmissionController extends Controller
 
     /** The `unit` and `quarter` filters (L199), shared by the list, the roster and the export. */
     public const UNIT_QUARTER_RULES = [
-        'unit' => ['nullable', 'string', 'in:mine'],
+        'unit' => ['nullable', 'string', 'in:mine,received'],
         'quarter' => ['nullable', 'string', 'regex:/^\d{4}-Q[1-4]$/'],
     ];
 
@@ -698,6 +699,20 @@ class SubmissionController extends Controller
      */
     public function roster(Request $request): JsonResponse
     {
+        [$input, $window, $zone, $statuses] = self::rosterQuery($request);
+
+        return response()->json(RosterAcrossForms::build($request->user(), $input, $window, $zone, $statuses));
+    }
+
+    /**
+     * The roster's query (L199, L225), shared with its Excel export: the filters, the window, the
+     * zone and the statuses kept. An officer (`reports.view.all`) may give neither a unit nor a
+     * department and gets every readable form (L225.1); anyone else must choose.
+     *
+     * @return array{0: array<string, mixed>, 1: array{kind: string, from: string, to: string, label: string}, 2: ?Zone, 3: list<string>}
+     */
+    public static function rosterQuery(Request $request): array
+    {
         $statuses = implode('|', RosterAcrossForms::STATUSES);
         $input = $request->validate([
             ...self::UNIT_QUARTER_RULES,
@@ -706,15 +721,19 @@ class SubmissionController extends Controller
             'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
             'zone' => ['nullable', 'integer'],
             'status' => ['nullable', 'string', 'max:100', 'regex:/^('.$statuses.')(,('.$statuses.'))*$/'],
+            // L231.8: one form, which must be readable (published or retired, L145).
+            'form' => ['nullable', 'string', 'max:64', 'regex:/^[a-z0-9_]+$/'],
         ]);
-        if (empty($input['unit']) && empty($input['department'])) {
-            throw ValidationException::withMessages(['unit' => 'Choose unit=mine or a department.']);
+        if (empty($input['unit']) && empty($input['department']) && ! $request->user()->hasPermissionTo('reports.view.all')) {
+            throw ValidationException::withMessages(['unit' => 'Choose unit=mine, unit=received or a department.']);
+        }
+        if (isset($input['form']) && ! Form::query()->readable()->where('key', $input['form'])->exists()) {
+            throw AppException::notFound();
         }
         self::rejectMonthWithQuarter($request);
         $zone = isset($input['zone']) ? Zone::query()->findOrFail((int) $input['zone']) : null;
 
-        return response()->json(RosterAcrossForms::build($request->user(), $input, self::window($request), $zone,
-            ReportScope::statusList($input['status'] ?? null)));
+        return [$input, self::window($request), $zone, ReportScope::statusList($input['status'] ?? null)];
     }
 
     /**

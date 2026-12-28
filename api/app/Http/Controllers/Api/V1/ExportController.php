@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exceptions\AppException;
 use App\Exports\CompiledWorkbookExport;
+use App\Exports\RosterExport;
 use App\Exports\SubmissionsListExport;
 use App\Exports\SubmissionXlsxExport;
 use App\Http\Controllers\Controller;
@@ -12,7 +14,9 @@ use App\Models\Submission;
 use App\Models\Zone;
 use App\Services\Export\Compiler;
 use App\Services\Export\PaperData;
+use App\Services\Reports\RosterAcrossForms;
 use App\Services\ReportScope;
+use App\Support\ConferenceClock;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DomPdf;
 use Illuminate\Http\JsonResponse;
@@ -75,6 +79,60 @@ class ExportController extends Controller
         );
 
         return Excel::download(new SubmissionsListExport($query), 'submissions-export.xlsx');
+    }
+
+    /**
+     * GET submissions/roster.xlsx (L225.3): the roster's query and rules, one row per entry in its
+     * order. Lateness is never printed (D53): sent and late are one status, Submitted, and a
+     * selection of late reports only is refused (`late_not_exportable`). Display names (L213.1).
+     */
+    public function rosterXlsx(Request $request): BinaryFileResponse
+    {
+        Gate::forUser($request->user())->authorize('reports.export');
+        [$input, $window, $zone, $statuses] = SubmissionController::rosterQuery($request);
+        if (in_array('late', $statuses, true) && ! in_array('sent', $statuses, true)) {
+            throw AppException::invalid('late_not_exportable', 'status');
+        }
+        if (in_array('sent', $statuses, true) && ! in_array('late', $statuses, true)) {
+            $statuses[] = 'late';
+        }
+        $roster = RosterAcrossForms::build($request->user(), $input, $window, $zone, $statuses);
+
+        $entries = [];
+        foreach ($roster['zones'] as $z) {
+            foreach ($z['forms'] as $entry) {
+                $entries[] = [$z['name'], null, $entry];
+            }
+            foreach ($z['districts'] as $d) {
+                foreach ($d['forms'] as $entry) {
+                    $entries[] = [$z['name'], $d['name'], $entry];
+                }
+            }
+        }
+        $ids = array_values(array_filter(array_map(fn (array $e) => $e[2]['submission_id'], $entries)));
+        $reports = $ids === [] ? collect() : Submission::query()->whereIn('id', $ids)->get(['id', 'reference_no', 'submitted_at', 'received_at'])->keyBy('id');
+        $timezone = ConferenceClock::timezone((int) $request->user()->conference_id);
+        $time = fn ($at) => $at === null ? null : $at->copy()->setTimezone($timezone)->format('Y-m-d H:i');
+
+        $rows = array_map(function (array $e) use ($reports, $time) {
+            [$zoneName, $districtName, $entry] = $e;
+            $report = $entry['submission_id'] !== null ? $reports->get($entry['submission_id']) : null;
+            $sent = in_array($entry['status'], ['sent', 'late'], true);
+
+            return [
+                $zoneName,
+                $districtName,
+                $entry['form']['display_name'],
+                $entry['period']['label'],
+                $entry['period']['due_on'],
+                RosterExport::status($entry),
+                $report?->reference_no,
+                $sent ? $time($report?->submitted_at) : null,
+                $sent ? $time($report?->received_at) : null,
+            ];
+        }, $entries);
+
+        return Excel::download(new RosterExport($rows), 'roster-'.$window['label'].'.xlsx');
     }
 
     /**

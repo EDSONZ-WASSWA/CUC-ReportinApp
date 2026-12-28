@@ -162,9 +162,11 @@ test('KPI cards follow their range: the year so far by default, the month from t
     expect($res->json('context.period.id'))->toBe(p6dQuarter(2026, 3)->id)
         ->and(p6dKpis($res->json())['reports_submitted'])->toMatchArray(['value' => 2, 'previous' => 0, 'from' => '2026-07-01', 'to' => '2026-09-30']);
 
-    foreach (['month=2026-13', 'month=Nov', 'range=week', 'range_tithe=year', 'trend_range=12q', 'trend_range=year:26'] as $bad) {
+    foreach (['month=2026-13', 'month=Nov', 'range=week', 'range_tithe=week', 'trend_range=12q', 'trend_range=year:26'] as $bad) {
         $this->getJson('/api/v1/dashboard?'.$bad, p6dH($pastor))->assertStatus(422);
     }
+    // p8 L230.4: a card's range may be the fiscal year too.
+    expect(p6dKpis($this->getJson('/api/v1/dashboard?range_tithe=year', p6dH($pastor))->assertOk()->json())['tithe']['range'])->toBe('year');
 });
 
 test('a card without its own range follows the dashboard range; with neither it is the year so far (L191)', function () {

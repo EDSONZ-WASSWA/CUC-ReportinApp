@@ -26,7 +26,9 @@ use Tests\TestCase;
 // p7 L198: +5 on the department Home, each a fixed query: the forms' audiences (received forms), the
 // caller's delegations and the five latest reports, and the Home statistics now seeded (D41), whose
 // cards read their definitions, periods and metrics once for all forms.
-const QB_DASHBOARD_BUDGET = 31;
+// p8 L230: +2, each a fixed query: the live waivers (a waived subject is neither expected nor
+// missing) and the fiscal years with sent reports (context.years).
+const QB_DASHBOARD_BUDGET = 33;
 
 const QB_LIST_BUDGET = 20;
 
@@ -189,7 +191,10 @@ test('the dashboard and My Forms answer the same after the batching (figures, co
         ->and($summaries['qb_a_secretary_stats_q_2']['late'])->toBe(2)
         ->and($summaries['qb_a_secretary_stats_q_1']['due_on'])->toBe($quarter->ends_on->copy()->addDays(4)->toDateString())
         ->and($summaries['qb_a_youth_q_2']['due_on'])->toBe($quarter->ends_on->copy()->addDays(5)->toDateString());
-    $rows = collect($wide->json('districts'))->filter(fn ($d) => str_starts_with($d['name'], 'QB a District'));
+    // Phase 8 (L223.5): the districts list is the zone view's only.
+    expect($wide->json())->not->toHaveKey('districts');
+    $zoneView = $this->getJson('/api/v1/dashboard', $headers($users['zone_leader']))->assertOk();
+    $rows = collect($zoneView->json('districts'))->filter(fn ($d) => str_starts_with($d['name'], 'QB a District'));
     expect($rows)->toHaveCount(2)
         ->and($rows->every(fn ($d) => $d['submitted'] === 4))->toBeTrue();
 

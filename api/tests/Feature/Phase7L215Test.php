@@ -241,13 +241,16 @@ test('the conference Home: a quarter before reporting started counts only its se
 
     // Today's periods, before a start date still to come: nothing owed in the summaries or per district.
     p7wStart(null);
+    // Phase 8 (L223.5): the districts list is the zone view's only.
+    $zoneLeader = $this->makeUser('zone_leader');
+    $this->postToZone($zoneLeader, $this->district('Makerere')->zone_id);
     $now = $this->getJson('/api/v1/dashboard', p7wAs($officer))->assertOk()->json();
     expect(collect($now['period_summaries'])->contains(fn ($r) => $r['expected'] > $r['submitted']))->toBeTrue()
-        ->and(collect($now['districts'])->sum('expected'))->toBeGreaterThan(0);
+        ->and(collect($this->getJson('/api/v1/dashboard', p7wAs($zoneLeader))->assertOk()->json('districts'))->sum('expected'))->toBeGreaterThan(0);
     p7wStart('2027-01-01');
     $later = $this->getJson('/api/v1/dashboard', p7wAs($officer))->assertOk()->json();
     expect(collect($later['period_summaries'])->every(fn ($r) => $r['expected'] === $r['submitted'] && $r['overdue'] === 0))->toBeTrue()
-        ->and(collect($later['districts'])->every(fn ($d) => $d['expected'] === $d['submitted'] && $d['overdue'] === 0))->toBeTrue()
+        ->and(collect($this->getJson('/api/v1/dashboard', p7wAs($zoneLeader))->assertOk()->json('districts'))->every(fn ($d) => $d['expected'] === $d['submitted'] && $d['overdue'] === 0))->toBeTrue()
         ->and($later['submission_status']['expected'])->toBe($later['submission_status']['on_time'] + $later['submission_status']['late']);
 });
 
@@ -263,7 +266,7 @@ test('the roster across forms and the district screens leave out what was not ex
     expect($without['expected'])->toBeGreaterThan(1)->and($without['sent'] + $without['late'])->toBe(1);
     p7wStart('2026-11-01');
     $with = $roster();
-    expect($with['totals'])->toBe(['expected' => 1, 'sent' => 1, 'late' => 0, 'not_submitted' => 0, 'not_due' => 0]);
+    expect($with['totals'])->toBe(['expected' => 1, 'sent' => 1, 'late' => 0, 'not_submitted' => 0, 'not_due' => 0, 'waived' => 0, 'returned' => 0]);
     $entries = collect($with['zones'])->flatMap(fn ($z) => collect($z['districts'])->flatMap(fn ($d) => $d['forms']));
     expect($entries)->toHaveCount(1)->and($entries->first()['submission_id'])->toBe($sent->id);
 

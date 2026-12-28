@@ -291,7 +291,7 @@ function DistrictRow({ district, isOpen, p, onPress }: { district: ReportGroup; 
     <>
       <Chevron open={isOpen} color={p.submitted} hidden={missing} />
       <View style={styles.districtNameWrap}>
-        <Text style={[styles.districtName, { color: p.theme.text }]} numberOfLines={1}>{label}</Text>
+        <Text style={[styles.districtName, { color: p.theme.text }]}>{label}</Text>
         <Text style={[styles.small, { color: p.theme.textSoft }]} numberOfLines={1}>
           {[
             churches !== undefined ? t('reports.church_count', { count: churches }) : null,
@@ -485,13 +485,14 @@ const styles = StyleSheet.create({
   countOnly: { marginTop: 10 },
   districtList: { marginTop: 14, gap: 8 },
   districtRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 12,
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12,
     minHeight: 44, paddingVertical: 10, paddingHorizontal: 14,
     borderRadius: Radius.control, borderWidth: 1,
   },
-  districtNameWrap: { flex: 1, gap: 1 },
+  // The name is never cut: when it and the pill do not fit one line, the pill goes below.
+  districtNameWrap: { flex: 1, minWidth: 180, gap: 1 },
   districtName: { fontSize: FontSize.base, fontFamily: Fonts.bodyBold },
-  districtPill: { borderRadius: Radius.pill, paddingVertical: 4, paddingHorizontal: 12 },
+  districtPill: { borderRadius: Radius.pill, paddingVertical: 4, paddingHorizontal: 12, marginLeft: 'auto' },
   districtPillText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
   chevron: { width: 16, fontSize: FontSize.base, textAlign: 'center' },
   chevronOpen: { transform: [{ rotate: '90deg' }] },

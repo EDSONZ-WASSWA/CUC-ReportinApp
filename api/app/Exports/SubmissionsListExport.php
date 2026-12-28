@@ -34,7 +34,8 @@ class SubmissionsListExport implements FromQuery, WithChunkReading, WithHeadings
         /** @var Submission $submission */
         return [
             $submission->reference_no ?? 'draft',
-            $submission->form?->title['en'] ?? $submission->form?->key,
+            // G3: the form's listing name (L213.1); the forms row has no `title`.
+            $submission->form?->displayName() ?? '',
             $submission->period?->label,
             $submission->district?->name ?? '',
             $submission->zone?->name ?? $submission->district?->zone?->name ?? '',

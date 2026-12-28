@@ -71,6 +71,29 @@ final class MetricFields
         return $kind === 'money' ? $type === 'currency' : self::isNumeric($type);
     }
 
+    /**
+     * The field keys (`section.column`) of the church-table columns: the fields stored per church
+     * as well as in the totals row (L223.3: a figure read for one church).
+     *
+     * @return list<string>
+     */
+    public static function churchColumns(array $definition): array
+    {
+        $out = [];
+        foreach ($definition['sections'] ?? [] as $section) {
+            if (($section['layout'] ?? null) !== 'church_table' || ! is_string($section['key'] ?? null)) {
+                continue;
+            }
+            foreach ($section['columns'] ?? [] as $column) {
+                if (is_array($column) && is_string($column['key'] ?? null)) {
+                    $out[] = $section['key'].'.'.$column['key'];
+                }
+            }
+        }
+
+        return $out;
+    }
+
     public static function hasChurchTable(array $definition): bool
     {
         foreach ($definition['sections'] ?? [] as $section) {

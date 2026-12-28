@@ -159,7 +159,7 @@ The routed cards of My Reports: one card per form each of the caller's units rec
   - Every `counts` (the totals, each zone's and each district's) leaves waived entries out of `expected`, `not_submitted` and `not_due`, and adds *new* `waived` and *new* `returned` (the unsent, unwaived entries whose report is back with the filler). So `expected = sent + late + not_submitted + not_due`.
   - The `status` filter works on the entry's status, so `status=not_submitted` keeps the waived entries past due.
 - **Each entry adds** `form.id` (the `forms` list too), which `POST /waivers` takes, and:
-  - `waiver: {id, reason, by: {id, name} | null, at} | null` (L230.3): the waiver of a waived entry, else `null`. `by` is null when the granting account is gone.
+  - `waiver: {id, reason, by: {id, name} | null, at} | null` (L230.3): the waiver of a waived entry, else `null`. `by` is null when the granting account is gone. `at` is ISO 8601 in the conference's timezone, like every time the app shows.
   - `can_waive: bool`: whether the caller may waive the form (`reports.waive` and a recipient of the form, D64; directors too, L225.5).
     - On an unwaived `not_submitted` entry it is the right to waive it: `POST /waivers` with `form_id`, `period_id`, `subject_type`, `subject_id` and `reason`.
     - On a waived entry it is the right to undo the waiver: `DELETE /waivers/{id}` (L230.2).

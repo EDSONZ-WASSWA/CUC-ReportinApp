@@ -30,6 +30,7 @@ return [
         'zone_leader_taken' => 'This zone already has an active leader. End their leadership in Teams first.',
         'zone_leader_needs_district' => 'A zone leader is always a district pastor: choose the district they pastor within this zone.',
         'church_not_in_district' => 'That church does not belong to the district you chose.',
+        'late_not_exportable' => 'Exports never show which reports were late. Choose Submitted, or another status, to export.',
         'already_decided' => 'This registration was already :status.',
         'no_claim' => 'This registration has no district claim to approve.',
         'own_registration' => 'You cannot decide on your own registration.',
