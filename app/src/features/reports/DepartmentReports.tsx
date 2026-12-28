@@ -18,7 +18,7 @@ import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../ui/stat
 import { useOrgDirectory } from '../admin/api';
 import { usePublishedForms, useRoster, useSubmissions } from './api';
 import {
-  ALL_DEPARTMENTS, defaultDeptFilters, departmentChoices, forForm, requestHref, rosterExportPath, rosterPath, zoneSummaries, type DeptFilters, type ReportStatusFilter,
+  ALL_DEPARTMENTS, defaultDeptFilters, departmentChoices, requestHref, rosterExportPath, rosterPath, zoneSummaries, type DeptFilters, type ReportStatusFilter,
 } from './departmentModel';
 import { downloadExport } from './download';
 import { RoutedCards } from './RoutedCards';
@@ -52,13 +52,16 @@ export function DepartmentReports({ officer = false }: { officer?: boolean }) {
   const zones = useOrgDirectory({ includeRetired: true });
   const latest = useSubmissions({ unit: 'mine', status: 'submitted', sort: 'recent' }, 1, !officer);
   const roster = useRoster(rosterPath(filters, own));
+  // L231.8: `form=` narrows the `forms` list too, so the choices stay those of the same query without it.
+  const unnarrowed = useRoster(rosterPath({ ...filters, form: '' }, own), !!filters.form);
+  const formChoices = (filters.form ? unnarrowed.data?.forms : undefined) ?? roster.data?.forms ?? [];
   const exportPath = rosterExportPath(filters, own);
   const exportExcel = (path: string) => {
     setExportError(null);
     void downloadExport(path, `roster-${roster.data?.window.label ?? filters.year}.xlsx`)
       .catch((e: unknown) => setExportError(e instanceof Error ? e.message : String(e)));
   };
-  const shownZones = forForm(roster.data?.zones ?? [], filters.form);
+  const shownZones = roster.data?.zones ?? [];
   const summaries = zoneSummaries(shownZones, filters.zone);
 
   const openReport = (id: number) => (desktop ? setOpen(id) : router.push(`/(app)/reports/${id}` as never));
@@ -83,8 +86,8 @@ export function DepartmentReports({ officer = false }: { officer?: boolean }) {
         actions={(
           <>
             {can('reports.export') ? <NeuButton title={t('nav.union_reports')} variant="secondary" onPress={() => router.push('/(app)/union-reports' as never)} /> : null}
-            {can('forms.request') ? <NeuButton title={t('reports.request_form')} onPress={() => router.push(requestHref(filters.form) as never)} /> : null}
             {officer && can('reports.export') && exportPath ? <NeuButton title={t('reports.export_excel')} variant="secondary" onPress={() => exportExcel(exportPath)} /> : null}
+            {can('forms.request') ? <NeuButton title={t('reports.request_form')} onPress={() => router.push(requestHref(filters.form) as never)} /> : null}
           </>
         )}
       />
@@ -121,7 +124,7 @@ export function DepartmentReports({ officer = false }: { officer?: boolean }) {
           style={styles.select}
           label={t('reports.filter_form')}
           value={filters.form}
-          options={[{ value: '', label: t('common.all') }, ...(roster.data?.forms ?? []).map((f) => ({ value: f.key, label: formName(f) }))]}
+          options={[{ value: '', label: t('common.all') }, ...formChoices.map((f) => ({ value: f.key, label: formName(f) }))]}
           onChange={(v) => set({ form: v })}
         />
         <NeuSelect

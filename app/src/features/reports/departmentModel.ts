@@ -40,6 +40,7 @@ function rosterQuery(f: DeptFilters, own: OwnUnit): string {
   const p = new URLSearchParams(f.department === ALL_DEPARTMENTS ? {} : f.department ? { department: f.department } : { unit: own });
   for (const [k, v] of Object.entries(windowParams(f))) p.set(k, v);
   if (f.zone) p.set('zone', String(f.zone));
+  if (f.form) p.set('form', f.form);
   if (f.status === 'submitted') p.set('status', 'sent,late');
   if (f.status === 'not_submitted') p.set('status', 'not_submitted,not_due');
   if (f.status === 'late') p.set('status', 'late');
@@ -113,35 +114,6 @@ export function entryPill(e: Pick<RosterEntry, 'status' | 'returned' | 'waiver'>
 
 /** Counts of the entries, on-time and late both being "submitted". */
 export const sentOf = (c: RosterCounts): number => c.sent + c.late;
-
-/**
- * The roster narrowed to one form (the screen's form filter; the server has no `form` on the roster). Counts are
- * worked out from the entries shown, and districts and zones left with none drop out.
- */
-export function forForm(zones: readonly RosterZone[], formKey: string): RosterZone[] {
-  if (!formKey) return [...zones];
-  // L230.1: the server's rule, when the app counts.
-  const count = (entries: RosterEntry[]): RosterCounts => {
-    const c: RosterCounts = { expected: 0, sent: 0, late: 0, not_submitted: 0, not_due: 0 };
-    for (const e of entries) {
-      if (e.waiver) { c.waived = (c.waived ?? 0) + 1; continue; }
-      c.expected += 1;
-      c[e.status] += 1;
-      if (e.returned && (e.status === 'not_submitted' || e.status === 'not_due')) c.returned = (c.returned ?? 0) + 1;
-    }
-    return c;
-  };
-  const out: RosterZone[] = [];
-  for (const z of zones) {
-    const forms = z.forms.filter((e) => e.form.key === formKey);
-    const districts = z.districts
-      .map((d) => ({ ...d, forms: d.forms.filter((e) => e.form.key === formKey) }))
-      .filter((d) => d.forms.length > 0)
-      .map((d) => ({ ...d, counts: count(d.forms) }));
-    if (forms.length || districts.length) out.push({ ...z, forms, districts, counts: count([...forms, ...districts.flatMap((d) => d.forms)]) });
-  }
-  return out;
-}
 
 export type SummaryOffer = { formKey: string; title: string; periodId: number; periodLabel: string };
 

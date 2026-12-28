@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  ALL_DEPARTMENTS, defaultDeptFilters, forForm, rosterExportPath, rosterPath, type RosterEntry, type RosterZone,
+  ALL_DEPARTMENTS, defaultDeptFilters, rosterExportPath, rosterPath,
 } from '../src/features/reports/departmentModel';
 import { routedItems, sectionList, type RoutedOffice } from '../src/features/reports/routed';
 import { waiverBody } from '../src/features/reports/waive';
@@ -27,17 +27,10 @@ describe('the officer roster (L225)', () => {
     expect(query(rosterPath({ ...filters, status: 'late' }, 'received')).status).toBe('late');
   });
 
-  it('counts a waived entry as waived only, when the app counts (L230.1)', () => {
-    const entry = (status: RosterEntry['status'], extra: Partial<RosterEntry> = {}): RosterEntry => ({
-      form: { id: 1, key: 'f', title: 'F' }, period: { id: 4, label: 'Q4 2026', due_on: '2027-01-05' }, status, returned: false, submission_id: null, ...extra,
-    });
-    const zones: RosterZone[] = [{
-      id: 1, code: 'KLA', name: 'Kampala', type: 'zone', counts: { expected: 0, sent: 0, late: 0, not_submitted: 0, not_due: 0 }, forms: [],
-      districts: [{ id: 7, name: 'Makerere', counts: { expected: 0, sent: 0, late: 0, not_submitted: 0, not_due: 0 }, forms: [
-        entry('sent'), entry('not_submitted', { returned: true }), entry('not_submitted', { waiver: { id: 2, reason: 'x', by: null, at: null } }),
-      ] }],
-    }];
-    expect(forForm(zones, 'f')[0]!.counts).toEqual({ expected: 2, sent: 1, late: 0, not_submitted: 1, not_due: 0, waived: 1, returned: 1 });
+  it('sends the chosen form to the roster and its export (L231.8)', () => {
+    const f = { ...filters, form: 'youth' };
+    expect(query(rosterPath(f, 'received'))).toEqual({ unit: 'received', quarter: '2026-Q4', form: 'youth' });
+    expect(query(rosterExportPath(f, 'received')!).form).toBe('youth');
   });
 });
 

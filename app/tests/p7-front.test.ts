@@ -16,7 +16,7 @@ import { itemsForView, topReminders, HOME_REMINDERS } from '../src/features/form
 import type { MyFormItem } from '../src/features/forms/types';
 import { notificationHref, pushHref } from '../src/features/notifications/href';
 import {
-  compilableForms, compiledFileName, compiledPath, defaultDeptFilters, departmentChoices, entryPill, forForm, mayFill,
+  compilableForms, compiledFileName, compiledPath, defaultDeptFilters, departmentChoices, entryPill, mayFill,
   requestHref, requestPreset, rosterPath, sentOf, windowParams, zoneSummaries, type RosterZone,
 } from '../src/features/reports/departmentModel';
 import { viewKind } from '../src/lib/viewScope';
@@ -92,14 +92,6 @@ describe('roster model (L199)', () => {
     expect(entryPill({ status: 'not_due', returned: false }).tone).toBe('draft');
     expect(entryPill({ status: 'not_submitted', returned: true }).key).toBe('reports.entry_returned');
     expect(sentOf(zone.counts)).toBe(2);
-  });
-  it('narrows to one form, recounting and dropping empty districts', () => {
-    const [z] = forForm([zone], 'youth');
-    expect(z.districts.map((x) => x.name)).toEqual(['Makerere']);
-    expect(z.forms).toEqual([]);
-    expect(z.counts).toEqual({ expected: 2, sent: 0, late: 1, not_submitted: 0, not_due: 1 });
-    expect(forForm([zone], 'nothing')).toEqual([]);
-    expect(forForm([zone], '')).toEqual([zone]);
   });
   it('offers one zone summary per form and period of the chosen zone', () => {
     expect(zoneSummaries([zone], 3).map((s) => `${s.formKey}/${s.periodId}`)).toEqual(['health/5', 'women/9', 'youth/5', 'youth/6']);
