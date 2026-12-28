@@ -50,7 +50,7 @@ export function useRemoveRequestFile() {
 
 export type ReviewRow = {
   version_id: number;
-  form: { key: string; name: string };
+  form: { key: string; name: string; display_name?: string | null };
   version: number;
   state: 'in_review';
   checksum: string;

@@ -13,6 +13,7 @@ import { NeuButton } from '../../../../ui/NeuButton';
 import { PageHeader } from '../../../../ui/PageHeader';
 import { Screen } from '../../../../ui/Screen';
 import { EmptyState, ErrorState, SkeletonBlock } from '../../../../ui/states';
+import { formName } from '../../../../lib/formName';
 
 /** A department's or office's form requests, and the versions waiting for its approval (D4, D27, L141). */
 export default function FormRequests() {
@@ -42,9 +43,9 @@ export default function FormRequests() {
       {reviews.isError ? <ErrorState message={t('builder.req.load_failed')} onRetry={() => reviews.refetch()} /> : null}
       {reviews.data?.length === 0 ? <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.req.nothing_waiting')}</Text> : null}
       {reviews.data?.map((r) => (
-        <Pressable key={r.version_id} accessibilityRole="button" accessibilityLabel={`${r.form.name}: ${t('builder.review.open')}`} onPress={() => router.push(`/(app)/reviews/forms/${r.version_id}` as never)}>
+        <Pressable key={r.version_id} accessibilityRole="button" accessibilityLabel={`${formName(r.form)}: ${t('builder.review.open')}`} onPress={() => router.push(`/(app)/reviews/forms/${r.version_id}` as never)}>
           <GlassCard style={styles.card}>
-            <Text style={[styles.name, { color: theme.text }]}>{r.form.name} · {t('builder.hist.version', { v: r.version })}</Text>
+            <Text style={[styles.name, { color: theme.text }]}>{formName(r.form)} · {t('builder.hist.version', { v: r.version })}</Text>
             <Text style={[styles.hint, { color: theme.textSoft }]}>
               {r.request ? `${r.request.title} · ` : ''}{r.submitted_at ? t('builder.hist.submitted_on', { date: day(r.submitted_at), name: r.submitted_by?.name ?? '' }) : ''}
             </Text>
