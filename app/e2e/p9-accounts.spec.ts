@@ -166,7 +166,7 @@ test.describe('p9 accounts and postings', () => {
     test(`registration reject and teams picker ${size} ${scheme}`, async ({ page }) => {
       await look(page);
       const { requests } = await mockAccounts(page);
-      await page.goto('/approvals');
+      await page.goto('/admin/approvals');
       await button(page, 'Reject').click();
       const dialog = page.getByRole('dialog');
       await expect(dialog.getByRole('button', { name: 'Reject', exact: true })).toBeDisabled();
@@ -176,7 +176,7 @@ test.describe('p9 accounts and postings', () => {
       await expect.poll(() => sent(requests, 'registrations/90/reject')[0]).toEqual({ reason: 'Not a pastor of this conference.' });
 
       await page.goto('/admin/teams');
-      await page.getByRole('button', { name: /Youth Ministries/ }).click();
+      await button(page, 'Members: Youth Ministries').click();
       const members = page.getByRole('dialog');
       await members.getByRole('textbox', { name: 'Add member' }).fill('Ann');
       await members.getByRole('button', { name: /Pr\. Ann Nambi/ }).click();

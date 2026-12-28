@@ -19,6 +19,8 @@ export function NeuCheckbox({ label, value, onChange, disabled, error }: Props) 
       <Pressable
         accessibilityRole="checkbox"
         accessibilityState={{ checked: value, disabled: !!disabled }}
+        // React Native Web reads the ARIA prop; without it a screen reader never hears the state.
+        aria-checked={value}
         disabled={disabled}
         onPress={() => onChange(!value)}
         style={styles.row}
