@@ -124,16 +124,143 @@ test.describe('phase 7 real API', () => {
       const all = page.getByText('All statuses').first();
       await expect(all).toBeVisible({ timeout: 240_000 });
       await all.click();
-      await page.waitForTimeout(800);
+      await page.waitForTimeout(3000);
+      await page.screenshot({ path: path.join(OUT, `f8-status-menu-${who.split('@')[0]}_1440_light.png`) });
       facts[`draft_${who}`] = await page.getByText(/^Draft$/).count();
       facts[`options_${who}`] = await page.getByRole('option').allTextContents();
       await page.keyboard.press('Escape');
     }
     // The hidden announcement id from the API: the pastor's own notification is never created, so open the route directly.
     await openAs(page, request, 'pastor@cuc.org', '/announcements?id=4');
-    await page.waitForTimeout(25_000);
+    await page.getByText('This announcement is no longer available.').first().waitFor({ timeout: 240_000 }).catch(() => {});
     facts.goneText = await page.getByText('This announcement is no longer available.').count();
     await page.screenshot({ path: path.join(OUT, 'f8-announcement-gone_1440_light.png') });
     console.log('FACTS8 ' + JSON.stringify(facts));
+  });
+
+  test('flow 9a: offline start as the pastor keeps the last saved data, and coming back online refreshes /me', async ({ page, request }) => {
+    test.setTimeout(900_000);
+    const facts: Record<string, unknown> = {};
+    // The first draft of the pastor's own list (id taken from GET /my/forms).
+    const tok = await tokenFor(request, 'pastor@cuc.org');
+    const mine = await (await request.get(`${API}/my/forms`, { headers: { Authorization: `Bearer ${tok}`, Accept: 'application/json' }, timeout: 300_000 })).json();
+    const draftId = (mine.data ?? mine).find((i: { submission_id: number | null }) => i.submission_id)?.submission_id as number;
+    facts.draftId = draftId;
+    await openAs(page, request, 'pastor@cuc.org', `/forms/${draftId}`);
+    await expect(page.getByText(/Save|Saved|Send|Submit/i).first()).toBeVisible({ timeout: 240_000 });
+    await page.waitForTimeout(5000);
+    await page.screenshot({ path: path.join(OUT, 'f9a-draft-online-pastor_1440_light.png') });
+    const meCalls: string[] = [];
+    page.on('request', (r) => { if (/\/me(\?|$)/.test(r.url())) meCalls.push(r.url()); });
+    await page.route('**/api/v1/**', (route) => route.abort('connectionrefused'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(8000);
+    facts.offlineBanner = await page.getByText('You are offline — showing the last saved data.').count();
+    facts.offlineStillSignedIn = !/\/login/.test(page.url());
+    facts.offlineDraftSeen = await page.getByText(/Save|Saved|Send|Submit/i).count();
+    await page.screenshot({ path: path.join(OUT, 'f9a-offline-start-pastor_1440_light.png'), fullPage: true });
+    await page.unroute('**/api/v1/**');
+    meCalls.length = 0;
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(40_000);
+    facts.meCallsAfterBackOnline = meCalls.length;
+    facts.bannerAfterOnline = await page.getByText('You are offline — showing the last saved data.').count();
+    console.log('FACTS9A ' + JSON.stringify(facts));
+  });
+
+  test('flow 9b: a queued change, sign-out, another person on the same device, then the first person again', async ({ page, request }) => {
+    test.setTimeout(1_200_000);
+    const facts: Record<string, unknown> = {};
+    const DRAFT = 266;
+    const tokP = await tokenFor(request, 'pastor@cuc.org');
+    const before = await (await request.get(`${API}/submissions/${DRAFT}`, { headers: { Authorization: `Bearer ${tokP}`, Accept: 'application/json' }, timeout: 300_000 })).json();
+    const versionBefore = (before.data ?? before).version ?? null;
+    await openAs(page, request, 'pastor@cuc.org', `/forms/${DRAFT}`);
+    const field = page.locator('input:not([type=hidden]):not([readonly]):not([disabled]):not([placeholder^="Search"])').first();
+    await expect(field).toBeVisible({ timeout: 240_000 });
+    await page.waitForTimeout(4000);
+    await page.route('**/api/v1/**', (route) => route.abort('connectionrefused'));
+    await field.focus();
+    await page.waitForTimeout(300);
+    await field.fill('7777');
+    await field.blur();
+    await page.waitForTimeout(6000);
+    facts.queuedBanner = await page.getByText(/Offline — \d+ changes? waiting/).count();
+    await page.screenshot({ path: path.join(OUT, 'f9b-1-queued-pastor_1440_light.png') });
+    // Sign out: the warning names the unsent change.
+    await page.getByRole('button', { name: 'Account menu' }).first().click();
+    await page.getByText('Sign out', { exact: true }).first().click();
+    await page.waitForTimeout(1500);
+    facts.signOutWarning = await page.getByText(/change not sent yet|changes not sent yet/).count();
+    await page.screenshot({ path: path.join(OUT, 'f9b-2-signout-warning_1440_light.png') });
+    await page.getByRole('button', { name: /^Sign out$/ }).last().click();
+    await page.waitForURL(/\/login/, { timeout: 60_000 });
+    await page.unroute('**/api/v1/**');
+    // The associate signs in with the API up.
+    await page.waitForTimeout(1500);
+    facts.signInNamesPastor = await page.getByText(/Unsent changes from .* are waiting on this device/).count();
+    await page.screenshot({ path: path.join(OUT, 'f9b-3-login-names-unsent_1440_light.png') });
+    const meCalls: string[] = [];
+    const posts: string[] = [];
+    page.on('request', (r) => { if (['POST', 'PUT', 'PATCH'].includes(r.method()) && /\/(submissions|my)\//.test(r.url())) posts.push(`${r.method()} ${r.url()}`); });
+    await page.getByLabel(/Email or phone/i).fill('associate@cuc.org');
+    await page.getByLabel(/^Password/i).fill(PASSWORD);
+    await page.getByRole('button', { name: /^Sign in$/ }).click();
+    await page.waitForURL(/\/dashboard|\/forms/, { timeout: 240_000 });
+    await page.waitForTimeout(40_000);
+    facts.writesWhileAssociate = posts.slice();
+    await page.screenshot({ path: path.join(OUT, 'f9b-4-associate-home_1440_light.png') });
+    void meCalls;
+    const tokA = await tokenFor(request, 'associate@cuc.org');
+    const mid = await (await request.get(`${API}/submissions/${DRAFT}`, { headers: { Authorization: `Bearer ${tokA}`, Accept: 'application/json' }, timeout: 300_000 })).json();
+    facts.draftVersionBefore = versionBefore;
+    facts.draftVersionWhileAssociate = (mid.data ?? mid).version ?? null;
+    facts.associateSeesPastorQueued = await page.getByText(/Offline — \d+ changes? waiting/).count();
+    // The associate signs out and the pastor signs in again: the queued change is sent under the pastor.
+    await page.getByRole('button', { name: 'Account menu' }).first().click();
+    await page.getByText('Sign out', { exact: true }).first().click();
+    await page.waitForTimeout(1500);
+    if (await page.getByText('Sign out?').count()) await page.getByRole('button', { name: /^Sign out$/ }).last().click();
+    await page.waitForURL(/\/login/, { timeout: 60_000 });
+    posts.length = 0;
+    await page.getByLabel(/Email or phone/i).fill('pastor@cuc.org');
+    await page.getByLabel(/^Password/i).fill(PASSWORD);
+    await page.getByRole('button', { name: /^Sign in$/ }).click();
+    await page.waitForURL(/\/dashboard|\/forms/, { timeout: 240_000 });
+    await page.waitForTimeout(60_000);
+    facts.writesAfterPastorSignsIn = posts.slice();
+    const after = await (await request.get(`${API}/submissions/${DRAFT}`, { headers: { Authorization: `Bearer ${tokP}`, Accept: 'application/json' }, timeout: 300_000 })).json();
+    facts.draftHas7777 = JSON.stringify(after).includes('7777');
+    console.log('FACTS9B ' + JSON.stringify(facts));
+  });
+
+  test('flow 9c: a deactivated account signs out on its next request and its local data is wiped', async ({ page, request }) => {
+    test.setTimeout(900_000);
+    const facts: Record<string, unknown> = {};
+    const adminTok = await tokenFor(request, 'admin@cuc.org');
+    const H = { Authorization: `Bearer ${adminTok}`, Accept: 'application/json', 'Content-Type': 'application/json' };
+    const found = await (await request.get(`${API}/admin/users?search=ministerial%40cuc.org`, { headers: H, timeout: 300_000 })).json();
+    const rows = (found.data ?? found.users ?? found) as { id: number; email: string }[];
+    const uid = rows.find((u) => u.email === 'ministerial@cuc.org')!.id;
+    await openAs(page, request, 'ministerial@cuc.org', '/dashboard');
+    await expect(page.getByText(/No forms are set up/i)).toBeVisible({ timeout: 240_000 });
+    await page.waitForTimeout(3000);
+    const keysOf = () => page.evaluate(() => Object.keys(window.localStorage).filter((k) => k !== 'api_base').length + ' keys, db: ' + ((indexedDB as any).databases ? 'n/a' : 'n/a'));
+    facts.localBefore = await keysOf();
+    facts.tokenBefore = await page.evaluate(() => !!window.localStorage.getItem('auth.token'));
+    const d = await request.post(`${API}/admin/users/${uid}/deactivate`, { headers: H, data: {}, timeout: 300_000 });
+    facts.deactivateStatus = d.status();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForURL(/\/login/, { timeout: 240_000 });
+    await page.waitForTimeout(2000);
+    facts.closedMessage = await page.getByText('This account is no longer active.').count();
+    facts.tokenAfter = await page.evaluate(() => !!window.localStorage.getItem('auth.token'));
+    facts.localAfter = await keysOf();
+    facts.idbAfter = await page.evaluate(async () => ((indexedDB as any).databases ? (await (indexedDB as any).databases()).length : -1));
+    await page.screenshot({ path: path.join(OUT, 'f9c-deactivated-login_1440_light.png') });
+    // Put the account back (scratch DB).
+    const r = await request.post(`${API}/admin/users/${uid}/reactivate`, { headers: H, data: {}, timeout: 300_000 });
+    facts.reactivateStatus = r.status();
+    console.log('FACTS9C ' + JSON.stringify(facts));
   });
 });
