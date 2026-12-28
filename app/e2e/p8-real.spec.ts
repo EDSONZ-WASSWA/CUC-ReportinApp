@@ -330,7 +330,6 @@ test.describe('phase 8 real API', () => {
     out.before = { roster: before.totals, card: await cardCounts() };
 
     const { page, context, calls, errors } = await open(browser, request, 'president', '/reports', { height: 2400 });
-    let apiWaiver: number | null = null;
     try {
       await choose(page, 'Zone', ZONE);
       await settle(page, calls);
@@ -352,13 +351,26 @@ test.describe('phase 8 real API', () => {
       out.undone = { roster: await counts(), card: await cardCounts() };
       expect(out.undone.roster).toEqual(before.totals);
 
-      // The card shows the latest period (December, not yet due), which the screen offers no waiver for.
-      // To see a card's counts move, waive one December subject through the API, then undo it.
-      const december = entriesOf(await get(request, 'president', 'submissions/roster?month=2026-12&form=church_monthly')).find((e: any) => e.status === 'not_due');
-      const made = await call(request, 'president', 'POST', 'waivers', { form_id: december.form.id, period_id: december.period.id, subject_type: december.subject_type, subject_id: december.subject_id, reason });
-      out.decemberPost = made.status;
-      expect([200, 201]).toContain(made.status);
-      apiWaiver = made.body.waiver.id;
+      // L235.5: the card shows the latest period (December, not yet due). Its entry is waived on screen, from the panel
+      // its row opens, never from the row itself.
+      const monthUrl = `submissions/roster?month=2026-12&form=church_monthly&zone=${zoneId()}`;
+      const december = entriesOf(await get(request, 'president', monthUrl)).find((e: any) => e.status === 'not_due' && e.can_waive);
+      expect(december, 'a December entry that can be waived').toBeTruthy();
+      const decemberName = december.form.display_name ?? december.form.title;
+      const decemberWhat = `${decemberName} · ${december.place} · ${december.period.label}`;
+      out.december = decemberWhat;
+      await choose(page, 'Form', "Monthly Church Statistics (President's Office)");
+      await choose(page, 'Month or quarter', /^Dec/);
+      await settle(page, calls);
+      await expect(page.getByRole('button', { name: /^Waive: / })).toHaveCount(0);
+      await page.getByRole('button', { name: `${decemberName} ${december.period.label}: `, expanded: false }).first().click();
+      await shot(page, 'c4-not-due-panel');
+      await page.getByRole('button', { name: `Waive: ${decemberWhat}` }).click();
+      await page.getByRole('textbox', { name: 'Reason' }).fill(reason);
+      await page.getByRole('button', { name: 'Waive', exact: true }).last().click();
+      await expect(page.getByText(`Waived: ${reason}`)).toBeVisible();
+      await settle(page, calls);
+      await shot(page, 'c4-waived-not-due');
       out.cardWaived = await cardCounts();
       expect(out.cardWaived.waived).toBe(out.before.card.waived + 1);
       expect(out.cardWaived.not_due).toBe(out.before.card.not_due - 1);
@@ -366,13 +378,20 @@ test.describe('phase 8 real API', () => {
       await page.reload();
       await expect(page.getByLabel('Waived: 1').first()).toBeVisible();
       await shot(page, 'c4-card-waived');
-      expect((await call(request, 'president', 'DELETE', `waivers/${apiWaiver}`)).status).toBeLessThan(300);
-      apiWaiver = null;
+      await choose(page, 'Zone', ZONE);
+      await choose(page, 'Form', "Monthly Church Statistics (President's Office)");
+      await choose(page, 'Month or quarter', /^Dec/);
+      await page.getByRole('button', { name: `Undo waiver: ${decemberWhat}` }).click();
+      await expect(page.getByText(`Waived: ${reason}`)).toHaveCount(0);
+      await settle(page, calls);
       out.cardUndone = await cardCounts();
       expect(out.cardUndone).toEqual(out.before.card);
       expect(errors).toEqual([]);
     } finally {
-      if (apiWaiver) await call(request, 'president', 'DELETE', `waivers/${apiWaiver}`);
+      // whatever step failed, no waiver of this check stays behind
+      for (const url of [rosterUrl, 'submissions/roster?month=2026-12&form=church_monthly']) {
+        for (const e of entriesOf(await get(request, 'president', url)).filter((x: any) => x.waiver?.reason === reason)) await call(request, 'president', 'DELETE', `waivers/${e.waiver.id}`);
+      }
       await context.close();
     }
 

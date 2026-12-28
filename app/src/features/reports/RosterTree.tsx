@@ -107,7 +107,7 @@ function Entry({ e, subject, p, onOpen, selected }: {
       <View>
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ expanded: shown }}
+          aria-expanded={shown}
           accessibilityLabel={`${formName(e.form)} ${e.period.label}: ${t(pill.key)}`}
           onPress={() => setShown((v) => !v)}
           style={({ pressed }) => [styles.entry, pressed && { backgroundColor: p.theme.hover }]}
