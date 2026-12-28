@@ -3,6 +3,7 @@
 use App\Http\Middleware\ConferenceContext;
 use App\Http\Middleware\EnsureApproved;
 use App\Http\Middleware\EnsurePasswordChanged;
+use App\Http\Middleware\NoStoreGiving;
 use App\Services\RevokedTokens;
 use App\Support\IdleTokens;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -54,6 +55,8 @@ return Application::configure(basePath: dirname(__DIR__))
             SubstituteBindings::class,
             EnsurePasswordChanged::class,
         );
+        // G1 (phase 8, D2): an answer that showed members' giving is never cached or revalidated.
+        $middleware->api(append: [NoStoreGiving::class]);
     })
     ->withExceptions(function (Exceptions $exceptions) use ($error): void {
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());

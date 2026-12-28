@@ -811,14 +811,17 @@ class SubmissionController extends Controller
             ->latest('edited_at')
             ->first();
 
+        // G1 (D2): a report whose giving this caller sees is never revalidated: every opening is a
+        // 200 and writes its giving.view row, and the answer carries no ETag (NoStoreGiving).
+        $showsGiving = GivingAccess::givingSections($submission->formVersion->definition) !== []
+            && GivingAccess::canViewSubmission($request->user(), $submission);
         $etag = '"sub-'.$submission->id.'-v'.$submission->answers_version.'-'.($lastEdit?->id ?? 0).'-'.$submission->status.'-e'.$submission->edit_count.'-r'.($submission->received_at?->timestamp ?? 0).'"';
-        if ($request->headers->get('If-None-Match') === $etag) {
+        if (! $showsGiving && $request->headers->get('If-None-Match') === $etag) {
             return response()->json(null, 304)->setEtag($etag);
         }
 
         $payload = $this->present($submission, true);
-        if (GivingAccess::givingSections($submission->formVersion->definition) !== []
-            && GivingAccess::canViewSubmission($request->user(), $submission)) {
+        if ($showsGiving) {
             GivingAccess::record($request->user(), $submission, 'submission.show');
         }
         $payload['last_edit'] = $lastEdit ? [
@@ -826,8 +829,9 @@ class SubmissionController extends Controller
             'at' => $lastEdit->edited_at->toIso8601String(),
         ] : null;
         $payload['recipients'] = $this->recipients($submission);
+        $response = response()->json(['submission' => $payload]);
 
-        return response()->json(['submission' => $payload])->setEtag($etag);
+        return $showsGiving ? $response : $response->setEtag($etag);
     }
 
     /**
@@ -840,9 +844,11 @@ class SubmissionController extends Controller
         $payload = $this->present($submission, true);
         $user = $request->user();
         if (GivingAccess::givingSections($submission->formVersion->definition) !== []
-            && GivingAccess::canViewSubmission($user, $submission)
-            && ! ($context === 'save' && $this->givingReadSince($user, $submission, 'save', now()->subMinutes(30)))) {
-            GivingAccess::record($user, $submission, $context);
+            && GivingAccess::canViewSubmission($user, $submission)) {
+            // The autosave's 30-minute dedupe skips the row, never the no-store answer (G1).
+            $context === 'save' && $this->givingReadSince($user, $submission, 'save', now()->subMinutes(30))
+                ? GivingAccess::shown()
+                : GivingAccess::record($user, $submission, $context);
         }
 
         return response()->json(['submission' => $payload]);
