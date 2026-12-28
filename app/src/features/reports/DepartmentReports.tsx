@@ -155,7 +155,6 @@ export function DepartmentReports({ officer = false }: { officer?: boolean }) {
       </GlassCard>
 
       {officer && can('reports.export') && !exportPath ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('reports.export_late_hidden')}</Text> : null}
-      {officer && exportPath && filters.form ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('reports.export_every_form')}</Text> : null}
       {exportError ? <ErrorState message={exportError} /> : null}
 
       {can('reports.export') && filters.zone && summaries.length > 0 ? (

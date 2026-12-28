@@ -652,7 +652,6 @@
     "officer_description": "The reports your office receives, and every report by zone and district.",
     "my_office": "My office",
     "export_late_hidden": "Export is not offered while only late reports are shown: the file would show lateness.",
-    "export_every_form": "The Excel file holds every form, not only the one chosen.",
     "waive": "Waive",
     "waive_title": "Waive this report",
     "waive_reason": "Reason",
