@@ -466,3 +466,19 @@ It found one gap:
    - a fresh notification's display-name text;
    - the Draft option for a filler (no pastor screen has a status filter, L213.7);
    - a report where the two filling modes disagree.
+
+**L220. L219 as built, and the same gap on other screens.**
+1. **No screen is blank offline.** These screens show only the offline banner when a load fails offline:
+   - Home and My Forms;
+   - Reports and Union reports;
+   - Notifications and Sign-off;
+   - Churches and Backups;
+   - Users and Structure.
+   
+   Since L213.4 hides a screen's banner under the layout's, any of them with no stored copy shows nothing. Each now shows an error state: "This page is not saved on this device yet. Connect once to open it." with "Try again".
+   - The heading and the button are the app's usual ones ("Something went wrong", "Try again"). Reason: one error pattern across the app.
+2. **`GET /my/forms` sends each item's `answers_version`** (additive), so the L219.2 store skips a copy it already holds at that version.
+3. **Accepted: mutations run with `networkMode: 'always'`.** TanStack pauses mutations offline by default, so an offline save could miss the send queue and later send itself, against L209. With `always`, an offline save fails at once and goes to the queue, as L210.3 intends.
+4. **Members' giving and the offline store: decided in phase 11.** The L219.2 store reads report details the person has not opened. No form filled today has a giving section. When the church treasury forms with giving by name come (phase 11, D2), that phase decides one of these:
+   - those forms are left out of the store;
+   - or the store marks its reads, so the audit records "stored for offline" and not "viewed".
