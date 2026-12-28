@@ -9,6 +9,9 @@ import { useTheme } from '../lib/theme';
 import { useBreakpoint } from './Screen';
 import { groupDigits } from '../features/forms/numberFormat';
 
+/** Characters of a grouped figure that still fit a half-width phone card at full size. */
+const LONG_FIGURE = 7;
+
 type Props = {
   label: string;
   value: number | string | null;
@@ -68,6 +71,10 @@ export function KpiCard({ label, value, unit, previous, spark, delta, footer, to
     };
   }, [numeric, reduceMotion, countUpMs, decimals]);
 
+  // A figure such as 9,500,000 is wider than a half-width card on a phone and would break inside the number.
+  // Judged on the final figure, so the size does not change while it counts up.
+  const long = numeric != null && groupDigits(numeric, i18n.language).length > LONG_FIGURE;
+
   const up = numeric != null && previous != null && numeric >= Number(previous);
   // L219.3: a fall is in the warning colour, a rise never, also on a card tinted red because reports are missing.
   const trendColor = up ? (tone === 'red' ? theme.good : c.fg) : theme.danger;
@@ -96,7 +103,7 @@ export function KpiCard({ label, value, unit, previous, spark, delta, footer, to
           </Pressable>
         ) : null}
       </View>
-      <Text style={[styles.value, phone && styles.valuePhone, { color: c.fg }]}>
+      <Text style={[styles.value, phone && styles.valuePhone, phone && long && styles.valueLong, { color: c.fg }]}>
         {numeric == null ? (value ?? '—') : groupDigits(display, i18n.language)}
         {unit ? <Text style={styles.unit}>{unit === '%' ? unit : ` ${unit}`}</Text> : null}
       </Text>
@@ -136,6 +143,7 @@ const styles = StyleSheet.create({
   arrowText: { fontSize: 16, fontFamily: Fonts.bodySemi },
   value: { fontSize: Type.kpi.fontSize, lineHeight: Type.kpi.lineHeight, fontFamily: Fonts.heading, marginTop: 2 },
   valuePhone: { fontSize: 32, lineHeight: 38 },
+  valueLong: { fontSize: FontSize.xl, lineHeight: 30 },
   unit: { fontSize: FontSize.sm, fontFamily: Fonts.body },
   footer: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 8, minHeight: 28, gap: 8 },
   trend: { flexShrink: 1, fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
