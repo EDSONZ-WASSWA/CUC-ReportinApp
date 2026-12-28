@@ -8,6 +8,7 @@ import { useMotion } from '../hooks/use-motion';
 import { useTheme } from '../lib/theme';
 import { useBreakpoint } from './Screen';
 import { groupDigits } from '../features/forms/numberFormat';
+import { hasEarlier } from '../lib/compare';
 
 /** Characters of a grouped figure that still fit a half-width phone card at full size. */
 const LONG_FIGURE = 7;
@@ -108,9 +109,12 @@ export function KpiCard({ label, value, unit, previous, spark, delta, footer, to
         {unit ? <Text style={styles.unit}>{unit === '%' ? unit : ` ${unit}`}</Text> : null}
       </Text>
       <View style={styles.footer}>
-        {delta ? (
+        {/* L235.3: with no earlier figure, or none but zero, there is no arrow and no "was". */}
+        {!hasEarlier(previous) ? (
+          <View />
+        ) : delta ? (
           <Text style={[styles.trend, { color: trendColor }]}>{delta}</Text>
-        ) : previous != null && numeric != null ? (
+        ) : numeric != null ? (
           <Text style={[styles.trend, { color: trendColor }]}>
             {up ? '▲' : '▼'} {t('dashboard.was', { value: Number(previous).toLocaleString() })}
           </Text>

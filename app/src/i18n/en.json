@@ -310,6 +310,7 @@
     "place_church": "{{name}}",
     "not_for_one_church": "Not available for one church",
     "target_progress": "Received {{received}} of the {{amount}} target ({{pct}}%)",
+    "target_progress_quarter": "This quarter: {{received}} of the {{amount}} target",
     "unit_millions_value": "{{value}} million"
   },
   "profile": {
