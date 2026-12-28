@@ -28,7 +28,7 @@ async function pick(page: Page, label: string, option: string) {
     await page.getByRole('option', { name: option, exact: true }).click();
     return;
   }
-  await page.getByRole('button', { name: new RegExp(`^${label}: `) }).click();
+  await page.getByRole('button', { name: new RegExp(`^${label.replace(/[()]/g, '\\$&')}: `) }).click();
   await page.getByRole('button', { name: option, exact: true }).click();
 }
 
@@ -86,7 +86,7 @@ test.describe('p9 accounts and postings', () => {
       await page.getByRole('textbox', { name: 'Full name' }).fill('Grace Auma');
       await page.getByRole('textbox', { name: 'Email' }).fill('grace@example.test');
       await pick(page, 'Role', 'District Pastor');
-      await pick(page, 'Zone', 'Central Kampala Zone');
+      await pick(page, 'Zone / Station', 'Central Kampala Zone');
       await pick(page, 'District', 'Makerere');
       // 409 posting_warnings: nothing is saved until confirmed (D31)
       await button(page, 'Create').click();
@@ -100,7 +100,7 @@ test.describe('p9 accounts and postings', () => {
       await page.getByRole('textbox', { name: 'Email' }).fill('grace@example.test');
       await pick(page, 'Role', 'Church Treasurer');
       await expect(button(page, 'Create')).toBeDisabled();
-      await pick(page, 'Zone', 'Central Kampala Zone');
+      await pick(page, 'Zone / Station', 'Central Kampala Zone');
       await pick(page, 'District', 'Makerere');
       await pick(page, 'Church', 'Kikoni');
       await shot(page, size, scheme, 'user-new-treasurer');
@@ -217,4 +217,63 @@ test.describe('p9 accounts and postings', () => {
     await expect.poll(mine).toBe(0);
     await shot(page, '1440', 'light', 'signin-suspended');
   });
+
+  test('a suspension met while asking for an emailed code empties the device too (L262)', async ({ page }) => {
+    await mockP8(page);
+    const refuse = (path: string, status: number, data: unknown) => page.route(`${API}/${path}`, (route) => route.request().method() === 'OPTIONS' ? route.fallback() : route.fulfill({
+      status, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(data),
+    }));
+    await refuse('auth/login', 200, { second_step: { challenge: 'c', expires_at: '2099-01-01T00:00:00Z', methods: ['totp', 'email'], email_hint: 'p\u2022\u2022\u2022@e\u2022\u2022\u2022.test', attempts_left: 5 } });
+    await refuse('auth/second-step/email', 403, { error: { code: 'account_suspended', message: 'x', details: { until: '2027-01-15' } } });
+    await page.goto('/dashboard');
+    await expect(page.getByText('Membership').first()).toBeVisible();
+    const mine = () => page.evaluate(() => Object.keys(window.localStorage).filter((k) => k.startsWith('offline:u1:')).length);
+    await expect.poll(mine).toBeGreaterThan(0);
+    await page.evaluate(() => window.localStorage.removeItem('auth.token'));
+    await page.context().addInitScript(() => window.localStorage.removeItem('auth.token'));
+    await page.goto('/login');
+    await page.getByRole('textbox', { name: 'Email or phone' }).fill('president@example.test');
+    await page.getByLabel('Password', { exact: true }).fill('secret123');
+    await button(page, 'Sign in').click();
+    await button(page, 'Email me a code').click();
+    await expect.poll(mine).toBe(0);
+  });
+
+  for (const { size, scheme } of LOOKS) {
+    test(`delegation form and a station in the cascade ${size} ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width: Number(size), height: size === '1440' ? 1100 : 1400 });
+      await page.emulateMedia({ colorScheme: scheme });
+      const { requests } = await mockAccounts(page);
+      const json = (data: unknown) => (route: import('@playwright/test').Route) => route.request().method() === 'OPTIONS' ? route.fallback() : route.fulfill({
+        status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify(data),
+      });
+      await page.route(`${API}/directory/org`, json({ zones: [
+        { id: 1, code: 'CKZ', name: 'Central Kampala Zone', type: 'zone', districts: [{ id: 7, name: 'Makerere' }] },
+        { id: 9, code: 'KS', name: 'Bombo', type: 'station', districts: [{ id: 11, name: 'Bombo Barracks' }] },
+      ] }));
+      await page.route(`${API}/design/forms`, json({ data: [{ key: 'church_monthly', name: 'Church monthly report', cycle: 'monthly', published_version: 1 }] }));
+
+      await page.route(/\/admin\/users\?.*role=(president|executive_secretary|executive_treasurer)/, (route) => route.request().method() === 'OPTIONS' ? route.fallback() : json({
+        data: route.request().url().includes('role=president') ? [{ id: 2, name: 'Pr. Paul President', status: 'approved' }] : [], current_page: 1, last_page: 1, total: 1,
+      })(route));
+
+      await page.goto('/admin/teams?tab=delegations');
+      await pick(page, 'Zone / Station', 'Bombo \u00b7 Station');
+      await pick(page, 'District', 'Bombo Barracks');
+      await pick(page, 'Form (leave empty for all forms)', 'Church monthly report (church_monthly)');
+      await page.getByRole('textbox', { name: 'Expires on' }).fill('2099-01-31');
+      await page.getByRole('textbox', { name: /^Delegate/ }).fill('Ann');
+      await page.getByRole('button', { name: /Pr\. Ann Nambi/ }).first().click();
+      await shot(page, size, scheme, 'teams-delegation');
+      await button(page, 'Pr. Paul President').click();
+      await button(page, 'Grant').click();
+      await expect.poll(() => sent(requests, 'admin/delegations')[0]).toMatchObject({ scope_type: 'district', scope_id: 11, form_key: 'church_monthly', expires_on: '2099-01-31' });
+
+      await page.goto('/admin/users/new');
+      await pick(page, 'Role', 'District Pastor');
+      await page.getByRole(size === '1440' ? 'combobox' : 'button', { name: size === '1440' ? 'Zone / Station' : /^Zone \/ Station: / }).click();
+      await expect(page.getByText('Bombo \u00b7 Station')).toBeVisible();
+      await shot(page, size, scheme, 'cascade-station');
+    });
+  }
 });

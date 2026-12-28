@@ -156,9 +156,16 @@ test.describe('p9 operations', () => {
       await expect(page.getByText('cuc-backup-20261223-230000.sql.gz.enc')).toBeVisible();
       await expect(page.getByRole('button', { name: /^Record a restore test/ })).toHaveCount(0);
 
+      // A system owner as seeded: system.portal and no backups.manage (L262.1).
       await page.unrouteAll();
-      const { requests } = await mockConsole(page, true, ['system.portal']);
-      await page.reload();
+      const { requests } = await mockConsole(page, true, {
+        roles: ['system_owner'],
+        permissions: ['audit.view', 'interventions.request', 'it_admins.manage', 'conferences.manage', 'demo.manage', 'system.portal', 'accounts.privileged.manage'],
+      });
+      await page.goto('/admin');
+      await page.getByRole('link', { name: 'Backups', exact: true }).first().click();
+      await expect(page).toHaveURL(/\/admin\/backups$/);
+      await expect(page.getByRole('button', { name: 'Back up now', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: /^Record a restore test cuc-backup-20261223/ }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('textbox', { name: 'Notes' }).fill('Restored on the spare laptop.');

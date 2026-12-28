@@ -277,9 +277,19 @@ test.describe('p9 interventions', () => {
     await page.goto('/dashboard');
     await expect(page.getByText('Membership').first()).toBeVisible();
     await expect(page.getByText('Access requests')).toHaveCount(0);
-    await page.route('http://api.test/api/v1/reports/routed', (route) => route.fulfill({ status: 401, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ error: { code: 'session_expired', message: 'x' } }) }));
+    await page.route('http://api.test/api/v1/reports/routed', (route) => route.fulfill({ status: 401, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ error: { code: 'session_expired', message: 'x', details: { reason: 'idle' } } }) }));
     await page.getByRole('link', { name: 'My Reports' }).first().click();
     await expect(page.getByText('You were signed out after a time without use.')).toBeVisible();
     await shot(page, '1440', 'light', 'signed-out-idle');
+  });
+
+  test('a sign-in that ran its whole lifetime is not called idle (L262.3)', async ({ page }) => {
+    await mockInterventions(page, 'recipient', { empty: true });
+    await page.goto('/dashboard');
+    await expect(page.getByText('Membership').first()).toBeVisible();
+    await page.route('http://api.test/api/v1/reports/routed', (route) => route.fulfill({ status: 401, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ error: { code: 'session_expired', message: 'x', details: { reason: 'absolute' } } }) }));
+    await page.getByRole('link', { name: 'My Reports' }).first().click();
+    await expect(page.getByText('Your session ended. Please sign in again.')).toBeVisible();
+    await expect(page.getByText('after a time without use', { exact: false })).toHaveCount(0);
   });
 });
