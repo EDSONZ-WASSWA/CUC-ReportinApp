@@ -156,6 +156,23 @@ Much of phase 8 exists from phases 1–7:
 5. **Guards outside `/admin`.** `/approvals` and `/backups` are guarded by the same rule (`users.approve`, `backups.manage`), and `/admin/reference` needs `currencies.manage`, so `targets.manage` opens no screen until phase 9 (L228.2). Accepted.
 6. **Accepted:** a pastor's "Add church" sends the pastor's own district, and a church row with no edit right opens no editor.
 
+**L231. The screens as built against the contract (the frontend's report).**
+1. **Accepted: the trend keeps its own range menu (L170).** A trend over one month or one quarter would be a single point, so the line chart keeps Last 4 quarters, Last 8 quarters or a year. It follows the place.
+2. **Accepted: another year clears a chosen quarter** back to the whole year, because a quarter belongs to one year.
+3. **Accepted: the officer's status filter offers "Submitted late" on screen.** It is the case that hides the export (L225.3). Prints and exports never show it (D53).
+4. **The old grouped inbox's officer branches go.** An officer's My Reports is now the cards and the roster; the latest reports on the cards replace the recent strip.
+   - The officer branches of the old inbox, its recent strip and its church figures table, can no longer be reached, so they are removed in this phase.
+   - Reason: code nobody can reach is still code someone must maintain for 20 years (D55).
+5. **Accepted: officers keep the Union reports and zone summary buttons.** The compile is open to everyone with `reports.export` and every covered district visible (L197).
+6. **An officer who also pastors a district.** The officer view of Churches gives name and type edits only, as the district page's `can` says.
+   - CUC's officers are full-time conference officers and hold no pastorate today. So the register edits (contacts, active, add) on a district such a person also pastors stay on the pastor's own screens (phase 6) and are not added to the officer view.
+   - If a real case appears, the district page adds `can.maintain` from `ChurchPolicy::maintain` and the page uses it.
+7. **The pastors on the district page.** The heading pastor shows first. The others are listed under "Other pastors", each with their position (District pastor or Associate pastor), because the list can hold a second district pastor.
+8. **`form=` on the roster and its export.** `GET /submissions/roster` and `GET /submissions/roster.xlsx` take `form=<key>` (one form, which the caller may read, else `404`), so a chosen form narrows the file too. Until then the app filters on screen and says the file holds every form.
+9. **Two layout faults at 390 px** are fixed in this phase:
+   - the zone level's district tithe chart title is cut off;
+   - My Reports' header buttons stack with large gaps.
+
 ## 5. Tests the acceptance needs
 - **Pest:**
   - the routed cards per office, and the "not ready yet" card;
