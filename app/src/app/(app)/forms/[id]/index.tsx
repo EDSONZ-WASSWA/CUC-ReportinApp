@@ -14,8 +14,9 @@ import { newFieldPaths } from '../../../../features/forms/newFields';
 import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
-import { naFromSubmission, answerChurchNames } from '../../../../features/forms/naFlags';
+import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
 import { editErrorText } from '../../../../features/forms/editErrors';
+import { noteErrors } from '../../../../features/forms/noteErrors';
 import { ConflictModal, type ConflictChoice, type DraftConflict } from '../../../../features/forms/ConflictModal';
 import { recalculate } from '../../../../features/forms/calc';
 import { diffPaths, readPath, removePath, writePath } from '../../../../features/forms/paths';
@@ -159,7 +160,7 @@ export default function FillScreen() {
     const sentNa = { ...naTouchedRef.current };
     setSync('saving');
     return new Promise<void>((resolve) => save.mutate(
-      { id, answers: current, na_flags: sentNa, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined },
+      { id, answers: answersFor(paths, current), na_flags: sentNa, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined },
       {
         onSuccess: (d) => {
           resolvedRef.current = [];
@@ -431,8 +432,9 @@ export default function FillScreen() {
   // L182: an edit first runs a dry run; the pastor sees the changes and confirms the warnings in one sheet.
   const [review, setReview] = useState<EditReview | null>(null);
   const [reviewSeq, setReviewSeq] = useState(0);
+  const [noteProblems, setNoteProblems] = useState<Record<string, string>>({});
   const editBody = () => ({
-    id: id!, answers: answersRef.current!, changed_paths: [...new Set(changedRef.current)], base_version: versionRef.current,
+    id: id!, answers: answersFor([...new Set(changedRef.current)], answersRef.current!), changed_paths: [...new Set(changedRef.current)], base_version: versionRef.current,
     // Only the marks the user changed are sent (L193.1); the path `na_flags.<key>` is in changed_paths.
     na_flags: Object.keys(naTouchedRef.current).length > 0 ? { ...naTouchedRef.current } : undefined,
   });
@@ -447,9 +449,10 @@ export default function FillScreen() {
   };
   // L193.3: someone changed the report since the dry run. Say so, take the new version, run the dry run again and show
   // the sheet again; the edit is never sent on figures the user did not see.
-  const recheckAfterConflict = async () => {
+  const recheckAfterConflict = async (conflict: ApiError) => {
     if (!id) return;
-    setEditError(t('reports.edit_conflict_recheck'));
+    const by = (conflict.details as { paths?: { by?: { name?: string } | null }[] } | undefined)?.paths?.[0]?.by?.name;
+    setEditError(by ? t('reports.edit_conflict_recheck_by', { name: by }) : t('reports.edit_conflict_recheck'));
     try {
       const res = await pollSubmission(id, null);
       if (res.notModified) return;
@@ -469,18 +472,22 @@ export default function FillScreen() {
   const confirmEdit = (acknowledged: string[], notes: Record<string, string>) => {
     if (!id || !answersRef.current) return;
     setEditError(null);
+    setNoteProblems({});
     editSent.mutate(
       { ...editBody(), acknowledged_warnings: acknowledged, warning_notes: Object.keys(notes).length ? notes : undefined },
       {
         onSuccess: () => { setReview(null); toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
         onError: (e) => {
-          if (e instanceof ApiError && e.code === 'edit_conflict') { void recheckAfterConflict(); return; }
+          if (e instanceof ApiError && e.code === 'edit_conflict') { void recheckAfterConflict(e); return; }
           // A warning raised since the dry run comes back with the error: show it in the same sheet.
           const w = e instanceof ApiError && e.code === 'warnings_unacknowledged'
             ? (e.details as { warnings?: { id: string; message: string }[] } | undefined)?.warnings
             : undefined;
           if (w) setReview((r) => (r ? { ...r, warnings: w } : r));
-          setEditError(editErrorText(e, t));
+          // A bad note is shown against its warning, not as a bare error.
+          const problems = noteErrors(e);
+          setNoteProblems(problems);
+          setEditError(Object.keys(problems).length > 0 ? null : editErrorText(e, t));
         },
       },
     );
@@ -619,6 +626,7 @@ export default function FillScreen() {
       <EditReviewSheet
         key={`${review ? 'open' : 'closed'}-${reviewSeq}`}
         review={review}
+        noteProblems={noteProblems}
         names={{ ...answerChurchNames(draftAnswers), ...churchNames(churchRows ?? submission.church_rows) }}
         definition={definition}
         saving={editSent.isPending}

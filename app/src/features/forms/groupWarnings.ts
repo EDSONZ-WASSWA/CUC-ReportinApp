@@ -6,10 +6,14 @@
 export type Finding = { id: string; message: string; row?: string | null };
 export type CountedWarning = { id: string; message: string; count: number; places: string[] };
 
-/** The church a `row` names: `church_<id>`, a bare id, or a key already in `names`; null when it names none. */
+/**
+ * The church a finding's `row` names (L195). On a church table `row` is the answers key `church_<id>`, which is the key of
+ * `names`; a finding inside a block is `<block key>.<row key>` and the block key before the first dot names the church.
+ * A repeating-table index ("0"), a matrix row, `_district` and null name no church.
+ */
 export function rowName(row: string | null | undefined, names: Record<string, string>): string | null {
   if (!row) return null;
-  return names[row] ?? names[`church_${row}`] ?? null;
+  return names[row] ?? names[row.split('.')[0]] ?? null;
 }
 
 export function groupWarnings(warnings: Finding[] | null | undefined, names: Record<string, string> = {}): CountedWarning[] {
@@ -21,4 +25,20 @@ export function groupWarnings(warnings: Finding[] | null | undefined, names: Rec
     if (place) { if (!g.places.includes(place)) g.places.push(place); } else g.count += 1;
   }
   return Array.from(byId.values());
+}
+
+/**
+ * The body of a send or an edit for the ticked warnings (L196): the plain warning ids, and the notes keyed by plain id.
+ * The server matches both by id, and a note key with a colon or a dot (`id:row`) is refused, so no row ever goes in a key.
+ */
+export function ackPayload(
+  warnings: { id: string }[],
+  ack: Record<string, boolean>,
+  notes: Record<string, string>,
+): { acknowledged_warnings: string[]; warning_notes: Record<string, string> } {
+  const ids = [...new Set(warnings.map((w) => w.id))].filter((id) => ack[id]);
+  return {
+    acknowledged_warnings: ids,
+    warning_notes: Object.fromEntries(ids.filter((id) => (notes[id] ?? '').trim() !== '').map((id) => [id, notes[id].trim()])),
+  };
 }

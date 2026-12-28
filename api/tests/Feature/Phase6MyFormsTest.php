@@ -4,6 +4,7 @@ use App\Models\Form;
 use App\Models\FormVersion;
 use App\Models\Period;
 use App\Models\PeriodWaiver;
+use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\SendGate;
@@ -14,9 +15,10 @@ use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
 
 /*
- * Phase 6 My Forms (L173): the current period and every earlier report not yet sent, up to 4 back,
- * so the report that may be sent once a period ends is never hidden; department, days left in the
- * conference timezone (D82), the send gate and the quarter-end flag on every item.
+ * Phase 6 My Forms (L173, L194): the current period and every earlier report not yet sent that
+ * ended in the last 12 months (owed from the posting's start), so the report that may be sent once
+ * a period ends is never hidden; department, days left in the conference timezone (D82), the send
+ * gate and the quarter-end flag on every item.
  */
 
 function p6mH(User $user): array
@@ -47,6 +49,14 @@ function p6mLiveSince(string $key, string $at): Form
     });
 }
 
+/** L194: a report with no draft is owed only from the posting's start; date the pastor's posting back. */
+function p6mPostedSince(User $user, string $date): User
+{
+    p6mIn(fn () => Posting::query()->where('user_id', $user->id)->update(['starts_on' => $date]));
+
+    return $user;
+}
+
 function p6mReport(Form $form, Period $period, int $districtId, string $status): Submission
 {
     return p6mIn(fn () => Submission::query()->create([
@@ -69,10 +79,10 @@ function p6mItems(User $user, string $key, string $query = ''): Collection
     return collect(test()->getJson('/api/v1/my/forms'.$query, p6mH($user))->assertOk()->json('data'))->where('form.key', $key)->values();
 }
 
-test('My Forms never hides the report that is due: the current period and every earlier unsent one, up to 4 back', function () {
+test('My Forms never hides the report that is due: the current period and every earlier unsent one', function () {
     $this->onDate(TestCase::BEFORE_2027); // 15 Nov 2026: Q4 is current, Q1 to Q3 are earlier
     $district = $this->district('Makerere');
-    $pastor = $this->makeUser('district_pastor', $district);
+    $pastor = p6mPostedSince($this->makeUser('district_pastor', $district), '2025-06-01');
     $form = p6mLiveSince('sabbath_school_q', '2025-12-01 08:00:00');
     [$q1, $q2, $q3, $q4] = [p6mQuarter(2026, 1), p6mQuarter(2026, 2), p6mQuarter(2026, 3), p6mQuarter(2026, 4)];
     $draft = p6mReport($form, $q3, $district->id, 'draft');   // started, not sent: stays
@@ -134,7 +144,7 @@ test('days left are counted in the conference timezone (D82)', function () {
 test('the send gate and the quarter-end flag on My Forms follow the reporting policy', function () {
     $this->onDate('2027-02-10 09:00:00'); // Q1 2027 waits for its end; Q4 2026 waits for its monthlies
     $district = $this->district('Makerere');
-    $pastor = $this->makeUser('district_pastor', $district);
+    $pastor = p6mPostedSince($this->makeUser('district_pastor', $district), '2025-06-01');
     $form = p6mLiveSince('sabbath_school_q', '2025-12-01 08:00:00');
     p6mLiveSince('church_monthly', '2025-12-01 08:00:00');
     $q4 = p6mQuarter(2026, 4);
@@ -161,7 +171,7 @@ test('the send gate and the quarter-end flag on My Forms follow the reporting po
 test('the profile counts as due exactly the unsent reports of the My Forms list', function () {
     $this->onDate(TestCase::BEFORE_2027);
     $district = $this->district('Makerere');
-    $pastor = $this->makeUser('district_pastor', $district);
+    $pastor = p6mPostedSince($this->makeUser('district_pastor', $district), '2025-06-01');
     $form = p6mLiveSince('sabbath_school_q', '2025-12-01 08:00:00');
     p6mReport($form, p6mQuarter(2026, 4), $district->id, 'submitted');
 

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   baselineOf, buildAppRows, buildBatches, buildValuesPayload, choicesOf, cleanFigures, controlFor, countChanges, describeGroup,
   draftId, filterRows, flatten, initialText, isLockedTerm, isMissingLuganda, mapEntryErrors, mapFieldErrors,
-  figureFieldText, figureFieldsOf, figureForms, formOptionChoices, logoProblem, normaliseDenominations, parseDenomination, pickFigureForm, referencePrefix, termGroup,
+  figureOptions, figureFieldText, figureFieldsOf, figureForms, formOptionChoices, logoProblem, normaliseDenominations, parseDenomination, pickFigureForm, referencePrefix, termGroup,
   type SettingGroup, type TranslationRow,
 } from '../src/features/settings/model';
 
@@ -123,6 +123,26 @@ describe('dashboard figures', () => {
     expect(figureFieldText(option.fields[0], pick)).toBe('Membership · At end (stats.6)');
     expect(figureFieldText(option.fields[2], pick)).toBe('x.y');
     expect(figureForms({ figure: 'church_grid', kind: 'report', forms: [{ form_key: 'c', form_name: 'C' }] })).toEqual([{ form_key: 'c', form_name: 'C' }]);
+  });
+  it('reads the shared options shape: a figure is offered the fields whose fits holds its kind (L193)', () => {
+    const options = {
+      fields: [
+        { form_key: 'a', form_name: 'A', field_key: 'stats.6', kind: 'total', fits: ['number'] },
+        { form_key: 'b', form_name: 'B', field_key: 'tithe.total', kind: 'total', fits: ['number', 'money'] },
+      ],
+      figures: [
+        { figure: 'membership', kind: 'number' }, { figure: 'tithe_received', kind: 'money' },
+        { figure: 'church_grid', kind: 'report', forms: [{ form_key: 'c', form_name: 'C' }] },
+      ],
+    };
+    const [membership, tithe, grid] = figureOptions(options);
+    expect(membership.fields?.map((f) => f.field_key)).toEqual(['stats.6', 'tithe.total']);
+    expect(tithe.fields?.map((f) => f.field_key)).toEqual(['tithe.total']);
+    expect(grid.fields).toBeUndefined();
+    expect(figureForms(grid)).toEqual([{ form_key: 'c', form_name: 'C' }]);
+    expect(figureForms(tithe).map((f) => f.form_key)).toEqual(['b']);
+    expect(figureOptions(undefined)).toEqual([]);
+    expect(figureOptions({ fields: [] })).toEqual([]);
   });
   it('reads the assembled-forms options', () => {
     expect(formOptionChoices({ forms: [{ form_key: 'w', form_name: 'Women' }] })).toEqual([{ value: 'w', label: 'Women (w)' }]);

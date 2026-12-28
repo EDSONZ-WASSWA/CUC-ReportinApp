@@ -115,6 +115,16 @@ class User extends Authenticatable
         return $this->postingMemo['current_postings'] ??= $this->postings()->current()->get();
     }
 
+    /**
+     * Every current posting of the user: the memo's inside withPostingMemo() (no query), else read.
+     *
+     * @return Collection<int, Posting>
+     */
+    public function currentPostingList(): Collection
+    {
+        return $this->memoCurrentPostings() ?? $this->postings()->current()->get();
+    }
+
     /** @param Collection<int, Posting> $postings */
     private static function postingIds(Collection $postings, string $column): Collection
     {

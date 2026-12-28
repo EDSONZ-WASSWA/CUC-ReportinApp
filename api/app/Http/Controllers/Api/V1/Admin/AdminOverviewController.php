@@ -126,7 +126,7 @@ class AdminOverviewController extends Controller
                 continue;
             }
             $due = $form->dueOn($period);
-            if ($due->isPast()) {
+            if ($form->pastDue($period)) {
                 continue;
             }
             if ($best === null || $due->lt($best)) {

@@ -83,6 +83,7 @@ final class Checks
                 }
                 foreach (self::rangeViolations($inner, $block) as $violation) {
                     $violation['row'] = trim((string) $blockKey.($violation['row'] ? '.'.$violation['row'] : ''), '.');
+                    $violation['path'] = $section['key'].'.'.$blockKey.'.'.$violation['path'];
                     $violations[] = $violation;
                 }
                 foreach (self::valueViolations($inner, $block, $section['key'].'.'.$blockKey.'.') as $violation) {
@@ -181,13 +182,14 @@ final class Checks
      * Numeric inputs violating a declared min/max are error violations. Blanks are
      * exempt — missing values are a completeness matter, not a range violation.
      *
-     * @return list<array{id: string, severity: string, message: string, row: string|null}>
+     * @return list<array{id: string, severity: string, message: string, row: string|null, path: string}>
      */
     public static function rangeViolations(Definition $definition, array $answers): array
     {
         $violations = [];
 
-        $checkValue = function (mixed $value, array $meta, string $label, ?string $row) use (&$violations): void {
+        // L193: each carries the `path` of its value, so a dry run keeps it to the sections shown.
+        $checkValue = function (mixed $value, array $meta, string $label, ?string $row, string $path) use (&$violations): void {
             if (! is_numeric($value)) {
                 return;
             }
@@ -198,6 +200,7 @@ final class Checks
                     'severity' => 'error',
                     'message' => "{$label} cannot be less than {$meta['min']}.",
                     'row' => $row,
+                    'path' => $path,
                 ];
             }
             if (isset($meta['max']) && $number > $meta['max']) {
@@ -206,6 +209,7 @@ final class Checks
                     'severity' => 'error',
                     'message' => "{$label} cannot be more than {$meta['max']}.",
                     'row' => $row,
+                    'path' => $path,
                 ];
             }
         };
@@ -216,7 +220,7 @@ final class Checks
                 continue;
             }
             $label = $field['label']['en'] ?? $field['key'];
-            $checkValue($answers[$field['section_key']][$field['key']] ?? null, $field, $label, null);
+            $checkValue($answers[$field['section_key']][$field['key']] ?? null, $field, $label, null, $field['section_key'].'.'.$field['key']);
         }
 
         foreach ($definition->sections() as $section) {
@@ -236,7 +240,7 @@ final class Checks
                 }
                 foreach ($columns as $column) {
                     $label = $column['label']['en'] ?? $column['key'];
-                    $checkValue($row[$column['key']] ?? null, $column, $label, (string) $rowKey);
+                    $checkValue($row[$column['key']] ?? null, $column, $label, (string) $rowKey, $section['key'].'.'.$rowKey.'.'.$column['key']);
                 }
             }
         }

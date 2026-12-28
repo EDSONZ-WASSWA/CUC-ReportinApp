@@ -344,7 +344,7 @@ The app was run against the real API on a scratch database (`app/e2e/p6-real.spe
 1. **The demo data creates the accounts it names.**
    - Kireka is kept for the showcase pastor `pastor@cuc.org` (with `associate@cuc.org`). The zone leader of its zone takes the next district of that zone.
    - Reason: the owner and testers try the system through the demo accounts, and an account the seeder names but never creates wastes their time.
-2. **A zone leader who also pastors a district holds both roles.**
+2. **A zone leader who also pastors a district holds both roles** (the removal rule is amended by L195.1).
    - The seeder gives the dual-hat zone leaders the `district_pastor` role as well.
    - In the system, saving a current pastorate posting (district or associate pastor) adds the matching role if the user lacks it. The role is never taken away automatically: filling also needs a current posting (ReportScope), so a role left behind grants nothing.
    - Reason: an IT admin who posts a zone leader to a district should not need a second, easily forgotten step before that person can fill the district's reports (D31, D38).
@@ -379,3 +379,60 @@ The app was run against the real API on a scratch database (`app/e2e/p6-real.spe
     - Members' giving appears there only for the D2 roles, and each view is audited (the API's existing rule, checked by a test).
 12. **Many bars thin their labels.**
     - A per-church bar chart with more than twelve bars shows every second or third label, so the labels do not overlap.
+
+### Decisions after the API fixes (27 December 2026)
+
+The backend built L192 to L194 in commit 172d291 (342 targeted tests passed) and raised three points. The app follow-ups came in commits a6a58cf, 79101c2 and 8e1486e.
+
+**L195.**
+1. **Roles follow postings both ways (amends L194.2).**
+   - Saving a current pastorate posting adds the matching role.
+   - When the user's last current posting that needs a role ends, the role is removed. Phase 1 built and tested this (`PostingService::dropRoleIfLast`), and it stays.
+   - Reason: least privilege. Someone who no longer holds a post keeps no right from it.
+2. **Demo treasurer reports wait for the church treasury forms (phase 11).**
+   - The demo now has an approved treasurer for each Kireka church. No seeded form is a church-level treasury form that needs sign-off.
+   - Turning a district form into one for the demo would make the demo unlike real use, and a district report that needs a treasurer's sign-off could never be finished.
+   - The sign-off flow is covered by Pest (`Phase6SignOffTest`, `StewardshipSignOffTest`). The real-API check also showed it with converted reports on a scratch database.
+3. **`needs_correction` is kept when row statuses are worked out again.**
+   - A church's own save of its row works its status out again, because that save is the correction.
+   - Nothing sets this status yet.
+4. **A save that only changes marks may send `answers: {}`**, as long as `changed_paths` names the mark (the contract's own example). A save with no paths still needs answers, so an empty document never replaces a draft.
+5. **What `row` holds, and how the app reads it.**
+   - `row` is the answer's row key: `church_<id>` on a church table, the definition's row key on a matrix, the list index on a repeating table, and `<blockKey>.<rowKey>` inside a block. Form-level checks have null.
+   - The app looks up `row` first, then the block key before the first dot.
+   - History matches field changes to edits by their `version`, not by time.
+
+### Decisions after the review of the fixes (27 December 2026)
+
+An independent review of 172d291 (API) and a6a58cf, 79101c2 and 8e1486e (app) found the API sound and four major problems in the app. One of them also needs the server. The Lead also found the Preview key bug in item 1.
+
+**L196.**
+1. **One tick and one note per warning id**, in Preview as in the edit sheet. Preview used `id:row`, but the server matches ticks and notes by the plain id. So a warning on a church row blocked the send and lost its note, and a block row's dotted key was refused. Fixed in 7d54573.
+2. **A conflict on the edit's dry run is re-checked like one on the real edit.** Most conflicts arrive at the dry run, and before this the user was stuck there.
+3. **Inside a block, a mark names the block:** `<section>.<block>.<field>`.
+   - The server accepts a bare field key only for a field outside blocks, and ignores a bare key for a field inside blocks. Before this, a mark in one church's block cleared that field in every church's block.
+   - A mark's value must be true or false; anything else is `422`. DraftFieldEdit rows are written only for marks the definition allows.
+4. **A mark toggled again while its save is in flight is saved.** The app keeps the mark's path until the server has the latest value.
+5. **A mark and a typed value on the same field are a conflict.**
+   - When one filler marks a field and another types into it from an older version, the server answers `409 draft_conflict` with `{path: "na_flags.<key>", theirs, mine, value_path, value, by, at}`. `theirs` and `mine` are the mark on each side, and `value` is the typed value.
+   - The app asks which to keep. Keeping the value lifts the mark; keeping the mark drops the value.
+   - The app also stops re-sending a value the server dropped under a mark.
+   - Before this, the value was silently dropped and the typing filler's app re-saved it every 1.5 seconds without end.
+6. **Members' giving in a `409 draft_conflict` follows D2.** The conflict's values are audited (`giving.view`, context `draft_conflict`) for a D2 caller and masked for anyone else.
+7. **The autosave dedupe query gets an index** on `audit_logs` matching its columns (additive migration; DATABASE_SCHEMA first). The audit log grows for twenty years (D55).
+8. **An editor who cannot see a section is told when it blocks the edit.**
+   - The dry run gains `hidden: {missing, errors, warnings}`, the counts in sections the caller may not see. The sheet then says the edit is blocked by problems in parts of the report the editor cannot see, and who can make it (someone who sees them). Save stays off.
+   - A hidden warning that the latest version already had carries over: it needs no new tick, and its note is kept. Only a new hidden warning blocks.
+   - Reason: a delegate fixing a typo in membership should not be stopped by a giving warning the treasurer already confirmed, but should never send figures that fail a check nobody saw.
+9. **Edit conflict paths read each edit's version from its revision row**, not from the snapshot. Older edits had no version in the snapshot and were always listed as changed.
+10. **Smaller fixes:**
+    - The app's own church status fallback matches the server: when no column is required, count cells that are not calculated and not read-only, and skip columns hidden by `visible_if`.
+    - History fetches field changes only when an edit is opened, so a D2 viewer is audited only for what they open.
+    - My Forms keys add the subject type and id.
+    - `needs_correction` is a known row status, shown "Needs correction".
+    - A list filtered by `year` alone uses the year the period ends, as the month counts do.
+    - The send drops a marked field's value, as saves and edits do.
+    - A form period's `open` flag uses the conference's today (L187).
+    - The 403 envelope applies only under `api/`.
+    - `dueOn` gets its doc comment back.
+    - `groupWarnings` shows the count of findings that name no church.

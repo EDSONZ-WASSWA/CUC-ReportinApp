@@ -850,7 +850,9 @@ test('grouped roster: form + period lists every active district, missing ones in
     expect($zone['expected'])->toBe($expectedInZone)
         ->and($zone['submitted'])->toBe($zone['on_time'] + $zone['late'])
         ->and($zone['submitted'])->toBeGreaterThanOrEqual(1)
-        ->and($zone['missing'])->toBe($zone['expected'] - $zone['submitted']);
+        // L171, L194: before the due day an unsent report is not due yet, never missing.
+        ->and($zone['missing'])->toBe(0)
+        ->and($zone['not_due'])->toBe($zone['expected'] - $zone['submitted']);
 
     $own = $districtNodes->firstWhere('key', 'district:'.$makerere->id);
     expect($own['missing'])->toBeFalse()
@@ -860,7 +862,17 @@ test('grouped roster: form + period lists every active district, missing ones in
         ->and($own['submitted_at'])->not->toBeNull()
         ->and($own['submissions'][0]['id'])->toBe($submitted->id);
 
-    $missing = $districtNodes->firstWhere('key', 'district:'.$masaka->id);
+    $notDue = $districtNodes->firstWhere('key', 'district:'.$masaka->id);
+    expect($notDue['missing'])->toBeFalse()
+        ->and($notDue['status'])->toBe('not_due');
+
+    // After the due day (the conference's today) the same district is missing.
+    $this->travelTo(CarbonImmutable::parse($form->dueOn($period)->toDateString().' 10:00', 'Africa/Kampala')->addDay()->utc());
+    $after = $this->getJson($url, be($officer))->assertOk();
+    $afterZone = collect($after->json('groups'))->firstWhere('key', 'zone:'.$makerere->zone_id);
+    expect($afterZone['missing'])->toBe($afterZone['expected'] - $afterZone['submitted'])
+        ->and($afterZone['not_due'])->toBe(0);
+    $missing = collect($after->json('groups'))->flatMap(fn ($z) => $z['children'])->firstWhere('key', 'district:'.$masaka->id);
     expect($missing['missing'])->toBeTrue()
         ->and($missing['status'])->toBe('missing')
         ->and($missing['submissions'])->toBe([])
@@ -892,6 +904,12 @@ test('grouped roster: virtual status filters trim districts; outside roster mode
     $officer = $this->makeUser('president');
     $period = wflowPeriod();
     $url = "/api/v1/submissions?grouped=1&form=sabbath_school_q&period={$period->id}";
+    // Before the due day nothing is missing; every unsent district is not due yet (L194).
+    expect(collect($this->getJson($url.'&status=missing', be($officer))->assertOk()->json('groups'))->flatMap(fn ($z) => $z['children']))->toBeEmpty();
+    $notDue = collect($this->getJson($url.'&status=not_due', be($officer))->assertOk()->json('groups'))->flatMap(fn ($z) => $z['children']);
+    expect($notDue->isNotEmpty())->toBeTrue()->and($notDue->every(fn ($d) => $d['status'] === 'not_due'))->toBeTrue();
+    $form = Form::withoutGlobalScope('conference')->where('key', 'sabbath_school_q')->firstOrFail();
+    $this->travelTo(CarbonImmutable::parse($form->dueOn($period)->toDateString().' 10:00', 'Africa/Kampala')->addDay()->utc());
 
     $missing = collect($this->getJson($url.'&status=missing', be($officer))->assertOk()->json('groups'))
         ->flatMap(fn ($z) => $z['children']);

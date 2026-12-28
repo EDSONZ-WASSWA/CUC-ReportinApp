@@ -30,4 +30,10 @@ class SubmissionChange extends Model
     {
         return $this->belongsTo(Submission::class);
     }
+
+    /** The edit (revision) this change was made in (L194: `version` on GET /submissions/{id}/changes). */
+    public function revision(): BelongsTo
+    {
+        return $this->belongsTo(SubmissionRevision::class, 'revision_id');
+    }
 }

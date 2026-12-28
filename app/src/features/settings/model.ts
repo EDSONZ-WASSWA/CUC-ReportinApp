@@ -154,14 +154,28 @@ export type FigureKind = 'number' | 'money' | 'report';
 export type FigureSource = { form_key: string; field_key?: string; row_key?: string };
 type LabelObj = { en?: string; lg?: string } | string | null | undefined;
 /** One eligible field of a figure (`kind`: `scalar` reads no row, `total` reads the table's totals row, L55). */
-export type FigureField = { form_key: string; form_name: string; field_key: string; label?: LabelObj; section_label?: LabelObj; kind?: 'scalar' | 'total' | string };
+export type FigureField = { form_key: string; form_name: string; field_key: string; label?: LabelObj; section_label?: LabelObj; kind?: 'scalar' | 'total' | string; /** The figure kinds this field may feed (L193). */ fits?: string[] };
 export type FigureForm = { form_key: string; form_name: string };
 /** `options` entry of `dashboard.figures` (API_CONTRACT, L55): the server says what PUT accepts. */
 export type FigureOption = { figure: string; kind: FigureKind | string; fields?: FigureField[]; forms?: FigureForm[] };
 
+/**
+ * `options` of `dashboard.figures` (L193): `{fields: [...shared eligible fields, each with `fits`], figures: [{figure, kind}, ...]}`.
+ * A number or money figure is offered exactly the fields whose `fits` holds its kind; a report figure carries its own forms.
+ * An older server's list of figures that each carry their fields is still read.
+ */
 export function figureOptions(options: unknown): FigureOption[] {
-  if (!Array.isArray(options)) return [];
-  return options.filter((o): o is FigureOption => !!o && typeof o === 'object' && typeof (o as FigureOption).figure === 'string');
+  const isFigure = (o: unknown): o is FigureOption => !!o && typeof o === 'object' && typeof (o as FigureOption).figure === 'string';
+  if (Array.isArray(options)) return options.filter(isFigure);
+  if (!options || typeof options !== 'object') return [];
+  const { fields, figures } = options as { fields?: unknown; figures?: unknown };
+  if (!Array.isArray(figures)) return [];
+  const shared = (Array.isArray(fields) ? fields : []).filter(
+    (f): f is FigureField & { fits?: string[] } => !!f && typeof f === 'object' && typeof (f as FigureField).field_key === 'string',
+  );
+  return figures.filter(isFigure).map((fig) => (fig.kind === 'report'
+    ? fig
+    : { ...fig, fields: shared.filter((f) => Array.isArray(f.fits) && f.fits.includes(String(fig.kind))) }));
 }
 
 /** The forms a figure can use: those with an eligible field (number, money) or listed as eligible (report). */

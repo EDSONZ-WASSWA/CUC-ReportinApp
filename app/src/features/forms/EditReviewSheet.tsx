@@ -7,6 +7,7 @@ import { useTheme } from '../../lib/theme';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { fieldLabelForPath } from './fieldLabel';
+import { NOTE_MAX } from './noteErrors';
 import { changeLine } from './editChangeLabel';
 import { groupWarnings, rowName } from './groupWarnings';
 import type { FormDefinition } from './types';
@@ -27,11 +28,13 @@ const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' 
  * One sheet before an edit of a sent report is saved (L182): the changes old to new, the errors and missing
  * fields that block saving, and each warning with "I have checked this" and an optional note, as in Preview.
  */
-export function EditReviewSheet({ review, definition, names = {}, saving, error, onConfirm, onClose }: {
+export function EditReviewSheet({ review, definition, names = {}, noteProblems = {}, saving, error, onConfirm, onClose }: {
   review: EditReview | null;
   definition?: Pick<FormDefinition, 'sections'> | null;
   /** Church names by row key, for church-table paths. */
   names?: Record<string, string>;
+  /** Note problems from the server, by warning id (`422 validation_failed`, L195). */
+  noteProblems?: Record<string, string>;
   saving: boolean;
   error: string | null;
   onConfirm: (acknowledged: string[], notes: Record<string, string>) => void;
@@ -111,9 +114,11 @@ export function EditReviewSheet({ review, definition, names = {}, saving, error,
                 placeholder={t('fill.optional_note')}
                 placeholderTextColor={theme.textSoft}
                 accessibilityLabel={t('fill.optional_note')}
+                maxLength={NOTE_MAX}
                 style={[styles.note, { borderColor: theme.glassBorder, backgroundColor: theme.inputBg, color: theme.text }]}
               />
             ) : null}
+            {noteProblems[w.id] ? <Text accessibilityRole="alert" style={[styles.hint, { color: theme.danger, marginTop: 4 }]}>{noteProblems[w.id]}</Text> : null}
           </View>
         ))}
         {error ? <Text accessibilityRole="alert" style={[styles.hint, { color: theme.danger, marginTop: 8 }]}>{error}</Text> : null}

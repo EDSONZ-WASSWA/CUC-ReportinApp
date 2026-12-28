@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Auth;
  * definition allows them (`na: true`, inside blocks too), count as filled at the send and at an
  * edit, and print "N/A". An edit may set or lift a mark; the change is recorded like a field's.
  * L191: an edit keeps the notes on its acknowledged warnings, as a send does.
+ * L193: a mark changes only through its path `na_flags.<key>` in `changed_paths`.
  */
 
 function p6nH(User $user): array
@@ -94,8 +95,9 @@ test('a required field marked not applicable counts as filled at the send, and t
     $this->postJson("{$url}/submit", [], p6nH($pastor))->assertStatus(422)->assertJsonPath('error.code', 'incomplete_submission');
     expect(p6nPaper($draft, $pastor))->not->toContain('"N/A"');
 
-    // The mark is kept only for a field that allows it; anything else is dropped.
+    // The mark is kept only for a field that allows it; anything else is dropped (L193: by path).
     $saved = $this->putJson($url, ['answers' => ['main' => ['members' => 12]],
+        'changed_paths' => ['main.members', 'na_flags.school_name', 'na_flags.members', 'na_flags.remarks', 'na_flags.bogus', 'na_flags.main.x.school_name'],
         'na_flags' => ['school_name' => true, 'members' => true, 'remarks' => true, 'bogus' => true, 'main.x.school_name' => true]], p6nH($pastor))->assertOk();
     expect($saved->json('submission.na_flags'))->toBe(['school_name' => true])
         ->and((float) $saved->json('submission.completeness_pct'))->toBe(100.0);
@@ -113,13 +115,20 @@ test('a required field marked not applicable counts as filled at the send, and t
         ->and(p6nPaper($draft, $pastor))->toContain('"N/A"');
 });
 
-test('an empty object lifts every mark on a draft (L190)', function () {
+test('only a named mark path lifts a mark on a draft; a stale empty object lifts nothing (L190, L193)', function () {
     $pastor = $this->makeUser('district_pastor', $this->district('Makerere'));
     $draft = p6nDraft($pastor);
     $url = "/api/v1/submissions/{$draft->id}";
 
-    $this->putJson($url, ['answers' => ['main' => ['members' => 12]], 'na_flags' => ['school_name' => true]], p6nH($pastor))->assertOk();
-    $lifted = $this->putJson($url, ['answers' => ['main' => ['members' => 12]], 'na_flags' => (object) []], p6nH($pastor))->assertOk();
+    $this->putJson($url, ['answers' => ['main' => ['members' => 12]], 'changed_paths' => ['main.members', 'na_flags.school_name'],
+        'na_flags' => ['school_name' => true]], p6nH($pastor))->assertOk()->assertJsonPath('submission.na_flags', ['school_name' => true]);
+    // `{}` with no mark path (another tab's stale state) and a save with no paths at all keep it.
+    $this->putJson($url, ['answers' => ['main' => ['members' => 13]], 'changed_paths' => ['main.members'], 'na_flags' => (object) []], p6nH($pastor))
+        ->assertOk()->assertJsonPath('submission.na_flags', ['school_name' => true]);
+    $this->putJson($url, ['answers' => ['main' => ['members' => 13]], 'na_flags' => (object) []], p6nH($pastor))
+        ->assertOk()->assertJsonPath('submission.na_flags', ['school_name' => true]);
+    // The mark's path with false (or absent) lifts it.
+    $lifted = $this->putJson($url, ['answers' => [], 'changed_paths' => ['na_flags.school_name'], 'na_flags' => (object) []], p6nH($pastor))->assertOk();
     expect($lifted->json('submission.na_flags'))->toBe([])
         ->and(p6nIn(fn () => Submission::query()->findOrFail($draft->id)->na_flags))->toBeNull();
     $this->postJson("{$url}/submit", [], p6nH($pastor))->assertStatus(422)->assertJsonPath('error.code', 'incomplete_submission');
@@ -129,19 +138,20 @@ test('an edit sets or lifts a mark as a change of its own, checked and recorded 
     $pastor = $this->makeUser('district_pastor', $this->district('Makerere'));
     $draft = p6nDraft($pastor);
     $url = "/api/v1/submissions/{$draft->id}";
-    $this->putJson($url, ['answers' => ['main' => ['members' => 12]], 'na_flags' => ['school_name' => true]], p6nH($pastor))->assertOk();
+    $this->putJson($url, ['answers' => ['main' => ['members' => 12]], 'changed_paths' => ['main.members', 'na_flags.school_name'],
+        'na_flags' => ['school_name' => true]], p6nH($pastor))->assertOk();
     $this->postJson("{$url}/submit", [], p6nH($pastor))->assertOk();
     $edits = "{$url}/edits";
+    $lift = ['answers' => [], 'changed_paths' => ['na_flags.school_name'], 'na_flags' => (object) []];
 
     // Lifting the mark without a value: the dry run finds the field missing; the edit is refused.
-    $dry = $this->postJson($edits, ['answers' => [], 'changed_paths' => [], 'na_flags' => (object) [], 'dry_run' => true], p6nH($pastor))->assertOk();
+    $dry = $this->postJson($edits, $lift + ['dry_run' => true], p6nH($pastor))->assertOk();
     expect($dry->json('missing'))->toBe(['school_name'])
         ->and($dry->json('changes'))->toBe([['path' => 'na_flags.school_name', 'old' => true, 'new' => false]]);
-    $this->postJson($edits, ['answers' => [], 'changed_paths' => [], 'na_flags' => (object) []], p6nH($pastor))
-        ->assertStatus(422)->assertJsonPath('error.code', 'incomplete_submission');
+    $this->postJson($edits, $lift, p6nH($pastor))->assertStatus(422)->assertJsonPath('error.code', 'incomplete_submission');
 
     // Lifting it with a value: both changes are listed, then stored with the edit.
-    $body = ['answers' => ['main' => ['school_name' => 'Kireka SDA School']], 'changed_paths' => ['main.school_name'], 'na_flags' => (object) []];
+    $body = ['answers' => ['main' => ['school_name' => 'Kireka SDA School']], 'changed_paths' => ['main.school_name', 'na_flags.school_name'], 'na_flags' => (object) []];
     $dry = $this->postJson($edits, $body + ['dry_run' => true], p6nH($pastor))->assertOk();
     expect($dry->json('missing'))->toBe([])
         ->and(collect($dry->json('changes'))->pluck('path')->all())->toBe(['main.school_name', 'na_flags.school_name']);
@@ -156,19 +166,25 @@ test('an edit sets or lifts a mark as a change of its own, checked and recorded 
     expect($snapshot['na_flags'])->toBe([])->and($snapshot['previous_na_flags'])->toBe(['school_name' => true]);
     expect(p6nPaper($draft, $pastor))->not->toContain('"N/A"')->toContain('Kireka SDA School');
 
-    // A mark set again with no answer path is an edit of its own, and prints N/A again.
-    $this->postJson($edits, ['answers' => [], 'changed_paths' => [], 'na_flags' => ['school_name' => true]], p6nH($pastor))->assertOk()
-        ->assertJsonPath('submission.na_flags', ['school_name' => true]);
-    expect(p6nPaper($draft, $pastor))->toContain('"N/A"');
+    // A mark set again with only its path is an edit of its own; it clears the value (L193), which
+    // is a typed change of that field, and prints N/A again.
+    $mark = ['answers' => [], 'changed_paths' => ['na_flags.school_name'], 'na_flags' => ['school_name' => true]];
+    $dry = $this->postJson($edits, $mark + ['dry_run' => true], p6nH($pastor))->assertOk();
+    expect($dry->json('changes'))->toBe([
+        ['path' => 'main.school_name', 'old' => 'Kireka SDA School', 'new' => null],
+        ['path' => 'na_flags.school_name', 'old' => false, 'new' => true],
+    ]);
+    $marked = $this->postJson($edits, $mark, p6nH($pastor))->assertOk()->assertJsonPath('submission.na_flags', ['school_name' => true]);
+    expect($marked->json('submission.answers.main'))->not->toHaveKey('school_name');
+    expect(p6nPaper($draft, $pastor))->toContain('"N/A"')->not->toContain('Kireka SDA School');
 
-    // The same marks again change nothing; no path and no marks is not an edit at all.
-    $this->postJson($edits, ['answers' => [], 'changed_paths' => [], 'na_flags' => ['school_name' => true]], p6nH($pastor))
-        ->assertStatus(422)->assertJsonPath('error.code', 'no_changes');
-    $this->postJson($edits, ['answers' => [], 'changed_paths' => []], p6nH($pastor))->assertStatus(422)
+    // The same marks again change nothing; no path at all is not an edit.
+    $this->postJson($edits, $mark, p6nH($pastor))->assertStatus(422)->assertJsonPath('error.code', 'no_changes');
+    $this->postJson($edits, ['answers' => [], 'changed_paths' => [], 'na_flags' => ['school_name' => false]], p6nH($pastor))->assertStatus(422)
         ->assertJsonPath('error.code', 'validation_failed')->assertJsonPath('error.details.0.field', 'changed_paths');
-    // An edit that names no marks keeps the stored ones.
-    $this->postJson($edits, ['answers' => ['main' => ['remarks' => 'Checked']], 'changed_paths' => ['main.remarks']], p6nH($pastor))->assertOk()
-        ->assertJsonPath('submission.na_flags', ['school_name' => true]);
+    // An edit that names no mark path keeps the stored ones, whatever `na_flags` it sends.
+    $this->postJson($edits, ['answers' => ['main' => ['remarks' => 'Checked']], 'changed_paths' => ['main.remarks'], 'na_flags' => (object) []], p6nH($pastor))
+        ->assertOk()->assertJsonPath('submission.na_flags', ['school_name' => true]);
 });
 
 test('an edit keeps the notes on the warnings it acknowledges, as a send does (L191)', function () {
@@ -181,9 +197,9 @@ test('an edit keeps the notes on the warnings it acknowledges, as a send does (L
     $body = ['answers' => ['main' => ['members' => 3]], 'changed_paths' => ['main.members'],
         'warning_notes' => ['na-few' => '  Two families moved away.  ', 'not-raised' => 'Dropped']];
 
-    // The dry run takes the notes too, and lists the warning.
+    // The dry run takes the notes too, and lists the warning in the Preview violation shape (L194).
     $dry = $this->postJson($edits, $body + ['dry_run' => true], p6nH($pastor))->assertOk();
-    expect($dry->json('warnings'))->toBe([['id' => 'na-few', 'message' => 'Very few members.']]);
+    expect($dry->json('warnings'))->toBe([['id' => 'na-few', 'severity' => 'warning', 'message' => 'Very few members.', 'code' => null, 'path' => null, 'row' => null]]);
     $this->postJson($edits, $body, p6nH($pastor))->assertStatus(422)->assertJsonPath('error.code', 'warnings_unacknowledged');
     $this->postJson($edits, ['warning_notes' => ['na-few' => str_repeat('x', 2001)]] + $body, p6nH($pastor))
         ->assertStatus(422)->assertJsonPath('error.details.0.field', 'warning_notes.na-few');

@@ -110,6 +110,116 @@ final class NaFlags
         return $out;
     }
 
+    /** The prefix of a mark's path in `changed_paths` and in the history (L193). */
+    public const PATH_PREFIX = 'na_flags.';
+
+    /** Is this a mark's path (`na_flags.<key>`) rather than an answer's? */
+    public static function isPath(string $path): bool
+    {
+        return str_starts_with($path, self::PATH_PREFIX) && strlen($path) > strlen(self::PATH_PREFIX);
+    }
+
+    /** The mark's key of a path `na_flags.<key>`. */
+    public static function keyOf(string $path): string
+    {
+        return substr($path, strlen(self::PATH_PREFIX));
+    }
+
+    /**
+     * L193: the marks after a save or an edit. A mark changes only where $paths names
+     * `na_flags.<key>`: `$sent[<key>]` true sets it, false or absent lifts it. Every other key of
+     * $sent is ignored, so a client that names no mark path never changes the stored marks.
+     *
+     * @param  array<string, mixed>  $stored  the marks now
+     * @param  array<mixed>  $sent  the request's `na_flags`
+     * @param  list<string>  $paths  the request's `changed_paths` (answer paths are skipped)
+     * @return array<string, true>
+     */
+    public static function applyPaths(Definition $definition, array $stored, array $sent, array $paths): array
+    {
+        $flags = self::sanitise($definition, $stored);
+        foreach ($paths as $path) {
+            if (! self::isPath((string) $path)) {
+                continue;
+            }
+            $key = self::keyOf((string) $path);
+            if (in_array($sent[$key] ?? false, [true, 1, '1', 'true'], true)) {
+                $flags[$key] = true;
+            } else {
+                unset($flags[$key]);
+            }
+        }
+
+        return self::sanitise($definition, $flags);
+    }
+
+    /**
+     * L193: a field marked not applicable has no value. The answers with the value of every marked
+     * field removed (a field-key mark inside blocks clears that field in every block).
+     *
+     * @param  array<string, mixed>  $answers
+     * @param  array<string, mixed>  $flags
+     * @return array<string, mixed>
+     */
+    public static function clearMarked(Definition $definition, array $answers, array $flags): array
+    {
+        foreach (self::answerPaths($definition, $answers, $flags) as $path) {
+            $answers = self::forget($answers, explode('.', $path));
+        }
+
+        return $answers;
+    }
+
+    /** $data without the value at $parts (unchanged when the path is not there). */
+    private static function forget(array $data, array $parts): array
+    {
+        $head = array_shift($parts);
+        if ($parts === []) {
+            unset($data[$head]);
+        } elseif (is_array($data[$head] ?? null)) {
+            $data[$head] = self::forget($data[$head], $parts);
+        }
+
+        return $data;
+    }
+
+    /**
+     * The answer paths the marks in $flags cover: `<section>.<field>`, or inside a block
+     * `<section>.<block>.<inner section>.<field>` (every active block for a field-key mark).
+     *
+     * @param  array<string, mixed>  $answers
+     * @param  array<string, mixed>  $flags
+     * @return list<string>
+     */
+    public static function answerPaths(Definition $definition, array $answers, array $flags): array
+    {
+        $marked = fn (string $key) => ($flags[$key] ?? false) === true;
+        $out = [];
+        foreach ($definition->fields() as $field) {
+            if (! empty($field['na']) && $marked($field['key'])) {
+                $out[] = $field['section_key'].'.'.$field['key'];
+            }
+        }
+        foreach ($definition->sections() as $section) {
+            if (($section['layout'] ?? null) !== 'blocks' || ! is_array($answers[$section['key']] ?? null)) {
+                continue;
+            }
+            $inner = $definition->blockDefinition($section)->fields();
+            foreach ($answers[$section['key']] as $blockKey => $block) {
+                if (! is_array($block) || str_starts_with((string) $blockKey, '_totals')) {
+                    continue;
+                }
+                foreach ($inner as $field) {
+                    if (! empty($field['na']) && ($marked($field['key']) || $marked($section['key'].'.'.$blockKey.'.'.$field['key']))) {
+                        $out[] = $section['key'].'.'.$blockKey.'.'.$field['section_key'].'.'.$field['key'];
+                    }
+                }
+            }
+        }
+
+        return $out;
+    }
+
     /** @return array{0: array<string, true>, 1: array<string, array<string, true>>} field keys; blocks section => its field keys */
     private static function allowed(Definition $definition): array
     {

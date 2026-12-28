@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/i18n', () => ({ default: { language: 'en', t: (_k: string, o: { n: number }) => `row ${o.n}` } }));
 
+import { NOTE_MAX, noteErrors } from '../src/features/forms/noteErrors';
 import { changeLine, churchNames } from '../src/features/forms/editChangeLabel';
-import { answerChurchNames, naFromSubmission } from '../src/features/forms/naFlags';
+import { answerChurchNames, answersFor, isMarkOnly, naFromSubmission } from '../src/features/forms/naFlags';
 import type { FormDefinition } from '../src/features/forms/types';
 
 const def = {
@@ -38,5 +39,31 @@ describe('church names in the edit sheet', () => {
   it('falls back to the column label when the church is unknown, and reads names from the answers', () => {
     expect(changeLine(def, { path: 'churches.church_9.members', old: 1, new: 2 }, {}, t).title).toBe('Members');
     expect(answerChurchNames({ churches: { church_4: { _church_name: 'Mulago' }, _totals: {} } })).toEqual({ church_4: 'Mulago' });
+  });
+});
+
+describe('a save that only sets or lifts a mark (L195)', () => {
+  it('sends answers {} with the mark path and nothing else', () => {
+    expect(isMarkOnly(['na_flags.visits'])).toBe(true);
+    expect(answersFor(['na_flags.visits'], { a: { b: 1 } })).toEqual({});
+  });
+  it('a mixed save, or no path at all, keeps the answers', () => {
+    expect(isMarkOnly(['na_flags.visits', 'a.b'])).toBe(false);
+    expect(isMarkOnly([])).toBe(false);
+    expect(answersFor(['na_flags.visits', 'a.b'], { a: { b: 1 } })).toEqual({ a: { b: 1 } });
+  });
+});
+
+describe('warning note problems (L195)', () => {
+  it('maps a 422 details list to the warning it belongs to', () => {
+    const e = { fields: { 'warning_notes.ss-j4': ['Too long'], other: ['y'] } };
+    expect(noteErrors(e)).toEqual({ 'ss-j4': 'Too long' });
+    expect(noteErrors(new Error('x'))).toEqual({});
+    expect(NOTE_MAX).toBe(2000);
+  });
+  it('round trip: a note problem on a plain id maps back to that id', () => {
+    const e = { fields: { 'warning_notes.w1': ['Too long'] } };
+    const sent = Object.keys({ w1: 'x' });
+    expect(Object.keys(noteErrors(e))).toEqual(sent);
   });
 });

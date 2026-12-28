@@ -583,7 +583,8 @@
     "pill_not_due": "○ Not due yet · due {{date}}",
     "n_field_changes_one": "{{count}} field changed",
     "n_field_changes_other": "{{count}} fields changed",
-    "field_changes": "Field changes"
+    "field_changes": "Field changes",
+    "edit_conflict_recheck_by": "{{name}} changed this report while you were editing. Check the changes again before you save."
   },
   "notifications": {
     "title": "Notifications",

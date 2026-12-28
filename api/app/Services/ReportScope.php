@@ -266,7 +266,8 @@ final class ReportScope
         $dueOn = $submission->period == null ? null
             : ($submission->form == null ? ConferenceClock::parse($submission->period->due_on->toDateString(), $submission->conference_id)
                 : $submission->form->dueOn($submission->period));
-        if ($dueOn && $dueOn->endOfDay()->isPast()) {
+        // L187: past due when the conference's today is after the due day.
+        if ($dueOn && $dueOn->toDateString() < ConferenceClock::today($submission->conference_id)) {
             return 'overdue';
         }
         // Whole calendar days from today to the due day, both in the conference timezone (D82).
@@ -290,7 +291,8 @@ final class ReportScope
             ->with(['form.department', 'form.audiences', 'period', 'district.zone', 'zone', 'church', 'lastEditor:id,name', 'submitter:id,name'])
             ->when(! empty($filters['form']), fn (Builder $q) => $q->whereHas('form', fn (Builder $f) => $f->where('key', $filters['form'])))
             ->when(! empty($filters['period']), fn (Builder $q) => $q->where('period_id', (int) $filters['period']))
-            ->when(! empty($filters['year']), fn (Builder $q) => $q->whereHas('period', fn (Builder $p) => $p->where('year', (int) $filters['year'])))
+            // L193: with `month`, the month (by the day the period ends) decides, as `meta.months` counts.
+            ->when(! empty($filters['year']) && empty($filters['month']), fn (Builder $q) => $q->whereHas('period', fn (Builder $p) => $p->where('year', (int) $filters['year'])))
             ->when(! empty($filters['zone']), fn (Builder $q) => $q->where(fn (Builder $z) => $z
                 ->where('zone_id', (int) $filters['zone'])
                 ->orWhereHas('district', fn (Builder $d) => $d->where('zone_id', (int) $filters['zone']))))

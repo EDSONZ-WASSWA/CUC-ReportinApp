@@ -304,7 +304,9 @@ final class PaperData
                 'text' => self::nullable($letterhead['footer_text']),
             ],
             'qr' => self::qr($shown?->verify_token),
-            'warnings' => self::warnings($send),
+            // L192: the warnings and notes of the version shown: its edit's when it is an edit that
+            // recorded them (an edit that raised none prints none), otherwise its send's.
+            'warnings' => self::warnings($shown?->action === 'edit' && is_array($shown->snapshot['warnings'] ?? null) ? $shown : $send),
         ];
     }
 
@@ -530,17 +532,19 @@ final class PaperData
         ];
     }
 
-    /** The warnings acknowledged at a send, with the sender's notes. */
-    private static function warnings(?SubmissionRevision $send): array
+    /** The warnings acknowledged at a send or an edit, with the sender's or editor's notes. */
+    private static function warnings(?SubmissionRevision $revision): array
     {
-        $snapshot = $send?->snapshot ?? [];
+        $snapshot = $revision?->snapshot ?? [];
+        $notes = is_array($snapshot['warning_notes'] ?? null) ? $snapshot['warning_notes'] : [];
 
         return collect($snapshot['warnings'] ?? [])
             ->filter(fn ($w) => is_array($w))
             ->map(fn (array $w) => [
                 'id' => (string) ($w['id'] ?? ''),
                 'message' => (string) ($w['message'] ?? ''),
-                'note' => self::nullable((string) ($snapshot['warning_notes'][$w['id'] ?? ''] ?? '')),
+                // L193: a note is read only when it is text; an old malformed note prints nothing.
+                'note' => self::nullable(is_string($note = $notes[(string) ($w['id'] ?? '')] ?? null) ? $note : ''),
             ])
             ->values()
             ->all();

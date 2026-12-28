@@ -23,6 +23,7 @@ use App\Services\ReportScope;
 use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionService;
 use App\Support\ConferenceClock;
+use App\Support\Rules\WarningNotes;
 use App\Support\Settings\FigureSources;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -297,7 +298,11 @@ class DistrictReportsController extends Controller
         $input = $request->validate([
             'month' => ['required', 'regex:/^\d{4}-\d{2}$/'],
             'declaration' => ['required', 'accepted'],
+            'acknowledged_warnings' => ['nullable', 'array'],
+            'acknowledged_warnings.*' => ['string'],
         ]);
+        // L193: the notes are checked as at every send (dotted warning ids included).
+        $notes = WarningNotes::from($request->input('warning_notes'));
         [$year, $month] = array_map('intval', explode('-', $input['month']));
         $period = $this->monthPeriod($year, $month);
         abort_unless($period, 404);
@@ -313,7 +318,7 @@ class DistrictReportsController extends Controller
 
         $submission = SubmissionService::submit(
             $submission, $request->user(),
-            $request->input('acknowledged_warnings', []), $request->input('warning_notes', []),
+            $input['acknowledged_warnings'] ?? [], $notes,
         );
 
         return response()->json(['status' => $submission->status, 'reference_no' => $submission->reference_no]);

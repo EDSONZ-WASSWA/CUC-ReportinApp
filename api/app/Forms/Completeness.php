@@ -71,8 +71,7 @@ final class Completeness
             if (isset($reviewPanels[$section['key']]) || Visibility::isHidden($hidden, $section['key'])) {
                 continue;
             }
-            $requiredColumns = array_filter($definition->columnsOf($section), fn ($c) => ($c['required'] ?? false) && empty($c['calc'])
-                && ! Visibility::isHidden($hidden, $section['key'], $c['key'], 'columns'));
+            $requiredColumns = self::requiredColumns($definition->columnsOf($section), $section['key'], $hidden);
             if (! $requiredColumns) {
                 continue;
             }
@@ -90,8 +89,7 @@ final class Completeness
                 }
                 foreach ($requiredColumns as $column) {
                     $total++;
-                    $value = $row[$column['key']] ?? null;
-                    if ($value !== null && $value !== '') {
+                    if (self::isFilled($row[$column['key']] ?? null)) {
                         $filled++;
                     } else {
                         $missing[] = $section['key'].'.'.$rowKey.'.'.$column['key'];
@@ -106,5 +104,26 @@ final class Completeness
             'total' => $total,
             'missing' => $missing,
         ];
+    }
+
+    /**
+     * The columns of a matrix or church table that every row must fill (L193, one rule with the
+     * church row status): required and not calculated (read-only and carry-forward ones
+     * included), and not hidden by `visible_if`.
+     *
+     * @param  list<array<string, mixed>>  $columns
+     * @param  array<string, array<string, true>>  $hidden  from Visibility::hidden()
+     * @return list<array<string, mixed>>
+     */
+    public static function requiredColumns(array $columns, string $sectionKey, array $hidden = []): array
+    {
+        return array_values(array_filter($columns, fn ($c) => isset($c['key']) && ($c['required'] ?? false) && empty($c['calc'])
+            && ! Visibility::isHidden($hidden, $sectionKey, (string) $c['key'], 'columns')));
+    }
+
+    /** A cell holds a value: a typed 0 does, blank (null or "") does not. */
+    public static function isFilled(mixed $value): bool
+    {
+        return $value !== null && $value !== '';
     }
 }

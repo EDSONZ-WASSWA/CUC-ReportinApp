@@ -21,6 +21,7 @@ use App\Support\CurrentConference;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
@@ -35,6 +36,9 @@ use Spatie\Permission\PermissionRegistrar;
 class DemoDataSeeder extends Seeder
 {
     public const PASSWORD = 'demo123';
+
+    /** The district of the showcase accounts (pastor@cuc.org, associate@cuc.org, the church treasurers). */
+    public const SHOWCASE_DISTRICT = 'Kireka';
 
     private const FIRST = ['Mukasa', 'Nakimuli', 'Ssemwanga', 'Nansubuga', 'Kigozi', 'Namono', 'Okello', 'Mugerwa', 'Kiwanuka', 'Nalwoga', 'Namayanja', 'Sserunkuma', 'Kavuma', 'Luwaga', 'Nsubuga', 'Mubiru', 'Ssempala', 'Kasirye', 'Mugisha', 'Tumusiime', 'Byaruhanga', 'Atuhaire', 'Nabunya', 'Ssekandi', 'Babirye', 'Wasswa', 'Kato', 'Nakato', 'Lubega', 'Namugerwa', 'Ssenyonga', 'Kizza', 'Nabukeera', 'Mawanda', 'Nakiganda', 'Sserwadda', 'Kizito', 'Nampiima', 'Lutwama', 'Nakanwagi', 'Ssemakula'];
 
@@ -119,24 +123,28 @@ class DemoDataSeeder extends Seeder
             $this->zoneLeaders[$zone->id] = $leader;
         }
 
-        // District pastors for every district; zone leaders take the first
-        // district of their zone (dual hat), everyone else a fresh account.
+        // District pastors for every district. Kireka is the showcase pastor's (pastor@cuc.org, with
+        // associate@cuc.org, L194); a zone leader pastors the first other district of their zone
+        // (dual hat) and holds both roles; everyone else is a fresh account.
+        $leaderHomes = [];
+        foreach (Zone::query()->where('type', 'zone')->orderBy('sort')->get() as $zone) {
+            $home = $zone->districts()->where('name', '!=', self::SHOWCASE_DISTRICT)->orderBy('id')->value('id');
+            if ($home !== null && isset($this->zoneLeaders[$zone->id])) {
+                $leaderHomes[(int) $home] = $this->zoneLeaders[$zone->id];
+            }
+        }
         $showcaseDone = false;
         foreach (District::query()->with('zone')->orderBy('id')->get() as $district) {
-            $zone = $district->zone;
-            $leader = $this->zoneLeaders[$zone->id] ?? null;
-            $isLeaderHome = $zone->type === 'zone' && $leader && ! isset($this->pastorsByDistrict[$district->id]) && $district->id === $zone->districts()->orderBy('id')->value('id');
-
-            if ($isLeaderHome) {
-                $pastor = $leader;
+            $isShowcase = ! $showcaseDone && $district->name === self::SHOWCASE_DISTRICT;
+            if ($isShowcase) {
+                $pastor = $this->account('Pr. Donald Kireka', 'pastor@cuc.org', Access::DISTRICT_PASTOR, $conference->id);
+                $showcaseDone = true;
+            } elseif (isset($leaderHomes[$district->id])) {
+                $pastor = $leaderHomes[$district->id];
+                $this->grantRole($pastor, Access::DISTRICT_PASTOR, $conference->id);
             } else {
-                [$email, $name] = ! $showcaseDone && $district->name === 'Kireka'
-                    ? ['pastor@cuc.org', 'Pr. Donald Kireka']
-                    : [null, $this->personName('Pr.')];
-                $pastor = $this->account($name, $email ?? $this->emailFor($name), Access::DISTRICT_PASTOR, $conference->id);
-                if ($district->name === 'Kireka') {
-                    $showcaseDone = true;
-                }
+                $name = $this->personName('Pr.');
+                $pastor = $this->account($name, $this->emailFor($name), Access::DISTRICT_PASTOR, $conference->id);
             }
 
             Posting::query()->firstOrCreate(
@@ -145,15 +153,55 @@ class DemoDataSeeder extends Seeder
             );
             $this->pastorsByDistrict[$district->id] = $pastor;
 
-            // Larger districts get an associate too.
-            if ($district->churches()->count() >= 6) {
+            // Larger districts get an associate too; the showcase district always does.
+            if ($isShowcase || $district->churches()->count() >= 6) {
                 $assocName = $this->personName('Pr.');
-                $assoc = $this->account($assocName, $district->name === 'Kireka' ? 'associate@cuc.org' : $this->emailFor($assocName), Access::ASSOCIATE_PASTOR, $conference->id);
+                $assoc = $this->account($assocName, $isShowcase ? 'associate@cuc.org' : $this->emailFor($assocName), Access::ASSOCIATE_PASTOR, $conference->id);
                 Posting::query()->firstOrCreate(
                     ['user_id' => $assoc->id, 'district_id' => $district->id],
                     ['conference_id' => $conference->id, 'position' => 'associate_pastor', 'status' => 'active', 'starts_on' => now()->subYear()->toDateString()],
                 );
             }
+            if ($isShowcase) {
+                $this->seedTreasurers($district, $pastor, $conference->id);
+            }
+        }
+    }
+
+    /**
+     * L194, D37: an approved church treasurer for each church of the showcase district, approved by
+     * its pastor; the first is church.treasurer@cuc.org (the executive treasurer keeps
+     * treasurer@cuc.org).
+     */
+    private function seedTreasurers(District $district, User $pastor, int $conferenceId): void
+    {
+        $churches = Church::query()->whereIn('id', StructureTimeline::churchIds($district->id, StructureTimeline::today($conferenceId), $conferenceId))
+            ->orderBy('name')->get();
+        foreach ($churches as $i => $church) {
+            $name = $this->personName($i % 2 === 0 ? 'Mrs.' : 'Mr.');
+            $email = $i === 0 ? 'church.treasurer@cuc.org' : 'treasurer.'.Str::slug($church->name, '.').'@cuc.org';
+            $treasurer = $this->account($name, $email, Access::CHURCH_TREASURER, $conferenceId);
+            $treasurer->forceFill(['decided_by' => $pastor->id, 'decided_at' => now()])->save();
+            Posting::query()->firstOrCreate(
+                ['user_id' => $treasurer->id, 'post_type' => Posting::TYPE_CHURCH, 'church_id' => $church->id],
+                ['conference_id' => $conferenceId, 'district_id' => $district->id, 'position' => Posting::CHURCH_TREASURER,
+                    'status' => 'active', 'starts_on' => now()->subYear()->toDateString()],
+            );
+        }
+    }
+
+    private function grantRole(User $user, string $role, int $conferenceId): void
+    {
+        $registrar = app(PermissionRegistrar::class);
+        $previous = $registrar->getPermissionsTeamId();
+        $registrar->setPermissionsTeamId($conferenceId);
+        try {
+            $user->unsetRelation('roles');
+            if (! $user->hasRole($role)) {
+                $user->assignRole($role);
+            }
+        } finally {
+            $registrar->setPermissionsTeamId($previous);
         }
     }
 
@@ -180,13 +228,7 @@ class DemoDataSeeder extends Seeder
             ['email' => $email, 'conference_id' => $conferenceId],
             ['name' => $name, 'password' => self::PASSWORD, 'status' => 'approved', 'policy_accepted_at' => now()],
         );
-        $registrar = app(PermissionRegistrar::class);
-        $previous = $registrar->getPermissionsTeamId();
-        $registrar->setPermissionsTeamId($conferenceId);
-        if (! $user->hasRole($role)) {
-            $user->assignRole($role);
-        }
-        $registrar->setPermissionsTeamId($previous);
+        $this->grantRole($user, $role, $conferenceId);
 
         return $user;
     }
@@ -227,6 +269,8 @@ class DemoDataSeeder extends Seeder
 
                 continue;
             }
+            // Oldest first, so each report carries the one before it (L194: the membership chains).
+            rsort($offsets);
             foreach ($offsets as $offset) {
                 $period = $this->periodBack($form->cycle, $offset);
                 if (! $period) {
@@ -462,20 +506,42 @@ class DemoDataSeeder extends Seeder
     {
         $definition = $submission->formVersion->definition;
         $existing = $submission->answers ?? [];
+        $previous = $this->previousAnswers($submission);
         $out = [];
         foreach ($definition['sections'] ?? [] as $section) {
-            $out[$section['key']] = $this->fillSection($section, $existing[$section['key']] ?? [], $submission);
+            $out[$section['key']] = $this->fillSection($section, $existing[$section['key']] ?? [], $submission, $previous[$section['key']] ?? []);
         }
 
         return $out;
     }
 
-    private function fillSection(array $section, mixed $existing, Submission $submission): mixed
+    /**
+     * The answers of the subject's report of the period before, whatever its state: the demo's
+     * figures chain from it even when it was not sent (L194: opening membership = the closing
+     * membership before, so net growth is gains minus losses over any run of quarters).
+     */
+    private function previousAnswers(Submission $submission): array
+    {
+        if (! $submission->exists || $submission->period === null) {
+            return [];
+        }
+        $before = Submission::withoutGlobalScope('conference')->where('submissions.conference_id', $submission->conference_id)
+            ->where('submissions.form_id', $submission->form_id)->where('submissions.subject_key', SubmissionService::subjectKeyOf($submission->only(['subject_type', 'district_id', 'zone_id', 'church_id'])))
+            ->whereKeyNot($submission->id)
+            ->join('periods', 'periods.id', '=', 'submissions.period_id')
+            ->where('periods.cycle', $submission->period->cycle)->where('periods.ends_on', '<', $submission->period->starts_on->toDateString())
+            ->whereNull('periods.deleted_at')
+            ->orderByDesc('periods.ends_on')->select('submissions.*')->first();
+
+        return is_array($before?->answers) ? $before->answers : [];
+    }
+
+    private function fillSection(array $section, mixed $existing, Submission $submission, mixed $previous = []): mixed
     {
         return match ($section['layout'] ?? 'fields') {
             'table' => $this->fillFixedTable($section),
             'matrix' => $this->fillMatrix($section),
-            'church_table' => $this->fillChurchTable($section, is_array($existing) ? $existing : []),
+            'church_table' => $this->fillChurchTable($section, is_array($existing) ? $existing : [], is_array($previous) ? $previous : []),
             'repeating_table' => $this->fillRepeating($section),
             'two_column_items' => $this->fillItems($section),
             'blocks' => $this->fillBlocks($section, is_array($existing) ? $existing : []),
@@ -529,7 +595,7 @@ class DemoDataSeeder extends Seeder
         return $out;
     }
 
-    private function fillChurchTable(array $section, array $existing): array
+    private function fillChurchTable(array $section, array $existing, array $previous = []): array
     {
         // Rows were seeded into the draft by the carry-forward prefill — reuse
         // exactly those keys so church ids line up with the register.
@@ -546,12 +612,22 @@ class DemoDataSeeder extends Seeder
                     continue;
                 }
                 $carried = $existing[$rowKey][$col['key']] ?? null;
+                if (! empty($col['carry_forward']) && ($carried === null || $carried === '')) {
+                    // Not carried (the report before was not sent): its closing figure all the same.
+                    $before = $previous[$rowKey][(string) ($col['carry_from'] ?? '6')] ?? null;
+                    $carried = is_numeric($before) ? $before + 0 : null;
+                }
                 if (! empty($col['carry_forward']) && $carried !== null && $carried !== '') {
                     $out[$rowKey][$col['key']] = $carried;
 
                     continue;
                 }
                 $out[$rowKey][$col['key']] = $this->valueFor($col, $size);
+            }
+            // L194: a target the church can believably meet, about 85 to 115 per cent of its tithe.
+            if (array_key_exists('quarterly_target', $out[$rowKey] ?? []) && isset($out[$rowKey]['m1_received'])) {
+                $received = array_sum(array_map(fn ($k) => (int) ($out[$rowKey][$k] ?? 0), ['m1_received', 'm2_received', 'm3_received']));
+                $out[$rowKey]['quarterly_target'] = (int) (round($received * rand(85, 115) / 100 / 10000) * 10000);
             }
             // Preserve the prefilled church display name.
             if (isset($existing[$rowKey]['_church_name'])) {

@@ -377,7 +377,9 @@ test('the settings screen offers exactly the figure sources and assembled forms 
     p2Fresh();
     $items = collect($this->getJson('/api/v1/admin/settings', $this->tokenHeaders($this->admin))->assertOk()->json('groups'))
         ->pluck('items')->flatten(1)->keyBy('key');
-    $options = collect($items['dashboard.figures']['options'])->keyBy('figure');
+    // L193: one shared list of fields; each number or money figure offers those whose `fits` holds its kind.
+    $shared = collect($items['dashboard.figures']['options']['fields']);
+    $options = collect($items['dashboard.figures']['options']['figures'])->keyBy('figure');
     expect($options->keys()->all())->toBe(['membership', 'baptisms', 'seventh_sabbath', 'tithe_received', 'tithe_remitted',
         'statistics_report', 'church_grid', 'presidents_report', 'district_monthly_report',
         // Phase 6 (L168, L169)
@@ -385,16 +387,21 @@ test('the settings screen offers exactly the figure sources and assembled forms 
         'loss_apostasy', 'loss_missing', 'loss_adjustments', 'tithe_received_m1', 'tithe_received_m2', 'tithe_received_m3',
         'tithe_remitted_m1', 'tithe_remitted_m2', 'tithe_remitted_m3', 'tithe_target']);
 
-    $membership = collect($options['membership']['fields']);
+    $offered = fn (string $figure) => $shared->filter(fn ($f) => in_array($options[$figure]['kind'], $f['fits'], true))->values();
+    expect($options['membership'])->toBe(['figure' => 'membership', 'kind' => 'number'])
+        ->and($shared->pluck('fits')->flatten()->unique()->sort()->values()->all())->toBe(['money', 'number'])
+        ->and($shared->count())->toBe($shared->unique(fn ($f) => $f['form_key'].'|'.$f['field_key'])->count());
+    $membership = $offered('membership');
     expect($membership->first(fn ($f) => $f['field_key'] === 'stats.6'))->toMatchArray([
         'form_key' => 'secretary_stats_q', 'field_key' => 'stats.6', 'kind' => 'total', 'label' => ['en' => 'At End Of Quarter'],
     ])->and($membership->first(fn ($f) => $f['form_key'] === 'sabbath_school_q' && $f['field_key'] === 'a.a1')['kind'])->toBe('scalar')
         ->and($membership->first(fn ($f) => $f['field_key'] === 'stats.dept_reports'))->toBeNull()   // no totals row
         ->and($membership->first(fn ($f) => $f['field_key'] === 'head.coordinator_name'))->toBeNull(); // text
-    $money = collect($options['tithe_received']['fields']);
+    $money = $offered('tithe_received');
     expect($money->pluck('field_key'))->toContain('tithe.total_received')->not->toContain('tithe.prev_total')->not->toContain('stats.6')
         ->and($options['membership'])->not->toHaveKey('forms')
-        ->and($options['statistics_report'])->not->toHaveKey('fields');
+        ->and($options['statistics_report'])->not->toHaveKey('fields')
+        ->and($options['statistics_report'])->not->toHaveKey('fits');
     expect(collect($options['church_grid']['forms'])->pluck('form_key')->all())->toContain('church_monthly')->toContain('secretary_stats_q')
         ->not->toContain('womens_ministries_q');
 

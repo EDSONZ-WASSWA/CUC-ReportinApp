@@ -11,8 +11,9 @@ use Illuminate\Http\Request;
 
 /**
  * GET my/forms: what the caller fills, sorted by what needs attention first. The current period of
- * each form and every earlier report not yet sent, up to 4 periods back (L173); `include_past=1`
- * gives the current period and the 4 before it, whatever their status.
+ * each form and every earlier period that ended in the last 12 months with no sent report (L173,
+ * L194; see MyFormsList); `include_past=1` gives the current period and the 4 before it, whatever
+ * their status.
  */
 class MyFormsController extends Controller
 {
