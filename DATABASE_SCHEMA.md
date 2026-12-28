@@ -10,6 +10,7 @@ Every new migration is described here **before** it is written: date, phase, fil
 
 | Date | Phase | Migration | Change | Why |
 |---|---|---|---|---|
+| 2026-12-28 | p7 | `2026_12_28_700006_create_revoked_tokens_table.php` | New table `revoked_tokens` (below): the sha256 hash of each token deleted when an account is deactivated or rejected, so a request still bearing one answers `401 account_deactivated` or `account_rejected` and the app wipes that person's local data. Written in the same transaction as the token deletion; a password reset or a sign-out writes nothing (L205). **No soft deletes** (L207.1): it is a log, pruned daily after 180 days (`model:prune`). No existing data is touched; `down()` drops the table. | AGENT_PROMPT offline wipe, L205, L207 |
 | 2026-12-27 | p7 | `2026_12_27_700005_add_announcement_id_to_app_notifications.php` | `app_notifications` gains `announcement_id` bigint unsigned NULL, after `type`, FK → `announcements` (on delete set null), index `app_notifications_announcement_index (announcement_id)`: the announcement a notification tells about, so hide, unhide, delete and edit find its notifications without reading every row's JSON (G5, L200). Backfill, frozen SQL: every `type = 'announcement'` row whose `data.announcement_id` names an existing announcement (soft-deleted included) gets that id; then the rows of announcements already hidden or deleted are withdrawn (`deleted_at` set) so they leave the inbox as later ones will. Other rows keep NULL. `down()` restores the withdrawn rows whose announcement is hidden or deleted (`deleted_at` back to NULL for those only), then drops the key, the index and the column. | D40, L200, G5 |
 | 2026-12-27 | p7 | `2026_12_27_700004_add_announcements_moderate_permission.php` | Data only, frozen constants. Adds the permission `announcements.moderate` (guard `web`) when missing and grants it to every role named `it_admin` (every conference): the IT admin may edit, publish, hide, unhide and delete any author's announcement and list them all; everyone else acts only on their own (G1 to G3, L200). No other grant changes; `Access::grants()` carries the same line, so a new conference's seed gives it too. Clears the permission cache. `down()` removes the grant rows and the permission. | D19, L200, G2, G3 |
 | 2026-12-27 | p7 | `2026_12_27_700003_add_denominator_key_to_form_home_stats.php` | `form_home_stats` gains `denominator_key` varchar(191) NULL, after `field_key`: the denominator of a `ratio` statistic (L198), a metric key or a matrix cell `<section>.<row>.<column>` of the same form; `field_key` is then the numerator. NULL for every other kind; existing rows keep NULL. `down()` soft-deletes the `ratio` rows (their kind cannot stand without the column), then drops the column. | D41, L198 |
@@ -74,6 +75,21 @@ No new table. Migrations `2026_12_27_700001` to `700005` (change log above).
 - `form_home_stats`: `denominator_key` varchar(191) null, the denominator of a `ratio` statistic (L198).
 - `app_notifications`: `announcement_id` bigint unsigned null, FK → `announcements` (on delete set null), index `app_notifications_announcement_index` (G5, L200).
 - Data: giving metrics soft-deleted (`700001`, G9); permission `announcements.moderate` granted to `it_admin` (`700004`).
+
+## Tables added in phase 7
+
+### `revoked_tokens` (L207.1)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK → `conferences`; tenant global scope (the unauthenticated lookup reads it without one: a token hash is unique) |
+| `user_id` | bigint unsigned | no | FK → `users` |
+| `token_hash` | varchar(64) | no | the sha256 Sanctum stored in `personal_access_tokens.token`; index `revoked_tokens_token_hash_index` |
+| `reason` | varchar(20) | no | `deactivated` or `rejected` |
+| `revoked_at` | timestamp | no | index `revoked_tokens_revoked_at_index` (the prune) |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+No `deleted_at`: a log, pruned after 180 days by the daily `model:prune --model=App\Models\RevokedToken` (L207.1). A record counts only while its user's `status` still equals its `reason` (a reactivated account's old tokens are a plain 401).
 
 ## Tables added in phase 5
 

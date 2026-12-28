@@ -11,6 +11,7 @@ use App\Models\Posting;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\Postings\PostingService;
+use App\Services\RevokedTokens;
 use App\Services\TemporaryPasswordService;
 use App\Support\Access;
 use App\Support\ConferenceClock;
@@ -217,8 +218,11 @@ class UserAdminController extends Controller
     {
         $this->ownConference($request, $user);
         abort_if($user->id === $request->user()->id, 422, 'You cannot deactivate your own account.');
-        $user->update(['status' => 'deactivated']);
-        $user->tokens()->delete();
+        // L207.1: the tokens go, each one's hash kept, so a device still bearing one is told why.
+        DB::transaction(function () use ($user) {
+            $user->update(['status' => 'deactivated']);
+            RevokedTokens::revokeAll($user, 'deactivated');
+        });
         AuditLogger::record('user.deactivate', $user->conference_id, $request->user()->id, 'user', $user->id);
 
         return response()->json(['user' => $this->row($user->fresh(['roles', 'postings.district.zone', 'postings.church']))]);

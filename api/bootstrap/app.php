@@ -3,6 +3,7 @@
 use App\Http\Middleware\ConferenceContext;
 use App\Http\Middleware\EnsureApproved;
 use App\Http\Middleware\EnsurePasswordChanged;
+use App\Services\RevokedTokens;
 use App\Support\IdleTokens;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
@@ -66,8 +67,10 @@ return Application::configure(basePath: dirname(__DIR__))
                 'details' => $details,
             ]], 422);
         });
+        // L207.1: a token deleted with its account (deactivated or rejected) says so, so the app wipes
+        // that person's data; read only here, when authentication has already failed.
         $exceptions->render(fn (AuthenticationException $e, Request $request) => $error(
-            $request->attributes->get(IdleTokens::EXPIRED_FLAG) ? 'session_expired' : 'unauthenticated',
+            $request->attributes->get(IdleTokens::EXPIRED_FLAG) ? 'session_expired' : (RevokedTokens::codeFor($request) ?? 'unauthenticated'),
             401,
         ));
         $exceptions->render(fn (AuthorizationException|UnauthorizedException|AccessDeniedHttpException $e) => $error('forbidden', 403));

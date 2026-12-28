@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\RevokedToken;
 use App\Support\ConferenceClock;
 use Illuminate\Support\Facades\Schedule;
 
@@ -32,3 +33,6 @@ Schedule::command('auth:clear-resets')->hourly();
 
 // Failed jobs are kept a week for diagnosis, then pruned.
 Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:00')->timezone($tz);
+
+// L207.1: the hashes of tokens revoked with their account are kept 180 days, then pruned.
+Schedule::command('model:prune', ['--model' => [RevokedToken::class]])->dailyAt('03:10')->timezone($tz);
