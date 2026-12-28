@@ -7,14 +7,15 @@ export type Waiver = { id: number; reason: string; by: { id: number; name: strin
 
 export type WaiveState =
   | { kind: 'none' }
-  /** A "Not submitted" entry the caller may waive. */
-  | { kind: 'can_waive' }
+  /** A report not sent the caller may waive. `inPanel`: not yet due, so the control sits in the entry's panel only (L235.5). */
+  | { kind: 'can_waive'; inPanel: boolean }
   /** Reads "Waived" with its reason, never "Not submitted". */
   | { kind: 'waived'; waiverId: number; reason: string; canUndo: boolean };
 
 export function waiveState(e: { status: string; can_waive?: boolean; waiver?: Waiver | null }): WaiveState {
   if (e.waiver) return { kind: 'waived', waiverId: e.waiver.id, reason: e.waiver.reason, canUndo: e.can_waive === true };
-  return e.status === 'not_submitted' && e.can_waive ? { kind: 'can_waive' } : { kind: 'none' };
+  const unsent = e.status === 'not_submitted' || e.status === 'not_due';
+  return unsent && e.can_waive ? { kind: 'can_waive', inPanel: e.status === 'not_due' } : { kind: 'none' };
 }
 
 export type WaiverBody = { form_id: number; period_id: number; subject_type: 'district' | 'zone'; subject_id: number; reason: string };

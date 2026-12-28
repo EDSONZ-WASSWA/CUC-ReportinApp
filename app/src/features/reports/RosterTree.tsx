@@ -10,6 +10,7 @@ import { entryPill, sentOf, type RosterEntry, type RosterZone, zoneHeading } fro
 import { useReportsPalette, type ReportsPalette } from './palette';
 import { formName } from '../../lib/formName';
 import { WaiveControl } from './WaiveControl';
+import { waiveState } from './waive';
 
 type Props = { zones: RosterZone[]; onOpen: (id: number) => void; selected?: number | null };
 
@@ -79,6 +80,10 @@ function Entry({ e, subject, p, onOpen, selected }: {
   const pill = entryPill(e);
   const tint = pill.tone === 'good' ? p.pillGood : pill.tone === 'warn' ? p.pillWarn : pill.tone === 'bad' ? p.pillBad : p.pillDraft;
   const id = e.submission_id;
+  // L235.5: an entry not yet due has no report to open; its row opens the panel that holds the waive control.
+  const state = waiveState(e);
+  const panel = !id && state.kind === 'can_waive' && state.inPanel;
+  const [shown, setShown] = useState(false);
   const content = (
     <>
       <View style={styles.entryMain}>
@@ -90,11 +95,29 @@ function Entry({ e, subject, p, onOpen, selected }: {
       <View style={[styles.pill, { backgroundColor: tint.bg }]}>
         <Text style={[styles.pillText, { color: tint.fg }]}>{t(pill.key)}</Text>
       </View>
-      {id ? <Text style={[styles.open, { color: p.theme.link }]} aria-hidden>›</Text> : <View style={styles.openSpace} />}
+      {id ? <Text style={[styles.open, { color: p.theme.link }]} aria-hidden>›</Text>
+        : panel ? <Text style={[styles.open, { color: p.theme.textSoft }]} aria-hidden>{shown ? '▾' : '▸'}</Text>
+          : <View style={styles.openSpace} />}
     </>
   );
   // The waive control sits under the row, never inside its button.
   const waive = <WaiveControl entry={e} subject={subject} />;
+  if (panel) {
+    return (
+      <View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: shown }}
+          accessibilityLabel={`${formName(e.form)} ${e.period.label}: ${t(pill.key)}`}
+          onPress={() => setShown((v) => !v)}
+          style={({ pressed }) => [styles.entry, pressed && { backgroundColor: p.theme.hover }]}
+        >
+          {content}
+        </Pressable>
+        {shown ? waive : null}
+      </View>
+    );
+  }
   if (!id) return <View><View style={styles.entry}>{content}</View>{waive}</View>;
   return (
     <View><Pressable
