@@ -6,6 +6,7 @@ use App\Models\Church;
 use App\Models\Submission;
 use App\Models\User;
 use App\Support\Access;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -43,9 +44,30 @@ final class GivingAccess
         return $user->hasAnyRole(Access::OFFICERS);
     }
 
+    /** The request attribute that says this answer shows giving (G1: NoStoreGiving). */
+    public const SHOWN = 'cuc.giving_shown';
+
+    /**
+     * Marks the current request as showing members' giving to the caller, so its answer carries
+     * `Cache-Control: no-store` and no ETag (G1). record() calls it; a read that is not audited
+     * again (the autosave's 30-minute dedupe) calls it directly.
+     */
+    public static function shown(): void
+    {
+        if (app()->bound('request')) {
+            app('request')->attributes->set(self::SHOWN, true);
+        }
+    }
+
+    public static function wasShown(Request $request): bool
+    {
+        return $request->attributes->get(self::SHOWN) === true;
+    }
+
     /** One audit entry per request that showed giving (context: show, export_pdf, export_xlsx, history, preview, intervention). */
     public static function record(User $user, Submission $submission, string $context, int $rows = 0): void
     {
+        self::shown();
         AuditLogger::record('giving.view', $submission->conference_id, $user->id, 'submission', $submission->id, [
             'church_id' => $submission->church_id, 'district_id' => $submission->district_id,
             'context' => $context, 'rows' => $rows,

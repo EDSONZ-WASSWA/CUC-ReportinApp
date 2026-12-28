@@ -1,26 +1,18 @@
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
+import { staffPath, type StaffFilters, type StaffPage } from './model';
 
-export type StaffPosting = { post_type: string; position: string; target: string | null };
-export type StaffMember = {
-  id: number;
-  name: string;
-  /** Role keys; names come from the terms (`role.<key>`). */
-  roles: string[];
-  postings: StaffPosting[];
-  phone: string | null;
-  email: string | null;
-};
+export type { StaffMember, StaffPosting } from './model';
 
-/** `GET /staff?search=` (staff.view): approved staff of the caller's conference, by name. Read-only. */
-export function useStaff(search: string, enabled = true) {
-  const term = search.trim();
-  return useQuery({
-    queryKey: ['staff', term],
-    queryFn: () => api<{ data: StaffMember[] }>(`staff${term ? `?search=${encodeURIComponent(term)}` : ''}`),
-    select: (d) => d.data,
+/** `GET /staff` (staff.view, D19, L227): approved accounts of the caller's conference, by name, in pages. Read-only. */
+export function useStaff(filters: StaffFilters, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: ['staff', staffPath(filters, 1)],
     enabled,
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => api<StaffPage>(staffPath(filters, pageParam)),
+    getNextPageParam: (last) => (last.meta.current_page < last.meta.last_page ? last.meta.current_page + 1 : undefined),
   });
 }
 

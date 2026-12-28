@@ -4,7 +4,9 @@ import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-nat
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
+import { useOrgDirectory } from '../../features/admin/api';
 import { telHref, useStaff, type StaffMember } from '../../features/staff/api';
+import { postingPlace, STAFF_ROLES, staffZone, type StaffFilters } from '../../features/staff/model';
 import { useTerms } from '../../i18n/useTerms';
 import { useAuth } from '../../lib/auth';
 import { useTheme } from '../../lib/theme';
@@ -13,6 +15,9 @@ import { DataTable, type DataColumn } from '../../ui/DataTable';
 import { LoadNotice } from '../../ui/states';
 import { loadState } from '../../lib/loadState';
 import { PageHeader } from '../../ui/PageHeader';
+import { GlassCard } from '../../ui/GlassCard';
+import { NeuButton } from '../../ui/NeuButton';
+import { NeuSelect } from '../../ui/NeuSelect';
 import { Screen } from '../../ui/Screen';
 
 /** Staff directory (D19): read-only, for roles holding staff.view (officers, IT admin). */
@@ -27,14 +32,20 @@ export default function StaffScreen() {
     const id = setTimeout(() => setSearch(text), 300);
     return () => clearTimeout(id);
   }, [text]);
-  const list = useStaff(search, can('staff.view'));
-  const { data, isLoading } = list;
+  const [picked, setPicked] = useState<StaffFilters>({ search: '' });
+  const zones = useOrgDirectory().data ?? [];
+  const list = useStaff({ ...picked, search }, can('staff.view'));
+  const { isLoading } = list;
+  const members = list.data?.pages.flatMap((p) => p.data);
+  const total = list.data?.pages[list.data.pages.length - 1]?.meta.total ?? 0;
   const state = loadState(list);
+  const filtered = !!(search.trim() || picked.zoneId || picked.districtId || picked.role);
+  const districts = zones.filter((z) => !picked.zoneId || z.id === picked.zoneId).flatMap((z) => z.districts);
 
   if (!can('staff.view')) return <Redirect href="/(app)/dashboard" />;
 
   const roles = (m: StaffMember) => m.roles.map((r) => terms.role(r)).join(', ');
-  const postings = (m: StaffMember) => m.postings.map((p) => p.target ?? terms.term(`position.${p.position}`)).join(', ');
+  const postings = (m: StaffMember) => m.postings.map((p) => postingPlace(p) ?? terms.term(`position.${p.position}`)).join('; ');
 
   const link = (label: string, href: string, kind: 'phone' | 'email') => (
     <Pressable
@@ -72,18 +83,49 @@ export default function StaffScreen() {
           style={[styles.input, { color: theme.text }]}
         />
       </View>
+      <GlassCard style={styles.filters}>
+        <NeuSelect
+          style={styles.select}
+          label={terms.level('zone')}
+          value={String(picked.zoneId ?? '')}
+          options={[{ value: '', label: t('common.all') }, ...zones.map((z) => ({ value: String(z.id), label: z.name }))]}
+          onChange={(v) => setPicked((f) => staffZone(f, v ? Number(v) : undefined))}
+        />
+        <NeuSelect
+          style={styles.select}
+          label={terms.level('district')}
+          value={String(picked.districtId ?? '')}
+          options={[{ value: '', label: t('common.all') }, ...districts.map((d) => ({ value: String(d.id), label: d.name }))]}
+          onChange={(v) => setPicked((f) => ({ ...f, districtId: v ? Number(v) : undefined }))}
+        />
+        <NeuSelect
+          style={styles.select}
+          label={t('common.role')}
+          value={picked.role ?? ''}
+          options={[{ value: '', label: t('staff.all_roles') }, ...STAFF_ROLES.map((r) => ({ value: r, label: terms.role(r) }))]}
+          onChange={(v) => setPicked((f) => ({ ...f, role: v || undefined }))}
+        />
+      </GlassCard>
       {/* G10, L220: with no stored copy offline the page says so, never "no staff". */}
       <LoadNotice of={list} message={t('staff.load_failed')} />
-      {state === 'not_stored' || state === 'error' ? null : (
-        <DataTable
-          columns={columns}
-          rows={data ?? []}
-          rowKey={(m) => m.id}
-          loading={isLoading}
-          defaultSortKey="name"
-          emptyTitle={t(search ? 'staff.empty_search' : 'staff.empty')}
-          emptyHint={search ? t('staff.empty_search_hint') : undefined}
-        />
+      {state === 'not_stored' || (state === 'error' && !members) ? null : (
+        <>
+          {members && total > 0 ? <Text style={[styles.count, { color: theme.textSoft }]}>{t('staff.shown', { shown: members.length, total })}</Text> : null}
+          <DataTable
+            columns={columns}
+            rows={members ?? []}
+            rowKey={(m) => m.id}
+            loading={isLoading}
+            defaultSortKey="name"
+            emptyTitle={t(search ? 'staff.empty_search' : filtered ? 'staff.empty_filtered' : 'staff.empty')}
+            emptyHint={search ? t('staff.empty_search_hint') : undefined}
+          />
+          {list.hasNextPage ? (
+            <View style={styles.more}>
+              <NeuButton title={t('staff.load_more')} variant="secondary" loading={list.isFetchingNextPage} onPress={() => void list.fetchNextPage()} />
+            </View>
+          ) : null}
+        </>
       )}
     </Screen>
   );
@@ -92,6 +134,10 @@ export default function StaffScreen() {
 const styles = StyleSheet.create({
   search: { minHeight: 48, borderTopLeftRadius: Radius.control, borderTopRightRadius: Radius.control, borderBottomWidth: 1, paddingHorizontal: 12, marginBottom: 16, justifyContent: 'center', maxWidth: 480 },
   input: { fontFamily: Fonts.body, fontSize: FontSize.base, minHeight: 44 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', marginBottom: 16, paddingVertical: 16, paddingHorizontal: 20 },
+  select: { flexGrow: 1, flexBasis: 180, marginBottom: 0 },
+  count: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 8 },
+  more: { alignItems: 'center', marginTop: 12 },
   link: { minHeight: 44, justifyContent: 'center' },
   linkText: { fontFamily: Fonts.bodySemi, fontSize: FontSize.sm, textDecorationLine: 'underline' },
 });

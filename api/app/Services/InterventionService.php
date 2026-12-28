@@ -121,6 +121,10 @@ final class InterventionService
             ->findOrFail($intervention->submission_id);
         $definition = $submission->formVersion->definition;
         $answers = GivingAccess::maskNames($definition, $submission->answers ?? []);
+        if (GivingAccess::givingSections($definition) !== []) {
+            // G1: the figures of a giving section are never cached, even with the names masked.
+            GivingAccess::shown();
+        }
         AuditLogger::record('intervention.view', $intervention->conference_id, $user->id, 'submission', $submission->id, [
             'intervention_id' => $intervention->id, 'reference_no' => $submission->reference_no,
         ]);
