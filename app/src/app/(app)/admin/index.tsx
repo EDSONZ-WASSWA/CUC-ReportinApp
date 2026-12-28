@@ -148,6 +148,12 @@ export default function AdminIndex() {
       ],
     },
     {
+      key: 'interventions', glyph: '🔑', title: t('access.title'), hint: t('access.card_hint'),
+      stat: null,
+      show: can('interventions.request'),
+      chips: [{ label: t('access.card_open'), href: '/(app)/admin/interventions' }],
+    },
+    {
       key: 'system', glyph: '✓', title: t('admin.system_title'), hint: t('admin.system_hint'),
       stat: backupLine,
       show: can('audit.view') || can('settings.manage') || can('data.purge') || can('backups.manage'),

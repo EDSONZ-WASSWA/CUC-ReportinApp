@@ -23,7 +23,7 @@ const PAD = 12;
  * scrolling inside the view, a Print button that prints the paper only (and Ctrl+P does the same), and a rotate
  * hint for landscape forms on a phone held upright.
  */
-export function PaperViewer({ paper, actions }: PaperViewerProps) {
+export function PaperViewer({ paper, actions, readOnly }: PaperViewerProps) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const doc = usePaperDocument(paper);
@@ -41,16 +41,17 @@ export function PaperViewer({ paper, actions }: PaperViewerProps) {
   useEffect(() => {
     const el = document.createElement('style');
     el.id = STYLE_ID;
-    el.textContent = paperPrintCss(paper.page.orientation);
+    // A read-only view prints an empty page, from the browser's menu or Ctrl+P too.
+    el.textContent = readOnly ? '@media print { body { display: none !important; } }' : paperPrintCss(paper.page.orientation);
     document.head.appendChild(el);
     return () => el.remove();
-  }, [paper.page.orientation]);
+  }, [paper.page.orientation, readOnly]);
 
   useLayoutEffect(() => {
-    if (!printing) return undefined;
+    if (!printing || readOnly) return undefined;
     document.body.setAttribute('data-paper-printing', '1');
     return () => document.body.removeAttribute('data-paper-printing');
-  }, [printing]);
+  }, [printing, readOnly]);
 
   const onLayout = (e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width);
   const label = `${Math.round(scale * 100)}%`;
@@ -68,7 +69,7 @@ export function PaperViewer({ paper, actions }: PaperViewerProps) {
           canOut={scale > fit + 0.001}
         />
         <View style={styles.actions}>
-          <NeuButton title={t('paper.print')} variant="secondary" onPress={() => window.print()} />
+          {readOnly ? null : <NeuButton title={t('paper.print')} variant="secondary" onPress={() => window.print()} />}
           {actions}
         </View>
       </View>
@@ -90,7 +91,7 @@ export function PaperViewer({ paper, actions }: PaperViewerProps) {
           <Text style={[styles.loading, { color: theme.textSoft }]}>{t('paper.preparing')}</Text>
         )}
       </View>
-      {printing && doc.pages
+      {printing && !readOnly && doc.pages
         ? createPortal(
             <div data-paper-portal="1" style={{ display: 'none' }}>
               <PaperPages doc={doc} gap={0} shadow={false} />

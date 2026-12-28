@@ -21,6 +21,7 @@ import {
   ALL_DEPARTMENTS, defaultDeptFilters, departmentChoices, requestHref, rosterExportPath, rosterPath, zoneSummaries, type DeptFilters, type ReportStatusFilter,
 } from './departmentModel';
 import { downloadExport } from './download';
+import { AccessRequestsCard } from '../interventions/AccessRequestsCard';
 import { RoutedCards } from './RoutedCards';
 import { LatestReports } from './LatestReports';
 import { yearChoices } from './monthStrip';
@@ -95,6 +96,7 @@ export function DepartmentReports({ officer = false }: { officer?: boolean }) {
 
       {/* L213.4: one notice for the screen's reads; a failed part hides itself. */}
       <LoadNotice of={officer ? [roster, routed] : roster} />
+      <AccessRequestsCard />
 
       {officer ? <RoutedCards routed={routed} selected={open} onOpen={openReport} /> : null}
 
