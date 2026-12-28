@@ -34,7 +34,10 @@ npm run e2e          # ~15–25 min
 # E2E test API — IMPORTANT: `php artisan serve` strips env vars not in its
 # passthrough list, so `DB_DATABASE=x php artisan serve` silently uses .env.
 # Either run the built-in server directly:
-DB_DATABASE=cuc_v3_testing php -S 127.0.0.1:8001 -t api/public
+DB_DATABASE=cuc_v3_testing php -S 127.0.0.1:8001 -t api/public api/public/index.php
+# (name the router script: without it, URLs ending .pdf or .xlsx are served as
+# missing static files and answer an HTML 404). Heavy pages may need
+# `-d max_execution_time=300` on a busy machine.
 # or create api/.env.testing (copy of .env with DB_DATABASE=cuc_v3_testing and
 # APP_ENV=testing) and run `php artisan serve --port=8001 --env=testing`.
 # Smoke users are provisioned with `api/provision-e2e.php`

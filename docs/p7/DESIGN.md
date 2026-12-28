@@ -310,3 +310,21 @@ The work is mostly:
 2. **A late failed save keeps its owner's name with it.** The change goes to the original person's queue, and their stored record (name, email, phone) is kept or restored. The sign-in note and the next sign-out question then name them.
 3. **A sign-in answer that is not JSON** (a captive portal, for example) counts as no connection.
 4. **`GET /announcements/{id}` carries `state`:** `draft`, `published` or `hidden`. The app marks an announcement read only when it is `published`.
+
+**L213. Decided after the phase 7 real-API check.**
+1. **Lists and charts name a form by its display name.** The paper keeps its own title.
+   - The builder refuses a display name already used by another form in the conference.
+   - Reason: youth_m and youth_q share the paper title "YOUTH MINISTRIES REPORTING ACTIVITIES", so two bars and two roster rows read the same.
+2. **Charts carry their numbers.**
+   - "Submitted vs expected" bars show their counts.
+   - Line charts thin their month labels on a phone, as bar charts do (L194).
+3. **Loading never reads as empty.** While a list or card is loading it shows a skeleton, never "No reports yet".
+4. **One offline banner per screen.**
+5. **The Home must be fast.** The real-API check timed a director's Home at about 9 seconds on an idle machine, and far more under load. That is beyond the app's 30-second limit on shared hosting.
+   - The target: every Home (`GET /dashboard`, any role) answers in under 1 second of server time on the demo data on the development machine.
+   - It is kept by a test that fails above the budget on the test seed.
+   - The fix is found by profiling, not by guessing. The query count is already within budget, so the cost is elsewhere.
+6. **`PUT /admin/announcements/{id}` answers the full announcement shape,** `edited` included.
+7. **Accepted:**
+   - The church monthly paper starts its table on page 2, as the paper's own layout does.
+   - The pastor's district Reports screen has no status filter, so "Draft only for those who fill" (L203.3) applies to the screens that have one. It is proven by tests, not in the browser.
