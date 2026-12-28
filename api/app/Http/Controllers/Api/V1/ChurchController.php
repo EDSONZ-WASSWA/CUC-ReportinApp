@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Admin\StructureAdminController;
 use App\Http\Controllers\Controller;
 use App\Models\Church;
 use App\Models\StructureType;
+use App\Policies\ChurchPolicy;
 use App\Services\Structure\StructurePresenter;
 use App\Services\Structure\StructureService;
 use App\Services\Structure\StructureTimeline;
@@ -14,6 +15,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * The church register a district reports against. Pastors maintain their own district's list
@@ -102,9 +104,10 @@ class ChurchController extends Controller
             ...StructureAdminController::churchDetailRules(),
         ]);
         $user = $request->user();
+        // G2: the name and type by ChurchPolicy::rename, anything more by ChurchPolicy::maintain.
         $renameOnly = array_diff(array_keys($input), ['name', 'type']) === [];
-        if (! ($renameOnly && $user->hasPermissionTo('structure.rename') && $user->hasPermissionTo('reports.view.all'))) {
-            $this->mayWrite($request, (int) $church->district_id);
+        if (! ($renameOnly && Gate::forUser($user)->allows('rename', $church))) {
+            abort_unless(Gate::forUser($user)->allows('maintain', $church), 403, self::OWN_DISTRICT_ONLY);
         }
 
         // Moving a church between districts is the IT admin's structure change.
@@ -183,15 +186,11 @@ class ChurchController extends Controller
         return $request->user()->hasPermissionTo('structure.manage') || $request->user()->hasPermissionTo('reports.view.all');
     }
 
+    private const OWN_DISTRICT_ONLY = 'You can only maintain the register of your own district.';
+
+    /** Adding a church to a district (G2): ChurchPolicy's register rule. */
     private function mayWrite(Request $request, int $districtId): void
     {
-        $user = $request->user();
-        if ($user->hasPermissionTo('structure.manage')) {
-            return;
-        }
-        abort_unless(
-            $user->hasPermissionTo('structure.rename') && $user->currentDistrictIds()->contains((int) $districtId),
-            403, 'You can only maintain the register of your own district.'
-        );
+        abort_unless(ChurchPolicy::maintainsDistrict($request->user(), $districtId), 403, self::OWN_DISTRICT_ONLY);
     }
 }
