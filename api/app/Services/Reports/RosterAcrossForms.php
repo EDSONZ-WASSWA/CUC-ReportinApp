@@ -4,7 +4,6 @@ namespace App\Services\Reports;
 
 use App\Models\District;
 use App\Models\Form;
-use App\Models\FormVersion;
 use App\Models\Period;
 use App\Models\Submission;
 use App\Models\User;
@@ -53,7 +52,6 @@ final class RosterAcrossForms
         // Every (form, period) the window counts, at the level of the version governing it.
         $pairs = [];
         foreach ($forms as $form) {
-            $firstApplies = self::firstApplies($form);
             foreach (self::cyclesOf($form) as $cycle) {
                 foreach ($periods->where('cycle', $cycle) as $period) {
                     if ($cycle !== $form->cycle && ! $form->appliesToPeriod($period)) {
@@ -64,7 +62,7 @@ final class RosterAcrossForms
                         continue;
                     }
                     $on = $period->starts_on->toDateString();
-                    $open = $form->isOpenFor($period) && ($firstApplies === null || $period->ends_on->toDateString() >= $firstApplies);
+                    $open = $form->countsAsOpen($period); // L211.4: the Home's rule too
                     $pairs[] = [
                         'form' => $form, 'period' => $period, 'zone_level' => $level === 'zone', 'open' => $open, 'on' => $on,
                         'subjects' => $level === 'zone' ? ReportScope::rosterZoneIds($user, $form, $on) : ReportScope::rosterDistrictIds($user, $form, $on),
@@ -201,19 +199,5 @@ final class RosterAcrossForms
     private static function cyclesOf(Form $form): array
     {
         return collect([$form->cycle])->merge($form->versions->pluck('cycle'))->filter()->unique()->values()->all();
-    }
-
-    /**
-     * The day the form's first version applies from, or null when it has always applied (L201: a
-     * version with no `applies_from`).
-     */
-    private static function firstApplies(Form $form): ?string
-    {
-        $versions = $form->versions->whereNotNull('published_at');
-        if ($versions->isEmpty() || $versions->contains(fn (FormVersion $v) => $v->applies_from === null)) {
-            return null;
-        }
-
-        return $versions->map(fn (FormVersion $v) => $v->applies_from->toDateString())->min();
     }
 }

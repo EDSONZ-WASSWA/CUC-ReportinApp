@@ -109,9 +109,9 @@ test('the department Home: its own forms\' status, conference figures only from 
         ->and(array_keys($latest[0]))->toBe(['id', 'reference_no', 'form', 'period', 'subject', 'zone', 'submitted_at', 'display_status']);
 });
 
-test('a department with no published form sees the empty state (D23, D52)', function () {
-    $ministerial = p7hDirector('ministerial_family');
-    $home = $this->getJson('/api/v1/dashboard', p7hAs($ministerial))->assertOk()->json();
+test('a department that neither owns nor receives a published form sees the empty state (D23, D52, L211.3)', function () {
+    $health = p7hDirector('health_ministries');
+    $home = $this->getJson('/api/v1/dashboard', p7hAs($health))->assertOk()->json();
     expect($home['role_view'])->toBe('department')->and($home['empty'])->toBeTrue()->and($home['home_stats'] ?? [])->toBe([]);
 });
 
