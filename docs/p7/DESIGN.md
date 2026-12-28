@@ -304,3 +304,9 @@ The work is mostly:
 9. **No figure sources means no figures, not a refusal.** With no figure sources configured, `GET` church figures answers an empty list to those who may see figures, not `403`.
 10. **`app_notifications` gets the conference global scope,** like every tenant table (core rule). Scheduled jobs that run outside a conference set the conference explicitly.
 11. **No deprecated library calls.** The brick/math calls use their current names, and the constraint narrows to `^0.14`. This adds no new library.
+
+**L212. Closing L210.1.**
+1. **The session guard covers every write that follows an answer,** across the whole app, not only the paths L210 named. Submit, return and every other action leave the in-memory cache untouched when the person has changed.
+2. **A late failed save keeps its owner's name with it.** The change goes to the original person's queue, and their stored record (name, email, phone) is kept or restored. The sign-in note and the next sign-out question then name them.
+3. **A sign-in answer that is not JSON** (a captive portal, for example) counts as no connection.
+4. **`GET /announcements/{id}` carries `state`:** `draft`, `published` or `hidden`. The app marks an announcement read only when it is `published`.
