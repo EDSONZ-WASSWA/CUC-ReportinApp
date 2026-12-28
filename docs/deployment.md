@@ -238,3 +238,4 @@ timezone, translations) is a setting the IT admin edits in the app, with no buil
 - [ ] Submit a test report as a pastor → officer can review it
 - [ ] `SELECT @@innodb_buffer_pool_size / 1024 / 1024;` shows 128 or more (L214)
 - [ ] A director's Home opens in under 2 seconds after the first visit
+- [ ] Admin → Settings → **Reporting starts on** is set to the go-live date, so earlier periods are not counted as missing (L215.2)

@@ -348,3 +348,32 @@ The work is mostly:
      - the app's lists name the form with `formName()`.
    - In-app and push notification texts name a form by its display name, falling back to its title. Reason: a message must say which report it means, and youth_m and youth_q share one paper title.
    - Unchanged, so that they match the paper (D9, D30): the paper, its PDF and Excel, and the QR verification page.
+
+**L215. After the follow-up API review.** The review found no blockers and approved with nits.
+1. **A display name lists one form only, and that holds in the future too.**
+   - The check compares the name with every other form's listing name in the conference:
+     - its display name, else its title;
+     - for the version that governs today, for every published version that applies later, and for every version in review.
+   - It runs both ways. A form whose title equals another form's listing name is refused too, unless it sets its own display name.
+   - Names are compared after NFC normalisation, ignoring case and extra spaces.
+   - Reason: church_monthly's version 2 (applies 2027-01-01) changes its listing name on 1 January. A check against today's name alone would let two forms list the same then. That is the exact case L213.1 fixes.
+2. **Reporting has a start date.**
+   - A conference setting, "Reporting starts on" (`reporting.starts_on`, a date, empty by default).
+   - A period that ends before it is not expected:
+     - it is not counted missing on the Home, the roster across forms or the district screens;
+     - it is not owed in My Forms;
+     - it gets no reminder or overdue notice.
+   - A report sent for such a period still shows, and counts as both expected and sent.
+   - The demo leaves it empty, so nothing changes there. The deployment checklist sets it to the go-live date.
+   - Reason:
+     - Under L211.4, a seeded form with no `applies_from` has always applied. On the first day in production, every Home would show each unsent period of the year so far as missing, for every district.
+     - The go-live date is a CUC fact, so it belongs in settings (rule 10). It does not belong in the form definitions, which L201 keeps free of a seed date.
+3. **The department Home's zone filter gets a test.** The test uses metrics in another zone and in a district that is no longer listed, and checks that neither reaches a figure. Reason: the L213.5 rewrite moved that filter into PHP, and no test read anything but the whole conference.
+4. **Small fixes:**
+   - The backup reminder notifies each conference's IT admins under their own conference.
+   - `GET …/compiled` (JSON) gets the same rate limit as the PDF and Excel, because it runs the same compile.
+   - My Forms calls `Form::firstAppliesOn()` instead of its own copy of the rule.
+5. **Left as they are:**
+   - The label overlay that runs twice and the query budget shared across roles go to the performance pass (L101).
+   - There is no lock on two publishes at the same moment. Only the IT admin publishes, and a clash is very unlikely.
+   - The 2 s timing test stays, at about four times the slowest Home.
