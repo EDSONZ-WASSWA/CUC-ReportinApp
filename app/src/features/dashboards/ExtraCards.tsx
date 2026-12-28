@@ -8,9 +8,7 @@ import { ChartCard } from '../../ui/ChartCard';
 import { GlassCard } from '../../ui/GlassCard';
 import { MiniRing } from '../../ui/MiniRing';
 import type { DashboardExtra } from './api';
-
-/** Compact label for chart axes (church names can be long). */
-const trunc = (s: string, n = 12) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+import { trunc } from './labels';
 
 /**
  * The three extra statistic cards (L168): membership growth, tithe per member by church (church totals only,

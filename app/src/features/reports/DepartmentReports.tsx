@@ -16,7 +16,7 @@ import { PageHeader } from '../../ui/PageHeader';
 import { useBreakpoint } from '../../ui/Screen';
 import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../ui/states';
 import { useOrgDirectory } from '../admin/api';
-import { usePublishedForms, useRoster, useSubmissions } from './api';
+import { usePublishedForms, useRoster, useRouted, useSubmissions } from './api';
 import {
   ALL_DEPARTMENTS, defaultDeptFilters, departmentChoices, requestHref, rosterExportPath, rosterPath, zoneSummaries, type DeptFilters, type ReportStatusFilter,
 } from './departmentModel';
@@ -56,6 +56,7 @@ export function DepartmentReports({ officer = false }: { officer?: boolean }) {
   const unnarrowed = useRoster(rosterPath({ ...filters, form: '' }, own), !!filters.form);
   const formChoices = (filters.form ? unnarrowed.data?.forms : undefined) ?? roster.data?.forms ?? [];
   const exportPath = rosterExportPath(filters, own);
+  const routed = useRouted(officer);
   const exportExcel = (path: string) => {
     setExportError(null);
     void downloadExport(path, `roster-${roster.data?.window.label ?? filters.year}.xlsx`)
@@ -92,7 +93,10 @@ export function DepartmentReports({ officer = false }: { officer?: boolean }) {
         )}
       />
 
-      {officer ? <RoutedCards selected={open} onOpen={openReport} /> : null}
+      {/* L213.4: one notice for the screen's reads; a failed part hides itself. */}
+      <LoadNotice of={officer ? [roster, routed] : roster} />
+
+      {officer ? <RoutedCards routed={routed} selected={open} onOpen={openReport} /> : null}
 
       {/* A failed read with nothing to show hides the card: it never says there are no reports. */}
       {officer || (latest.error && !latest.data) || notStored(latest) ? null : <LatestReports
@@ -155,7 +159,6 @@ export function DepartmentReports({ officer = false }: { officer?: boolean }) {
       </GlassCard>
 
       {officer && can('reports.export') && !exportPath ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('reports.export_late_hidden')}</Text> : null}
-      {officer && exportPath && filters.form ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('reports.export_every_form')}</Text> : null}
       {exportError ? <ErrorState message={exportError} /> : null}
 
       {can('reports.export') && filters.zone && summaries.length > 0 ? (
@@ -176,7 +179,6 @@ export function DepartmentReports({ officer = false }: { officer?: boolean }) {
         </GlassCard>
       ) : null}
 
-      <LoadNotice of={roster} />
       {!roster.data && !roster.error && !notStored(roster) ? <SkeletonBlock lines={5} /> : null}
       {roster.data && shownZones.length === 0 ? <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} /> : null}
 

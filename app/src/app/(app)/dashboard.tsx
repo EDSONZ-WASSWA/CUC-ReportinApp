@@ -17,6 +17,8 @@ import { homeNeedsNotSentCard } from '../../features/forms/notSent';
 import { LatestReports } from '../../features/reports/LatestReports';
 import { requestHref } from '../../features/reports/departmentModel';
 import { StatusDonut } from '../../features/dashboards/StatusDonut';
+import { shortQuarter, trunc } from '../../features/dashboards/labels';
+import { ZoneRings } from '../../features/dashboards/ZoneRings';
 import { ExtraCards } from '../../features/dashboards/ExtraCards';
 import { ZoneStatusCard } from '../../features/dashboards/ZoneStatus';
 import { monthParam } from '../../features/reports/monthStrip';
@@ -39,21 +41,12 @@ import { GlassCard } from '../../ui/GlassCard';
 import { HomeStatCard } from '../../ui/HomeStatCard';
 import { RequestsLink } from '../../features/requests/RequestsLink';
 import { KpiCard } from '../../ui/KpiCard';
-import { MiniRing } from '../../ui/MiniRing';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { Screen } from '../../ui/Screen';
 import { DashboardSkeleton, EmptyState, LoadNotice } from '../../ui/states';
 import { FilterChip } from '../../ui/FilterChip';
 import { PageHeader } from '../../ui/PageHeader';
-
-/** "Q3 2026" → "Q3 '26"; anything else is passed through. */
-function shortQuarter(label: string): string {
-  const m = /^Q(\d)\s*(\d{4})$/i.exec(label.trim());
-  return m ? `Q${m[1]} '${m[2].slice(2)}` : label;
-}
-
-/** Small completeness/submission ring — shared with My Forms (ui/MiniRing). */
 
 /** From ten million, a money figure shows in millions so it fits its card. */
 const COMPACT_FROM = 10_000_000;
@@ -111,7 +104,7 @@ function UnitHome() {
 
   const posting = user?.postings?.[0];
   const view = data?.role_view;
-  const wide = view === 'conference' || view === 'zone' || view === 'department';
+  const wide = view === 'zone' || view === 'department';
 
   // District view only: the same list My Forms shows, with the days left the server counted (D82).
   const { data: myForms, isError: myFormsFailed } = useMyForms(view === 'district');
@@ -161,9 +154,6 @@ function UnitHome() {
   const titheMillions = titheMax >= MILLION;
   const titheVal = (v: number) => (titheMillions ? toMillions(v) : v);
 
-  /** Compact label for the by-church charts (names can be long). */
-  const trunc = (s: string, n = 12) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-
   const banners = (
     <>
       {backup?.stale ? (
@@ -186,7 +176,7 @@ function UnitHome() {
     </>
   );
 
-  // ---- shared pieces (officer/zone/department/district all draw from these) ----
+  // ---- shared pieces (zone/department/district draw from these) ----
 
   /** "1 Jan to 30 Nov 2026": the window a card counts, from the server's `from` and `to` (L188). */
   const windowText = (from?: string | null, to?: string | null) =>
@@ -248,27 +238,7 @@ function UnitHome() {
     />
   ) : null;
 
-  const zoneRings = status && status.by_zone.length > 0 ? (
-    <View>
-      <Text style={[styles.zoneRingTitle, { color: theme.textSoft }]}>{t('dashboard.by_zone_title')}</Text>
-      <View style={styles.zoneRingRow}>
-        {status.by_zone.map((z) => {
-          const zSub = z.on_time + z.late;
-          return (
-            <View key={`zring-${z.zone_id}`} style={styles.zoneRingItem}>
-              <MiniRing
-                pct={z.expected > 0 ? (zSub / z.expected) * 100 : 0}
-                color={theme.link}
-                track={theme.skeleton}
-              />
-              <Text style={[styles.zoneRingCode, { color: theme.text }]}>{z.code}</Text>
-              <Text style={[styles.zoneRingMeta, { color: theme.textSoft }]}>{zSub}/{z.expected}</Text>
-            </View>
-          );
-        })}
-      </View>
-    </View>
-  ) : null;
+  const zoneRings = status ? <ZoneRings zones={status.by_zone} /> : null;
 
   const statusCard = (footer: React.ReactNode) => (status ? (
     <StatusDonut
@@ -472,7 +442,7 @@ function UnitHome() {
             accessibilityLabel={t('dashboard.pick_period')}
             onPress={() => setPicker('period')}
           />
-          {view === 'conference' || view === 'department' ? (
+          {view === 'department' ? (
             <FilterChip
               label={ctx?.zone?.code ?? t('dashboard.all_zones', { zones: terms.level('zone', 2).toLowerCase() })}
               accessibilityLabel={t('dashboard.pick_zone', { zone: terms.level('zone').toLowerCase() })}
@@ -490,7 +460,7 @@ function UnitHome() {
       {!isLoading && !error && data && !hasContent ? (
         <EmptyState title={t('dashboard.empty_title')} hint={t('dashboard.empty_hint')} />
       ) : null}
-      {(view === 'department' && !noForms) || view === 'conference' ? <RequestsLink /> : null}
+      {view === 'department' && !noForms ? <RequestsLink /> : null}
       {noForms ? (
         <EmptyState
           title={t('dashboard.no_forms_department')}
@@ -549,11 +519,6 @@ const styles = StyleSheet.create({
   setupBody: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 10, lineHeight: 20 },
   kpiRow: { flexDirection: 'row', gap: 12, flexWrap: 'wrap', marginBottom: 16 },
   statusMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginBottom: 4 },
-  zoneRingTitle: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, marginTop: 8, marginBottom: 6, textTransform: 'uppercase' },
-  zoneRingRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
-  zoneRingItem: { alignItems: 'center', width: 64 },
-  zoneRingCode: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, marginTop: 4 },
-  zoneRingMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body },
   districtRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8, borderBottomWidth: 1 },
   districtName: { flex: 1, fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },
   districtMeta: { fontSize: FontSize.sm, fontFamily: Fonts.body },

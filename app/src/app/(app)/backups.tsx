@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Colors, FontSize, Fonts } from '../../constants/theme';
 import { downloadExport } from '../../features/reports/download';
 import { useAuth } from '../../lib/auth';
+import { mayOpen } from '../../lib/adminAccess';
 import { api } from '../../lib/api';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
@@ -25,7 +26,7 @@ type Backup = {
 /** G8, L228: only for who may use it; anyone else goes to Home. */
 export default function BackupsScreen() {
   const { can } = useAuth();
-  if (!can('backups.manage')) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/backups', can)) return <Redirect href="/(app)/dashboard" />;
   return <BackupList />;
 }
 

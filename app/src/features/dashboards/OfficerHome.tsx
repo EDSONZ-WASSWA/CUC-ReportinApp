@@ -8,14 +8,12 @@ import { useLocaleParam } from '../../hooks/use-locale';
 import { useAuth } from '../../lib/auth';
 import { currencyKey } from '../../lib/config';
 import { useConfig } from '../../lib/ConfigProvider';
-import { todayIn } from '../../lib/calendar';
 import { notStored } from '../../lib/loadState';
 import { MILLION, toMillions } from '../../lib/money';
 import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { ChartCard } from '../../ui/ChartCard';
 import { KpiCard } from '../../ui/KpiCard';
-import { MiniRing } from '../../ui/MiniRing';
 import { PageHeader } from '../../ui/PageHeader';
 import { ProgressBar } from '../../ui/ProgressBar';
 import { Screen } from '../../ui/Screen';
@@ -29,13 +27,11 @@ import { defaultOfficerFilters, officerQuery, type OfficerFilters } from './offi
 import { OFFICER_CARDS, placeBars, placeLine, unavailable, type OfficerCardKey } from './officerCards';
 import { RangeMenu } from './RangeMenu';
 import { StatusDonut } from './StatusDonut';
+import { shortQuarter, trunc } from './labels';
+import { ZoneRings } from './ZoneRings';
 
 /** From ten million, a money figure shows in millions so it fits its card. */
 const COMPACT_FROM = 10_000_000;
-
-/** "Q3 2026" → "Q3 '26"; anything else is passed through. */
-const shortQuarter = (label: string) => label.trim().replace(/^Q(\d)\s*\d\d(\d\d)$/i, "Q$1 '$2");
-const trunc = (s: string, n = 12) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
 const LABEL_KEYS: Record<OfficerCardKey, string> = {
   membership: 'dashboard.kpi_membership', tithe: 'dashboard.kpi_tithe',
@@ -52,7 +48,7 @@ export function OfficerHome() {
   const cd = useConfDate();
   const calendar = config.signed_in?.calendar;
   const fiscal = useMemo(() => ({ fiscalYearStartMonth: calendar?.fiscal_year_start_month ?? 1 }), [calendar?.fiscal_year_start_month]);
-  const [filters, setFilters] = useState<OfficerFilters>(() => defaultOfficerFilters(todayIn(calendar?.timezone ?? 'UTC'), fiscal));
+  const [filters, setFilters] = useState<OfficerFilters>(defaultOfficerFilters);
   const [trendRange, setTrendRange] = useState<TrendRange>(DEFAULT_TREND);
   const dashboard = useOfficerDashboard(officerQuery(filters, fiscal, locale), trendRange);
   const { data, isLoading } = dashboard;
@@ -174,20 +170,7 @@ function Body({ data, range, trendRange, onTrendRange, day, textColor }: {
         {status ? (
           <StatusDonut
             status={status}
-            footer={status.by_zone.length > 0 ? (
-              <View>
-                <Text style={[styles.ringTitle, { color: theme.textSoft }]}>{t('dashboard.by_zone_title')}</Text>
-                <View style={styles.rings}>
-                  {status.by_zone.map((z) => (
-                    <View key={z.zone_id} style={styles.ring}>
-                      <MiniRing pct={z.expected > 0 ? ((z.on_time + z.late) / z.expected) * 100 : 0} color={theme.link} track={theme.skeleton} />
-                      <Text style={[styles.ringCode, { color: theme.text }]}>{z.code}</Text>
-                      <Text style={[styles.meta, { color: theme.textSoft }]}>{z.on_time + z.late}/{z.expected}</Text>
-                    </View>
-                  ))}
-                </View>
-              </View>
-            ) : null}
+            footer={<ZoneRings zones={status.by_zone} />}
           />
         ) : null}
 
@@ -222,8 +205,4 @@ const styles = StyleSheet.create({
   target: { gap: 4, marginTop: 4 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginBottom: 16, alignItems: 'stretch' },
   trendMenu: { marginBottom: 10 },
-  ringTitle: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, marginTop: 8, marginBottom: 6, textTransform: 'uppercase' },
-  rings: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
-  ring: { alignItems: 'center', width: 64 },
-  ringCode: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi, marginTop: 4 },
 });
