@@ -179,7 +179,7 @@ test('GET /i18n/en has every term, other languages only saved values, with an ET
 test('the settings screen lists the registry and saves values all or nothing, auditing old and new', function () {
     p2Fresh();
     $groups = collect($this->getJson('/api/v1/admin/settings', $this->tokenHeaders($this->admin))->assertOk()->json('groups'));
-    expect($groups->pluck('key')->all())->toBe(['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'backups']);
+    expect($groups->pluck('key')->all())->toBe(['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups']);
     $items = $groups->pluck('items')->flatten(1)->keyBy('key');
     expect($items['org.short_name']['value'])->toBe('CUC')
         ->and($items['org.short_name']['default'])->toBe('')
@@ -187,8 +187,10 @@ test('the settings screen lists the registry and saves values all or nothing, au
         ->and($items['dashboard.figures']['value']['membership'])->toBe(['form_key' => 'secretary_stats_q', 'field_key' => 'stats.6']);
 
     // One bad value: nothing is saved.
-    p2Put($this, $this->admin, ['org.short_name' => 'KCC', 'session.idle_timeout_minutes' => 2])
-        ->assertStatus(422)->assertJsonPath('error.details.0.field', 'values.session.idle_timeout_minutes');
+    p2Put($this, $this->admin, ['org.short_name' => 'KCC', 'session.web_idle_minutes_other' => 2])
+        ->assertStatus(422)->assertJsonPath('error.details.0.field', 'values.session.web_idle_minutes_other');
+    // Phase 9: the old idle setting is gone from the registry.
+    p2Put($this, $this->admin, ['session.idle_timeout_minutes' => 30])->assertStatus(422);
     p2Put($this, $this->admin, ['org.nope' => 'x'])->assertStatus(422);
     p2Put($this, $this->admin, ['org.logo' => 'x'])->assertStatus(422);
     p2Fresh();
@@ -477,8 +479,8 @@ test('the logo upload refuses SVG and gives an absolute URL for PNG', function (
 
 // ---------------------------------------------------------------- session, timezone, references, template
 
-test('the idle timeout comes from session.idle_timeout_minutes', function () {
-    p2Put($this, $this->admin, ['session.idle_timeout_minutes' => 10])->assertOk();
+test('the idle timeout of an officer web session comes from session.web_idle_minutes_privileged', function () {
+    p2Put($this, $this->admin, ['session.web_idle_minutes_privileged' => 10])->assertOk();
     $token = $this->president->createToken('idle');
     DB::table('personal_access_tokens')->where('id', $token->accessToken->id)->update(['last_used_at' => now()->subMinutes(20)]);
     p2Fresh();

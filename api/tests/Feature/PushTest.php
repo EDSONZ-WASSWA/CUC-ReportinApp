@@ -1,6 +1,5 @@
 <?php
 
-use App\Jobs\SendPushNotification;
 use App\Models\DeviceToken;
 use App\Services\NotificationService;
 use Illuminate\Support\Facades\Http;
@@ -63,7 +62,9 @@ it('sends Expo push through the queued job and deletes dead tokens', function ()
     NotificationService::notify([$user], $user->conference_id, 'account_approved');
 
     Http::assertSent(fn ($r) => str_contains($r->url(), 'exp.host')
-        && collect($r->data())->pluck('to')->all() === ['ExponentPushToken[dead]', 'ExponentPushToken[live]']);
+        && collect($r->data())->pluck('to')->all() === ['ExponentPushToken[dead]', 'ExponentPushToken[live]']
+        // Phase 9 (Lead, 2026-12-28): every push names its notification type.
+        && collect($r->data())->pluck('data.type')->unique()->all() === ['account_approved']);
     expect(DeviceToken::query()->count())->toBe(1)
         ->and(DeviceToken::query()->sole()->token)->toBe('ExponentPushToken[live]');
 });

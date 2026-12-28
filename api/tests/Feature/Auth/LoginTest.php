@@ -47,10 +47,10 @@ it('refuses rejected and deactivated accounts after a correct password', functio
         ->assertStatus(403)->assertJsonPath('error.code', $code);
 })->with([['rejected', 'account_rejected'], ['deactivated', 'account_deactivated']]);
 
-it('signs a token out after 2 hours idle', function () {
+it('signs a web token out after its idle limit (phase 9: 30 minutes for a pastor, L239.2)', function () {
     $user = $this->makeUser(Access::DISTRICT_PASTOR);
     $token = $user->createToken('test');
-    $token->accessToken->forceFill(['last_used_at' => now()->subMinutes(121)])->save();
+    $token->accessToken->forceFill(['client' => 'web', 'session_class' => 'other', 'last_used_at' => now()->subMinutes(31)])->save();
 
     $this->getJson('/api/v1/me', ['Authorization' => "Bearer {$token->plainTextToken}"])
         ->assertStatus(401)->assertJsonPath('error.code', 'session_expired');
