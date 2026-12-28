@@ -73,8 +73,16 @@ export default function ReportsScreen() {
   // switch, or a station director) and for officers and departments the roster inbox stays.
   const { scope, station } = useViewScope();
   const officerLike = can('reports.view.all') || can('reports.view.seen_by');
+  // L224, L225: an officer's My Reports: the routed cards and the roster across forms.
+  if (can('reports.view.all')) {
+    return (
+      <Screen>
+        <DepartmentReports officer />
+      </Screen>
+    );
+  }
   // L198, L199: a department's view has its own screen (a director, or a dual-role user on "My department").
-  if (!can('reports.view.all') && scope === 'department') {
+  if (scope === 'department') {
     return (
       <Screen>
         <DepartmentReports />

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { entryPill } from '../src/features/reports/departmentModel';
 import { waiveState } from '../src/features/reports/waive';
 
-const waiver = { id: 9, reason: 'District in transition', at: '2026-10-02T08:00:00Z' };
+const waiver = { id: 9, reason: 'District in transition', by: { id: 2, name: 'Pr. K' }, at: '2026-10-02T08:00:00Z' };
 
 describe('the waive control (L225.5)', () => {
   it('shows only on a not-submitted entry the server says the caller may waive', () => {
