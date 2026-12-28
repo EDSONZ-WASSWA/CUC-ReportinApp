@@ -327,7 +327,7 @@ class OrgAdminController extends Controller
         // their name; the audit entry records that they were told.
         NotificationService::notify([$officer->id], $delegation->conference_id, 'delegation_granted', [
             'name' => $user->name, 'district' => $district->name,
-            'form' => $formId ? (string) Form::query()->whereKey($formId)->value('name') : __('cuc.delegation.all_forms'),
+            'form' => $formId ? (string) Form::query()->find($formId)?->displayName() : __('cuc.delegation.all_forms'),
             'until' => $delegation->expires_on?->toDateString(),
         ], ['delegation_id' => $delegation->id]);
         AuditLogger::record('delegation.create', $delegation->conference_id, $caller->id, 'user', $user->id, [

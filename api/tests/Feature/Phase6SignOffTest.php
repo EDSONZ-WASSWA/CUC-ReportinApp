@@ -102,7 +102,8 @@ test('a sent treasury report waits for the district pastors until one of them co
         ->toBe(collect([$pastor->id, $associate->id])->sort()->values()->all());
     $note = AppNotification::withoutGlobalScope('conference')->where('type', 'sign_off_waiting')->where('user_id', $pastor->id)->firstOrFail();
     expect($note->data)->toBe(['submission_id' => $sent->id])
-        ->and($note->title)->toBe($form->name.' waiting for your confirmation')
+        // L214.3: the text names the form by its display name, else its title.
+        ->and($note->title)->toBe($form->displayName().' waiting for your confirmation')
         ->and($note->body)->toContain($treasurer->name)->toContain((string) $sent->reference_no)->toContain('Sign-off Church');
 
     // The list: the district's pastors only; a treasurer has nothing to confirm, an officer no list.

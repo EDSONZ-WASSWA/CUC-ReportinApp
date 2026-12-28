@@ -52,7 +52,7 @@ class FormReviewController extends Controller
 
             return [
                 'version_id' => $v->id,
-                'form' => ['key' => $form->key, 'name' => $form->name],
+                'form' => ['key' => $form->key, 'name' => $form->name, 'display_name' => $form->displayName()], // L214.3
                 'version' => $v->version,
                 'state' => $v->state,
                 'checksum' => $v->checksum,

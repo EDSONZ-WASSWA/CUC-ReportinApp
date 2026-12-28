@@ -28,7 +28,7 @@ class InterventionController extends Controller
             'period' => ['nullable', 'integer'],
             'district' => ['nullable', 'integer'],
         ]);
-        $rows = Submission::query()->with(['form:id,key,name', 'period:id,label', 'district:id,name', 'zone:id,name', 'church:id,name'])
+        $rows = Submission::query()->with(['form:id,key,name,display_name', 'period:id,label', 'district:id,name', 'zone:id,name', 'church:id,name'])
             ->whereIn('status', ['submitted', 'returned'])
             ->when($input['reference'] ?? null, fn (Builder $q, $ref) => $q->where('reference_no', 'like', '%'.$ref.'%'))
             ->when($input['form'] ?? null, fn (Builder $q, $key) => $q->whereHas('form', fn ($f) => $f->where('key', $key)))
@@ -39,7 +39,7 @@ class InterventionController extends Controller
         return response()->json(['data' => $rows->map(fn (Submission $s) => [
             'id' => $s->id,
             'reference_no' => $s->reference_no,
-            'form' => ['key' => $s->form?->key, 'name' => $s->form?->name],
+            'form' => ['key' => $s->form?->key, 'name' => $s->form?->name, 'display_name' => $s->form?->displayName()], // L214.3
             'period' => $s->period?->label,
             'subject' => SubmissionService::subjectName($s),
             'status' => $s->status,

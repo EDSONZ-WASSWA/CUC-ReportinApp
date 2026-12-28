@@ -752,9 +752,9 @@ final class SubmissionService
         $data = ['submission_id' => $submission->id, 'paths' => $paths, 'conflicts' => array_column($conflicts, 'path')];
         foreach ($others as $other) {
             NotificationService::notify([$editor], $submission->conference_id, 'draft.merged',
-                ['form' => $submission->form->name, 'subject' => self::subjectName($submission), 'name' => $other->name, 'resolved' => $text], $data);
+                ['form' => $submission->form->displayName(), 'subject' => self::subjectName($submission), 'name' => $other->name, 'resolved' => $text], $data);
             NotificationService::notify([$other], $submission->conference_id, 'draft.merged',
-                ['form' => $submission->form->name, 'subject' => self::subjectName($submission), 'name' => $editor->name, 'resolved' => $text], $data);
+                ['form' => $submission->form->displayName(), 'subject' => self::subjectName($submission), 'name' => $editor->name, 'resolved' => $text], $data);
         }
     }
 
@@ -987,7 +987,7 @@ final class SubmissionService
                 ->when($submission->submitted_by, fn ($c) => $c->push($submission->submitter))
                 ->whereNotNull('id')->unique('id')->reject(fn (User $u) => $u->id === $actor->id);
             NotificationService::notify($recipients, $submission->conference_id, 'report_returned', [
-                'form' => $submission->form->name,
+                'form' => $submission->form->displayName(),
                 'subject' => self::subjectName($submission),
                 'reference' => $submission->reference_no,
                 'name' => $actor->name,
@@ -1010,8 +1010,9 @@ final class SubmissionService
      */
     private static function notifySubmitted(Submission $submission, User $user, bool $isResubmit, array $returners): void
     {
+        // L214.3: a notification names the form by its display name, else its title.
         $replace = [
-            'form' => $submission->form->name,
+            'form' => $submission->form->displayName(),
             'subject' => self::subjectName($submission),
             'reference' => $submission->reference_no,
             'name' => $user->name,

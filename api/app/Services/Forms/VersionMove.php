@@ -133,7 +133,7 @@ final class VersionMove
             ->merge(User::query()->whereIn('id', DraftFieldEdit::query()->where('submission_id', $submission->id)->select('user_id'))->get())
             ->unique('id')->reject(fn (User $u) => $u->id === $by->id);
         NotificationService::notify($fillers, $submission->conference_id, 'form_version_moved', [
-            'form' => $form->name, 'subject' => SubmissionService::subjectName($submission),
+            'form' => $form->displayName(), 'subject' => SubmissionService::subjectName($submission),
             'period' => $submission->period?->label ?? '', 'to_version' => (string) $to->version,
         ], ['submission_id' => $submission->id, 'from_version' => (int) $from->version, 'to_version' => (int) $to->version]);
 

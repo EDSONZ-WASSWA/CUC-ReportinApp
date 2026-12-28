@@ -74,7 +74,7 @@ final class SignOffService
             ->whereHas('postings', fn ($q) => $q->activePastorate()->where('district_id', $submission->district_id))
             ->get(['id']);
         NotificationService::notify($pastors, $submission->conference_id, 'sign_off_waiting', [
-            'form' => $submission->form->name,
+            'form' => $submission->form->displayName(),
             'name' => $sender->name,
             'reference' => (string) $submission->reference_no,
             'subject' => SubmissionService::subjectName($submission),

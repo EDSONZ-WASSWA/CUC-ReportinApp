@@ -94,7 +94,7 @@ final class FormReviewFlow
             ], fn ($v) => $v !== null));
             NotificationService::notify(self::ownerMembers($form)->reject(fn (User $u) => $u->id === $user->id),
                 $form->conference_id, 'form_review_requested',
-                ['form' => $form->name, 'version' => (string) $draft->version],
+                ['form' => $form->displayName(), 'version' => (string) $draft->version],
                 ['form_key' => $form->key, 'version_id' => $draft->id]);
 
             return $draft;
@@ -172,7 +172,7 @@ final class FormReviewFlow
                 'approval_id' => $approval->id,
             ]);
             NotificationService::notify(self::itAdmins($form->conference_id), $form->conference_id, 'form_review_decided', [
-                'form' => $form->name, 'version' => (string) $version->version,
+                'form' => $form->displayName(), 'version' => (string) $version->version,
                 'decision' => $decision === FormVersionApproval::APPROVED ? 'approved' : 'changes requested',
                 'unit' => $form->department?->name ?? '', 'note' => (string) $note,
             ], ['form_key' => $form->key, 'version_id' => $version->id, 'decision' => $decision]);
