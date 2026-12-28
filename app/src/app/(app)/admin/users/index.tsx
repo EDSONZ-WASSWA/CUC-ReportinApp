@@ -37,11 +37,12 @@ export default function Users() {
   const { can } = useAuth();
   const { t } = useTranslation();
   const terms = useTerms();
-  const params = useLocalSearchParams<{ new?: string }>();
+  // `?locked=1` is the console's locked-accounts queue.
+  const params = useLocalSearchParams<{ new?: string; locked?: string }>();
   const [text, setText] = useState('');
-  const [filters, setFilters] = useState<UserFilters>({});
+  const [filters, setFilters] = useState<UserFilters>(params.locked === '1' ? { locked: true } : {});
   const [zoneId, setZoneId] = useState<number | null>(null);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(params.locked === '1');
   useEffect(() => {
     const timer = setTimeout(() => setFilters((f) => ((f.search ?? '') === text ? f : { ...f, search: text, page: 1 })), 300);
     return () => clearTimeout(timer);

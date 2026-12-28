@@ -35,17 +35,20 @@ const MY_REPORTS: NavItem = { href: '/(app)/reports', labelKey: 'nav.my_reports'
 const UNION_REPORTS: NavItem = { href: '/(app)/union-reports', labelKey: 'nav.union_reports', icon: 'union' };
 const CHURCHES: NavItem = { href: '/(app)/churches', labelKey: 'nav.churches', icon: 'churches' };
 const STAFF: NavItem = { href: '/(app)/staff', labelKey: 'nav.staff', icon: 'user' };
-const APPROVALS: NavItem = { href: '/(app)/approvals', labelKey: 'nav.approvals', icon: 'approvals' };
 const ANNOUNCEMENTS: NavItem = { href: '/(app)/announcements', labelKey: 'nav.announcements', icon: 'announcements' };
-const ADMIN: NavItem = { href: '/(app)/admin', labelKey: 'nav.admin', icon: 'admin' };
+/** L250: the console is the IT admin's Home. */
+const CONSOLE: NavItem = { href: '/(app)/admin', labelKey: 'nav.home', icon: 'home' };
 const SIGN_OFF: NavItem = { href: '/(app)/sign-off', labelKey: 'nav.sign_off', icon: 'approvals' };
-const BACKUPS: NavItem = { href: '/(app)/backups', labelKey: 'nav.backups', icon: 'backups' };
 
 /** Any permission that lets the account see or fill a report; Reports stays out of the menu without one. */
 const REPORT_PERMISSIONS = [
   'reports.view.all', 'reports.view.district', 'reports.view.zone', 'reports.view.church', 'reports.view.seen_by', 'reports.view.owned_forms',
   'reports.fill.district', 'reports.fill.zone', 'reports.fill.church',
 ];
+
+/** An IT admin or system owner with a console page: their Home is the console (L250). */
+export const isConsoleUser = (roles: readonly string[], can: (permission: string) => boolean): boolean =>
+  ADMINS.some((r) => roles.includes(r)) && ADMIN_PERMISSIONS.some(can);
 
 export function navFor({ roles, can, view = 'district', station = false, signOffPending = false, zoneForms = false }: Who): NavItem[] {
   const has = (r: string) => roles.includes(r);
@@ -57,14 +60,12 @@ export function navFor({ roles, can, view = 'district', station = false, signOff
   const out: NavItem[] = [HOME];
 
   if (isAdmin) {
-    // The console keeps its entries (unchanged by L23).
+    // L250.3: Home is the console; approvals and backups are inside it.
+    if (isConsoleUser(roles, can)) out[0] = CONSOLE;
     if (canReports) out.push(REPORTS);
     if (can('structure.rename')) out.push(CHURCHES);
-    if (can('users.approve')) out.push(APPROVALS);
     if (can('staff.view')) out.push(STAFF);
     if (canAnnounce) out.push(ANNOUNCEMENTS);
-    if (ADMIN_PERMISSIONS.some(can)) out.push(ADMIN);
-    if (can('backups.manage')) out.push(BACKUPS);
     return out;
   }
 

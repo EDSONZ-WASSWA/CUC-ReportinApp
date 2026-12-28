@@ -1,37 +1,55 @@
-import { Link, router } from 'expo-router';
+/** The console, the IT admin's Home (L250): work queues first, then the sections. No report content. */
+import { Link } from 'expo-router';
 import Constants from 'expo-constants';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize, Fonts, Radius, Spacing } from '../../../constants/theme';
-import { useAdminOverview } from '../../../features/admin/overview';
+import { FontSize, Fonts, Radius, Spacing } from '../../../constants/theme';
+import { consoleSections, queueItems, type ConsoleLink, type QueueItem } from '../../../features/admin/console';
+import { useAdminOverview, type AdminOverview } from '../../../features/admin/overview';
 import en from '../../../i18n/en.json';
 import lg from '../../../i18n/lg.json';
 import { useAuth } from '../../../lib/auth';
 import { useTerms } from '../../../i18n/useTerms';
 import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
+import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
+import { LoadNotice } from '../../../ui/states';
 
 const WIDE = 900;
 
-type Chip = { label: string; href: string; danger?: boolean };
-
-function ChipLink({ chip, accent }: { chip: Chip; accent: string }) {
+function ChipLink({ href, label, danger }: { href: string; label: string; danger?: boolean }) {
   const { theme } = useTheme();
   return (
-    <Link href={chip.href as never} asChild>
+    <Link href={href as never} asChild>
       <Pressable
-        accessibilityRole="button"
-        style={StyleSheet.flatten([
-          styles.chip,
-          chip.danger
-            ? { borderColor: Colors.danger, borderWidth: 1 }
-            : { backgroundColor: theme.inputBg, borderColor: theme.glassBorder, borderWidth: 1 },
-        ])}
+        accessibilityRole="link"
+        style={StyleSheet.flatten([styles.chip, { borderColor: danger ? theme.danger : theme.glassBorder }, !danger && { backgroundColor: theme.inputBg }])}
       >
-        <Text style={[styles.chipText, { color: chip.danger ? Colors.danger : accent }]}>{chip.label}</Text>
+        <Text style={[styles.chipText, { color: danger ? theme.danger : theme.accent }]}>{label}</Text>
       </Pressable>
+    </Link>
+  );
+}
+
+function Queue({ item, wide }: { item: QueueItem; wide: boolean }) {
+  const { t } = useTranslation();
+  const { theme } = useTheme();
+  const lines = item.lines.map((l) => t(`console.queue.${l.key}`, { count: l.count }));
+  const card = (
+    <GlassCard style={styles.queueCard}>
+      {lines.map((line) => (
+        <Text key={line} style={[styles.queueText, { color: item.urgent ? theme.warnText : theme.text }]}>{line}</Text>
+      ))}
+    </GlassCard>
+  );
+  const box = [styles.queueBox, { flexBasis: wide ? 240 : ('100%' as const) }];
+  if (!item.href) return <View style={box}>{card}</View>;
+  return (
+    <Link href={item.href as never} asChild>
+      <Pressable accessibilityRole="link" accessibilityLabel={lines.join('. ')} style={StyleSheet.flatten(box)}>{card}</Pressable>
     </Link>
   );
 }
@@ -46,7 +64,6 @@ function lgPendingCount(node: unknown, other: unknown): number {
   return 0;
 }
 
-/** Admin landing — attention items, then a grid of section cards with deep-link chips. */
 export default function AdminIndex() {
   const { can, user } = useAuth();
   const { t } = useTranslation();
@@ -54,177 +71,58 @@ export default function AdminIndex() {
   const { theme } = useTheme();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
-  const { data: ov } = useAdminOverview();
+  const overview = useAdminOverview();
+  const ov = overview.data;
 
   const role = user?.roles[0];
-  const roleLabel = role ? terms.role(role) : '';
-
-  const attention: { text: string; action: string; href: string; warn?: boolean }[] = [];
-  const a = ov?.attention;
-  if (a?.pending_approvals) {
-    attention.push({ text: t('admin.att_pending', { count: a.pending_approvals }), action: t('admin.att_review'), href: '/(app)/approvals' });
-  }
-  if (a && (a.backup_never_downloaded || (a.backup_days_since_download ?? 0) > 7)) {
-    attention.push({
-      text: a.backup_never_downloaded ? t('admin.att_backup_never') : t('admin.att_backup_days', { count: a.backup_days_since_download }),
-      action: t('admin.att_backup_now'), href: '/(app)/backups', warn: true,
-    });
-  }
-  if (a?.returned_open) {
-    attention.push({ text: t('admin.att_returned', { count: a.returned_open }), action: t('admin.att_view_reports'), href: '/(app)/reports' });
-  }
-  const dupes = a?.duplicate_pastor_districts ?? [];
-  if (dupes.length === 1) {
-    attention.push({ text: t('admin.att_dupes_one', { district: dupes[0].name }), action: t('admin.att_resolve'), href: '/(app)/admin/users' });
-  } else if (dupes.length > 1) {
-    attention.push({ text: t('admin.att_dupes_many', { count: dupes.length }), action: t('admin.att_resolve'), href: '/(app)/admin/users' });
-  }
-
+  const queues = queueItems(ov?.queues, ov?.attention);
+  const sections = consoleSections(can);
   const lastBackup = ov?.system?.last_backup_days;
   const backupLine = lastBackup == null ? t('admin.stat_backup_none') : t('admin.stat_backup_days', { count: lastBackup });
   const storagePct = ov?.system?.storage_used_pct;
   const lgPending = lgPendingCount(lg, en);
   const version = Constants.expoConfig?.version ?? '1.0.0';
 
-  const sections: { key: string; glyph: string; title: string; hint: string; stat: string | null; chips: Chip[]; show: boolean }[] = [
-    {
-      key: 'users', glyph: '👤', title: t('admin.users_title'), hint: t('admin.users_hint'),
-      stat: ov?.users ? t('admin.stat_users', ov.users) : null,
-      show: can('users.manage'),
-      chips: [
-        ...(can('users.approve') ? [{ label: t('admin.chip_pending_approvals'), href: '/(app)/approvals' }] : []),
-        ...(can('users.manage') ? [{ label: t('admin.chip_reset_password'), href: '/(app)/admin/users' }] : []),
-        ...(can('postings.manage') ? [{ label: t('admin.chip_postings'), href: '/(app)/admin/postings' }] : []),
-      ],
-    },
-    {
-      key: 'teams', glyph: '👥', title: t('admin.teams_title'), hint: t('admin.teams_hint'),
-      stat: ov?.teams ? t('admin.stat_teams', { departments: ov.teams.departments, delegations: ov.teams.active_delegations }) : null,
-      show: can('departments.manage') || can('users.manage') || can('delegations.manage'),
-      chips: [
-        ...(can('departments.manage') ? [{ label: t('admin.chip_departments'), href: '/(app)/admin/teams?tab=departments' }] : []),
-        ...(can('users.manage') ? [{ label: t('admin.chip_zone_leaders'), href: '/(app)/admin/teams?tab=zones' }] : []),
-        ...(can('delegations.manage') ? [{ label: t('admin.chip_delegations'), href: '/(app)/admin/teams?tab=delegations' }] : []),
-      ],
-    },
-    {
-      key: 'structure', glyph: '🌳', title: t('structure.card_title'), hint: t('structure.card_hint'),
-      stat: null,
-      show: can('structure.manage'),
-      chips: [
-        { label: t('structure.chip_tree'), href: '/(app)/admin/structure' },
-        { label: t('structure.chip_types'), href: '/(app)/admin/structure?tab=types' },
-      ],
-    },
-    {
-      key: 'settings', glyph: '⚙', title: t('settings.card_title'), hint: t('settings.card_hint'),
-      stat: null,
-      show: can('settings.manage'),
-      chips: [
-        { label: t('settings.chip_organisation'), href: '/(app)/admin/settings?section=organisation' },
-        { label: t('settings.chip_calendar'), href: '/(app)/admin/settings?section=calendar' },
-        { label: t('settings.nav_translations'), href: '/(app)/admin/translations' },
-        { label: t('settings.nav_terminology'), href: '/(app)/admin/terminology' },
-      ],
-    },
-    {
-      key: 'reference', glyph: '⇄', title: t('admin.reference_title'), hint: t('admin.reference_hint'),
-      stat: ov?.reference ? t(ov.reference.targets_set ? 'admin.stat_reference' : 'admin.stat_reference_unset', { code: ov.reference.default_currency ?? '—', year: ov.reference.targets_year }) : null,
-      show: can('currencies.manage') || can('targets.manage'),
-      chips: [
-        ...(can('currencies.manage') ? [{ label: t('admin.chip_currencies'), href: '/(app)/admin/reference?tab=currencies' }] : []),
-        ...(can('targets.manage') ? [{ label: t('admin.chip_targets'), href: '/(app)/admin/reference?tab=targets' }] : []),
-        ...(can('users.manage') ? [{ label: t('admin.chip_churches'), href: '/(app)/churches' }] : []),
-      ],
-    },
-    {
-      key: 'forms', glyph: '📋', title: t('admin.builder_title'), hint: t('admin.builder_hint'),
-      stat: ov?.forms ? t('admin.stat_forms', { count: ov.forms.published, drafts: ov.forms.draft_versions }) : null,
-      show: can('forms.design'),
-      chips: [
-        { label: t('admin.chip_open_builder'), href: '/(app)/admin/forms' },
-        { label: t('admin.chip_drafts'), href: '/(app)/admin/forms' },
-        { label: t('admin.chip_templates'), href: '/(app)/admin/forms' },
-      ],
-    },
-    {
-      key: 'edit-requests', glyph: '✎', title: t('edit_requests.title'), hint: t('edit_requests.card_hint'),
-      stat: null,
-      show: can('edit_requests.decide'),
-      chips: [{ label: t('edit_requests.card_open'), href: '/(app)/admin/edit-requests' }],
-    },
-    {
-      key: 'interventions', glyph: '🔑', title: t('access.title'), hint: t('access.card_hint'),
-      stat: null,
-      show: can('interventions.request'),
-      chips: [{ label: t('access.card_open'), href: '/(app)/admin/interventions' }],
-    },
-    {
-      key: 'system', glyph: '✓', title: t('admin.system_title'), hint: t('admin.system_hint'),
-      stat: backupLine,
-      show: can('audit.view') || can('settings.manage') || can('data.purge') || can('backups.manage'),
-      chips: [
-        ...(can('backups.manage') ? [{ label: t('admin.chip_backups'), href: '/(app)/backups' }] : []),
-        ...(can('audit.view') ? [{ label: t('admin.chip_audit'), href: '/(app)/admin/system?tab=audit' }] : []),
-        ...(can('settings.manage') ? [{ label: t('admin.chip_import'), href: '/(app)/admin/system?tab=import' }] : []),
-        ...(can('data.purge') ? [{ label: t('admin.chip_purge'), href: '/(app)/admin/system?tab=support', danger: true }] : []),
-      ],
-    },
-  ].filter((s) => s.show);
-
   return (
     <Screen>
-      <View style={[styles.page, !wide && styles.pageNarrow]}>
-        <View style={[styles.headerRow, !wide && styles.headerCol]}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.title, { color: theme.text }]}>{t('admin.title')}</Text>
-            <Text style={[styles.subtitle, { color: theme.textSoft }]}>
-              {user?.conference?.name}{roleLabel ? ` · ${roleLabel}` : ''}
-            </Text>
-          </View>
-          <View style={styles.chipRow}>
-            {can('users.manage') ? <ChipLink chip={{ label: t('admin.quick_add_user'), href: '/(app)/admin/users?new=1' }} accent={theme.accent} /> : null}
-            {can('announcements.send') ? <ChipLink chip={{ label: t('admin.quick_new_announcement'), href: '/(app)/announcements?tab=new' }} accent={theme.accent} /> : null}
-            {can('forms.design') ? <ChipLink chip={{ label: t('admin.quick_create_form'), href: '/(app)/admin/forms' }} accent={theme.accent} /> : null}
-          </View>
-        </View>
-
-        {attention.length > 0 ? (
-          <>
-            <Text style={[styles.sectionLabel, { color: theme.text }]}>{t('admin.attention_title')}</Text>
-            <View style={styles.attRow}>
-              {attention.map((item, i) => (
-                <GlassCard key={`att-${i}`} style={[styles.attCard, { minWidth: wide ? 0 : '100%', flexBasis: wide ? 220 : '100%' }]}>
-                  <Text style={[styles.attText, { color: theme.text }]}>{item.text}</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => router.push(item.href as never)}
-                    style={[styles.attBtn, { backgroundColor: item.warn ? Colors.warning : Colors.navy }]}
-                  >
-                    <Text style={styles.attBtnText}>{item.action}</Text>
-                  </Pressable>
-                </GlassCard>
-              ))}
+      <View style={styles.page}>
+        <PageHeader
+          title={t('admin.title')}
+          description={[user?.conference?.name, role ? terms.role(role) : ''].filter(Boolean).join(' · ')}
+          actions={
+            <View style={styles.chipRow}>
+              {can('users.manage') ? <ChipLink href="/(app)/admin/users/new" label={t('admin.quick_add_user')} /> : null}
+              {can('announcements.send') ? <ChipLink href="/(app)/announcements?tab=new" label={t('admin.quick_new_announcement')} /> : null}
+              {can('forms.design') ? <ChipLink href="/(app)/admin/forms" label={t('admin.quick_create_form')} /> : null}
             </View>
-          </>
+          }
+        />
+
+        <Text accessibilityRole="header" style={[styles.sectionLabel, { color: theme.text }]}>{t('console.waiting')}</Text>
+        <LoadNotice of={overview} />
+        {queues.length > 0 ? (
+          <View style={styles.queues}>
+            {queues.map((q) => <Queue key={q.key} item={q} wide={wide} />)}
+          </View>
+        ) : ov?.queues ? (
+          <Text style={[styles.cardHint, styles.nothing, { color: theme.textSoft }]}>{t('console.nothing_waiting')}</Text>
         ) : null}
 
+        <Text accessibilityRole="header" style={[styles.sectionLabel, { color: theme.text }]}>{t('console.sections')}</Text>
         <View style={styles.grid}>
-          {sections.map((s) => (
-            <GlassCard key={s.key} style={[styles.sectionCard, { flexBasis: wide ? '48%' : '100%' }]}>
-              <View style={styles.cardHead}>
-                <View style={[styles.iconTile, { backgroundColor: theme.inputBg }]}>
-                  <Text style={styles.iconGlyph}>{s.glyph}</Text>
+          {sections.map((s) => {
+            const stat = sectionStat(s.key, ov, t);
+            return (
+              <GlassCard key={s.key} style={[styles.sectionCard, { flexBasis: wide ? '45%' : '100%' }]}>
+                <Text style={[styles.cardTitle, { color: theme.text }]}>{t(`console.section.${s.key}`)}</Text>
+                <Text style={[styles.cardHint, { color: theme.textSoft }]}>{t(`console.hint.${s.key}`)}</Text>
+                {stat ? <Text style={[styles.cardStat, { color: theme.accent }]}>{stat}</Text> : null}
+                <View style={[styles.chipRow, styles.cardChips]}>
+                  {s.links.map((l: ConsoleLink) => <ChipLink key={l.href} href={l.href} label={t(l.labelKey)} danger={l.danger} />)}
                 </View>
-                <Text style={[styles.cardTitle, { color: theme.text }]}>{s.title}</Text>
-              </View>
-              <Text style={[styles.cardHint, { color: theme.textSoft }]}>{s.hint}</Text>
-              {s.stat ? <Text style={[styles.cardStat, { color: theme.accent }]}>{s.stat}</Text> : null}
-              <View style={styles.chipRow}>
-                {s.chips.map((c, i) => <ChipLink key={`${s.key}-${i}`} chip={c} accent={theme.accent} />)}
-              </View>
-            </GlassCard>
-          ))}
+              </GlassCard>
+            );
+          })}
         </View>
 
         <GlassCard style={styles.footerStrip}>
@@ -249,29 +147,31 @@ export default function AdminIndex() {
   );
 }
 
+/** The one figure a section's card shows, when the overview carries it. */
+function sectionStat(key: string, ov: AdminOverview | undefined, t: TFunction): string | null {
+  if (key === 'accounts' && ov?.users) return t('admin.stat_users', ov.users);
+  if (key === 'forms' && ov?.forms) return t('admin.stat_forms', { count: ov.forms.published, drafts: ov.forms.draft_versions });
+  if (key === 'structure' && ov?.teams) return t('admin.stat_teams', { departments: ov.teams.departments, delegations: ov.teams.active_delegations });
+  if (key === 'configuration' && ov?.reference?.default_currency) return t('console.stat_currency', { code: ov.reference.default_currency });
+  return null;
+}
+
 const styles = StyleSheet.create({
   page: { width: '100%', maxWidth: 1100, alignSelf: 'center' },
-  pageNarrow: { maxWidth: 720 },
-  headerRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 16 },
-  headerCol: { flexDirection: 'column' },
-  title: { fontSize: FontSize.xl, fontFamily: Fonts.heading },
-  subtitle: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 2 },
-  sectionLabel: { fontSize: FontSize.base, fontFamily: Fonts.headingSemi, marginBottom: 8 },
-  attRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 14 },
-  attCard: { flexGrow: 1, padding: 14, gap: 10 },
-  attText: { fontSize: FontSize.sm, fontFamily: Fonts.bodyMedium, lineHeight: 20 },
-  attBtn: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start', borderRadius: Radius.control, paddingHorizontal: 14, paddingVertical: 8 },
-  attBtnText: { color: Colors.white, fontFamily: Fonts.bodySemi, fontSize: FontSize.sm },
+  sectionLabel: { fontSize: FontSize.base, fontFamily: Fonts.headingSemi, marginBottom: 8, marginTop: 4 },
+  queues: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 14 },
+  queueBox: { flexGrow: 1, minHeight: 44 },
+  queueCard: { flex: 1, padding: 14, gap: 4 },
+  queueText: { fontSize: FontSize.sm, fontFamily: Fonts.bodySemi, lineHeight: 20 },
+  nothing: { marginBottom: 14 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   sectionCard: { flexGrow: 1, padding: Spacing(4) },
-  cardHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconTile: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  iconGlyph: { fontSize: 18 },
   cardTitle: { fontSize: FontSize.base, fontFamily: Fonts.headingSemi },
-  cardHint: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 6 },
+  cardHint: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 6, lineHeight: 20 },
   cardStat: { fontSize: FontSize.sm, fontFamily: Fonts.bodyBold, marginTop: 6 },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  chip: { minHeight: 44, justifyContent: 'center', borderRadius: Radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  cardChips: { marginTop: 10 },
+  chip: { minHeight: 44, justifyContent: 'center', borderRadius: Radius.pill, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1 },
   chipText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
   footerStrip: { marginTop: 16, paddingVertical: 12 },
   footerRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 18 },

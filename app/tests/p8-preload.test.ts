@@ -30,7 +30,7 @@ describe('the preload by role (L235.1)', () => {
   });
 
   it('the IT admin gets the console entries only', () => {
-    expect(account(['it_admin'], IT)).toEqual(['admin', 'announcements', 'approvals', 'backups', 'churches', 'dashboard', 'staff']);
+    expect(account(['it_admin'], IT)).toEqual(['admin', 'announcements', 'churches', 'dashboard', 'staff']);
   });
 
   it('has a script for every screen a menu can name', () => {
