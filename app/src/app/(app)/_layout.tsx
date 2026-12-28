@@ -36,6 +36,7 @@ import { BrandLogo } from '../../ui/BrandLogo';
 import { screenPrefetcher } from '../../lib/prefetchScreens';
 import { prefetchScreens } from '../../lib/screenScripts';
 import { LanguageToggle } from '../../ui/LanguageToggle';
+import { RouteErrorBoundary } from '../../ui/RouteError';
 import { ThemeToggle } from '../../ui/ThemeToggle';
 
 const SIDEBAR_OPEN = 248;
@@ -48,6 +49,9 @@ const SIDEBAR_SLIM = 68;
  * the size rules from lib/responsive.ts.
  */
 const prefetchOnce = screenPrefetcher(prefetchScreens);
+
+/** L235.1: covers every signed-in screen, the admin and builder screens included. */
+export { RouteErrorBoundary as ErrorBoundary };
 
 export default function AppLayout() {
   return (

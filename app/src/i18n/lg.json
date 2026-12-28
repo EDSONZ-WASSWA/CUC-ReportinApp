@@ -1096,7 +1096,8 @@
     "offline_banner": "You are offline — showing the last saved data.",
     "try_again": "Try again",
     "server_banner": "The server is unavailable — showing the last saved data.",
-    "page_not_stored": "This page is not saved on this device yet. Connect once to open it."
+    "page_not_stored": "This page is not saved on this device yet. Connect once to open it.",
+    "screen_failed": "This page could not be shown. Try again."
   },
   "search_results": {
     "no_results": "No matching reports",
