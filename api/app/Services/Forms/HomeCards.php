@@ -199,15 +199,23 @@ final class HomeCards
         $windows = self::windows($items, $anchor, $conferenceId);
         $districtIds = $districts->pluck('id')->all();
         $zoneIds = $zones->pluck('id')->all();
-        $base = fn () => Metric::query()
+        // The scope: a district of $districtIds, or a zone's own report for a zone of $zoneIds. The two
+        // reads that name every figure's periods test it on the rows read instead of in SQL (the same
+        // rows): a district list beside each figure's period list is more ranges than MariaDB's range
+        // optimiser keeps, so it read half the metrics table by conference instead (L213.5).
+        $inDistrict = array_flip(array_map('intval', $districtIds));
+        $inZone = array_flip(array_map('intval', $zoneIds));
+        $inScope = fn (object $r) => $r->district_id !== null ? isset($inDistrict[(int) $r->district_id])
+            : ($r->zone_id !== null && isset($inZone[(int) $r->zone_id]));
+        $base = fn (bool $scoped = true) => Metric::query()
             ->join('submissions', 'submissions.id', '=', 'metrics.submission_id')
             ->join('periods', 'periods.id', '=', 'metrics.period_id')
             ->where('submissions.status', 'submitted')
             ->whereNull('submissions.deleted_at')
             ->whereNull('periods.deleted_at')
             ->whereNotNull('metrics.value_num')
-            ->where(fn (Builder $q) => $q->whereIn('metrics.district_id', $districtIds)
-                ->orWhere(fn (Builder $z) => $z->whereNull('metrics.district_id')->whereIn('metrics.zone_id', $zoneIds)));
+            ->when($scoped, fn (Builder $s) => $s->where(fn (Builder $q) => $q->whereIn('metrics.district_id', $districtIds)
+                ->orWhere(fn (Builder $z) => $z->whereNull('metrics.district_id')->whereIn('metrics.zone_id', $zoneIds))));
         // One OR branch per figure (form, field, row), narrowed by $extra.
         $sources = function (Builder $query, array $subset, callable $extra): Builder {
             $seen = [];
@@ -235,9 +243,10 @@ final class HomeCards
         $byItems = array_values(array_filter($usable, fn ($i) => in_array($i['kind'], self::BY_KINDS, true)));
         $latestWithData = [];
         if ($byItems !== []) {
-            $found = $sources($base(), $byItems, fn (Builder $s, array $i) => $s->whereIn('metrics.period_id', $windows[$i['form']->cycle]['all']->pluck('id')))
-                ->toBase()->selectRaw('metrics.form_id, metrics.field_key, metrics.row_key, metrics.period_id')
-                ->groupBy('metrics.form_id', 'metrics.field_key', 'metrics.row_key', 'metrics.period_id')->get();
+            $found = $sources($base(false), $byItems, fn (Builder $s, array $i) => $s->whereIn('metrics.period_id', $windows[$i['form']->cycle]['all']->pluck('id')))
+                ->toBase()->selectRaw('metrics.form_id, metrics.field_key, metrics.row_key, metrics.period_id, metrics.district_id, metrics.zone_id')
+                ->groupBy('metrics.form_id', 'metrics.field_key', 'metrics.row_key', 'metrics.period_id', 'metrics.district_id', 'metrics.zone_id')->get()
+                ->filter($inScope)->values();
             foreach ($byItems as $item) {
                 $ids = $found->where('form_id', $item['form']->id)->where('field_key', $item['field_key'])->where('row_key', $item['row'])->pluck('period_id')->map(fn ($id) => (int) $id)->all();
                 $latestWithData[$item['key']] = $windows[$item['form']->cycle]['all']->filter(fn (Period $p) => in_array($p->id, $ids, true))->last();
@@ -256,12 +265,12 @@ final class HomeCards
         }
 
         // Every figure from there on.
-        $rows = $sources($base(), $usable, fn (Builder $s, array $i) => $s->whereIn('metrics.period_id',
+        $rows = $sources($base(false), $usable, fn (Builder $s, array $i) => $s->whereIn('metrics.period_id',
             $windows[$i['form']->cycle]['all']->filter(fn (Period $p) => $p->starts_on->toDateString() >= $from[$i['key']])->pluck('id')->values(),
         ))->toBase()->get([
             'metrics.form_id', 'metrics.field_key', 'metrics.row_key', 'metrics.period_id', 'metrics.district_id', 'metrics.zone_id',
             'submissions.subject_key', 'metrics.value_num', 'periods.starts_on',
-        ]);
+        ])->filter($inScope)->values();
 
         // `latest`: each subject's last figure before that carries in.
         $latestItems = array_values(array_filter($usable, fn ($i) => $i['total'] === 'latest'));
