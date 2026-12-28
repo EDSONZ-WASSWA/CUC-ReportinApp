@@ -482,3 +482,14 @@ It found one gap:
 4. **Members' giving and the offline store: decided in phase 11.** The L219.2 store reads report details the person has not opened. No form filled today has a giving section. When the church treasury forms with giving by name come (phase 11, D2), that phase decides one of these:
    - those forms are left out of the store;
    - or the store marks its reads, so the audit records "stored for offline" and not "viewed".
+
+**L221. L220.1 as built.**
+1. **A read the browser holds counts as not stored.** When the browser itself reports offline, TanStack holds a query with no error, and a screen showed a skeleton, nothing, or a false empty message such as "no churches". A held read with no stored copy now shows the same not-saved state as a failed one (`app/src/lib/loadState.ts`, `LoadNotice` in `app/src/ui/states.tsx`).
+   - Reason: a false "no churches" is worse than a blank screen, because a person believes it.
+2. **The same state on the panels as well:** the department and district report lists, the report and paper panels, and the announcements Inbox and Sent.
+3. **Accepted:** a district's Home keeps its stored forms under the banner, rather than the not-saved message.
+4. **Accepted:** "Try again" on a held read waits for the connection, and the read then resumes by itself. The button stays for a failed read.
+5. **The admin and builder screens follow in the performance pass (L101), before the full run (D85).** These are settings, terminology, translations, teams, reference, system, the form lists, requests, reviews and staff.
+   - Reason: they are used at a desk by the IT admin and the form builders. Every action on them is a server write, so offline they can do nothing, and the layout's banner already says the device is offline.
+   - The people who travel, the pastors, treasurers, directors and officers, are covered now.
+   - It is a small change on each screen with the shared `LoadNotice`, recorded here so it is not lost.
