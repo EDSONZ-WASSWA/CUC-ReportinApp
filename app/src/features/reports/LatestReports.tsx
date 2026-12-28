@@ -20,12 +20,13 @@ export type LatestRow = {
 };
 
 /** The five latest sent reports of the own unit (L198, L199), on Home and on My Reports. */
-export function LatestReports({ rows, onOpen, selected }: { /** Undefined while loading (L213.3). */ rows: LatestRow[] | undefined; onOpen: (id: number) => void; selected?: number | null }) {
+export function LatestReports({ rows, onOpen, selected, bare }: { /** Undefined while loading (L213.3). */ rows: LatestRow[] | undefined; onOpen: (id: number) => void; selected?: number | null; /** Inside another card. */ bare?: boolean }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const cd = useConfDate();
+  const Box = bare ? View : GlassCard;
   return (
-    <GlassCard style={styles.card}>
+    <Box style={bare ? undefined : styles.card}>
       <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">{t('reports.latest_title')}</Text>
       {rows === undefined ? <SkeletonBlock lines={3} /> : null}
       {rows?.length === 0 ? <Text style={[styles.meta, { color: theme.textSoft }]}>{t('reports.latest_empty')}</Text> : null}
@@ -46,7 +47,7 @@ export function LatestReports({ rows, onOpen, selected }: { /** Undefined while 
           <StatusBadge status={r.status} />
         </Pressable>
       ))}
-    </GlassCard>
+    </Box>
   );
 }
 

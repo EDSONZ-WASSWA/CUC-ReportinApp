@@ -14,12 +14,14 @@ import { NeuButton } from '../../ui/NeuButton';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { PageHeader } from '../../ui/PageHeader';
 import { useBreakpoint } from '../../ui/Screen';
-import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
+import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../ui/states';
 import { useOrgDirectory } from '../admin/api';
 import { usePublishedForms, useRoster, useSubmissions } from './api';
 import {
-  defaultDeptFilters, departmentChoices, forForm, requestHref, rosterPath, zoneSummaries, type DeptFilters, type ReportStatusFilter,
+  ALL_DEPARTMENTS, defaultDeptFilters, departmentChoices, forForm, requestHref, rosterExportPath, rosterPath, zoneSummaries, type DeptFilters, type ReportStatusFilter,
 } from './departmentModel';
+import { downloadExport } from './download';
+import { RoutedCards } from './RoutedCards';
 import { LatestReports } from './LatestReports';
 import { yearChoices } from './monthStrip';
 import { ReportPanel } from './ReportPanel';
@@ -29,8 +31,12 @@ import { formName } from '../../lib/formName';
 /**
  * My Reports of a department (L199): the five latest of the own unit, the filters, the roster across the
  * department's forms, the zone summaries of a chosen zone, and a report beside the tree on a wide screen.
+ * For an officer (L224, L225): the routed cards in place of the latest five, "My office" or all departments,
+ * and the roster as Excel.
  */
-export function DepartmentReports() {
+export function DepartmentReports({ officer = false }: { officer?: boolean }) {
+  const own = officer ? 'received' : 'mine';
+  const [exportError, setExportError] = useState<string | null>(null);
   const { t } = useTranslation();
   const terms = useTerms();
   const { theme } = useTheme();
@@ -44,8 +50,14 @@ export function DepartmentReports() {
 
   const forms = usePublishedForms({ includeRetired: true });
   const zones = useOrgDirectory({ includeRetired: true });
-  const latest = useSubmissions({ unit: 'mine', status: 'submitted', sort: 'recent' }, 1);
-  const roster = useRoster(rosterPath(filters));
+  const latest = useSubmissions({ unit: 'mine', status: 'submitted', sort: 'recent' }, 1, !officer);
+  const roster = useRoster(rosterPath(filters, own));
+  const exportPath = rosterExportPath(filters, own);
+  const exportExcel = (path: string) => {
+    setExportError(null);
+    void downloadExport(path, `roster-${roster.data?.window.label ?? filters.year}.xlsx`)
+      .catch((e: unknown) => setExportError(e instanceof Error ? e.message : String(e)));
+  };
   const shownZones = forForm(roster.data?.zones ?? [], filters.form);
   const summaries = zoneSummaries(shownZones, filters.zone);
 
@@ -60,23 +72,27 @@ export function DepartmentReports() {
     { value: '', label: t('reports.status_all') },
     { value: 'submitted', label: t('reports.status_submitted') },
     { value: 'not_submitted', label: t('reports.entry_not_submitted') },
+    ...(officer ? [{ value: 'late', label: t('reports.status_late') }] : []),
   ];
 
   return (
     <View>
       <PageHeader
         title={t('nav.my_reports')}
-        description={t('reports.department_description')}
+        description={t(officer ? 'reports.officer_description' : 'reports.department_description')}
         actions={(
           <>
             {can('reports.export') ? <NeuButton title={t('nav.union_reports')} variant="secondary" onPress={() => router.push('/(app)/union-reports' as never)} /> : null}
             {can('forms.request') ? <NeuButton title={t('reports.request_form')} onPress={() => router.push(requestHref(filters.form) as never)} /> : null}
+            {officer && can('reports.export') && exportPath ? <NeuButton title={t('reports.export_excel')} variant="secondary" onPress={() => exportExcel(exportPath)} /> : null}
           </>
         )}
       />
 
+      {officer ? <RoutedCards selected={open} onOpen={openReport} /> : null}
+
       {/* A failed read with nothing to show hides the card: it never says there are no reports. */}
-      {(latest.error && !latest.data) || notStored(latest) ? null : <LatestReports
+      {officer || (latest.error && !latest.data) || notStored(latest) ? null : <LatestReports
         selected={open}
         onOpen={openReport}
         rows={latest.data?.data.slice(0, 5).map((s) => ({
@@ -94,7 +110,11 @@ export function DepartmentReports() {
           style={styles.select}
           label={t('common.department')}
           value={filters.department}
-          options={[{ value: '', label: t('dashboard.scope_my_department') }, ...departmentChoices(forms.data ?? [])]}
+          options={[
+            { value: '', label: t(officer ? 'reports.my_office' : 'dashboard.scope_my_department') },
+            ...(officer ? [{ value: ALL_DEPARTMENTS, label: t('dashboard.all_departments') }] : []),
+            ...departmentChoices(forms.data ?? []),
+          ]}
           onChange={(v) => set({ department: v, form: '' })}
         />
         <NeuSelect
@@ -130,6 +150,10 @@ export function DepartmentReports() {
           onChange={(v) => set({ zone: v ? Number(v) : undefined })}
         />
       </GlassCard>
+
+      {officer && can('reports.export') && !exportPath ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('reports.export_late_hidden')}</Text> : null}
+      {officer && exportPath && filters.form ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('reports.export_every_form')}</Text> : null}
+      {exportError ? <ErrorState message={exportError} /> : null}
 
       {can('reports.export') && filters.zone && summaries.length > 0 ? (
         <GlassCard style={styles.summaries}>
@@ -171,6 +195,7 @@ const styles = StyleSheet.create({
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', marginBottom: 16, paddingVertical: 16, paddingHorizontal: 20 },
   select: { flex: 1, minWidth: 150, marginBottom: 0 },
   summaries: { marginBottom: 16 },
+  note: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 12 },
   title: { fontSize: FontSize.base, fontFamily: Fonts.heading, marginBottom: 8 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   split: { flexDirection: 'row', gap: 16, alignItems: 'stretch' },

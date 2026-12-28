@@ -1,4 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { Routed } from './routed';
+import type { WaiverBody } from './waive';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
 import type { PaperModel } from '../forms/paper/types';
@@ -228,4 +230,19 @@ export function useCompiled(path: string | null) {
     staleTime: 0,
     queryFn: () => api<Compiled>(path!),
   });
+}
+
+/** L224: the routed cards of the caller's offices. */
+export function useRouted() {
+  return useQuery({ queryKey: ['routed'], queryFn: () => api<Routed>('reports/routed') });
+}
+
+/** L225.5 (D64): waive a report not sent, or undo the waiver. The roster, the cards and the Home count it again. */
+export function useWaive() {
+  const qc = useQueryClient();
+  const onSettled = () => Promise.all(['roster', 'routed', 'dashboard'].map((key) => qc.invalidateQueries({ queryKey: [key] })));
+  return {
+    waive: useMutation({ mutationFn: (body: WaiverBody) => api('waivers', { method: 'POST', body }), onSettled }),
+    undo: useMutation({ mutationFn: (id: number) => api(`waivers/${id}`, { method: 'DELETE' }), onSettled }),
+  };
 }

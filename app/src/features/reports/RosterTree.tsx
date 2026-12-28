@@ -9,6 +9,7 @@ import { GlassCard } from '../../ui/GlassCard';
 import { entryPill, sentOf, type RosterEntry, type RosterZone, zoneHeading } from './departmentModel';
 import { useReportsPalette, type ReportsPalette } from './palette';
 import { formName } from '../../lib/formName';
+import { WaiveControl } from './WaiveControl';
 
 type Props = { zones: RosterZone[]; onOpen: (id: number) => void; selected?: number | null };
 
@@ -19,6 +20,10 @@ export function RosterTree({ zones, onOpen, selected }: Props) {
   const p = useReportsPalette();
   // The first zone starts open; the reader's own taps win after that.
   const [toggled, setToggled] = useState<Record<number, boolean>>({});
+  const progress = (c: RosterZone['counts']) => [
+    t('reports.zone_progress', { submitted: sentOf(c), expected: c.expected }),
+    c.waived ? t('dashboard.waived_count', { count: c.waived }) : null,
+  ].filter(Boolean).join(' · ');
   return (
     <View>
       {zones.map((z, i) => {
@@ -37,22 +42,22 @@ export function RosterTree({ zones, onOpen, selected }: Props) {
                   {zoneHeading(z.name, z.type, terms.level('station'))}
                 </Text>
                 <Text style={[styles.meta, { color: p.theme.textSoft }]}>
-                  {t('reports.zone_progress', { submitted: sentOf(z.counts), expected: z.counts.expected })}
+                  {progress(z.counts)}
                 </Text>
               </View>
             </Pressable>
             {open ? (
               <View style={styles.body}>
-                {z.forms.map((e) => <Entry key={entryKey(e)} e={e} p={p} onOpen={onOpen} selected={selected} />)}
+                {z.forms.map((e) => <Entry key={entryKey(e)} e={e} subject={{ type: 'zone', id: z.id, name: z.name }} p={p} onOpen={onOpen} selected={selected} />)}
                 {z.districts.map((d) => (
                   <View key={d.id} style={styles.district}>
                     <View style={[styles.districtHead, { borderBottomColor: p.line }]}>
                       <Text style={[styles.districtName, { color: p.theme.text }]}>{d.name}</Text>
                       <Text style={[styles.meta, { color: p.theme.textSoft }]}>
-                        {t('reports.zone_progress', { submitted: sentOf(d.counts), expected: d.counts.expected })}
+                        {progress(d.counts)}
                       </Text>
                     </View>
-                    {d.forms.map((e) => <Entry key={entryKey(e)} e={e} p={p} onOpen={onOpen} selected={selected} />)}
+                    {d.forms.map((e) => <Entry key={entryKey(e)} e={e} subject={{ type: 'district', id: d.id, name: d.name }} p={p} onOpen={onOpen} selected={selected} />)}
                   </View>
                 ))}
               </View>
@@ -66,7 +71,9 @@ export function RosterTree({ zones, onOpen, selected }: Props) {
 
 const entryKey = (e: RosterEntry) => `${e.form.key}-${e.period.id}`;
 
-function Entry({ e, p, onOpen, selected }: { e: RosterEntry; p: ReportsPalette; onOpen: (id: number) => void; selected?: number | null }) {
+function Entry({ e, subject, p, onOpen, selected }: {
+  e: RosterEntry; subject: { type: 'district' | 'zone'; id: number; name: string }; p: ReportsPalette; onOpen: (id: number) => void; selected?: number | null;
+}) {
   const { t } = useTranslation();
   const cd = useConfDate();
   const pill = entryPill(e);
@@ -86,9 +93,11 @@ function Entry({ e, p, onOpen, selected }: { e: RosterEntry; p: ReportsPalette; 
       {id ? <Text style={[styles.open, { color: p.theme.link }]} aria-hidden>›</Text> : <View style={styles.openSpace} />}
     </>
   );
-  if (!id) return <View style={styles.entry}>{content}</View>;
+  // The waive control sits under the row, never inside its button.
+  const waive = <WaiveControl entry={e} subject={subject} />;
+  if (!id) return <View><View style={styles.entry}>{content}</View>{waive}</View>;
   return (
-    <Pressable
+    <View><Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: selected === id }}
       accessibilityLabel={`${formName(e.form)} ${e.period.label}: ${t(pill.key)}`}
@@ -96,7 +105,7 @@ function Entry({ e, p, onOpen, selected }: { e: RosterEntry; p: ReportsPalette; 
       style={({ pressed }) => [styles.entry, (pressed || selected === id) && { backgroundColor: p.theme.hover }]}
     >
       {content}
-    </Pressable>
+    </Pressable>{waive}</View>
   );
 }
 

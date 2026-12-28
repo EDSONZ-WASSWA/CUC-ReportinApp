@@ -45,6 +45,191 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-28 | p7 | `GET /form-reviews`, `GET /form-reviews/{versionId}`, every builder answer with a `Summary` or a `Request`, `GET /form-requests`, `GET /design/requests`, `GET /admin/report-index`, `GET /interventions` (and the intervention answers), `GET /interventions/{id}/report`, `GET /admin/edit-requests`, the notification texts | A form object carries `display_name` beside `name` (additive); notification titles and bodies name a form by its display name, falling back to its title; the paper, its PDF and Excel and the QR verification keep the paper title (see "Phase 7 closing the L213 round"). | D9, D30, L214 |
 | 2026-12-28 | p7 | `GET /my/forms` | After the second real-API check (see "Phase 7 after the second real-API check"): each item adds `answers_version`, null with no report (L220.2). Additive. | L219, L220 |
 | 2026-12-28 | p7 | `PUT /design/forms/{key}/draft`, `POST /design/forms/{key}/submit-review`, `POST /design/forms/{key}/publish`, `POST /design/forms/import`, `GET/PUT /admin/settings` (new `reporting.starts_on`), `GET /dashboard`, `GET /submissions/roster` (across forms), `GET /reports/districts`, `GET /districts/{id}/quarter`, `GET /my/forms`, `GET /me/summary`, `GET /admin/overview`, the quarterly send gate, the reminder and overdue runs, `GET /forms/{key}/periods/{period}/compiled`, the backup reminder | After the follow-up API review (see "Phase 7 after the follow-up API review"): `display_name_taken` compares listing names, today's, later and in review, both ways and after NFC (L215.1); a new setting `reporting.starts_on`: a period that ends before it is not expected anywhere a report is owed, counted missing or chased (L215.2); the JSON compile gets its own rate limit, 30 a minute per user (`429`, L218.3); each conference's IT admins get the backup reminder under their own conference (L215.4). No field removed or renamed. | D29, L213, L215 |
+| 2026-12-28 | p8 | `GET /dashboard`, new `GET /reports/routed`, `GET /submissions` (list, grouped), `GET /submissions/roster`, new `GET /submissions/roster.xlsx`, `GET /submissions/export.xlsx`, new `GET /districts/{id}`, `PUT /districts/{id}`, `PUT /churches/{id}`, `GET /staff`, `GET /submissions/{id}` and every answer that shows giving | Phase 8 contract (see "Phase 8"): giving answers carry `Cache-Control: no-store` and no ETag, and `GET /submissions/{id}` never answers `304` for them (G1); the dashboard takes `range=year` with `year`, and `district` and `church` on the conference view, checks `zone` (`404`), names the place and lists `years` and `quarters` in `context`, and on the conference view adds `place`, `available` and the tithe `target` to the cards, draws the bars per place level over the window and drops `districts` (L222, L223, L230.4, G5); waived subjects are counted as `waived` and left out of expected and missing everywhere (L230.1); the routed cards (L224); `unit=received`, the roster for officers with neither unit nor department, `waiver`, `can_waive` and `form.id` on entries, and its Excel export with `422 late_not_exportable` (L225); the district page (L226); rename rights in policies (G2); staff filters, paging and named postings (L227, G4); the list export prints the display name (G3). Removed: `districts` on the conference view. | D2, D19, D27, D39, D53, D64, D74, D81, L222–L230, G1–G5 |
+
+## Phase 8: officer screens, including Churches (contract, 2026-12-28)
+
+Design: `docs/p8/DESIGN.md` (gap fixes G1 to G5, Lead decisions L222 to L230). Requirements: D2, D19, D21, D27, D29, D39, D53, D64, D74, D75, D81. **Status: contract, being built.** Every addition is additive unless it says "changed", "removed" or "renamed". Dates are `YYYY-MM-DD` in the conference timezone (D82); times are ISO 8601. Errors use the baseline envelope `{error: {code, message, details}}`; every `403` is `forbidden` unless a more specific code is named. Every new read is scoped to the caller's conference: an id of another conference answers `404 not_found`, as an unknown one.
+
+**D2 everywhere in this phase.** No card, chart, roster, export or staff row carries a value of a section with `personal_data: "giving"`. Figures come from the metrics table, which never holds one (G9 of phase 7).
+
+### Giving answers are never cached (G1, changed)
+- **The rule.** Every response that shows members' giving by name to the caller carries `Cache-Control: no-store, private` and **no `ETag`**. "Shows" means the answer holds a giving section's values for this caller (D2: the church's treasurers, the district's pastorate, the officers; never an officer assistant, a director or the IT admin, for whom the section is cut).
+- **Where.** `GET /submissions/{id}`, `POST /submissions/{id}/preview`, `GET /submissions/{id}/paper`, `GET /submissions/{id}/pdf`, `GET /submissions/{id}/xlsx`, `GET /verify/{token}`, `GET /attachments/{id}` of a file in a giving section, `GET /submissions/{id}/changes`, `GET /submissions/{id}/suggestions`, `POST /submissions/{id}/edits` (and its dry run), a `409 draft_conflict` that lists giving fields, and every action answer that returns the report with its answers (draft creation, save, submit, return, received, review, sign-off).
+- **No `304` for giving.** `GET /submissions/{id}` of a report whose giving the caller sees ignores `If-None-Match`: it always answers `200`, so every opening writes its `giving.view` audit row (context `submission.show`). Before, a matching ETag answered `304` before the audit was written.
+- An autosave (`PUT /submissions/{id}`) keeps its 30-minute dedupe of the audit row (L193), but its answer is `no-store` all the same.
+- **Unchanged:** reports without a giving section, and callers who do not see it, keep the ETag and the `304` of `GET /submissions/{id}`.
+
+### `GET /dashboard` (changed, L222, L223, L230, G5)
+**The window (L222.2, L230.4).** One window for the page: `range=year|quarter|month`. The district and department Homes keep `ytd` and the per-card `range_<kpi>` (L169), which accept `year` too.
+- *new* `range=year` with *new* `year=YYYY`: the conference's **fiscal year** (setting `calendar.fiscal_year_start_month`, which allows only 1, 4, 7 and 10), named by the year of its first month. `422 validation_failed` (field `year`) outside 2000 to 2100. Without `year`: the fiscal year holding the anchor month.
+  - A fiscal year that has ended counts whole. The current one counts **so far**: from its first day to the end of the current month.
+  - `previous` is the same span of the fiscal year before.
+  - Without `month` and `period`, the anchor month is the current month for the current fiscal year, else the year's last month. The dashboard quarter is the quarter holding it.
+  - Membership is the latest figure at or before the end of the anchor month's quarter. Baptisms and tithe are summed over the window (tithe by the year-so-far rule of L169: whole quarters, then the months of the anchor's quarter from the monthly columns).
+- `range=quarter` with `period=<id>` (a quarterly period, as today; another cycle: `422`): the window is that quarter.
+- `range=month` with `month=YYYY-MM` (as today): the window is that month. Membership and baptisms show the quarter holding it, as quarterly figures (L169, L222.3).
+- The default `range` stays `ytd` on every view. The officer Home sends `range=year`.
+
+**The place (L222.1, L222.4, G5).**
+- `zone=<id>` (changed, G5): checked on every view. An id that is not a zone or station of the caller's conference: `404 not_found` (before: read as 0, an empty Home). Not an integer: `422 validation_failed` (field `zone`). It narrows the conference and department views, as before.
+- *new* `district=<id>` and `church=<id>`: the place of the conference view (`reports.view.all`). On the other views they are checked (`404` for an unknown id, `422` for a non-integer) and ignored.
+  - The place follows today's structure (L17), like the pickers: a church sets its district and zone, a district its zone.
+  - Ids that disagree: `422 district_not_in_zone` (field `district`; also when a church's district is not in the given zone) or `422 church_not_in_district` (field `church`).
+- **Level:** the deepest one given: `church`, else `district`, else `zone`, else `conference`.
+
+**Conference view answer (changed).**
+- **`context`** adds:
+  - `level` (`conference` | `zone` | `district` | `church`), `district: {id, name} | null` and `church: {id, name} | null`. `context.zone` (`{id, code, name, type}`) is also set when the zone comes from the district or the church.
+  - `year`: the fiscal year of the window (named by its first month's year).
+  - `years: [{year, label, starts_on, ends_on}]`, newest first: the fiscal years with a sent report in the conference, and the current fiscal year always. `label` is the year (`"2026"`) when the fiscal year starts in January, else its span (`"Jul 2026 – Jun 2027"`, L222.5).
+  - `quarters: [{id, label, starts_on, ends_on}]`, oldest first: the quarterly periods of `year` that have started. Each fiscal quarter is one quarterly period.
+  - These three are given on every view.
+- **`kpis`:** the same four cards over the place and the window (L223.1). On the conference view each card adds:
+  - `place: {type, id, name}`: what the figure covers. `type` is `conference` (`id` and `name` null), `zone`, `district` or `church`.
+  - `available: bool`.
+    - At the church level, membership, baptisms and tithe come from **the church's own rows** in their source forms' church tables (setting `dashboard.figures`, D81).
+    - A figure whose source field is not a church-table column has no church rows: `available: false`, with `value`, `previous` and `target` null and `spark: []`. The app says "Not available for one church". It never shows a district total as the church's.
+    - Everywhere else `available` is `true`.
+  - At the church level, `reports_submitted` counts the reports of the church's district, because reports belong to a district before phase 11. Its `place` is `{type: "district", id, name}`.
+  - **Tithe target (L223.4).** The tithe card adds `target: {amount, received, pct} | null`.
+    - `amount`: the summed `tithe_target` figure (the church tithe form's quarterly target, L168) of the window's quarters that have a target above 0, for the place's districts (church level: the church's row). A month counts its quarter.
+    - `received`: tithe received in those same quarters and places.
+    - `pct`: `received ÷ amount × 100`, one decimal.
+    - `null` when no target above 0 is set in the window. It is the rule of the district Home's `extra.tithe_ratios` (L168).
+- **Bars follow the place and the window** (changed: before, the dashboard quarter):
+  - conference: `tithe_by_zone` and `membership_by_zone` (shapes unchanged);
+  - zone: `tithe_by_district` and `membership_by_district` (the zone view's shapes), every district of the zone listed on the dashboard quarter's start (L17);
+  - district: `tithe_by_church` and `membership_by_church` (the district view's shapes), the district's churches listed on the dashboard quarter's start;
+  - church: no bars; the church's own `trend` (below).
+  - `received` and `remitted` follow the tithe card's rule for the window (a month: its monthly column, L169). `membership` is the latest figure at or before the membership day of the window (the end of the anchor month's quarter), with `share_pct` where the shape has it.
+  - The keys of the other levels are absent.
+- **`trend`** and **`membership_trend`** follow the place. At the church level they come from the church's rows; a figure not available for one church is `null` in each point.
+- **`submission_status`** (the donut: the statistics report by zone) keeps the dashboard quarter and counts the place's districts (a district or a church: the one district).
+- **`period_summaries`** count the place's districts.
+- *removed:* **`districts`** (the per-district breakdown) on the conference view (L223.5). The zone view keeps it.
+- The department, zone and district views are otherwise unchanged, apart from the waiver rule below and the `zone` check.
+
+**Waived reports in every count (L230.1).** A subject with a waiver (`POST /waivers`, D64) for a form's period and no sent report is **waived**. Waived subjects are left out of `expected`, `missing` (or `overdue`) and `not_due`, and counted in *new* `waived`:
+- `submission_status` (every view), with its `by_zone`, `by_form` and `by_department` rows;
+- `period_summaries` (`waived`; `overdue` leaves them out);
+- the zone view's `districts` rows (`waived`) and `district_status` (each district's `waived`; a waived form's entry keeps its status `missing` or `not_due` and adds `waived: true`).
+A sent report always counts as sent, waiver or not.
+
+### `GET /reports/routed` (new, L224)
+The routed cards of My Reports: one card per form each of the caller's units receives. Any signed-in, approved caller; a caller with no current unit posting gets `{"offices": []}`.
+
+```json
+{ "offices": [ {
+    "unit": { "id": 14, "key": "president", "name": "President's Office", "kind": "office" },
+    "owns_published_form": true,
+    "cards": [ {
+      "form": { "key": "church_monthly", "title": "QUARTERLY REPORT TO THE OFFICE CUC PRESIDENT", "display_name": "Quarterly Church Statistics (President's Office)", "cycle": "quarterly" },
+      "sections": null,
+      "period": { "id": 12, "label": "Q4 2026", "due_on": "2027-01-05", "ends_on": "2026-12-31" },
+      "counts": { "expected": 41, "sent": 20, "late": 3, "not_submitted": 0, "not_due": 18, "waived": 0, "returned": 1 },
+      "latest": [ { "id": 812, "reference_no": "CUC-2026-Q4-MAKERERE-0042",
+                    "period": { "id": 12, "label": "Q4 2026", "ends_on": "2026-12-31" },
+                    "subject": { "type": "district", "id": 7, "name": "Makerere" },
+                    "zone": { "id": 3, "name": "Central Kampala Zone", "type": "zone" },
+                    "submitted_at": "2026-12-20T09:00:00+03:00", "display_status": "submitted" } ] } ] } ] }
+```
+- **`offices`:** the caller's current unit postings (offices and departments, D40), by the unit's sort, then name. `kind` is `office` or `department`.
+- **`owns_published_form`:** whether the unit owns a published form (status `published`). False for the Executive Treasurer's office until phase 11; the app then shows the "not ready yet" card (L224.2). Nothing about it is fixed in code.
+- **`cards`:** one per readable form (published or retired, L145) that the unit receives (D27 recipient rows; a form without recipient rows goes to its owner). Sorted by display name.
+  - `sections`: `null` when the unit receives the whole report, else the section keys routed to it (D74), for example `["a", "e"]`.
+  - `period`: the latest started period of the form's cycle; `null` when none has started.
+  - `counts`: the roster's counts (below) for that one period, over every subject the caller may see.
+    - `sent` counts the on-time reports, `late` the late ones, `not_submitted` the unsent ones past due and `not_due` the unsent ones not yet due, so `expected = sent + late + not_submitted + not_due`.
+    - `waived` counts the waived subjects, which are in none of the others (L230.1).
+    - `returned` counts the unwaived subjects whose report is back with the filler; they are inside `not_submitted` or `not_due`.
+    - A period before the reporting start date (L215.2), or one the form is not open for, counts only the subjects with a report.
+  - `latest`: the five latest sent reports of the form (any period) the caller may open, newest `submitted_at` first, in the dashboard `latest` item shape without `form`.
+  - Lateness (`late`, `display_status: "late"`) is shown in the app only, never printed or exported (D53).
+
+### `GET /submissions`, `GET /submissions/roster` and the exports: `unit=received` (new, L225.1)
+- `unit` adds `received`: only the forms the caller's units **receive** (Sent to, whole report or any section; a form without recipient rows goes to its owner). Not the Seen-by forms, which `unit=mine` includes. It is the officer's "My office". Same rules as `unit=mine` otherwise: within the caller's view, no rows without a unit posting, combines with `department`.
+- Accepted by `GET /submissions` (list and `grouped=1`), `GET /submissions/roster`, `GET /submissions/export.xlsx` and `GET /submissions/roster.xlsx`.
+
+### `GET /submissions/roster` (changed, L225)
+- **Officers without a unit or a department.** A caller with `reports.view.all` may give neither `unit` nor `department`: the roster then covers every readable form they may see ("All departments"). Anyone else still gets `422 validation_failed` (field `unit`).
+- **Waived entries (L230.1, D64).** A waiver (`POST /waivers`) says the subject need not send that report, so a waived entry is not missing.
+  - A subject with a waiver for the form and period and no sent report keeps its `status` (`not_submitted` or `not_due`) and carries its `waiver`. A sent report is `sent` or `late`, waiver or not, and carries no waiver.
+  - Every `counts` (the totals, each zone's and each district's) leaves waived entries out of `expected`, `not_submitted` and `not_due`, and adds *new* `waived` and *new* `returned` (the unsent, unwaived entries whose report is back with the filler). So `expected = sent + late + not_submitted + not_due`.
+  - The `status` filter works on the entry's status, so `status=not_submitted` keeps the waived entries past due.
+- **Each entry adds** `form.id` (the `forms` list too), which `POST /waivers` takes, and:
+  - `waiver: {id, reason, by: {id, name} | null, at} | null` (L230.3): the waiver of a waived entry, else `null`. `by` is null when the granting account is gone.
+  - `can_waive: bool`: whether the caller may waive the form (`reports.waive` and a recipient of the form, D64; directors too, L225.5).
+    - On an unwaived `not_submitted` entry it is the right to waive it: `POST /waivers` with `form_id`, `period_id`, `subject_type`, `subject_id` and `reason`.
+    - On a waived entry it is the right to undo the waiver: `DELETE /waivers/{id}` (L230.2).
+    - Otherwise it is `false`.
+- The window default (the calendar quarter holding today), `month`, `quarter`, `year`, `zone` and `status` are unchanged. The app sends `unit=received` for "My office" (L225.1).
+
+### `GET /submissions/roster.xlsx` (new, L225.3)
+The roster as an Excel file: the same query as `GET /submissions/roster` and the same rules (`422`, `404`). Needs `reports.export`. Rate limit `compiled-files`, shared with the compiled PDF and Excel: 10 a minute per user (`429 too_many_requests`).
+- **One sheet, "Reports", one row per entry, in the roster's order** (zone by sort, district by name, form by title, period by start; a zone's own reports first under its zone).
+- **Columns:** Zone, District (empty for a zone's own report), Form (its display name, L213.1), Period, Due on, Status, Reference, Submitted at, Received at.
+- **Status:**
+  - `Submitted` for a sent report, on time or late. No column or word ever shows lateness (D53).
+  - `Waived` for a waived entry (L230.1). It says nothing about lateness (D53).
+  - `Returned` for an unsent, unwaived entry whose report is back with the filler.
+  - `Not submitted` and `Not due` for the other unsent entries.
+- **Dates and times:** `Submitted at` and `Received at` are `YYYY-MM-DD HH:MM` in the conference timezone, empty when there is none.
+- **Lateness and the status filter.** In the export, `sent` and `late` are one status, Submitted: `status=sent` keeps every sent report. A `status` that names `late` without `sent` is refused, `422 late_not_exportable` (field `status`), because the selection itself would show lateness. The app hides the export button while that filter is on and says why.
+- The file is `roster-<label>.xlsx`, where `<label>` is the window's label.
+
+### `GET /districts/{id}` (new, L226)
+The district page of Churches.
+```json
+{ "district": { "id": 7, "zone_id": 2, "zone": "Central Kampala Zone", "name": "Makerere", "type": null, "type_name": null,
+                "retired_on": null, "status": "active", "pending_move": null, "church_count": 6 },
+  "zone": { "id": 2, "code": "CKZ", "name": "Central Kampala Zone", "type": "zone" },
+  "heading_pastor": { "user_id": 31, "name": "Pr. John Ssali", "phone": "+256…", "email": "…", "since": "2025-01-01" },
+  "pastors": [ { "user_id": 31, "name": "Pr. John Ssali", "position": "district_pastor", "phone": "+256…", "email": "…",
+                 "church": null, "since": "2025-01-01" },
+               { "user_id": 44, "name": "Pr. Ann Nambi", "position": "associate_pastor", "phone": "…", "email": "…",
+                 "church": { "id": 90, "name": "Kikoni" }, "since": "2026-02-01" } ],
+  "churches": [ { "id": 90, "name": "Kikoni", "type": "organised", "type_name": "Organized church", "…": "the GET /churches row" } ],
+  "meta": { "types": { "church": [ { "key": "organised", "name": "Organized church", "retired_on": null } ], "district": [] } },
+  "can": { "rename": true, "rename_churches": true } }
+```
+- `district` is the structure object of Phase 2B plus `church_count`. `zone` is the district's zone today.
+- **`heading_pastor`:** the current `district_pastor` posting of an approved account, the earliest started when there are several; `null` when the post is empty (the app says "No district pastor").
+- **`pastors`:** every current pastorate posting (district pastor and associates, D24) of an approved account, district pastors first, then by start date. An associate's `church` is the church on the posting.
+- **`churches`:** the churches listed in the district today, in the `GET /churches` row shape (sort, then name).
+- **`can`:**
+  - `rename`: `DistrictPolicy::rename` (officers with `structure.rename`, the IT admin).
+  - `rename_churches`: `ChurchPolicy::rename` for the district's churches (officers, the IT admin, the district's own pastors).
+- **Who:** officers and officer assistants (`reports.view.all`), the IT admin (`structure.manage`) and the district's own pastors (a current pastorate posting there). Anyone else `403`. An unknown id or another conference's `404`.
+
+### `PUT /districts/{id}` and `PUT /churches/{id}` (G2, no change in behaviour)
+The rights are checked by `DistrictPolicy::rename` and `ChurchPolicy::rename` (rename and type only) and `ChurchPolicy::maintain` (the other register fields), with the same results and messages as before. An officer may change the name and type of a district or church anywhere; `active`, `sort`, `location`, the contacts, `district_id` and adding a church stay with the IT admin, or with the district's own pastors for their register (D19, D29). Audited as before: `district.update` and `church.update`, with `before`, `after` and `via: "officer"`.
+
+### `GET /staff` (changed, L227, G4)
+**Query.**
+- `search` as before (name, email or phone).
+- *new* `zone=<id>`: accounts with a current posting in the zone today: the zone itself, one of its districts, or a church of one of them. `404` when the zone is unknown.
+- *new* `district=<id>`: accounts with a current posting at the district or at one of its churches today. `404` when unknown. With `zone` too, a district outside it: `422 district_not_in_zone` (field `district`).
+- *new* `role=<key>`: a role key of `App\Support\Access` (`president`, `executive_secretary`, `executive_treasurer`, `officer_assistant`, `it_admin`, `departmental_director`, `zone_leader`, `district_pastor`, `associate_pastor`, `church_treasurer`, `delegated_user`). Another value: `422 validation_failed` (field `role`).
+- *new* `page` (from 1) and `per_page` (default 50, at most 200; `422` outside).
+
+**Who is listed.** Every approved account of the caller's conference (system owners have none), church treasurers included (D39), by name. No status, last sign-in, device or audit detail (D19).
+
+**Answer (changed).** `{data: [...], meta: {current_page, last_page, per_page, total}}`. A row is `{id, name, roles: [role_key], postings: [...], phone, email}`.
+- Each posting keeps `post_type`, `position` and `target` (the name of what it is posted to).
+- It adds `zone`, `district` and `church` as `{id, name} | null`, and `unit` as `{id, key, name} | null`:
+  - a church posting names the church, its district and that district's zone;
+  - a district posting names the district, its zone and an associate's church;
+  - a zone posting names the zone;
+  - a unit posting names the unit.
+- The list is never cut silently (before: at 500 rows with no word of it).
+
+### `GET /submissions/export.xlsx` (G3, fixed)
+The Form column prints the form's display name (L213.1). Before, it printed the form key.
+
+### Error codes (new in phase 8)
+- `late_not_exportable` (`422`, field `status`): an export filtered to late reports only.
+- `district_not_in_zone` and `church_not_in_district` already exist. Phase 8 also uses them on `GET /dashboard` and `GET /staff`.
 
 ## Phase 7: departmental screens, Union reports and announcements (contract, 2026-12-27)
 

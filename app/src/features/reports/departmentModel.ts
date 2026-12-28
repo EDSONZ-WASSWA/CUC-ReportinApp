@@ -4,10 +4,18 @@
  */
 
 import { formName } from '../../lib/formName';
+import type { Waiver } from './waive';
 
-export type ReportStatusFilter = '' | 'submitted' | 'not_submitted';
+/** `late` is offered to officers only (L225.3). */
+export type ReportStatusFilter = '' | 'submitted' | 'not_submitted' | 'late';
 
-/** `span` is '' (the whole year), 'q1' to 'q4' or 'm1' to 'm12'. `department` '' means the caller's own units (`unit=mine`). */
+/** The department choice "All departments" (L225.1): neither a unit nor a department is sent. Officers only. */
+export const ALL_DEPARTMENTS = '*';
+
+/**
+ * `span` is '' (the whole year), 'q1' to 'q4' or 'm1' to 'm12'. `department` '' means the caller's own units:
+ * `unit=mine`, or for an officer `unit=received` ("My office").
+ */
 export type DeptFilters = { department: string; year: number; span: string; status: ReportStatusFilter; zone?: number; form: string };
 
 /** Own unit, this year, this quarter (the roster's own default window), every status. */
@@ -26,15 +34,24 @@ export function windowParams(f: Pick<DeptFilters, 'year' | 'span'>): Record<stri
   return { year: String(f.year) };
 }
 
-/** `GET /submissions/roster?…` */
-export function rosterPath(f: DeptFilters): string {
-  const p = new URLSearchParams(f.department ? { department: f.department } : { unit: 'mine' });
+export type OwnUnit = 'mine' | 'received';
+
+function rosterQuery(f: DeptFilters, own: OwnUnit): string {
+  const p = new URLSearchParams(f.department === ALL_DEPARTMENTS ? {} : f.department ? { department: f.department } : { unit: own });
   for (const [k, v] of Object.entries(windowParams(f))) p.set(k, v);
   if (f.zone) p.set('zone', String(f.zone));
   if (f.status === 'submitted') p.set('status', 'sent,late');
   if (f.status === 'not_submitted') p.set('status', 'not_submitted,not_due');
-  return `submissions/roster?${p.toString()}`;
+  if (f.status === 'late') p.set('status', 'late');
+  return p.toString();
 }
+
+/** `GET /submissions/roster?…` */
+export const rosterPath = (f: DeptFilters, own: OwnUnit = 'mine'): string => `submissions/roster?${rosterQuery(f, own)}`;
+
+/** `GET /submissions/roster.xlsx` with the same query, or null for late only: the file would show lateness (D53). */
+export const rosterExportPath = (f: DeptFilters, own: OwnUnit): string | null =>
+  f.status === 'late' ? null : `submissions/roster.xlsx?${rosterQuery(f, own)}`;
 
 /** Departments to choose from: those of the readable forms, by name. The own unit is the first, fixed choice. */
 export function departmentChoices(forms: readonly { department: string | null; department_key?: string | null }[]): { value: string; label: string }[] {
@@ -47,14 +64,23 @@ export function departmentChoices(forms: readonly { department: string | null; d
 
 export type EntryStatus = 'sent' | 'late' | 'not_submitted' | 'not_due';
 
-export type RosterCounts = { expected: number; sent: number; late: number; not_submitted: number; not_due: number };
+export type RosterCounts = {
+  expected: number; sent: number; late: number; not_submitted: number; not_due: number;
+  /** L230.1: waived entries are in none of the others; `returned` ones are inside not_submitted or not_due. */
+  waived?: number;
+  returned?: number;
+};
 
 export type RosterEntry = {
-  form: { key: string; title: string };
+  /** `id` is what `POST /waivers` takes. */
+  form: { id?: number; key: string; title: string };
   period: { id: number; label: string; due_on: string; ends_on?: string };
   status: EntryStatus;
   returned: boolean;
   submission_id: number | null;
+  /** L225.5: whether the caller may waive (or undo the waiver of) this entry, and the waiver if there is one. */
+  can_waive?: boolean;
+  waiver?: Waiver | null;
 };
 
 export type RosterZone = {
@@ -70,13 +96,14 @@ export type RosterZone = {
 
 export type Roster = {
   window: { kind: 'month' | 'quarter' | 'year'; from: string; to: string; label: string };
-  forms: { key: string; title: string; cycle: string; department: { key: string; name: string } | null }[];
+  forms: { id?: number; key: string; title: string; cycle: string; department: { key: string; name: string } | null }[];
   zones: RosterZone[];
   totals: RosterCounts;
 };
 
 /** The pill of an entry: the words are the app's (never printed, D53). A returned report is named as such. */
-export function entryPill(e: Pick<RosterEntry, 'status' | 'returned'>): { tone: 'good' | 'warn' | 'bad' | 'draft'; key: string } {
+export function entryPill(e: Pick<RosterEntry, 'status' | 'returned' | 'waiver'>): { tone: 'good' | 'warn' | 'bad' | 'draft'; key: string } {
+  if (e.waiver) return { tone: 'draft', key: 'reports.entry_waived' };
   if (e.returned) return { tone: 'warn', key: 'reports.entry_returned' };
   if (e.status === 'sent') return { tone: 'good', key: 'reports.entry_sent' };
   if (e.status === 'late') return { tone: 'warn', key: 'reports.entry_late' };
@@ -93,9 +120,15 @@ export const sentOf = (c: RosterCounts): number => c.sent + c.late;
  */
 export function forForm(zones: readonly RosterZone[], formKey: string): RosterZone[] {
   if (!formKey) return [...zones];
+  // L230.1: the server's rule, when the app counts.
   const count = (entries: RosterEntry[]): RosterCounts => {
-    const c: RosterCounts = { expected: entries.length, sent: 0, late: 0, not_submitted: 0, not_due: 0 };
-    for (const e of entries) c[e.status] += 1;
+    const c: RosterCounts = { expected: 0, sent: 0, late: 0, not_submitted: 0, not_due: 0 };
+    for (const e of entries) {
+      if (e.waiver) { c.waived = (c.waived ?? 0) + 1; continue; }
+      c.expected += 1;
+      c[e.status] += 1;
+      if (e.returned && (e.status === 'not_submitted' || e.status === 'not_due')) c.returned = (c.returned ?? 0) + 1;
+    }
     return c;
   };
   const out: RosterZone[] = [];
