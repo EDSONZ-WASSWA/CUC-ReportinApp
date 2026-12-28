@@ -39,10 +39,10 @@ import { StatusBadge } from '../../../ui/StatusBadge';
 import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { formName } from '../../../lib/formName';
 
-type ReportView = 'zone' | 'department' | 'list';
+type ReportView = 'zone' | 'list';
 
-/** The officers' default report: the statistics every district files. */
-const OFFICER_DEFAULT_FORM = 'secretary_stats_q';
+/** The zone view's default report: the statistics every district files. */
+const DEFAULT_ROSTER_FORM = 'secretary_stats_q';
 
 /**
  * Statuses that only exist against a roster. Outside roster mode on_time/late
@@ -62,17 +62,15 @@ function toListFilters(filters: ReportFilters): ReportFilters {
 }
 
 /**
- * Reports inbox (spec 7.8, mockup Reports.dc.html). Officers and departmentals
- * get the zone › district accordion — a full roster with missing districts once
- * a district-level form and a period are chosen — plus the flat list; everyone
- * else keeps the flat list.
+ * Reports (spec 7.8, mockup Reports.dc.html). Officers, departments and pastors have their own views;
+ * the zone view (and a departmental in the district view) gets the zone › district accordion — a full
+ * roster with missing districts once a district-level form and a period are chosen — plus the flat list.
  */
 export default function ReportsScreen() {
   const { can, user } = useAuth();
   // L176, L177: a pastor sees the district's reports under a month strip; in the zone view (a zone leader's
-  // switch, or a station director) and for officers and departments the roster inbox stays.
+  // switch, or a station director) the grouped inbox stays.
   const { scope, station } = useViewScope();
-  const officerLike = can('reports.view.all') || can('reports.view.seen_by');
   // L224, L225: an officer's My Reports: the routed cards and the roster across forms.
   if (can('reports.view.all')) {
     return (
@@ -89,7 +87,7 @@ export default function ReportsScreen() {
       </Screen>
     );
   }
-  if (!officerLike && !station && scope === 'district' && user?.postings?.length) {
+  if (!can('reports.view.seen_by') && !station && scope === 'district' && user?.postings?.length) {
     return (
       <Screen>
         <DistrictReports />
@@ -107,10 +105,8 @@ function GroupedReportsInbox() {
   const { t } = useTranslation();
   const terms = useTerms();
   const { theme } = useTheme();
-  const isOfficer = can('reports.view.all');
   const isDeptUser = can('reports.view.seen_by');
-  const canGroup = isOfficer || isDeptUser
-    || can('reports.view.district') || can('reports.view.zone');
+  const canGroup = isDeptUser || can('reports.view.district') || can('reports.view.zone');
   const [view, setView] = useState<ReportView>(canGroup ? 'zone' : 'list');
   const [exportError, setExportError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -120,17 +116,17 @@ function GroupedReportsInbox() {
   const zones = useOrgDirectory({ includeRetired: true });
 
   // Null until the user first touches a filter: until then the defaults apply
-  // (officers: statistics report; departmentals: their first form — both at
+  // (departmentals: their first form; others: the statistics report — both at
   // the latest period that has begun). Derived, so they apply exactly once.
   const [chosen, setChosen] = useState<ReportFilters | null>(null);
   const defaultForm = useMemo(() => {
     if (!canGroup || !forms.data) return undefined;
-    const preferred = isDeptUser && !isOfficer
+    const preferred = isDeptUser
       ? forms.data.find((f) => f.owned)
-      : forms.data.find((f) => f.key === OFFICER_DEFAULT_FORM)
+      : forms.data.find((f) => f.key === DEFAULT_ROSTER_FORM)
         ?? forms.data.find((f) => f.subject_level === 'district');
     return preferred?.key;
-  }, [canGroup, isDeptUser, isOfficer, forms.data]);
+  }, [canGroup, isDeptUser, forms.data]);
   const formKey = chosen ? chosen.form : defaultForm;
   const periods = useFormPeriods(formKey);
   const latest = periods.data?.[0];
@@ -141,7 +137,7 @@ function GroupedReportsInbox() {
   const rosterMode = view !== 'list' && !!filters.form && !!filters.period && selectedForm?.subject_level === 'district';
   const queryFilters = rosterMode ? filters : toListFilters(filters);
 
-  const grouped = useGroupedSubmissions(queryFilters, ready && canGroup && view !== 'list', view === 'department' ? 'department' : 'zone');
+  const grouped = useGroupedSubmissions(queryFilters, ready && canGroup && view !== 'list');
   const list = useSubmissions(queryFilters, page, ready && (!canGroup || view === 'list'));
   const isGrouped = view !== 'list';
   const active = isGrouped ? grouped : list;
@@ -209,7 +205,7 @@ function GroupedReportsInbox() {
         <PageHeader
           title={station ? `${t('dashboard.station')} · ${t('reports.title')}` : t('reports.title')}
           description={subtitle}
-          actions={can('reports.export') && (isOfficer || isDeptUser)
+          actions={can('reports.export') && isDeptUser
             ? <NeuButton title={t('nav.union_reports')} variant="secondary" onPress={() => router.push('/(app)/union-reports' as never)} />
             : undefined}
         />
@@ -275,9 +271,6 @@ function GroupedReportsInbox() {
             <>
               <Text style={[styles.small, { color: theme.textSoft }]}>{t('reports.group_by')}</Text>
               <ReportChip label={`${terms.level('zone')} › ${terms.level('district')} › ${terms.level('church')}`} selected={view === 'zone'} onPress={() => setView('zone')} />
-              {isOfficer ? (
-                <ReportChip label={t('reports.group_department')} selected={view === 'department'} onPress={() => setView('department')} />
-              ) : null}
               <ReportChip label={t('reports.view_list')} selected={view === 'list'} onPress={() => setView('list')} />
             </>
           ) : null}
@@ -297,7 +290,7 @@ function GroupedReportsInbox() {
         {!isLoading && !error && !blank && isEmpty ? <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} /> : null}
 
         {!isLoading && !error && isGrouped && groups.length > 0 ? (
-          <GroupedReports key={view} groups={groups} periodId={rosterMode ? filters.period : undefined} onPathChange={onPathChange} />
+          <GroupedReports groups={groups} periodId={rosterMode ? filters.period : undefined} onPathChange={onPathChange} />
         ) : null}
 
         {!isLoading && !error && !isGrouped && items.length > 0 ? (
@@ -332,7 +325,7 @@ function GroupedReportsInbox() {
 /**
  * Latest submissions across every form — the form-filtered roster below can
  * only show one form at a time, so without this strip a freshly filed report
- * in any other form leaves no trace on the officer's screen.
+ * in any other form leaves no trace on the screen.
  */
 function RecentSubmissions() {
   const { t } = useTranslation();

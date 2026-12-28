@@ -29,9 +29,6 @@ type Props = {
 
 type Path = { zone?: string; district?: string };
 
-const isDept = (node: ReportGroup) => node.key.startsWith('dept:');
-const zonesOf = (groups: ReportGroup[]) => groups.flatMap((g) => (isDept(g) ? g.children : [g]));
-
 const formatNumber = (n: number) => n.toLocaleString();
 const formatTotal = (n: number | null) => (n === null ? '—' : formatNumber(n));
 
@@ -89,19 +86,16 @@ function segmentColor(status: RosterStatus | undefined, p: ReportsPalette): stri
 export function GroupedReports({ groups, periodId, onPathChange }: Props) {
   const { t } = useTranslation();
   const p = useReportsPalette();
-  const firstZone = zonesOf(groups)[0]?.key;
+  const firstZone = groups[0]?.key;
   const [open, setOpen] = useState<Set<string>>(() => new Set(firstZone ? [firstZone] : []));
-  // Department sections start (and stay) open until collapsed.
-  const [closedDepts, setClosedDepts] = useState<Set<string>>(() => new Set());
   const [path, setPath] = useState<Path>(() => ({ zone: firstZone }));
 
   const labels = useMemo(() => {
-    const visibleZones = groups.flatMap((g) => (isDept(g) ? (closedDepts.has(g.key) ? [] : g.children) : [g]));
-    const zone = visibleZones.find((z) => z.key === path.zone);
+    const zone = groups.find((z) => z.key === path.zone);
     if (!zone || !open.has(zone.key)) return [];
     const district = zone.children.find((d) => d.key === path.district);
     return [zone.label ?? '—', ...(district && open.has(district.key) ? [district.label ?? '—'] : [])];
-  }, [groups, path, open, closedDepts]);
+  }, [groups, path, open]);
   const labelsKey = labels.join('\u0000');
   useEffect(() => {
     onPathChange?.(labelsKey ? labelsKey.split('\u0000') : []);
@@ -121,7 +115,7 @@ export function GroupedReports({ groups, periodId, onPathChange }: Props) {
 
   const allKeys = useMemo(() => {
     const keys: string[] = [];
-    for (const zone of zonesOf(groups)) {
+    for (const zone of groups) {
       keys.push(zone.key);
       for (const district of zone.children) {
         if (district.status !== 'missing' && district.status !== 'not_due') keys.push(district.key);
@@ -158,33 +152,7 @@ export function GroupedReports({ groups, periodId, onPathChange }: Props) {
       </View>
       <Text style={[styles.legendNote, { color: p.theme.textSoft }]}>{t('reports.legend_note')}</Text>
 
-      {groups.map((node) => {
-        if (!isDept(node)) return renderZone(node);
-        const isOpen = !closedDepts.has(node.key);
-        return (
-          <View key={node.key}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: isOpen }}
-              onPress={() =>
-                setClosedDepts((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(node.key)) next.delete(node.key); else next.add(node.key);
-                  return next;
-                })
-              }
-              style={[styles.deptRow, { backgroundColor: p.raised }]}
-            >
-              <Chevron open={isOpen} color={p.submitted} />
-              <Text style={[styles.name, { color: p.theme.text }]} numberOfLines={1}>
-                {node.label ?? t('reports.conference_office')}
-              </Text>
-              <Text style={[styles.small, { color: p.theme.textSoft }]}>{t('reports.report_count', { count: node.count })}</Text>
-            </Pressable>
-            {isOpen ? node.children.map((zone) => renderZone(zone)) : null}
-          </View>
-        );
-      })}
+      {groups.map(renderZone)}
     </View>
   );
 }
@@ -497,7 +465,6 @@ const styles = StyleSheet.create({
   swatch: { width: 12, height: 12, borderRadius: 3 },
   legendText: { fontSize: 13, fontFamily: Fonts.body },
   legendNote: { fontSize: 12, fontFamily: Fonts.body, textAlign: 'right', marginBottom: 14 },
-  deptRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 44, paddingVertical: 12, paddingHorizontal: 20, borderRadius: Radius.card, marginBottom: 10 },
   zoneCard: { padding: 16, marginBottom: 14 },
   zoneHead: { flexDirection: 'row', alignItems: 'center', gap: 14 },
   badge: { width: 52, height: 52, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
@@ -529,7 +496,6 @@ const styles = StyleSheet.create({
   chevron: { width: 16, fontSize: FontSize.base, textAlign: 'center' },
   chevronOpen: { transform: [{ rotate: '90deg' }] },
   hidden: { opacity: 0 },
-  name: { flex: 1, minWidth: 200, fontSize: FontSize.base, fontFamily: Fonts.bodyBold },
   small: { fontSize: 13, fontFamily: Fonts.body },
   detail: { paddingTop: 8, paddingRight: 8, paddingBottom: 12, paddingLeft: 30, gap: 12 },
   detailActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
