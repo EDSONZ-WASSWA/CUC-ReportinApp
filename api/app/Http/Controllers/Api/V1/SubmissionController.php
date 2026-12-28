@@ -350,7 +350,7 @@ class SubmissionController extends Controller
         return $request->user()->withPostingMemo(function () use ($request) {
             // L191 (as F3): a district outside the caller's view is refused, not answered with an empty list.
             abort_unless(ReportScope::seesDistricts($request->user(), ReportScope::districtList($request->query('district'))),
-                403, 'This district is outside your scope.');
+                403, __('cuc.errors.district_outside_scope'));
 
             return $this->list($request);
         });

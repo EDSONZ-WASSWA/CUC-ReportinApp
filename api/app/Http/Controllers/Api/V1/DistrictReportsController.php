@@ -348,7 +348,7 @@ class DistrictReportsController extends Controller
     {
         $input = $request->validate(['year' => ['required', 'integer'], 'quarter' => ['required', 'integer', 'min:1', 'max:4']]);
         $data = $request->user()->withPostingMemo(fn () => $this->quarterData($request, $district, (int) $input['year'], (int) $input['quarter']));
-        abort_unless($data['visible'], 403, 'This district is outside your scope.');
+        abort_unless($data['visible'], 403, __('cuc.errors.district_outside_scope'));
         unset($data['visible']);
 
         return response()->json($data);
