@@ -493,12 +493,18 @@ final class SubmissionService
     public static function saveDraft(Submission $submission, array $clientAnswers, ?array $naFlags = null, ?User $editor = null, ?array $changedPaths = null, ?int $baseVersion = null, ?array $resolvedPaths = null, ?int $formVersion = null): Submission
     {
         // L209.6: a sent report changes only through POST /submissions/{id}/edits (with base_version).
+        // This is the fast path; the locked row below decides.
         if ($submission->status === 'submitted') {
             throw new AppException(422, 'report_sent');
         }
 
         $result = DB::transaction(function () use ($submission, $clientAnswers, $naFlags, $editor, $changedPaths, $baseVersion, $resolvedPaths, $formVersion) {
             $submission = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);
+            // L211.2: sent while this save waited for the lock (the PUT, the church row PATCH and the
+            // queue all save here): nothing is written.
+            if ($submission->status === 'submitted') {
+                throw new AppException(422, 'report_sent');
+            }
             $newVersion = $submission->answers_version + 1;
             // D45, L146: a save made (offline) against the version the draft moved from is merged
             // by key into the version it is on now, never refused because the form changed.
