@@ -2,7 +2,103 @@
 
 What is done, in progress and open. Every agent updates this at the end of its work. Newest first.
 
-## Branch `p7/departments` (phase 7, in PRs #27–#40 and the final part): departmental screens, Union reports and announcements — ready for review
+## Branch `p8/officers` (phase 8, in PRs #42–#49, #51 and the final part): officer screens, including Churches — ready for review
+
+### Done (Lead decisions L222–L236 in `docs/p8/DESIGN.md` section 9; `API_CONTRACT.md` "Phase 8", as built)
+Q4 is answered by L157 (`church_monthly` is owned by and sent to the President's office), Q11 by L23 (the officer menu), and Q43 by L223.4.
+
+#### Officer Home (L222, L223, L229, L232.2)
+- **One filter bar** that every card and chart follows:
+  - **Place:** zone › district › church, cascading; the default is the whole conference.
+  - **Time:** one window, a fiscal year (`calendar.fiscal_year_start_month`), a quarter or a month; the default is the current fiscal year so far.
+  - The first request sends no year, and the year comes from the server's answer.
+  - The per-card range menus are gone on the officer view only. The trend keeps its range (L231.1).
+- **Cards:** membership, tithe, reports submitted and baptisms, each labelled with the place it covers.
+  - For one church, the figures come from the church's own rows. A figure with no church rows says "Not available for one church". The reports card counts the church's district.
+  - The tithe card shows progress against the church tithe form's quarterly targets (Q43).
+- **Charts:** bars by zone, district or church, following the window; a church's own trend; the status donut.
+- **No submissions list.**
+- **API:** `GET /dashboard` takes `district`, `church` and `range=year`.
+  - An unknown or foreign id answers `404`; ids that disagree answer `422` (G5).
+  - `range=year` with `month` or `period` answers `422`.
+  - The query budget is 33 (L233.1).
+
+#### My Reports for an officer (L224, L225, L230, L231.8)
+- **Routed cards** (`GET /reports/routed`): one card for each form the office receives, as the routing settings say, with the latest period's counts and the five latest reports.
+  - An office with no published form of its own gets "not ready yet"; today that is the Executive Treasurer's, until phase 11.
+- **The roster below:** zone › district › forms, with the paper view in the side panel at 1440 px.
+  - **"My office"** (`unit=received`) and the current quarter are the default; "All departments" and each department are choices.
+  - **Filters:** department, year, quarter, month, status, zone and form (`form=`).
+- **Excel** (`GET /submissions/roster.xlsx`) with no lateness (D53): Submitted, Waived, Returned, Not submitted, Not due.
+  - Late only is refused (`422 late_not_exportable`), and the app hides the button and says why.
+- **Waive and undo** (D64) on a not-submitted entry, for recipients, directors included.
+  - A waived entry shows "Waived" with its reason and counts as waived everywhere, never as missing.
+  - A second waiver of the same entry answers `409 already_waived`.
+- The request button.
+
+#### Churches (L226, G2, G6, G7)
+- **Browse:** zones (stations labelled) › districts › the district page (`GET /districts/{id}`).
+- **The district page:** the heading pastor (or "No district pastor"), the other pastors by position, and the churches.
+- **Officers edit names and types only.** The edits are audited (`district.update`, `church.update`, `via: officer`). There is no add, retire or active switch.
+- `DistrictPolicy` and `ChurchPolicy` now hold the rules, with no change in behaviour.
+- The church edit that officers could not save is fixed, and so is the "Add church" they were shown.
+
+#### Staff (L227, G4, G10)
+- Every approved account, with name, roles, postings, phone and email only (D19).
+- Filtered by zone, district, role and search, a page at a time.
+- Before, the list was silently cut at 500.
+
+#### Security and access
+- **G1 (D2):** an answer that shows members' giving has no `ETag` and carries `Cache-Control: no-store`, and never answers `304`, so every opening is audited and the browser keeps no copy. It is tested on every route the contract lists.
+- **G8 (L228):** every `/admin` screen, Approvals and Backups are guarded by the permission they need, so officers can no longer open them by address.
+- Officers keep `targets.manage`, but the `targets` table feeds nothing and opens no screen until phase 9 (L223.4).
+
+### Tests (D85: what phase 8 changed)
+- **Lead:**
+  - Pest at `b29bf73`: every `Phase8*` file, **37 passed, 0 failed** (805 assertions, 621 s), with nothing else using the test database. Pint passes on every PHP file phase 8 changed.
+  - App at `4bb639c`: `tsc` clean; `expo lint` 0 errors (the 2 old warnings in `i18n/index.ts`); Vitest **90 files, 1292 passed**.
+  - `python tools/verify_forms.py`: 670 strings checked, 77 excepted, 0 problems.
+- **Engineers:**
+  - Pest: every `Phase8*` file, 37 passed (GivingCache 9, OfficerHome 11, HomeSpeed 1, RoutedCards 4, Roster 7, DistrictPage 3, Staff 2).
+    - The earlier files phase 8 changed or touches: 97 passed (2,341 assertions), and 81 passed after the message move.
+  - Pint and `composer audit` are clean. There are no migrations.
+  - After L235: `Phase8RosterTest` 8 and `Phase8RoutedCardsTest` 4, 12 passed (a not-due entry waived and undone).
+  - App at `f0beb06`: tsc clean; lint 0 errors; Vitest 90 files, 1292 passed; Playwright on mocks p8 33 of 33, p7 47 of 47, p6 22 of 22.
+- **Independent reviews:**
+  - **App:** APPROVE WITH NITS, with no access, D2 or D53 problem. All nine points are fixed (L232).
+  - **API:** APPROVE WITH NITS, with no security, D2, D53 or tenancy defect. All nine points are fixed (L234), including the server error on a second waiver.
+- **Real-API check** on the scratch database `cuc_v3_p8shots`, a copy of the phase 7 one (`app/e2e/p8-real.spec.ts`, run with `P8_E2E=1`; shots in `design/p8/final/`):
+  - **First run: 14 of 14 passed**, after two app fixes it found (Staff and My Reports blank offline in a tab that never opened them; a long figure broken at 390 px).
+    - **Officer Home:** the cascade and the bars per level. For Makerere in Q3 2026, the API, `metrics` and the report answers agree: tithe 104,270,000, membership 3,699, and the target 108,630,000 (96%).
+    - **Routed cards:** each officer's are as routed, and the counts add up (41 = 18 + 4 + 0 + 19).
+    - **Roster:** by office, by all departments and by department, with `form=` (123 rows of one form).
+    - **Waive and undo:** the counts move and come back, and a director is refused with `403`.
+    - **Excel:** 246 rows, no cell says late, and late only is refused with `422`.
+    - **Churches:** renames audited `via: officer` and put back.
+    - **Staff:** 50 of 74, then 74 of 74; the filters; only D19's fields.
+    - **Also:** the admin guard; offline; no regression for the director, the pastor and the zone leader.
+  - **After L235: 13 of 14.** The waive case failed for a missing `aria-expanded` on the web and passed alone after that fix.
+  - **Timing on the development machine's single-threaded server, first and second call:** conference 3.4 s and 3.0 s, zone 0.2 s and 0.1 s, district 1.4 s and 0.6 s, church 0.3 s and 1.6 s. Pest's 2 s test passes (L235.6).
+  - **Left in the scratch database:** no live waiver (soft-deleted rows only), the renames put back, and new audit rows and tokens.
+
+### Open
+- **Owner review** of L222–L236 (D89).
+- **Luganda:** 45 new app keys are English copies in `lg.json` (`docs/luganda-review.md`, "Phase 8 strings"), and the API's new messages are in `api/lang/en/cuc.php`.
+- **Phase 9 decides** whether the `targets` table is wired to a dashboard or removed (L223.4), and builds the screen that decides interventions (L225.7).
+- **The performance pass (L101):**
+  - a period filter on the Home's waivers if they grow (L233.3);
+  - the not-saved state on the admin and builder screens (L221.5);
+  - the conference-level officer Home read, about 3 s on the development machine (L235.6).
+- **Not proven live:**
+  - a giving section (no seeded form has one before phase 11; `Phase8GivingCacheTest` proves it);
+  - "Not available for one church" (every seeded figure has church rows; Pest and Vitest prove it);
+  - a failed script of a nested layout such as `admin/_layout` (L236.6);
+  - the full e2e suite.
+- **SDK upgrades:** the screen error boundary uses expo-router's `unstable_settings.screenErrorBoundary` (L236.1). Its e2e case must pass after every upgrade.
+- **Pint on all of `api/`** flags 10 older files that no phase 8 commit touched, among them `Forms/Formula/Lexer.php` and `Jobs/SendPushNotification.php`. Fix them before the final full run (D85).
+- **PR #50** (from the backup branch `p8/officers-safe`) overlaps #42–#51; the owner may close it.
+
+## Branch `p7/departments` (phase 7, in PRs #27–#41): departmental screens, Union reports and announcements — ready for review
 
 ### Done (Lead decisions L197–L221 in `docs/p7/DESIGN.md` section 9; `API_CONTRACT.md` "Phase 7" and its later sections, as built)
 

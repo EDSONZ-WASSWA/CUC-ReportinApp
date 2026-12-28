@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Dashboard } from '../src/features/dashboards/api';
-import { OFFICER_CARDS, placeBars, placeLine, unavailable } from '../src/features/dashboards/officerCards';
+import { OFFICER_CARDS, placeBars, placeLine, targetKey, unavailable } from '../src/features/dashboards/officerCards';
+import { hasEarlier } from '../src/lib/compare';
 
 const base = { role_view: 'conference', period_summaries: [], kpis: [] } as Dashboard;
 const at = (level: 'conference' | 'zone' | 'district' | 'church', rest: Partial<Dashboard>): Dashboard =>
@@ -36,5 +37,19 @@ describe('officer Home (L223)', () => {
     expect(placeBars(at('district', data))).toMatchObject({ by: 'church', tithe: [{ label: 'Kikoni' }] });
     expect(placeBars(at('church', data))).toBeNull();
     expect(placeBars(undefined)).toBeNull();
+  });
+});
+
+describe('the target line and comparisons (L235.2, L235.3)', () => {
+  it('names the quarter when the window is a month', () => {
+    expect(targetKey('month')).toBe('dashboard.target_progress_quarter');
+    expect(targetKey('quarter')).toBe('dashboard.target_progress');
+    expect(targetKey('year')).toBe('dashboard.target_progress');
+  });
+
+  it('compares with no missing or zero earlier figure', () => {
+    for (const none of [null, undefined, 0, '0']) expect(hasEarlier(none), String(none)).toBe(false);
+    expect(hasEarlier(12)).toBe(true);
+    expect(hasEarlier(-1)).toBe(true);
   });
 });

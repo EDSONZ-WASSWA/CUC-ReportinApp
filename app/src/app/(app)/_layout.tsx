@@ -34,8 +34,10 @@ import { ScreenTransition } from '../../ui/ScreenTransition';
 import { OfflineBanner, ShellBannerShown } from '../../ui/states';
 import { BrandLogo } from '../../ui/BrandLogo';
 import { screenPrefetcher } from '../../lib/prefetchScreens';
-import { prefetchScreens } from '../../lib/screenScripts';
+import { prefetchScreen } from '../../lib/screenScripts';
+import { fillsReports, screensToPreload } from '../../lib/screenSelection';
 import { LanguageToggle } from '../../ui/LanguageToggle';
+import { RouteErrorBoundary } from '../../ui/RouteError';
 import { ThemeToggle } from '../../ui/ThemeToggle';
 
 const SIDEBAR_OPEN = 248;
@@ -47,7 +49,13 @@ const SIDEBAR_SLIM = 68;
  * tab bar with a "More" sheet when the menu has more than five entries. The menu itself comes from lib/nav.ts;
  * the size rules from lib/responsive.ts.
  */
-const prefetchOnce = screenPrefetcher(prefetchScreens);
+const prefetchOnce = screenPrefetcher(prefetchScreen);
+
+/** L235.1: covers every signed-in screen, the admin and builder screens included. */
+export { RouteErrorBoundary as ErrorBoundary };
+// A screen's own failure is caught around that screen, so the menu, the navigator and its address stay. The route
+// export above only covers the shell itself; a screen whose script failed never loaded to export a boundary of its own.
+export const unstable_settings = { screenErrorBoundary: RouteErrorBoundary };
 
 export default function AppLayout() {
   return (
@@ -80,10 +88,15 @@ function Shell() {
   const signedIn = !!user && !offline && !serverDown && homeFor(user) === '/(app)/dashboard';
   // L219.2: the reports due next are stored for offline.
   useReadyOffline(myForms, myFormsAt, signedIn && online);
+  // L185: My Forms and the phone button follow the view; a zone view with no zone-level report has no My Forms.
+  const viewForms = itemsForView(myForms ?? [], { station, scope });
+  const visible = user ? navFor({ roles: user.roles, can, view: scope, station, signOffPending: (pendingSignOffs ?? []).length > 0, zoneForms: viewForms.length > 0 }) : [];
+  // L235.1: only the screens of this person's menu (and a filler's fill and report screens).
+  const toFetch = user ? screensToPreload(visible, fillsReports(user.roles, can)).join(' ') : '';
   useEffect(() => {
-    const timer = setTimeout(() => prefetchOnce({ platform: Platform.OS, online, signedIn }), 1500);
+    const timer = setTimeout(() => prefetchOnce({ platform: Platform.OS, online, signedIn, screens: toFetch.split(' ') }), 1500);
     return () => clearTimeout(timer);
-  }, [online, signedIn]);
+  }, [online, signedIn, toFetch]);
 
   // Tapping a native push notification deep-links to the report or the announcement (spec 3 push behaviour, L203.4).
   useEffect(() => {
@@ -102,9 +115,6 @@ function Shell() {
   const home = homeFor(user);
   if (home !== '/(app)/dashboard') return <Redirect href={home as never} />;
 
-  // L185: My Forms and the phone button follow the view; a zone view with no zone-level report has no My Forms.
-  const viewForms = itemsForView(myForms ?? [], { station, scope });
-  const visible = navFor({ roles: user.roles, can, view: scope, station, signOffPending: (pendingSignOffs ?? []).length > 0, zoneForms: viewForms.length > 0 });
   // Phone tab bar: the entries when five fit, else the first four plus "More" (Notifications and Profile are in the top bar).
   const { tabs, more } = splitTabs(visible);
   const slot = width / Math.max(1, tabs.length + (more.length > 0 ? 1 : 0));

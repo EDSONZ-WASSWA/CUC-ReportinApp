@@ -71,7 +71,7 @@ class ExportController extends Controller
         SubmissionController::rejectMonthWithQuarter($request);
         // As on the list (F3, L191): a district outside the caller's view is refused.
         abort_unless(ReportScope::seesDistricts($request->user(), ReportScope::districtList($request->query('district'))),
-            403, 'This district is outside your scope.');
+            403, __('cuc.errors.district_outside_scope'));
 
         $query = ReportScope::filteredSubmissionsQuery(
             $request->user(),

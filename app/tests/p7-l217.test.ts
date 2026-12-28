@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { screenPrefetcher } from '../src/lib/prefetchScreens';
 
-const web = { platform: 'web', online: true, signedIn: true };
+const web = { platform: 'web', online: true, signedIn: true, screens: ['/(app)/dashboard'] };
 
 describe('L217.2: the screen scripts are fetched ahead', () => {
   it('only on the web, only online, only signed in', () => {
@@ -17,7 +17,7 @@ describe('L217.2: the screen scripts are fetched ahead', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
-  it('once per session', () => {
+  it('once per screen', () => {
     const load = vi.fn(async () => undefined);
     const run = screenPrefetcher(load);
     run(web);

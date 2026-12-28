@@ -34,7 +34,7 @@ class ChurchController extends Controller
         // F3: another district's list only for those who see every district.
         abort_if($request->filled('district') && ! $this->seesAll($request)
             && ! $this->ownDistrictIds($request, $today)->contains((int) $request->input('district')),
-            403, 'This district is outside your scope.');
+            403, __('cuc.errors.district_outside_scope'));
 
         $churches = Church::query()
             ->with('district.zone')

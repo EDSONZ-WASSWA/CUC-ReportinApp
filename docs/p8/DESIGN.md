@@ -216,6 +216,38 @@ Much of phase 8 exists from phases 1–7:
 9. **The routed cards' reporting start date (L215.2) and the "form not open" rule get their own tests.**
 10. **The five earlier test files this phase changed are run again with the phase 8 files after these fixes:** `QueryBudgetTest`, `WorkflowScopeTest`, `Phase6DashboardTest`, `Phase7L215Test` and `Phase2StructureReviewTest`.
 
+**L235. After the real-API check (every check passed; two app bugs found and fixed in `644f7be`).**
+1. **A screen whose script cannot be fetched offline is never blank.**
+   - **What happened:** the check found Staff and My Reports blank in a tab that had never opened them, because their script was not on the device. `644f7be` preloads them.
+   - **Two parts to the fix:**
+     - A route error boundary for the signed-in screens. When a screen's script fails to load, it shows the not-saved state ("This page is not saved on this device yet. Connect once to open it.") with Try again, and never a blank page. It covers every screen, the admin and builder screens included.
+     - The preload of L217.2 fetches only the screens of the person's own menu, not every screen. An officer does not download the builder, and a pastor does not download Staff.
+   - Reason: one boundary covers every screen, and nobody downloads scripts they cannot use.
+2. **The tithe card's target line names its quarter.** With a month window, the card shows the month's tithe, but the target is set per quarter. So the line reads, for example, "This quarter: 92.1 million of the 87 million target".
+3. **No comparison without an earlier figure.** "▲ was 0" showed where the earlier window had no data. When the earlier figure is null or 0, the card shows no arrow and no "was". A change from nothing is not a trend.
+4. **A slow server is not "not saved on this device".** After the app's 30 s limit with the device online, the screen says the server is not answering, with Try again (the existing server message). The not-saved state is only for a device that is offline with no stored copy.
+5. **A recipient may waive an entry that is not yet due.** A waiver known in advance (a pastor on leave, a district being merged) stops the reminders and the overdue notice before they are sent, so it is useful.
+   - `can_waive` is true on unwaived `not_due` entries as on `not_submitted` ones, and the API already accepts it.
+   - The control sits in the entry's panel, not on the row, so the list gains no clutter.
+6. **Accepted, recorded: the conference level took about 3 s** of server time on the development machine's single-threaded PHP server (3.4 s and 3.0 s in the final run; 2.9 s and 1.3 s earlier). Pest's timing test (L229) passes under 2 s, and the zone, district and church levels were under 2 s.
+   - The dev machine's 16 MB buffer pool explains a cold read (L214.1).
+   - The production check stays in `docs/deployment.md`, and the performance pass (L101) looks at the conference read.
+7. **Not proven live: "Not available for one church".** Every seeded figure has church rows. `Phase8OfficerHomeTest` and the app's tests prove it.
+
+**L236. L235 as built (the frontend's report).**
+1. **Accepted: the screen error boundary is `unstable_settings.screenErrorBoundary`** in `(app)/_layout.tsx`.
+   - The layout's own `ErrorBoundary` export took the whole navigator down: the address jumped and another page showed.
+   - expo-router 58.0.35 reads this setting in layout routes (`build/useScreens.js`) and catches around the one screen, so the menu and the address stay.
+   - The name says "unstable", so an SDK upgrade may change it. The e2e case asserts the menu and the address, so an upgrade that breaks it fails a test. The SDK upgrade notes must check it.
+   - The layout's `ErrorBoundary` export stays for a failure of the shell itself.
+2. **Accepted:** offline, the boundary shows the not-saved message with Try again and a Home button. Try again reloads the page once the device is online, because a failed script stays failed until then.
+3. **Accepted: where the Waive control sits.**
+   - **Not-submitted entries:** the control stays under the row, because that is the entry a recipient acts on.
+   - **Not-due entries:** the rarer waiver in advance sits in the area its row opens. There is no report to show at the side.
+4. **Accepted:** the preload is the person's menu plus the report page for anyone with Reports in the menu. Notifications and Profile are not preloaded.
+5. **Accepted:** no arrow or "was" without an earlier figure, on every card (L235.3).
+6. **Accepted: the real-API test after the fixes.** The real-API run passed 13 of 14. The fourteenth (waive) failed for a missing `aria-expanded` on the web and passed alone after that one-attribute fix. A failure of a nested layout's script (for example `admin/_layout`) is not tested; the not-saved state for the admin screens is in the performance pass (L221.5).
+
 ## 5. Tests the acceptance needs
 - **Pest:**
   - the routed cards per office, and the "not ready yet" card;

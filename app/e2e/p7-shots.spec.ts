@@ -174,7 +174,7 @@ test.describe('p7 screenshots', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await shootAll(page, 'offline-not-stored');
   });
-  // L220.1: a list with no stored copy says so, whether the server is unreachable or the browser is offline.
+  // L220.1, L235.4: offline, a list with no stored copy says so; online, an unreachable server says it is not answering.
   test('L220: a list page with no stored copy says so offline', async ({ page, context }) => {
     await mockP6(page, 'pastor');
     const message = page.getByText('This page is not saved on this device yet. Connect once to open it.');
@@ -189,7 +189,9 @@ test.describe('p7 screenshots', () => {
     await context.setOffline(false);
     await page.route(`${P6_API}/churches**`, (route) => route.abort('internetdisconnected'));
     await page.goto('/churches');
-    await expect(message).toBeVisible({ timeout: 20_000 });
+    // L235.4: the browser is online here, so it is the server that is not answering, not a missing copy.
+    await expect(page.getByText('The server is unavailable. Try again later.').first()).toBeVisible({ timeout: 20_000 });
+    await expect(message).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   });
   test('L209: nothing goes onto a sent report by itself; an empty dry run clears the queue only when the report holds the values', async ({ page }) => {

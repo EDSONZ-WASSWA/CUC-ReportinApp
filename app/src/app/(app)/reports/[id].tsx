@@ -13,6 +13,7 @@ import { FormRenderer } from '../../../features/forms/renderer/FormRenderer';
 import { ProvenanceLine } from '../../../features/forms/ProvenanceLine';
 import { useConfirmSignOff } from '../../../features/signoff/api';
 import { signOffConfirmations } from '../../../features/forms/signOff';
+import { deviceOnline } from '../../../lib/deviceOnline';
 import { formatDateTime } from '../../../lib/format';
 import { label, type Submission } from '../../../features/forms/types';
 import type { FieldChange } from '../../../features/forms/historyChanges';
@@ -63,7 +64,7 @@ export default function ReportDetailScreen() {
     return (
       <Screen>
         {error ? (
-          <ErrorState message={error instanceof ApiError && error.status === 0 ? t('fill.not_on_device') : error.message} onRetry={() => void refetch()} />
+          <ErrorState message={error instanceof ApiError && error.status === 0 ? t(deviceOnline() ? 'auth.server_unavailable' : 'fill.not_on_device') : error.message} onRetry={() => void refetch()} />
         ) : (
           <SkeletonBlock height={220} />
         )}

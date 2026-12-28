@@ -12,6 +12,10 @@ export function placeLine(kpi: Pick<Kpi, 'place'>): { key: string; vars?: Record
   return { key: `dashboard.place_${place.type}`, vars: { name: place.name ?? '' } };
 }
 
+/** L235.2: the target is set per quarter, so a month's card names the quarter its target line counts. */
+export const targetKey = (window: 'year' | 'quarter' | 'month'): string =>
+  (window === 'month' ? 'dashboard.target_progress_quarter' : 'dashboard.target_progress');
+
 export const unavailable = (kpi: Pick<Kpi, 'available'>): boolean => kpi.available === false;
 
 export type PlaceBar = { id: number; label: string; received?: number; remitted?: number; membership?: number };

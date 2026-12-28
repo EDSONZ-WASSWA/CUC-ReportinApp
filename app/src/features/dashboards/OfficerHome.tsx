@@ -24,7 +24,7 @@ import { trendFigures } from './departmentHome';
 import { DEFAULT_TREND, trendOptions, type TrendRange } from './kpiRange';
 import { OfficerFilterBar } from './OfficerFilterBar';
 import { defaultOfficerFilters, officerQuery, type OfficerFilters } from './officerFilters';
-import { OFFICER_CARDS, placeBars, placeLine, unavailable, type OfficerCardKey } from './officerCards';
+import { OFFICER_CARDS, placeBars, placeLine, targetKey, unavailable, type OfficerCardKey } from './officerCards';
 import { RangeMenu } from './RangeMenu';
 import { StatusDonut } from './StatusDonut';
 import { shortQuarter, trunc } from './labels';
@@ -124,7 +124,7 @@ function Body({ data, range, trendRange, onTrendRange, day, textColor }: {
               <View style={styles.target}>
                 <ProgressBar pct={k.target.pct} />
                 <Text style={[styles.meta, { color: theme.text }]}>
-                  {t('dashboard.target_progress', { received: money(k.target.received), amount: money(k.target.amount), pct: k.target.pct })}
+                  {t(targetKey(range), { received: money(k.target.received), amount: money(k.target.amount), pct: k.target.pct })}
                 </Text>
               </View>
             ) : null}

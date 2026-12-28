@@ -37,12 +37,12 @@ class ChurchFiguresController extends Controller
         $columns = array_keys(ChurchFigures::FIGURES);
         if ($figures->sources() === []) {
             // L211.9: no figure source configured: no figures, not a refusal, for whoever sees the district.
-            abort_unless(ReportScope::seesDistricts($request->user(), [(int) $district->id]), 403, 'This district is outside your scope.');
+            abort_unless(ReportScope::seesDistricts($request->user(), [(int) $district->id]), 403, __('cuc.errors.district_outside_scope'));
 
             return response()->json(['data' => [], 'totals' => array_fill_keys($columns, null), 'hidden' => []]);
         }
         $hidden = array_values(array_filter($columns, fn (string $c) => ! $figures->sees($c, $district->id)));
-        abort_if(count($hidden) === count($columns), 403, 'This district is outside your scope.');
+        abort_if(count($hidden) === count($columns), 403, __('cuc.errors.district_outside_scope'));
         $sources = collect($figures->sources())->except($hidden);
         $forms = $figures->forms()->map(fn (Form $f) => $f->id);
 

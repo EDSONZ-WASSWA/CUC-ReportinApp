@@ -27,7 +27,7 @@ class PaperController extends Controller
     /** GET /submissions/{id}/paper?locale=&revision= — the one paper model the PDF and Excel also draw. */
     public function paper(Request $request, Submission $submission): JsonResponse
     {
-        abort_unless(Gate::forUser($request->user())->allows('view', $submission), 403, 'This report is outside your scope.');
+        abort_unless(Gate::forUser($request->user())->allows('view', $submission), 403, __('cuc.errors.report_outside_scope'));
         $input = $request->validate([
             'locale' => ['nullable', 'string', Rule::in(ConfigController::languages((int) $request->user()->conference_id)['enabled'])],
             'revision' => ['nullable', 'integer', 'min:1'],
