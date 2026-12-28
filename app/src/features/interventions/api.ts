@@ -108,7 +108,10 @@ export function useDecide() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, action, ...body }: Decision) => api(`interventions/${id}/${action}`, { method: 'POST', body }),
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['interventions'] }),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['interventions'] });
+      void qc.invalidateQueries({ queryKey: ['admin-overview'] });
+    },
   });
 }
 

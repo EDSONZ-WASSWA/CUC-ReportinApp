@@ -10,7 +10,7 @@ import { NeuCheckbox } from '../../ui/NeuCheckbox';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { useDepartments, useOrgDirectory } from '../admin/api';
 import { useChurches } from '../churches/api';
-import { asks, pickDistrict, pickRole, pickZone, type Choice, type RoleOption } from './model';
+import { asks, pickDistrict, pickRole, pickZone, zoneLabel, zoneOptions, type Choice, type RoleOption } from './model';
 
 type Props = {
   /** The roles offered; those the caller may not create are left out. */
@@ -69,9 +69,9 @@ export function CascadeFields({ options, value, onChange, errorAt, zones, church
       ) : null}
       {asks(option, 'zone') ? (
         <Combobox
-          label={terms.level('zone')}
+          label={zoneLabel(zones, terms.level('zone'), terms.level('station'))}
           value={str(value.zone_id)}
-          options={zones.map((z) => ({ value: String(z.id), label: z.name }))}
+          options={zoneOptions(zones, terms.level('station'))}
           onChange={(v) => onChange(pickZone(value, id(v)))}
           error={error('zone_id')}
         />

@@ -20,6 +20,9 @@ export function useSettingsRegistry() {
   return useQuery({ queryKey: SETTINGS_KEY, queryFn: () => api<AdminSettings>('admin/settings') });
 }
 
+/** Every settings write adds to the history (features/settings/history.tsx). */
+const HISTORY_KEY = ['admin-settings-history'];
+
 /** After organisation or language changes the app name, logo and language list follow without a reload. */
 function useRefreshConfig() {
   const qc = useQueryClient();
@@ -36,6 +39,7 @@ export function useSaveSettings() {
       api<AdminSettings>('admin/settings', { method: 'PUT', body }),
     onSuccess: (data) => {
       qc.setQueryData(SETTINGS_KEY, data);
+      void qc.invalidateQueries({ queryKey: HISTORY_KEY });
       refreshConfig();
     },
   });
@@ -70,6 +74,7 @@ export function useUploadLogo() {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+      void qc.invalidateQueries({ queryKey: HISTORY_KEY });
       refreshConfig();
     },
   });
@@ -82,6 +87,7 @@ export function useRemoveLogo() {
     mutationFn: () => api<{ logo_url: null }>('admin/settings/logo', { method: 'DELETE' }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: SETTINGS_KEY });
+      void qc.invalidateQueries({ queryKey: HISTORY_KEY });
       refreshConfig();
     },
   });

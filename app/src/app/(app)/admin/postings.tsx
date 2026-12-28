@@ -2,11 +2,11 @@
  * Postings (L247.1): "To fix" lists every post with no holder or more than one; "All" filters every posting.
  * A posting is ended or transferred from either, and a vacant post is filled.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { usePostings, useToFix, useWrite, type PostingRow, type ToFixRow } from '../../../features/accounts/api';
+import { usePostings, useToFix, useWrite, type PostingCan, type PostingRow, type ToFixRow } from '../../../features/accounts/api';
 import { pageOf, warningsOf } from '../../../features/accounts/model';
 import { Buttons, Heading, Line, Pager, useFailText, Warnings } from '../../../features/accounts/parts';
 import { useDepartments, useOrgDirectory } from '../../../features/admin/api';
@@ -81,7 +81,7 @@ function ToFix({ open }: { open: (t: Target) => void }) {
               <RowButtons
                 open={open}
                 name={p.user?.name ?? ''}
-                posting={{ id: p.id, post_type: row.post_type, position: row.position, districtId: row.post_type === 'district' && row.code !== 'church_outside_district' ? row.target.id : null }}
+                posting={{ id: p.id, post_type: row.post_type, position: row.position, districtId: row.post_type === 'district' && row.code !== 'church_outside_district' ? row.target.id : null, can: p.can }}
               />
             </View>
           ))}
@@ -92,12 +92,12 @@ function ToFix({ open }: { open: (t: Target) => void }) {
   );
 }
 
-function RowButtons({ open, name, posting }: { open: (t: Target) => void; name: string; posting: { id: number; post_type: string; position: string; districtId: number | null } }) {
+function RowButtons({ open, name, posting }: { open: (t: Target) => void; name: string; posting: { id: number; post_type: string; position: string; districtId: number | null; can?: PostingCan } }) {
   const { t } = useTranslation();
   return (
     <Buttons>
-      <NeuButton title={t('postings.transfer')} variant="secondary" accessibilityLabel={t('postings.transfer_named', { name })} onPress={() => open({ kind: 'transfer', name, ...posting })} />
-      <NeuButton title={t('common.end')} variant="ghost" accessibilityLabel={t('postings.end_named', { name })} onPress={() => open({ kind: 'end', name, ...posting })} />
+      {posting.can?.transfer === false ? null : <NeuButton title={t('postings.transfer')} variant="secondary" accessibilityLabel={t('postings.transfer_named', { name })} onPress={() => open({ kind: 'transfer', name, ...posting })} />}
+      {posting.can?.end === false ? null : <NeuButton title={t('common.end')} variant="ghost" accessibilityLabel={t('postings.end_named', { name })} onPress={() => open({ kind: 'end', name, ...posting })} />}
     </Buttons>
   );
 }
@@ -108,6 +108,7 @@ function AllPostings({ open }: { open: (t: Target) => void }) {
   const { t } = useTranslation();
   const terms = useTerms();
   const date = useConfDate();
+  const [holder, setHolder] = useState('');
   const [filters, setFilters] = useState<Record<string, string | number | undefined>>({ status: 'active', page: 1 });
   const zones = useOrgDirectory({ includeRetired: true }).data ?? [];
   const departments = useDepartments().data ?? [];
@@ -117,11 +118,16 @@ function AllPostings({ open }: { open: (t: Target) => void }) {
   const list = usePostings(filters);
   const { rows, page, last, total } = pageOf(list.data);
   const set = (patch: Record<string, string | number | undefined>) => setFilters((f) => ({ ...f, ...patch, page: 1 }));
+  // The list is asked once the typing pauses.
+  useEffect(() => {
+    const timer = setTimeout(() => setFilters((f) => (String(f.search ?? '') === holder ? f : { ...f, search: holder, page: 1 })), 300);
+    return () => clearTimeout(timer);
+  }, [holder]);
   const num = (v: string | null) => (v ? Number(v) : undefined);
   return (
     <>
       <GlassCard style={styles.filters}>
-        <View style={styles.filter}><NeuInput label={t('postings.holder_search')} value={String(filters.search ?? '')} onChangeText={(search) => set({ search })} autoCorrect={false} /></View>
+        <View style={styles.filter}><NeuInput label={t('postings.holder_search')} value={holder} onChangeText={setHolder} autoCorrect={false} /></View>
         <NeuSelect style={styles.filter} label={t('postings.status')} value={String(filters.status ?? '')} options={[{ value: '', label: t('common.all') }, ...['active', 'pending', 'ended'].map((s) => ({ value: s, label: t(`postings.status_${s}`) }))]} onChange={(status) => set({ status })} />
         <NeuSelect style={styles.filter} label={t('accounts.position_label')} value={String(filters.position ?? '')} options={[{ value: '', label: t('common.all') }, ...POSITIONS.map((p) => ({ value: p, label: t(`accounts.position.${p}`, p) }))]} onChange={(position) => set({ position })} />
         <View style={styles.filter}><Combobox label={terms.level('zone')} clearable value={filters.zone ? String(filters.zone) : null} options={zones.map((z) => ({ value: String(z.id), label: z.name }))} onChange={(v) => set({ zone: num(v), district: undefined, church: undefined })} /></View>
@@ -139,7 +145,7 @@ function AllPostings({ open }: { open: (t: Target) => void }) {
           <Line soft={false}>{[t(`accounts.position.${p.position}`, p.position), place(p)].filter(Boolean).join(' · ')}</Line>
           <Line>{[t(`postings.status_${p.status}`, p.status), p.starts_on ? date.day(p.starts_on, true) : null, p.ends_on ? `→ ${date.day(p.ends_on, true)}` : null].filter(Boolean).join(' · ')}</Line>
           {p.status !== 'ended' && !p.ends_on ? (
-            <RowButtons open={open} name={p.user?.name ?? ''} posting={{ id: p.id, post_type: p.post_type, position: p.position, districtId: p.post_type === 'district' ? p.district?.id ?? null : null }} />
+            <RowButtons open={open} name={p.user?.name ?? ''} posting={{ id: p.id, post_type: p.post_type, position: p.position, districtId: p.post_type === 'district' ? p.district?.id ?? null : null, can: p.can }} />
           ) : null}
         </GlassCard>
       ))}

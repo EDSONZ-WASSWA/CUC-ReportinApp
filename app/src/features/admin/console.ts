@@ -93,7 +93,7 @@ const SECTIONS: ConsoleSection[] = [
   ] },
   { key: 'security', links: [link('console.link.security', '/(app)/admin/security', ['audit.view'])] },
   { key: 'audit', links: [link('console.link.audit', '/(app)/admin/audit', ['audit.view'])] },
-  { key: 'backups', links: [link('console.link.backups', '/(app)/admin/backups', ['backups.manage'])] },
+  { key: 'backups', links: [link('console.link.backups', '/(app)/admin/backups', ['backups.manage', 'system.portal'])] },
   { key: 'system', links: [
     link('console.link.status', '/(app)/admin/status', ['settings.manage']),
     link('console.link.import', '/(app)/admin/system?tab=import', ['settings.manage']),

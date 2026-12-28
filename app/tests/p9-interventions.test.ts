@@ -5,7 +5,7 @@ import { errorKey, grantHours, leftParts, placeLine, reasonReady, stateOf, STATE
 import { notificationHref, pushHref } from '../src/features/notifications/href';
 import { mayOpen } from '../src/lib/adminAccess';
 import { refuseToken } from '../src/lib/meSession';
-import { endedForIdleness, noteIdleEnd } from '../src/lib/session';
+import { noteSessionEnd, sessionEndNotice } from '../src/lib/session';
 
 const NOW = Date.parse('2026-12-28T10:00:00+03:00');
 const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
@@ -94,12 +94,17 @@ describe('401 session_expired', () => {
     return { getToken: async () => token, clearToken: async () => { token = null; } };
   };
 
-  it('is remembered for the sign-in notice, and no other 401 is', async () => {
-    noteIdleEnd(false);
-    await refuseToken(tokens(), 't', 'unauthenticated');
-    expect(endedForIdleness()).toBe(false);
-    await refuseToken(tokens(), 't', 'session_expired');
-    expect(endedForIdleness()).toBe(true);
-    noteIdleEnd(false);
+  it('is remembered for the sign-in notice by its reason, and no other 401 is', async () => {
+    noteSessionEnd(null);
+    await refuseToken(tokens(), 't', 'unauthenticated', null, 'idle');
+    expect(sessionEndNotice()).toBe(null);
+    await refuseToken(tokens(), 't', 'session_expired', null, 'idle');
+    expect(sessionEndNotice()).toBe('idle');
+    // L262.3: the absolute lifetime, or a server that names no reason, is not "without use".
+    for (const reason of ['absolute', undefined]) {
+      await refuseToken(tokens(), 't', 'session_expired', null, reason);
+      expect(sessionEndNotice()).toBe('ended');
+    }
+    noteSessionEnd(null);
   });
 });

@@ -43,7 +43,7 @@ export default function AdminInterventions() {
   const item = (i: Intervention, highlight?: boolean) => (
     <RequestItem key={i.id} item={i} now={now} highlight={highlight}>
       {i.can?.open && stateOf(i, now) === 'live' ? <NeuButton title={t('access.open')} onPress={() => router.push(`/(app)/admin/interventions/${i.id}` as never)} /> : null}
-      {i.can?.withdraw ? <NeuButton title={t('access.withdraw')} variant="secondary" loading={withdraw.isPending} onPress={() => withdraw.mutate({ id: i.id, action: 'withdraw' })} /> : null}
+      {i.can?.withdraw ? <NeuButton title={t('access.withdraw')} variant="secondary" loading={withdraw.isPending && withdraw.variables?.id === i.id} onPress={() => withdraw.mutate({ id: i.id, action: 'withdraw' })} /> : null}
     </RequestItem>
   );
   const heading = (key: string) => <Text accessibilityRole="header" style={[styles.heading, { color: theme.text }]}>{t(key)}</Text>;

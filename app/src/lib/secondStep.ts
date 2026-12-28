@@ -88,6 +88,8 @@ export function refusal(error: unknown, now = Date.now()): Refusal {
       return { key: 'locked', params: { count: wait > 0 ? wait : 1 }, locked: true };
     }
     const left = detail(details, 'attempts_left');
+    // No tries and no lock: the challenge is spent, so back to the password.
+    if (left !== undefined && Number(left) <= 0) return { key: 'challenge_expired', params: {}, restart: true };
     return left === undefined ? { key: 'code_invalid', params: {} } : { key: 'code_invalid_left', params: { count: Number(left) }, attemptsLeft: Number(left) };
   }
   if (code === 'second_step_method_unavailable') {

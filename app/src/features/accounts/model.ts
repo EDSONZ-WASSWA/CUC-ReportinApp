@@ -105,6 +105,7 @@ export type UserFilters = {
   search?: string;
   status?: string;
   role?: string;
+  zone?: number;
   district?: number;
   church?: number;
   department?: number;
@@ -117,7 +118,7 @@ export type UserFilters = {
 
 export function userQuery(f: UserFilters): string {
   const q = new URLSearchParams();
-  for (const key of ['search', 'status', 'role', 'district', 'church', 'department', 'second_step', 'sort', 'per_page'] as const) {
+  for (const key of ['search', 'status', 'role', 'zone', 'district', 'church', 'department', 'second_step', 'sort', 'per_page'] as const) {
     const value = key === 'search' ? f.search?.trim() : f[key];
     if (value) q.set(key, String(value));
   }
@@ -135,6 +136,16 @@ export const pageOf = <T>(answer: Paged<T> | undefined) => ({
   last: answer?.meta?.last_page ?? answer?.last_page ?? 1,
   total: answer?.meta?.total ?? answer?.total ?? answer?.data.length ?? 0,
 });
+
+export type ZoneLike = { id: number; name: string; type?: string };
+
+/** D38: a station stands where a zone does, and is named as one in the list. */
+export const zoneOptions = (zones: readonly ZoneLike[], station: string) =>
+  zones.map((z) => ({ value: String(z.id), label: z.type === 'station' ? `${z.name} \u00b7 ${station}` : z.name }));
+
+/** "Zone", or "Zone / station" when the list holds a station. */
+export const zoneLabel = (zones: readonly ZoneLike[], zone: string, station: string): string =>
+  zones.some((z) => z.type === 'station') ? `${zone} / ${station}` : zone;
 
 export type Choice = {
   role: string;

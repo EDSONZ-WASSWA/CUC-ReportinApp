@@ -12,7 +12,7 @@ import { watchOtherTabs } from './otherTabs';
 import { challengeIn, clientFor, type Challenge, type Method } from './secondStep';
 import { closeRefusedSignIn, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
-import { homeFor, noteIdleEnd, onAccountClosed, onPasswordChangeRequired, onSecondStepEnrolmentRequired, onSessionEnded } from './session';
+import { homeFor, noteSessionEnd, onAccountClosed, onPasswordChangeRequired, onSecondStepEnrolmentRequired, onSessionEnded } from './session';
 import { clearToken, getDeviceId, getToken, setToken } from './storage';
 
 export type User = {
@@ -241,7 +241,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await setToken(data.token);
     await rememberSignIn(data.user);
     heldRef.current = data.token;
-    noteIdleEnd(false);
+    noteSessionEnd(null);
     show(data.user);
     setOffline(false);
     setServerDown(false);
@@ -294,15 +294,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [challenge, admit, refused]);
 
   const emailSecondStepCode = useCallback(async () => {
-    const sent = await api<{ expires_at?: string; resend_after?: unknown }>('auth/second-step/email', {
-      method: 'POST',
-      auth: false,
-      body: { challenge: challenge?.challenge },
-    });
+    let sent: { expires_at?: string; resend_after?: unknown };
+    try {
+      sent = await api('auth/second-step/email', { method: 'POST', auth: false, body: { challenge: challenge?.challenge } });
+    } catch (error) {
+      await refused(identifierRef.current, error);
+      throw error;
+    }
     // The challenge lives as long as the newest code.
     if (sent.expires_at) setChallenge((current) => (current ? { ...current, expires_at: sent.expires_at! } : current));
     return sent.resend_after;
-  }, [challenge]);
+  }, [challenge, refused]);
 
   const cancelSecondStep = useCallback(() => setChallenge(null), []);
 

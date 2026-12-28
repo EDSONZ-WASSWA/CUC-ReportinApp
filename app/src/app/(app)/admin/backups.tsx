@@ -55,7 +55,8 @@ export default function Backups() {
       <PageHeader
         title={t('backups.title')}
         description={t('backups.hint')}
-        actions={<NeuButton title={t('backups.take_backup')} loading={run.isPending} onPress={() => run.mutate()} />}
+        // L262.1: a system owner without the permission reads, and records restore tests.
+        actions={can('backups.manage') ? <NeuButton title={t('backups.take_backup')} loading={run.isPending} onPress={() => run.mutate()} /> : undefined}
       />
       {run.error ? <InlineMessage kind="error">{errorKey ? t(errorKey) : run.error.message}</InlineMessage> : null}
       {run.isSuccess ? <InlineMessage kind="ok">{t('backups.done')}</InlineMessage> : null}

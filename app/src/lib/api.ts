@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import { refuseToken, refuseUnsigned } from './meSession';
+import { detail } from './secondStep';
 import { emitPasswordChangeRequired, emitSecondStepEnrolmentRequired, isEnrolmentRequired, isPasswordChangeRequired } from './session';
 import { REQUEST_MS, TRANSFER_MS, withTimeLimit } from './timeLimit';
 import { getOwner } from '../offline/owner';
@@ -152,9 +153,9 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
   if (response.status === 401) {
     // L205, L207: a refused token ends the session (a closed account's data goes too); a refused sign-in
     // attempt says nothing about the stored one.
-    if (token) await refuseToken({ getToken, clearToken }, token, err.code, sender);
+    if (token) await refuseToken({ getToken, clearToken }, token, err.code, sender, detail(err.details, 'reason'));
     else if (options.auth !== false) await refuseUnsigned({ getToken, clearToken }, sender);
-    throw new ApiError(401, String(err.code ?? 'unauthenticated'), String(err.message ?? 'Please sign in again.'));
+    throw new ApiError(401, String(err.code ?? 'unauthenticated'), String(err.message ?? 'Please sign in again.'), undefined, err.details);
   }
   if (response.status === 422) {
     // details is [{field, message}] — fold into {field: messages[]} for field errors.

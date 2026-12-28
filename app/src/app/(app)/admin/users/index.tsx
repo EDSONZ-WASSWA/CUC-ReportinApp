@@ -41,7 +41,6 @@ export default function Users() {
   const params = useLocalSearchParams<{ new?: string; locked?: string }>();
   const [text, setText] = useState('');
   const [filters, setFilters] = useState<UserFilters>(params.locked === '1' ? { locked: true } : {});
-  const [zoneId, setZoneId] = useState<number | null>(null);
   const [more, setMore] = useState(params.locked === '1');
   useEffect(() => {
     const timer = setTimeout(() => setFilters((f) => ((f.search ?? '') === text ? f : { ...f, search: text, page: 1 })), 300);
@@ -51,7 +50,7 @@ export default function Users() {
   const { rows, page, last, total } = pageOf(list.data);
   const zones = useOrgDirectory().data ?? [];
   const departments = useDepartments().data ?? [];
-  const districts = zones.filter((z) => zoneId === null || z.id === zoneId).flatMap((z) => z.districts);
+  const districts = zones.filter((z) => !filters.zone || z.id === filters.zone).flatMap((z) => z.districts);
   const churches = useChurches(filters.district, { activeOnly: true, enabled: filters.district !== undefined }).data ?? [];
   const set = (patch: Partial<UserFilters>) => setFilters((f) => ({ ...f, ...patch, page: 1 }));
 
@@ -80,7 +79,7 @@ export default function Users() {
         <GlassCard style={styles.filters}>
           <NeuSelect style={styles.filter} label={t('common.role')} value={filters.role ?? ''} options={[{ value: '', label: t('common.all') }, ...ROLES.map((r) => ({ value: r, label: terms.role(r) }))]} onChange={(role) => set({ role })} />
           <View style={styles.filter}>
-            <Combobox label={terms.level('zone')} clearable value={zoneId === null ? null : String(zoneId)} options={zones.map((z) => ({ value: String(z.id), label: z.name }))} onChange={(v) => { setZoneId(v ? Number(v) : null); set({ district: undefined, church: undefined }); }} />
+            <Combobox label={terms.level('zone')} clearable value={filters.zone ? String(filters.zone) : null} options={zones.map((z) => ({ value: String(z.id), label: z.name }))} onChange={(v) => set({ zone: v ? Number(v) : undefined, district: undefined, church: undefined })} />
           </View>
           <View style={styles.filter}>
             <Combobox label={terms.level('district')} clearable value={filters.district ? String(filters.district) : null} options={districts.map((d) => ({ value: String(d.id), label: d.name }))} onChange={(v) => set({ district: v ? Number(v) : undefined, church: undefined })} />

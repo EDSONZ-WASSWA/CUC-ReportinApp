@@ -29,14 +29,14 @@ const PAGES: Record<string, readonly string[]> = {
   'edit-requests': ['edit_requests.decide'],
   reporting: ['reporting_policies.manage'],
   approvals: ['users.approve'],
-  backups: ['backups.manage'],
+  backups: ['backups.manage', 'system.portal'],
   'deletion-requests': ['users.manage'],
 };
 
 /** Pages outside `/admin`: two addresses that moved into the console, and the recipients' access requests. */
 const OTHERS: Record<string, readonly string[]> = {
   approvals: ['users.approve'],
-  backups: ['backups.manage'],
+  backups: ['backups.manage', 'system.portal'],
   // L245.4: the recipients' side, outside the console.
   'access-requests': ['interventions.decide'],
 };

@@ -12,7 +12,7 @@ import { HelpContactLines } from '../features/privacy/HelpContactLines';
 import { helpLines } from '../features/privacy/model';
 import { Modal } from '../ui/Modal';
 import { takeReturnTo } from '../lib/return-to';
-import { endedForIdleness, homeFor } from '../lib/session';
+import { homeFor, sessionEndNotice } from '../lib/session';
 import { waitingPeople } from '../offline/person';
 import { useTheme } from '../lib/theme';
 import { BrandLogo } from '../ui/BrandLogo';
@@ -84,7 +84,7 @@ export default function Login() {
       <GlassCard style={styles.card}>
         <Text style={[styles.heading, { color: theme.text }]}>{t('auth.login_title', { app: appName })}</Text>
         {reset === '1' && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.reset_success')}</Text> : null}
-        {endedForIdleness() && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.signed_out_idle')}</Text> : null}
+        {sessionEndNotice() && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t(sessionEndNotice() === 'idle' ? 'auth.signed_out_idle' : 'auth.session_ended')}</Text> : null}
         {expired === '1' && !error ? <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{t('second_step.error.challenge_expired')}</Text> : null}
         {offline && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t(serverDown ? 'auth.server_unavailable' : 'auth.no_connection')}</Text> : null}
         {waiting.map(({ id, name }) => <Text key={id} style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.unsent_waiting', { name })}</Text>)}
