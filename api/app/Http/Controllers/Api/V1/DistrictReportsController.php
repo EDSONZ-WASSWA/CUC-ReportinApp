@@ -262,7 +262,10 @@ class DistrictReportsController extends Controller
         abort_unless($this->churchInDistrict($church, $district, $period), 404);
 
         $submission = SubmissionService::draft($request->user(), $form, $period);
-        abort_if($submission->status === 'submitted', 422, 'A submitted report cannot be edited.');
+        // L209.6: a sent report changes only through POST /submissions/{id}/edits.
+        if ($submission->status === 'submitted') {
+            throw new AppException(422, 'report_sent');
+        }
         abort_unless((int) $submission->district_id === (int) $district->id, 403);
 
         $definition = new Definition($submission->formVersion->definition);

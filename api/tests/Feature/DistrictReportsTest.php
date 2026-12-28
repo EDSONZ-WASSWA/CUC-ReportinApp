@@ -136,6 +136,36 @@ test('pastor fills a church row, grid totals update, submit gated until all fill
     expect($submission->reference_no)->not->toBeNull();
 });
 
+test('a church row of a sent monthly report answers 422 report_sent and changes nothing (L209.6)', function () {
+    $district = drDistrict();
+    $pastor = $this->makeUser('district_pastor', $district);
+    $month = drMonthParam(drMonthPeriod());
+    $headers = drBe($pastor);
+    $churches = Church::withoutGlobalScope('conference')->where('district_id', $district->id)->orderBy('name')->get();
+
+    foreach ($churches as $church) {
+        $this->patchJson("/api/v1/districts/{$district->id}/churches/{$church->id}/monthly", [
+            'month' => $month, 'values' => drRowValues(), 'mark_filled' => true,
+        ], $headers)->assertOk();
+    }
+    $ref = $this->postJson("/api/v1/districts/{$district->id}/church-grid/submit", [
+        'month' => $month, 'declaration' => true,
+    ], $headers)->assertOk()->assertJsonPath('status', 'submitted')->json('reference_no');
+    $before = Submission::withoutGlobalScope('conference')->where('reference_no', $ref)->firstOrFail();
+    $id = $before->id;
+
+    $this->patchJson("/api/v1/districts/{$district->id}/churches/{$churches[0]->id}/monthly", [
+        'month' => $month, 'values' => ['memberships' => 999],
+    ], $headers)->assertStatus(422)
+        ->assertJsonPath('error.code', 'report_sent')
+        ->assertJsonPath('error.message', __('cuc.errors.report_sent'));
+
+    $after = Submission::withoutGlobalScope('conference')->findOrFail($id);
+    expect($after->status)->toBe('submitted')
+        ->and($after->answers)->toEqual($before->answers)
+        ->and($after->updated_at->equalTo($before->updated_at))->toBeTrue();
+});
+
 test('pastor cannot open another district or fill a church outside it', function () {
     $district = drDistrict();
     $other = drDistrict(1, 1);

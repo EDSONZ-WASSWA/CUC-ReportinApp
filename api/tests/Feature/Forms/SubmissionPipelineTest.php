@@ -84,8 +84,11 @@ test('a pastor drafts, saves with server recalculation, submits, and metrics are
     expect((float) $submission->metrics()->where('field_key', 'a.a4')->first()->value_num)->toBe(8.0)
         ->and($submission->metrics()->count())->toBeGreaterThan(40);
 
-    // 6. a submitted report cannot be edited or resubmitted
-    $this->putJson("/api/v1/submissions/{$id}", ['answers' => fullSabbathAnswers()], $headers)->assertStatus(422);
+    // 6. a submitted report cannot be edited or resubmitted; its changes go through an edit (L209.6)
+    $this->putJson("/api/v1/submissions/{$id}", ['answers' => fullSabbathAnswers()], $headers)
+        ->assertStatus(422)->assertJsonPath('error.code', 'report_sent')
+        ->assertJsonPath('error.message', __('cuc.errors.report_sent'));
+    expect(Submission::withoutGlobalScope('conference')->findOrFail($id)->status)->toBe('submitted');
     $this->postJson("/api/v1/submissions/{$id}/submit", [], $headers)
         ->assertStatus(409)->assertJsonPath('error.code', 'already_sent'); // D66 send lock
 });

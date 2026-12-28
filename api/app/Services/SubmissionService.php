@@ -492,7 +492,10 @@ final class SubmissionService
      */
     public static function saveDraft(Submission $submission, array $clientAnswers, ?array $naFlags = null, ?User $editor = null, ?array $changedPaths = null, ?int $baseVersion = null, ?array $resolvedPaths = null, ?int $formVersion = null): Submission
     {
-        abort_if($submission->status === 'submitted', 422, 'A submitted report cannot be edited.');
+        // L209.6: a sent report changes only through POST /submissions/{id}/edits (with base_version).
+        if ($submission->status === 'submitted') {
+            throw new AppException(422, 'report_sent');
+        }
 
         $result = DB::transaction(function () use ($submission, $clientAnswers, $naFlags, $editor, $changedPaths, $baseVersion, $resolvedPaths, $formVersion) {
             $submission = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);

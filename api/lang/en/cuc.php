@@ -14,6 +14,8 @@ return [
         'validation_failed' => 'Some details are not valid.',
         // Phase 7 (L197, L200).
         'not_compilable' => 'Reports filled per church are not compiled.',
+        // L209.6: PUT on a sent report; its changes go through an edit.
+        'report_sent' => 'This report has been sent. Change it through an edit.',
         'audience_locked' => 'The audience of a published announcement cannot change. Delete it and send a new one.',
         'already_published' => 'This announcement is already published.',
         'announcement_hidden' => 'This announcement is hidden. Unhide it before publishing.',
