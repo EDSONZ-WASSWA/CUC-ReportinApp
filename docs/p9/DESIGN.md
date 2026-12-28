@@ -307,6 +307,36 @@ Q3 is answered by D62 and D69. The other "Ask first" item (which parts of backup
 - The support contact (name, phone, email) is a setting, shown on the sign-in screen's help link and in Profile.
 - The pilot zone, the Luganda user guide and the videos are the owner's launch plan, not code. They are listed in section 6.
 
+**L256. The contract as written (7ee75e9): the backend's points, settled.**
+1. `client` and `device_id` are optional on sign-in.
+   - Without `client`, the session is treated as `web`, the strictest class.
+   - Without `device_id`, every sign-in counts as a new device.
+   - The app always sends both.
+2. Phone sessions last 30 days at most and have no idle limit until the app lock exists (L237.2).
+3. The "rough place" of a device is its browser or device label and a shortened IP address. No location database is added.
+4. The officers' "Account changes by the IT admin" feed is guarded by a new permission, `account_changes.view`, held by the three officers.
+5. Officer assistants and people with a delegation (D67) read reports. They count as content accounts and get L241.2's notices.
+6. The IT admin may still sign out and unlock a privileged account.
+   - Both protect the account and open nothing.
+   - Both are audited and tell the holder.
+7. `users:privileged` runs where a shell exists (cPanel Terminal, or a one-off cron line) and takes `--by`, the operator's name. `docs/deployment.md` explains both. Phase 10's portal replaces it.
+8. **Changed from the contract.** `user.update` records name, email and phone as "changed" only, with no old or new value. Other fields keep before and after.
+   - Reason: the audit log is never edited, so values kept there would outlive an account closed under L254.
+   - The old email address is still told of the change (G14).
+9. A deletion request can be refused, with a reason. One case is a pastor still holding a posting, who hands over first. The person is told (`account_deletion_decided`).
+10. The intervention paper view leaves out the QR and the verify code. Either would let the view be opened again outside the grant.
+11. `intervention_decided` is also sent when a grant is revoked.
+12. Plaintext backups made before phase 9 answer `409 backup_not_encrypted` on download.
+    - No code deletes them, because deleting is destructive. The normal retention sweep removes them in time.
+    - The ones on the development machine are left alone.
+13. Restore tests are recorded by the system owners (`system.portal`), who hold the key.
+14. **Redacted audit fields** come back as `null`, and the hidden keys are listed in `redacted`. The app shows "(note hidden)" in the user's language.
+15. Every route that writes a reporting policy requires the approval reference (by, reference, date). That includes the `PUT /admin/settings` shortcuts and the builder's `due_offset_days`. The reference is also stored on the policy row.
+16. **Retiring departments.** A department cannot be retired while it has members, or while it owns or receives a form that can still be filled. The officers' offices cannot be retired at all.
+17. Unsetting the only default currency answers `422 default_currency_required`.
+18. The email sign-in code is sent at once, not through the queue, because the queue drains only once a minute.
+19. System status is read with `settings.manage`. Phase 10's portal has its own.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).
