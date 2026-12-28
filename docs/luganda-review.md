@@ -270,3 +270,25 @@ Phase 7 added 111 keys to `en.json`. It covers the departmental screens, Union r
 Ten keys were removed with the screens they served: `announcements.description`, `admin.audience_all`, `admin.audience_pastors`, `admin.audience_zones`, `admin.published_done`, `admin.published_on`, `settings.groups.exports`, `settings.intro.exports`, `settings.items.exports_assembled_forms.label`, `settings.items.exports_assembled_forms.help`.
 
 The API side added 14 messages in `api/lang/en/cuc.php`. They are the errors `cuc.errors.not_compilable`, `cuc.errors.report_sent`, `cuc.errors.audience_locked`, `cuc.errors.already_published`, `cuc.errors.announcement_hidden` and `cuc.errors.display_name_taken`, and the compiled report's own words `cuc.compile.heading` ("Compiled from N of M district reports"), `cuc.compile.text_note`, `cuc.compile.districts_sheet`, `cuc.compile.status`, `cuc.compile.status_sent`, `cuc.compile.status_not_submitted`, `cuc.compile.zone_total` and `cuc.compile.conference_total`. `api/lang/lg/` does not exist yet, so they show in English (D43). The compiled report's words print on the paper and the Excel, so they matter most.
+
+## Phase 8 strings awaiting translation (English placeholders in `lg.json`, 28 Dec 2026)
+
+Phase 8 added 45 keys to `en.json`, for the officer Home, My Reports for officers (routed cards, the roster, waive), the Churches district page and Staff. All 45 keys sit in `lg.json` as the English text, so the parity test passes. By area:
+- **churches_page** (10): `churches_page.all_districts`, `churches_page.choose_district`, `churches_page.choose_district_first`, `churches_page.district_name`, `churches_page.edit_district`, `churches_page.heading_pastor`, `churches_page.no_district_pastor`, `churches_page.no_type`, `churches_page.officer_description`, `churches_page.other_pastors`
+- **dashboard** (9): `dashboard.not_for_one_church`, `dashboard.place_church`, `dashboard.place_conference`, `dashboard.place_district`, `dashboard.place_zone`, `dashboard.target_progress`, `dashboard.target_progress_quarter`, `dashboard.unit_millions_value`, `dashboard.waived_count`
+- **reports** (21): `reports.count_expected`, `reports.count_late`, `reports.count_not_due`, `reports.count_not_submitted`, `reports.count_returned`, `reports.count_sent`, `reports.count_waived`, `reports.entry_waived`, `reports.export_late_hidden`, `reports.my_office`, `reports.no_period_yet`, `reports.officer_description`, `reports.own_not_ready`, `reports.routed_none`, `reports.sections_only`, `reports.waive`, `reports.waive_hint`, `reports.waive_reason`, `reports.waive_reason_line`, `reports.waive_title`, `reports.waive_undo`
+- **staff** (4): `staff.all_roles`, `staff.empty_filtered`, `staff.load_more`, `staff.shown`
+- **states** (1): `states.screen_failed`
+
+Two keys were removed with the officers' grouping by department: `reports.conference_office` (it had a Luganda text) and `reports.group_department`.
+
+The API side added 7 messages in `api/lang/en/cuc.php`:
+- `cuc.errors.late_not_exportable`
+- `cuc.errors.already_waived`
+- `cuc.errors.district_outside_scope`
+- `cuc.errors.report_outside_scope`
+- `cuc.errors.roster_needs_unit`
+- `cuc.errors.own_district_register`
+- `cuc.errors.range_year_anchor`
+
+`api/lang/lg/` does not exist yet, so they show in English (D43).
