@@ -377,3 +377,26 @@ The work is mostly:
    - The label overlay that runs twice and the query budget shared across roles go to the performance pass (L101).
    - There is no lock on two publishes at the same moment. Only the IT admin publishes, and a clash is very unlikely.
    - The 2 s timing test stays, at about four times the slowest Home.
+
+**L216. After the follow-up app review.** The review asked for changes: one major finding, three minor ones and six nits, all fixed in phase 7.
+1. **The by-form chart and the donut subtitle name a form by its display name** (L213.1). The mocks send the paper title in `form_title` and the display name in `display_name`, as the API does. That way a screenshot can no longer hide the gap.
+2. **On the web, a tab notices when another tab signs out or signs in.**
+   - Each tab listens for storage events on the token and the offline owner. When the token differs from the one this tab holds, the tab ends its session: it clears the owner and the query cache and goes to sign-in, or reloads `/me` for the new person.
+   - A 401 on a request with no token, while this tab still has an owner, also ends the session.
+   - Reason: tabs share localStorage. Without this, a tab could keep the last person's figures on screen, including members' giving (D2), or send that person's queued changes with the next person's token.
+3. **Downloads are guarded like every other answer.**
+   - A report file asked for by one person is dropped if the session changed before it arrived.
+   - A 401 there ends the session, as everywhere else.
+   - On a phone, the file goes into an exports folder of the cache. It is deleted once the share sheet closes, and the folder is emptied at sign-out and at a wipe. This also covers the table export.
+   - Reason: a PDF can hold giving by name, and L207 requires everything of a person to leave the device.
+4. **A wiped account gets nothing back.** The app keeps, in memory, the ids of accounts wiped in this run. A late failed save for one of them is dropped, not queued, and does not restore that person's record.
+5. **Small fixes:**
+   - The "choose a new password" prompt acts only for the session that asked.
+   - The report poll ends a refused session and drops an answer for a changed session.
+   - The save chain catches a storage failure and shows "failed".
+   - An announcement opened from a notification is marked read from its own `state`, without waiting for the inbox.
+   - The KPI and by-form counts use the language's number format.
+   - The report panel shows an error state, not a second offline banner.
+6. **Queries that read through the offline cache use TanStack's `networkMode: 'offlineFirst'`.**
+   - Then a query opened after the connection drops on the web still runs once, and shows the stored copy instead of a skeleton that never ends.
+   - An e2e case covers it with the browser set truly offline (`context.setOffline(true)`).
