@@ -2,7 +2,7 @@
  * The officer Home's one filter bar (L222, L230.4), pure: the place (zone, district, church, cascading) and one
  * window of time (a fiscal year, a quarter or a month of it), and the `GET /dashboard` query they make.
  */
-import { fiscalYearOf, periodOptions, type FiscalSetting, type PeriodOption } from '../../lib/period-options';
+import { periodOptions, type FiscalSetting, type PeriodOption } from '../../lib/period-options';
 
 export type OfficerSpan =
   | { kind: 'year' }
@@ -11,15 +11,23 @@ export type OfficerSpan =
   /** Calendar month 1 to 12, within the fiscal year. */
   | { kind: 'month'; month: number };
 
-export type OfficerFilters = { zoneId?: number; districtId?: number; churchId?: number; year: number; span: OfficerSpan };
+/** `year` is unset until the reader picks a window: the server then answers for its current fiscal year (L232.2). */
+export type OfficerFilters = { zoneId?: number; districtId?: number; churchId?: number; year?: number; span: OfficerSpan };
 
 /** The part of `GET /directory/org` the cascade reads. */
 export type ZoneTree = readonly { id: number; districts: readonly { id: number }[] }[];
 
-/** The whole conference, the current fiscal year so far. */
-export function defaultOfficerFilters(today: string, fiscal: FiscalSetting): OfficerFilters {
-  return { year: fiscalYearOf(today, fiscal), span: { kind: 'year' } };
+/**
+ * The whole conference, the current fiscal year so far. No year is worked out here: the fiscal start month may not
+ * have arrived from the config on the first render (L232.2).
+ */
+export function defaultOfficerFilters(): OfficerFilters {
+  return { span: { kind: 'year' } };
 }
+
+/** The filters with the year the server answered for (`context.year`), where the reader has picked none. */
+export const withYear = (f: OfficerFilters, answered: number | undefined): OfficerFilters =>
+  (f.year !== undefined || answered === undefined ? f : { ...f, year: answered });
 
 const window_ = (f: OfficerFilters) => ({ year: f.year, span: f.span });
 
@@ -69,10 +77,11 @@ export function officerQuery(f: OfficerFilters, fiscal: FiscalSetting, locale?: 
     q.set('period', String(f.span.periodId));
   } else if (f.span.kind === 'month') {
     q.set('range', 'month');
-    q.set('month', (monthOf(f.year, f.span.month, fiscal)?.start ?? `${f.year}-${String(f.span.month).padStart(2, '0')}`).slice(0, 7));
+    // A month is picked from the answered year's months, so the filters carry that year (withYear).
+    q.set('month', (monthOf(f.year!, f.span.month, fiscal)?.start ?? `${f.year}-${String(f.span.month).padStart(2, '0')}`).slice(0, 7));
   } else {
     q.set('range', 'year');
-    q.set('year', String(f.year));
+    if (f.year !== undefined) q.set('year', String(f.year));
   }
   if (f.zoneId) q.set('zone', String(f.zoneId));
   if (f.districtId) q.set('district', String(f.districtId));

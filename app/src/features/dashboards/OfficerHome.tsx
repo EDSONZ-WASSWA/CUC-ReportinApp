@@ -8,7 +8,6 @@ import { useLocaleParam } from '../../hooks/use-locale';
 import { useAuth } from '../../lib/auth';
 import { currencyKey } from '../../lib/config';
 import { useConfig } from '../../lib/ConfigProvider';
-import { todayIn } from '../../lib/calendar';
 import { notStored } from '../../lib/loadState';
 import { MILLION, toMillions } from '../../lib/money';
 import { useConfDate } from '../../lib/useConfDate';
@@ -52,7 +51,7 @@ export function OfficerHome() {
   const cd = useConfDate();
   const calendar = config.signed_in?.calendar;
   const fiscal = useMemo(() => ({ fiscalYearStartMonth: calendar?.fiscal_year_start_month ?? 1 }), [calendar?.fiscal_year_start_month]);
-  const [filters, setFilters] = useState<OfficerFilters>(() => defaultOfficerFilters(todayIn(calendar?.timezone ?? 'UTC'), fiscal));
+  const [filters, setFilters] = useState<OfficerFilters>(defaultOfficerFilters);
   const [trendRange, setTrendRange] = useState<TrendRange>(DEFAULT_TREND);
   const dashboard = useOfficerDashboard(officerQuery(filters, fiscal, locale), trendRange);
   const { data, isLoading } = dashboard;

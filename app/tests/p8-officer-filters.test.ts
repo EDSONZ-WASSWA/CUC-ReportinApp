@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   chooseChurch, chooseDistrict, chooseSpan, chooseYear, chooseZone, defaultOfficerFilters, monthChoices, officerQuery,
-  type OfficerFilters,
+  withYear, type OfficerFilters,
 } from '../src/features/dashboards/officerFilters';
 
 const zones = [{ id: 1, districts: [{ id: 10 }, { id: 11 }] }, { id: 2, districts: [{ id: 20 }] }];
@@ -12,12 +12,20 @@ const full: OfficerFilters = { zoneId: 1, districtId: 10, churchId: 100, year: 2
 
 describe('officer filters: the place (L222)', () => {
   it('starts with the whole conference and the current fiscal year', () => {
-    expect(defaultOfficerFilters('2026-12-28', JAN)).toEqual({ year: 2026, span: { kind: 'year' } });
-    expect(defaultOfficerFilters('2027-03-01', JUL).year).toBe(2026);
+    expect(defaultOfficerFilters()).toEqual({ span: { kind: 'year' } });
+  });
+
+  it('with a July start, asks for no year first, then works in the answered one (L232.2)', () => {
+    const first = defaultOfficerFilters();
+    expect(officerQuery(first, JUL)).toBe('range=year');
+    expect(withYear(first, undefined)).toBe(first);
+    const answered = withYear(first, 2026);
+    expect(officerQuery(chooseSpan(answered, { kind: 'month', month: 3 }), JUL)).toBe('range=month&month=2027-03');
+    expect(withYear({ ...first, year: 2025 }, 2026).year).toBe(2025);
   });
 
   it('a church sets its district and zone', () => {
-    const f = chooseChurch(defaultOfficerFilters('2026-12-28', JAN), { id: 200, district_id: 20 }, zones);
+    const f = chooseChurch(defaultOfficerFilters(), { id: 200, district_id: 20 }, zones);
     expect(f).toMatchObject({ zoneId: 2, districtId: 20, churchId: 200 });
   });
 
