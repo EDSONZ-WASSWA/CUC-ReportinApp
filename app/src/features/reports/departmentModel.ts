@@ -4,6 +4,7 @@
  */
 
 import { formName } from '../../lib/formName';
+import type { Waiver } from './waive';
 
 export type ReportStatusFilter = '' | 'submitted' | 'not_submitted';
 
@@ -55,6 +56,9 @@ export type RosterEntry = {
   status: EntryStatus;
   returned: boolean;
   submission_id: number | null;
+  /** L225.5: whether the caller may waive (or undo the waiver of) this entry, and the waiver if there is one. */
+  can_waive?: boolean;
+  waiver?: Waiver | null;
 };
 
 export type RosterZone = {
@@ -76,7 +80,8 @@ export type Roster = {
 };
 
 /** The pill of an entry: the words are the app's (never printed, D53). A returned report is named as such. */
-export function entryPill(e: Pick<RosterEntry, 'status' | 'returned'>): { tone: 'good' | 'warn' | 'bad' | 'draft'; key: string } {
+export function entryPill(e: Pick<RosterEntry, 'status' | 'returned' | 'waiver'>): { tone: 'good' | 'warn' | 'bad' | 'draft'; key: string } {
+  if (e.waiver) return { tone: 'draft', key: 'reports.entry_waived' };
   if (e.returned) return { tone: 'warn', key: 'reports.entry_returned' };
   if (e.status === 'sent') return { tone: 'good', key: 'reports.entry_sent' };
   if (e.status === 'late') return { tone: 'warn', key: 'reports.entry_late' };

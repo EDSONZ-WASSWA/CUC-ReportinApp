@@ -619,6 +619,7 @@
     "entry_returned": "Returned for correction",
     "entry_not_submitted": "Not submitted",
     "entry_not_due": "Not due yet",
+    "entry_waived": "Waived",
     "truncated": "Only the first {{limit}} reports are shown. Narrow the filters.",
     "zone_summary": "Zone summary",
     "zone_summary_description": "One zone's sent reports added up in the form's own layout.",
