@@ -62,5 +62,11 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('password-change', fn (Request $request) => Limit::perMinute(6)->by('password-change:'.($request->user()?->id ?? $request->ip())));
         // Paper scans on a form request (phase 5, B5): 20 uploads a minute per user.
         RateLimiter::for('request-files', fn (Request $request) => Limit::perMinute(20)->by('request-files:'.($request->user()?->id ?? $request->ip())));
+        // L211.7: shared hosting has little CPU. A compiled PDF or Excel: 10 a minute per user.
+        RateLimiter::for('compiled-files', fn (Request $request) => Limit::perMinute(10)->by('compiled-files:'.($request->user()?->id ?? $request->ip())));
+        // An announcement's attachment: 10 uploads a minute per user; a save without a file is not counted.
+        RateLimiter::for('announcement-uploads', fn (Request $request) => $request->hasFile('attachment')
+            ? Limit::perMinute(10)->by('announcement-uploads:'.($request->user()?->id ?? $request->ip()))
+            : Limit::none());
     }
 }

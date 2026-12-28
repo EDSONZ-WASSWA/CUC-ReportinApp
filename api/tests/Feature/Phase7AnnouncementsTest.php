@@ -75,9 +75,9 @@ beforeEach(function () {
 
 test('each of the four audiences reaches exactly its users, in delivery and in the inbox', function (string $kind) {
     $a = p7aPost($this->author, ['audience_kind' => $kind]);
-    $delivered = AppNotification::query()->where('announcement_id', $a['id'])->pluck('user_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+    $delivered = AppNotification::withoutGlobalScope('conference')->where('announcement_id', $a['id'])->pluck('user_id')->map(fn ($id) => (int) $id)->sort()->values()->all();
     expect($delivered)->toBe(p7aExpected($kind))
-        ->and(AppNotification::query()->where('announcement_id', $a['id'])->get()->every(fn ($n) => $n->type === 'announcement' && $n->data['announcement_id'] === $a['id']))->toBeTrue();
+        ->and(AppNotification::withoutGlobalScope('conference')->where('announcement_id', $a['id'])->get()->every(fn ($n) => $n->type === 'announcement' && $n->data['announcement_id'] === $a['id']))->toBeTrue();
 
     $reaches = ['everyone' => ['pastor', 'president', 'treasurer', 'admin'], 'pastors' => ['pastor'], 'departmentals' => [], 'officers' => ['president']][$kind];
     foreach (['pastor', 'president', 'treasurer', 'admin'] as $who) {
@@ -104,8 +104,9 @@ test('G1, G2, G3: a sender lists and manages only their own; the moderator lists
         ->and($all->firstWhere('id', $theirs['id'])['author']['id'])->toBe($other->id);
 
     foreach ([['post', "{$mine['id']}/publish"], ['put', "{$mine['id']}"], ['post', "{$mine['id']}/hide"], ['post', "{$mine['id']}/unhide"], ['delete', "{$mine['id']}"]] as [$method, $path]) {
+        // L211.5: another author's announcement does not exist for a sender without moderate.
         $this->json(strtoupper($method), "/api/v1/admin/announcements/{$path}", ['title' => 'Taken over'], p7aAs($other))
-            ->assertForbidden()->assertJsonPath('error.code', 'forbidden');
+            ->assertNotFound()->assertJsonPath('error.code', 'not_found');
     }
     $this->postJson("/api/v1/admin/announcements/{$mine['id']}/publish", [], p7aAs($this->admin))->assertOk()->assertJsonPath('announcement.status', 'published');
     $this->putJson("/api/v1/admin/announcements/{$theirs['id']}", ['title' => 'Moderated'], p7aAs($this->admin))->assertOk();
@@ -140,7 +141,7 @@ test('G5: notifications follow the announcement: hide withdraws, unhide restores
     $this->deleteJson("/api/v1/admin/announcements/{$a['id']}", [], p7aAs($this->author))->assertOk();
     expect($inbox())->toHaveCount(0)
         ->and(p7aIn(fn () => Announcement::withTrashed()->find($a['id'])->trashed()))->toBeTrue()
-        ->and(AppNotification::withTrashed()->where('announcement_id', $a['id'])->count())->toBe(count(p7aExpected('pastors')));
+        ->and(AppNotification::withoutGlobalScope('conference')->withTrashed()->where('announcement_id', $a['id'])->count())->toBe(count(p7aExpected('pastors')));
 });
 
 test('drafts, attachments and the rules of a published announcement', function () {
@@ -149,7 +150,7 @@ test('drafts, attachments and the rules of a published announcement', function (
     $draft = $this->post('/api/v1/admin/announcements', ['title' => 'Draft', 'body' => 'Later.', 'audience_kind' => 'officers', 'publish' => '0', 'attachment' => $file], p7aAs($this->author))
         ->assertCreated()->json('announcement');
     expect($draft['attachment'])->toMatchArray(['name' => 'programme.pdf', 'mime' => 'application/pdf'])
-        ->and(AppNotification::query()->where('announcement_id', $draft['id'])->count())->toBe(0);
+        ->and(AppNotification::withoutGlobalScope('conference')->where('announcement_id', $draft['id'])->count())->toBe(0);
     // A draft may change its audience and is never marked edited.
     $this->putJson("/api/v1/admin/announcements/{$draft['id']}", ['audience_kind' => 'pastors'], p7aAs($this->author))
         ->assertOk()->assertJsonPath('announcement.audience_kind', 'pastors')->assertJsonPath('announcement.edited_at', null);
@@ -202,7 +203,7 @@ test('L203.5: one announcement by id: its audience while published, its author a
     // The audience reads exactly the inbox item; reading marks nothing read and audits nothing.
     $row = collect($this->getJson('/api/v1/announcements', p7aAs($this->pastor))->assertOk()->json('data'))->firstWhere('id', $a['id']);
     $before = $audits();
-    expect($this->getJson($url, p7aAs($this->pastor))->assertOk()->json())->toBe($row)
+    expect($this->getJson($url, p7aAs($this->pastor))->assertOk()->json())->toBe([...$row, 'state' => 'published'])
         ->and($row['read'])->toBeFalse()
         ->and(DB::table('announcement_reads')->where('announcement_id', $a['id'])->count())->toBe(0)
         ->and($audits())->toBe($before);

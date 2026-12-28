@@ -19,9 +19,12 @@ class AnnouncementController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $readIds = AnnouncementRead::query()->where('user_id', $user->id)->pluck('announcement_id');
         $rows = self::inbox($user)->with('author:id,name')->orderByDesc('published_at')->orderByDesc('id')->paginate(25);
-        $rows->setCollection($rows->getCollection()->map(fn (Announcement $a) => self::item($a, $readIds->contains($a->id))));
+        // The read marks of this page's rows only.
+        $ids = $rows->getCollection()->pluck('id');
+        $read = $ids->isEmpty() ? [] : AnnouncementRead::query()->where('user_id', $user->id)->whereIn('announcement_id', $ids)
+            ->pluck('announcement_id')->flip()->all();
+        $rows->setCollection($rows->getCollection()->map(fn (Announcement $a) => self::item($a, isset($read[$a->id]))));
 
         return response()->json($rows);
     }
@@ -30,17 +33,18 @@ class AnnouncementController extends Controller
      * One announcement (L203.5), in the inbox item's shape: for its audience while it is published
      * and not hidden (the inbox's own query), for its author and moderators in any state. Anyone
      * else gets 404, so a hidden announcement is not confirmed to exist. Reading it marks nothing
-     * read (POST …/read does) and is not audited.
+     * read (POST …/read does) and is not audited. L212.4: `state` (draft, published, hidden) is the
+     * real one for the author and moderators; the audience only ever reads a published one.
      */
     public function show(Request $request, Announcement $announcement): JsonResponse
     {
         $user = $request->user();
-        abort_unless(Gate::forUser($user)->allows('viewInAnyState', $announcement)
-            || self::inbox($user)->whereKey($announcement->id)->exists(), 404);
+        $anyState = Gate::forUser($user)->allows('viewInAnyState', $announcement);
+        abort_unless($anyState || self::inbox($user)->whereKey($announcement->id)->exists(), 404);
         $announcement->loadMissing('author:id,name');
         $read = AnnouncementRead::query()->where('user_id', $user->id)->where('announcement_id', $announcement->id)->exists();
 
-        return response()->json(self::item($announcement, $read));
+        return response()->json([...self::item($announcement, $read), 'state' => $anyState ? $announcement->status() : 'published']);
     }
 
     public function read(Request $request, Announcement $announcement): JsonResponse
@@ -55,9 +59,10 @@ class AnnouncementController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /** The file: for its audience as the inbox reads it, for its author and moderators in any state (L211.8). */
     public function attachment(Request $request, Announcement $announcement)
     {
-        abort_unless($this->visibleTo($request, $announcement), 404);
+        abort_unless(Gate::forUser($request->user())->allows('viewInAnyState', $announcement) || $this->visibleTo($request, $announcement), 404);
         abort_unless($announcement->attachment_path && Storage::disk('local')->exists($announcement->attachment_path), 404);
 
         return Storage::disk('local')->response($announcement->attachment_path, $announcement->attachment_name);

@@ -82,7 +82,7 @@ class CommsAdminController extends Controller
 
     public function publishAnnouncement(Request $request, Announcement $announcement): JsonResponse
     {
-        Gate::forUser($request->user())->authorize('manage', $announcement); // G2: the author or a moderator
+        $this->manageable($request, $announcement); // G2: the author or a moderator
         if ($announcement->published_at !== null) {
             throw AppException::invalid('already_published');
         }
@@ -102,7 +102,7 @@ class CommsAdminController extends Controller
      */
     public function updateAnnouncement(Request $request, Announcement $announcement): JsonResponse
     {
-        Gate::forUser($request->user())->authorize('manage', $announcement);
+        $this->manageable($request, $announcement);
         $input = $request->validate([
             'title' => ['sometimes', 'required', 'string', 'max:200'],
             'body' => ['sometimes', 'required', 'string', 'max:5000'],
@@ -139,7 +139,7 @@ class CommsAdminController extends Controller
     /** Hide for every recipient (L200): its notifications are withdrawn (G5). */
     public function hideAnnouncement(Request $request, Announcement $announcement): JsonResponse
     {
-        Gate::forUser($request->user())->authorize('manage', $announcement);
+        $this->manageable($request, $announcement);
         $announcement->update(['hidden_at' => now(), 'hidden_by' => $request->user()->id]);
         AppNotification::query()->where('announcement_id', $announcement->id)->delete();
         AuditLogger::record('announcement.hide', $announcement->conference_id, $request->user()->id, 'announcement', $announcement->id);
@@ -150,7 +150,7 @@ class CommsAdminController extends Controller
     /** Unhide: the notifications hide withdrew come back, their read marks kept (G5). */
     public function unhideAnnouncement(Request $request, Announcement $announcement): JsonResponse
     {
-        Gate::forUser($request->user())->authorize('manage', $announcement);
+        $this->manageable($request, $announcement);
         $announcement->update(['hidden_at' => null, 'hidden_by' => null]);
         AppNotification::onlyTrashed()->where('announcement_id', $announcement->id)->restore();
         AuditLogger::record('announcement.unhide', $announcement->conference_id, $request->user()->id, 'announcement', $announcement->id);
@@ -161,12 +161,21 @@ class CommsAdminController extends Controller
     /** Soft delete; its notifications are withdrawn for good (G5). */
     public function destroyAnnouncement(Request $request, Announcement $announcement): JsonResponse
     {
-        Gate::forUser($request->user())->authorize('manage', $announcement);
+        $this->manageable($request, $announcement);
         $announcement->delete();
         AppNotification::query()->where('announcement_id', $announcement->id)->delete();
         AuditLogger::record('announcement.delete', $announcement->conference_id, $request->user()->id, 'announcement', $announcement->id);
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * The author or a moderator manages it (G2). To any other sender another author's announcement
+     * does not exist: 404, as for an unknown id (L211.5, like L203.5).
+     */
+    private function manageable(Request $request, Announcement $announcement): void
+    {
+        abort_unless(Gate::forUser($request->user())->allows('manage', $announcement), 404);
     }
 
     /** One PDF, JPEG or PNG of at most 5 MB. */

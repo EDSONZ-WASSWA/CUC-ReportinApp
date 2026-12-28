@@ -120,9 +120,9 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             // L197: the compiled zone summary and Union report; `assembled` stays as its alias.
             Route::get('forms/{form:key}/periods/{period}/compiled', [ExportController::class, 'compiled'])->whereNumber('period');
             Route::get('forms/{form:key}/periods/{period}/compiled.{format}', [ExportController::class, 'compiledFile'])
-                ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx']);
+                ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:compiled-files');
             Route::get('forms/{form:key}/periods/{period}/assembled.{format}', [ExportController::class, 'compiledFile'])
-                ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx']);
+                ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:compiled-files');
         });
 
         Route::get('my/forms', [MyFormsController::class, 'forms']);
@@ -247,9 +247,10 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         });
         Route::middleware('permission:announcements.send')->group(function () {
             Route::get('admin/announcements', [Admin\CommsAdminController::class, 'announcements']);
-            Route::post('admin/announcements', [Admin\CommsAdminController::class, 'storeAnnouncement']);
+            Route::post('admin/announcements', [Admin\CommsAdminController::class, 'storeAnnouncement'])->middleware('throttle:announcement-uploads');
             Route::post('admin/announcements/{announcement}/publish', [Admin\CommsAdminController::class, 'publishAnnouncement'])->whereNumber('announcement');
-            Route::put('admin/announcements/{announcement}', [Admin\CommsAdminController::class, 'updateAnnouncement'])->whereNumber('announcement');
+            Route::put('admin/announcements/{announcement}', [Admin\CommsAdminController::class, 'updateAnnouncement'])->whereNumber('announcement')
+                ->middleware('throttle:announcement-uploads');
             Route::post('admin/announcements/{announcement}/hide', [Admin\CommsAdminController::class, 'hideAnnouncement'])->whereNumber('announcement');
             Route::post('admin/announcements/{announcement}/unhide', [Admin\CommsAdminController::class, 'unhideAnnouncement'])->whereNumber('announcement');
             Route::delete('admin/announcements/{announcement}', [Admin\CommsAdminController::class, 'destroyAnnouncement'])->whereNumber('announcement');
