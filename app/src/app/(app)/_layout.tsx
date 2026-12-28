@@ -1,5 +1,5 @@
 import { Link, Redirect, router, Slot, usePathname } from 'expo-router';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius, elevation } from '../../constants/theme';
@@ -32,6 +32,8 @@ import { Popover } from '../../ui/Popover';
 import { ScreenTransition } from '../../ui/ScreenTransition';
 import { OfflineBanner, ShellBannerShown } from '../../ui/states';
 import { BrandLogo } from '../../ui/BrandLogo';
+import { screenPrefetcher } from '../../lib/prefetchScreens';
+import { prefetchScreens } from '../../lib/screenScripts';
 import { LanguageToggle } from '../../ui/LanguageToggle';
 import { ThemeToggle } from '../../ui/ThemeToggle';
 
@@ -44,6 +46,8 @@ const SIDEBAR_SLIM = 68;
  * tab bar with a "More" sheet when the menu has more than five entries. The menu itself comes from lib/nav.ts;
  * the size rules from lib/responsive.ts.
  */
+const prefetchOnce = screenPrefetcher(prefetchScreens);
+
 export default function AppLayout() {
   return (
     <ViewScopeProvider>
@@ -71,6 +75,13 @@ function Shell() {
   // L175: the menu entry shows for pastors and associates only while something waits for them.
   const { data: pendingSignOffs } = usePendingSignOffs(isPastor);
   
+  // L217.2: web only, once per page, after /me answered; a little later, so it does not slow the first screen.
+  const signedIn = !!user && !offline && !serverDown && homeFor(user) === '/(app)/dashboard';
+  useEffect(() => {
+    const timer = setTimeout(() => prefetchOnce({ platform: Platform.OS, online, signedIn }), 1500);
+    return () => clearTimeout(timer);
+  }, [online, signedIn]);
+
   // Tapping a native push notification deep-links to the report or the announcement (spec 3 push behaviour, L203.4).
   useEffect(() => {
     let unsub: (() => void) | undefined;

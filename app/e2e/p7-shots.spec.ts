@@ -112,15 +112,17 @@ test.describe('p7 screenshots', () => {
     const queues = await page.evaluate(() => Object.keys(window.localStorage).filter((k) => k.startsWith('offline:u1:queue:')).sort());
     expect(queues).toEqual(['offline:u1:queue:913', 'offline:u1:queue:916']);
   });
-  // L216.6: with no connection a report never read in this run shows its stored copy, not a skeleton. The web build
-  // loads a screen's script when it is first opened, so another report is opened before the connection drops.
-  test('L216.6: a report opened after the connection drops shows the stored copy', async ({ page, context }) => {
+  // L216.6, L217.2: with no connection a report screen never opened in this tab has its script already, and shows the
+  // stored copy instead of a blank page or a skeleton.
+  test('L217: a report screen not yet opened in the tab opens offline', async ({ page, context }) => {
     await mockQueued(page);
-    await page.goto('/forms/916');
-    await page.waitForTimeout(4000);
-    await page.getByRole('link', { name: /My Forms/ }).first().click();
+    const scripts: string[] = [];
+    page.on('request', (r) => { if (r.url().includes('/_expo/')) scripts.push(decodeURIComponent(r.url())); });
+    await page.goto('/forms');
     const row = page.getByRole('button', { name: /Church monthly report June 2025: Needs your attention/ });
     await expect(row).toBeVisible();
+    await expect.poll(() => scripts.filter((u) => /\/(preview|\[id\])-/.test(u)).length).toBeGreaterThanOrEqual(2);
+    await page.waitForLoadState('networkidle');
     await page.route(`${P6_API}/**`, (route) => route.abort('internetdisconnected'));
     await context.setOffline(true);
     await row.click();
