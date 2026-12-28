@@ -41,8 +41,9 @@ const POLICIES = {
   data: [
     { id: 1, scope: 'cycle', cycle: 'monthly', form: null, key: 'due_rule', value: { type: 'days_after_end', days: 5 }, effective_from: day(-200), note: null, approval: { by: 'CUC Executive Committee', reference: 'MIN 41/2026', on: day(-210) } },
     { id: 2, scope: 'cycle', cycle: 'monthly', form: null, key: 'due_rule', value: { type: 'days_after_end', days: 10 }, effective_from: day(20), note: null, approval: { by: 'CUC Executive Committee', reference: 'MIN 77/2026', on: day(-3) } },
+    { id: 3, scope: 'cycle', cycle: 'quarterly', form: null, key: 'send_gate_monthly_forms', value: ['church_monthly'], effective_from: '2000-01-01', note: null, approval: null },
   ],
-  defaults: { send_gate: { monthly: 'any_time' }, due_rule: { type: 'days_after_end', days: 5 }, reminders: { start_days_before: 7, every_days: 1, continue_days_after: 5, weekdays: null }, 'reminders.weekly': { start_days_before: 2, every_days: 1, continue_days_after: 5, weekdays: ['fri', 'sat'] }, edit_window_hours: 48 },
+  defaults: { send_gate_monthly_forms: [], send_gate: { monthly: 'any_time' }, due_rule: { type: 'days_after_end', days: 5 }, reminders: { start_days_before: 7, every_days: 1, continue_days_after: 5, weekdays: null }, 'reminders.weekly': { start_days_before: 2, every_days: 1, continue_days_after: 5, weekdays: ['fri', 'sat'] }, edit_window_hours: 48 },
 };
 
 const DEPARTMENTS = [
