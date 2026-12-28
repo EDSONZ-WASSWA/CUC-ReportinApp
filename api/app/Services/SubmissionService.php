@@ -30,6 +30,7 @@ use App\Models\Target;
 use App\Models\User;
 use App\Services\Forms\VersionMove;
 use App\Services\Structure\StructureTimeline;
+use App\Support\ReportingStart;
 use App\Support\Settings\FigureSources;
 use App\Support\Settings\Settings;
 use Carbon\CarbonImmutable;
@@ -1199,7 +1200,8 @@ final class SubmissionService
             }
             foreach (range($firstMonth, $firstMonth + 2) as $m) {
                 $p = $monthPeriods->get($m);
-                if (! $p || ! $monthlyForm->appliesToPeriod($p) || isset($missing[$m])) {
+                // L215.2: a month before reporting started is not missing.
+                if (! $p || ! $monthlyForm->appliesToPeriod($p) || isset($missing[$m]) || ! ReportingStart::expects($p)) {
                     continue;
                 }
                 $done = Submission::query()->where('form_id', $monthlyForm->id)->where('period_id', $p->id)

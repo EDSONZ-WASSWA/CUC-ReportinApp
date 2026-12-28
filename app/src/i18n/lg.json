@@ -2129,7 +2129,8 @@
       "invalid_period": "That period cannot be used.",
       "unknown_form": "That form does not exist.",
       "permission_denied": "The camera is not allowed.",
-      "too_many_requests": "Too many uploads in a minute. Wait a moment and add the file again."
+      "too_many_requests": "Too many uploads in a minute. Wait a moment and add the file again.",
+      "display_name_taken": "Another form already lists under this name. Choose another."
     },
     "prop": {
       "schema_version": "Schema version",
@@ -2492,7 +2493,8 @@
         "unknown_unit": "Department or office “{{what}}” does not exist here and was left out.",
         "unknown_field": "Home figure “{{what}}” is not a field of this form and was left out.",
         "giving_not_allowed": "Home figure “{{what}}” is in a giving section and was left out.",
-        "no_total_row": "Home figure “{{what}}” has no sum total and was left out."
+        "no_total_row": "Home figure “{{what}}” has no sum total and was left out.",
+        "display_name_taken": "Another form already lists under this name. Choose another."
       }
     },
     "req": {

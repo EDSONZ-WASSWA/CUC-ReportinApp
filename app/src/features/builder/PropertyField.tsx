@@ -48,9 +48,9 @@ function useValueLabel(key: string) {
   return (value: string | number) => t(`builder.value.${String(value).replace(/\./g, '_').replace(/[<>]/g, '')}`, { defaultValue: humanize(String(value)) });
 }
 
-type FieldProps = { def: PropertyDef; value: unknown; onChange: (v: unknown) => void; ctx: FieldContext; disabled?: boolean; marked?: boolean };
+type FieldProps = { def: PropertyDef; value: unknown; onChange: (v: unknown) => void; ctx: FieldContext; disabled?: boolean; marked?: boolean; /** The server's refusal of this property (text and label kinds). */ error?: string };
 
-export function PropertyField({ def, value, onChange, ctx, disabled, marked }: FieldProps) {
+export function PropertyField({ def, value, onChange, ctx, disabled, marked, error }: FieldProps) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const propLabel = usePropLabel();
@@ -62,7 +62,7 @@ export function PropertyField({ def, value, onChange, ctx, disabled, marked }: F
     const parts = labelParts(value);
     return (
       <View>
-        <NeuInput label={`${label} (${t('builder.english')})`} value={parts.en} editable={!disabled} multiline style={styles.labelInput} onChangeText={(v) => onChange(withLabel(value, 'en', v))} />
+        <NeuInput label={`${label} (${t('builder.english')})`} value={parts.en} error={error} editable={!disabled} multiline style={styles.labelInput} onChangeText={(v) => onChange(withLabel(value, 'en', v))} />
         <NeuInput label={`${label} (${t('builder.luganda')})`} value={parts.lg} editable={!disabled} multiline style={styles.labelInput} onChangeText={(v) => onChange(withLabel(value, 'lg', v))} />
       </View>
     );
@@ -73,7 +73,7 @@ export function PropertyField({ def, value, onChange, ctx, disabled, marked }: F
     return <NeuInput label={label} value={text} autoCapitalize="none" autoCorrect={false} editable={!disabled} error={dupe ? t('admin.duplicate_key') : undefined} onChangeText={(v) => onChange(v.replace(/[^a-z0-9_]/g, ''))} />;
   }
   if (kind === 'text' || kind === 'date') {
-    return <NeuInput label={label} value={typeof value === 'string' ? value : ''} autoCapitalize="none" editable={!disabled} helper={kind === 'date' ? 'YYYY-MM-DD' : undefined} onChangeText={(v) => onChange(v === '' ? undefined : v)} />;
+    return <NeuInput label={label} value={typeof value === 'string' ? value : ''} autoCapitalize="none" error={error} editable={!disabled} helper={kind === 'date' ? 'YYYY-MM-DD' : undefined} onChangeText={(v) => onChange(v === '' ? undefined : v)} />;
   }
   if (kind === 'notes') {
     return <NeuInput label={label} variant="multiline" value={typeof value === 'string' ? value : ''} editable={!disabled} onChangeText={(v) => onChange(v === '' ? undefined : v)} />;

@@ -118,7 +118,9 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::get('submissions/{submission}/pdf', [ExportController::class, 'pdf'])->whereNumber('submission');
             Route::get('submissions/{submission}/xlsx', [ExportController::class, 'xlsx'])->whereNumber('submission');
             // L197: the compiled zone summary and Union report; `assembled` stays as its alias.
-            Route::get('forms/{form:key}/periods/{period}/compiled', [ExportController::class, 'compiled'])->whereNumber('period');
+            // L215.4, L218.3: the JSON runs the same compile; its own limit, as the screen loads it often.
+            Route::get('forms/{form:key}/periods/{period}/compiled', [ExportController::class, 'compiled'])
+                ->whereNumber('period')->middleware('throttle:compiled-json');
             Route::get('forms/{form:key}/periods/{period}/compiled.{format}', [ExportController::class, 'compiledFile'])
                 ->whereNumber('period')->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:compiled-files');
             Route::get('forms/{form:key}/periods/{period}/assembled.{format}', [ExportController::class, 'compiledFile'])

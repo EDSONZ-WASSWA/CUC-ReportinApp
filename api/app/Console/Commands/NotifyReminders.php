@@ -18,6 +18,7 @@ use App\Services\ReportingRules;
 use App\Services\Structure\StructureTimeline;
 use App\Support\ConferenceClock;
 use App\Support\CurrentConference;
+use App\Support\ReportingStart;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -85,7 +86,8 @@ class NotifyReminders extends Command
             $districts = $allDistricts->whereIn('id', StructureTimeline::listedDistrictIds($on))->values();
             $zones = $allZones->whereIn('id', StructureTimeline::listedZoneIds($on))->values();
             foreach ($forms as $form) {
-                $version = $form->isOpenFor($period) ? $form->versionForPeriod($period) : null;
+                // L215.2: nor a period before reporting started.
+                $version = $form->isOpenFor($period) && ReportingStart::expects($period) ? $form->versionForPeriod($period) : null;
                 if (! $version) {
                     continue;
                 }

@@ -1,6 +1,6 @@
 import type { Issue } from './api';
 
-type ApiErrorShape = { status: number; details?: unknown; fields?: Record<string, string[]> };
+type ApiErrorShape = { status: number; code?: string; details?: unknown; fields?: Record<string, string[]> };
 const isApiError = (e: unknown): e is ApiErrorShape => e instanceof Error && typeof (e as { status?: unknown }).status === 'number';
 
 /**
@@ -10,6 +10,11 @@ const isApiError = (e: unknown): e is ApiErrorShape => e instanceof Error && typ
  */
 export function issuesFromError(e: unknown): Issue[] | null {
   if (!isApiError(e) || e.status !== 422) return null;
+  // L218.4: another form lists under this name. `details` is one object, `{field, form_key}`; the builder words it.
+  if (e.code === 'display_name_taken') {
+    const field = (e.details as { field?: unknown } | null | undefined)?.field;
+    return [{ path: field === 'title' ? 'title' : 'display_name', code: 'display_name_taken', message: '', severity: 'error' }];
+  }
   if (Array.isArray(e.details)) {
     const rows = e.details
       .filter((d): d is { path?: string | null; field?: string; code?: string; message: string; meta?: Issue['meta'] } => !!d && typeof d === 'object' && typeof (d as { message?: unknown }).message === 'string')
@@ -27,6 +32,8 @@ export type IssueTarget = { select: (string | number)[]; prop?: string };
 
 /** `sections[2].personal_data` selects section 2 and marks `personal_data`; other section paths select their section. Null when the path names no section. */
 export function issueTarget(path: string | null | undefined): IssueTarget | null {
+  // The form's own name fields, on the document node.
+  if (path === 'display_name' || path === 'title') return { select: [], prop: path };
   const m = path?.match(/^sections\[(\d+)\](?:\.([a-z_]+))?/);
   if (!m) return null;
   const select: (string | number)[] = ['sections', Number(m[1])];

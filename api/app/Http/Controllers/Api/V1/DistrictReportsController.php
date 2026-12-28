@@ -23,6 +23,7 @@ use App\Services\ReportScope;
 use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionService;
 use App\Support\ConferenceClock;
+use App\Support\ReportingStart;
 use App\Support\Rules\WarningNotes;
 use App\Support\Settings\FigureSources;
 use Carbon\Carbon;
@@ -451,7 +452,8 @@ class DistrictReportsController extends Controller
             'summary' => [
                 'submitted' => $rows->whereIn('status', ['submitted', 'late'])->count(),
                 'late' => $rows->where('is_late', true)->count(),
-                'missing' => $rows->where('status', 'not_started')->count(),
+                // L215.2: a month before reporting started has nothing missing.
+                'missing' => $period && ! ReportingStart::expects($period) ? 0 : $rows->where('status', 'not_started')->count(),
                 'total' => $rows->count(),
             ],
         ]);
@@ -600,7 +602,8 @@ class DistrictReportsController extends Controller
             $sub = $quarterPeriod ? ReportScope::shownTo($user, Submission::query()
                 ->where('form_id', $f->id)->where('period_id', $quarterPeriod->id)
                 ->where('district_id', $district->id)->first(), $f) : null;
-            if (! $sub && $quarterPeriod && ! $f->isOpenFor($quarterPeriod)) {
+            // L215.2: nor a quarter before reporting started, unless its report is there.
+            if (! $sub && $quarterPeriod && (! $f->isOpenFor($quarterPeriod) || ! ReportingStart::expects($quarterPeriod))) {
                 continue;
             }
             $status = ReportScope::displayStatus($sub);

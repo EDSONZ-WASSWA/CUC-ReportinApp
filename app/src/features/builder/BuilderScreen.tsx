@@ -39,7 +39,7 @@ import {
   targetForPalette, type ItemRef, type PaletteItem, type Path,
 } from './dnd/ops';
 import { IssueList } from './IssueList';
-import { issuesFromError, type IssueTarget } from './issueErrors';
+import { issueTarget, issuesFromError, type IssueTarget } from './issueErrors';
 import { paneLayout } from './paneLayout';
 import { allKeys, labelMap } from './keys';
 import { Outline } from './Outline';
@@ -101,6 +101,8 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
     : localIssues.map((i) => ({ ...i, severity: i.severity ?? ('error' as const) }));
   const errors = issues.filter((i) => i.severity !== 'warning');
   const warnings = issues.filter((i) => i.severity === 'warning');
+  const nameTaken = issues.find((i) => i.code === 'display_name_taken');
+  const propError = nameTaken?.path ? { prop: nameTaken.path, message: t('builder.err.display_name_taken') } : null;
 
   const labels = useMemo(() => labelMap(definition), [definition]);
   const takenKeys = useMemo(() => allKeys(definition), [definition]);
@@ -172,6 +174,13 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
     'from' in payload ? canMove(definition, payload.from, { list, index: 0 }) : canDropPalette(definition, payload.palette, list)
   ), [definition]);
 
+  /** What a refused save, submit or publish carried; a taken name also opens the field it is about. */
+  const showRefusal = (found: Issue[]) => {
+    setServerIssues({ rev, issues: found });
+    const target = found[0]?.code === 'display_name_taken' ? issueTarget(found[0].path) : null;
+    if (target) jump(target);
+  };
+
   const save = async () => {
     setNotice(null);
     try {
@@ -181,7 +190,9 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
       toast.success(t('admin.draft_saved'));
     } catch (e) {
       const found = issuesFromError(e);
-      if (found) setServerIssues({ rev, issues: found });
+      if (found) showRefusal(found);
+      // A taken name is said by the problems list and under its field, not a third time here.
+      if (found?.[0]?.code === 'display_name_taken') return;
       setNotice(e instanceof ApiError && e.code === 'draft_in_review' ? t('builder.err.draft_in_review') : e instanceof Error ? e.message : t('admin.save_failed'));
     }
   };
@@ -206,7 +217,8 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
       setDirty(false);
     } catch (e) {
       const found = issuesFromError(e);
-      if (found) setServerIssues({ rev, issues: found });
+      if (found) showRefusal(found);
+      if (found?.[0]?.code === 'display_name_taken') return;
       setNotice(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : e instanceof Error ? e.message : t('admin.publish_failed'));
     }
   };
@@ -312,13 +324,13 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
                 </View>
                 {layout.stacked ? null : (
                   <View style={[styles.right, { width: rightW, borderColor: theme.border, backgroundColor: theme.surface1 }]}>
-                    <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} markedProp={markedProp} onChange={(next) => apply(next)} />
+                    <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} markedProp={markedProp} propError={propError} onChange={(next) => apply(next)} />
                   </View>
                 )}
               </View>
               {layout.stacked ? (
                 <View style={[styles.rightStacked, { borderColor: theme.border, backgroundColor: theme.surface1 }]}>
-                  <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} markedProp={markedProp} onChange={(next) => apply(next)} />
+                  <PropertyPanel definition={definition} selection={selection} ctx={ctx} disabled={!editable} markedProp={markedProp} propError={propError} onChange={(next) => apply(next)} />
                 </View>
               ) : null}
             </DragProvider>

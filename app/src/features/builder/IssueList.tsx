@@ -15,7 +15,9 @@ import { describeIssuePath } from './keys';
 /** The sentence shown for an issue: the translated one when the code has one, else the server's message. */
 export function useIssueText() {
   const { t } = useTranslation();
-  return (i: Issue) => (i.code === 'giving_marker_removed' ? t('builder.issue.giving_marker_removed') : i.message);
+  return (i: Issue) => (i.code === 'giving_marker_removed' ? t('builder.issue.giving_marker_removed')
+    : i.code === 'display_name_taken' ? t('builder.err.display_name_taken')
+    : i.message);
 }
 
 export function IssueList({ issues, definition, max = 8, onJump }: { issues: Issue[]; definition: FormDefinition; max?: number; onJump: (target: IssueTarget) => void }) {
@@ -26,7 +28,8 @@ export function IssueList({ issues, definition, max = 8, onJump }: { issues: Iss
       {issues.slice(0, max).map((i, n) => {
         const color = i.severity === 'warning' ? theme.warnText : theme.danger;
         const target = issueTarget(i.path);
-        const body = `${i.path ? `${describeIssuePath(i.path, definition)}: ` : ''}${text(i)}`;
+        // A taken name is about the form itself: its sentence needs no path before it.
+        const body = `${i.path && i.code !== 'display_name_taken' ? `${describeIssuePath(i.path, definition)}: ` : ''}${text(i)}`;
         return target ? (
           <Pressable key={n} accessibilityRole="button" onPress={() => onJump(target)} style={styles.row}>
             <Text style={[styles.issue, { color, textDecorationLine: 'underline' }]}>{body}</Text>

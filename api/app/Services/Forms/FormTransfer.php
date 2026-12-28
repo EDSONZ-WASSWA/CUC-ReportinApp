@@ -124,10 +124,17 @@ final class FormTransfer
 
         $settings = is_array($file['settings'] ?? null) ? $file['settings'] : [];
         $warnings = [];
-        // L213.1: a display name another form lists under is left out, with a warning.
+        // L213.1: a display name another form lists under is left out, with a warning. L215.1: a title
+        // that is another form's listing name stays, with the same warning (its draft needs a display name).
         if (($taken = FormChecks::displayNameOwner($definition, $form)) !== null) {
-            unset($definition['display_name']);
             $warnings[] = ['code' => 'display_name_taken', 'key' => $taken->key];
+            if (array_key_exists('display_name', $definition)) {
+                unset($definition['display_name']);
+                $byTitle = FormChecks::displayNameOwner($definition, $form);
+                if ($byTitle !== null && $byTitle->key !== $taken->key) {
+                    $warnings[] = ['code' => 'display_name_taken', 'key' => $byTitle->key];
+                }
+            }
         }
         $units = Department::query()->pluck('id', 'key');
         $warnUnit = function (mixed $unitKey) use ($units, &$warnings): bool {
