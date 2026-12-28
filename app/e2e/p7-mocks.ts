@@ -27,6 +27,10 @@ const FORMS = [
   { key: 'youth_q', name: 'Youth Ministries Quarterly Report', cycle: 'quarterly', subject_level: 'district', department: DEPT.name, department_key: 'youth', owned: true },
   { key: 'youth_m', name: 'Youth Ministries Monthly Report', cycle: 'monthly', subject_level: 'district', department: DEPT.name, department_key: 'youth', owned: true },
 ];
+/** The paper title, as the API sends it in `title` and `form_title`; the display name travels beside it (L213.1). */
+const PAPER_TITLE = 'YOUTH MINISTRIES REPORTING ACTIVITIES';
+const titled = (f: (typeof FORMS)[number]) => ({ key: f.key, title: PAPER_TITLE, display_name: f.name });
+
 const PERIODS = [
   { id: 4, label: 'Q4 2026', year: 2026, number: 4, starts_on: '2026-10-01', ends_on: '2026-12-31', due_on: '2027-01-05' },
   { id: 3, label: 'Q3 2026', year: 2026, number: 3, starts_on: '2026-07-01', ends_on: '2026-09-30', due_on: '2026-10-05' },
@@ -36,7 +40,7 @@ const DISTRICTS = ['Makerere', 'Nsambya', 'Rubaga', 'Kawempe'];
 type Status = 'sent' | 'late' | 'not_submitted' | 'not_due';
 
 const entry = (form: (typeof FORMS)[number], status: Status, submissionId: number | null, returned = false) => ({
-  form: { key: form.key, title: form.name }, period: { id: form.cycle === 'quarterly' ? 4 : 12, label: form.cycle === 'quarterly' ? 'Q4 2026' : 'December 2026', due_on: '2027-01-05' },
+  form: titled(form), period: { id: form.cycle === 'quarterly' ? 4 : 12, label: form.cycle === 'quarterly' ? 'Q4 2026' : 'December 2026', due_on: '2027-01-05' },
   status, returned, submission_id: submissionId,
 });
 const counts = (list: { status: Status }[]) => {
@@ -57,19 +61,19 @@ const zoneNode = (z: (typeof ZONES)[number], idx: number[]) => {
 };
 const ROSTER = {
   window: { kind: 'quarter', from: '2026-10-01', to: '2026-12-31', label: '2026-Q4' },
-  forms: FORMS.map((f) => ({ key: f.key, title: f.name, cycle: f.cycle, department: DEPT })),
+  forms: FORMS.map((f) => ({ ...titled(f), cycle: f.cycle, department: DEPT })),
   zones: [zoneNode(ZONES[0], [0, 1, 2]), zoneNode(ZONES[1], [3])],
   totals: { expected: 8, sent: 3, late: 1, not_submitted: 2, not_due: 2 },
 };
 
 const latest = (i: number) => ({
-  id: 800 + i, reference_no: `CUC/YQ/2026/${i}`, form: { key: 'youth_q', title: FORMS[0].name },
+  id: 800 + i, reference_no: `CUC/YQ/2026/${i}`, form: titled(FORMS[0]),
   period: { id: 4, label: 'Q4 2026', ends_on: '2026-12-31' }, subject: { type: 'district', id: 3 + i, name: DISTRICTS[i % 4] },
   zone: { id: 1, name: 'Kampala Zone', type: 'zone' }, submitted_at: `2026-12-2${i}T09:00:00+03:00`, display_status: i === 1 ? 'late' : 'submitted',
 });
 
 const submissionRow = (i: number) => ({
-  id: 800 + i, reference_no: `CUC/YQ/2026/${i}`, form: { key: 'youth_q', title: FORMS[0].name }, form_key: 'youth_q',
+  id: 800 + i, reference_no: `CUC/YQ/2026/${i}`, form: titled(FORMS[0]), form_key: 'youth_q',
   period: { id: 4, label: 'Q4 2026', due_on: '2027-01-05', ends_on: '2026-12-31' }, district: DISTRICTS[i % 4], district_id: 3 + i, zone_id: 1, zone: 'Kampala Zone',
   status: 'submitted', display_status: i === 1 ? 'late' : 'submitted', is_late: i === 1, completeness_pct: 100, submitted_at: `2026-12-2${i}T09:00:00+03:00`,
 });
@@ -83,7 +87,7 @@ const HOME = {
     form_key: 'all', form_title: 'All', period_label: 'Q4 2026', due_on: '2027-01-05', expected: 8, on_time: 3, late: 1, missing: 2, not_due: 2,
     range: 'ytd', from: '2026-01-01', to: '2026-12-31',
     by_zone: [{ zone_id: 1, code: 'KLA', name: 'Kampala Zone', expected: 6, on_time: 2, late: 1, missing: 2 }, { zone_id: 9, code: 'KS', name: 'Kampala Station', expected: 2, on_time: 1, late: 0, missing: 0 }],
-    by_form: [{ form_key: 'youth_q', form_title: FORMS[0].name, expected: 4, on_time: 1, late: 1, missing: 1 }, { form_key: 'youth_m', form_title: FORMS[1].name, expected: 4, on_time: 2, late: 0, missing: 1 }],
+    by_form: [{ form_key: 'youth_q', form_title: PAPER_TITLE, display_name: FORMS[0].name, expected: 4, on_time: 1, late: 1, missing: 1 }, { form_key: 'youth_m', form_title: PAPER_TITLE, display_name: FORMS[1].name, expected: 4, on_time: 2, late: 0, missing: 1 }],
   },
   home_stats: [
     { id: 1, form_key: 'youth_q', field_key: 'b.c2', kind: 'kpi', label: 'Youth baptisms', total: 'sum', value: 63, previous: 48, unit: null, period: PERIODS[0], series: [], by: [], sample: false },

@@ -6,9 +6,9 @@
  */
 import { cacheGet, cachePut } from '../offline/cache';
 import { getOwner, setOwner, userKey } from '../offline/owner';
-import { abandonLegacy, adoptLegacy, clearServerData, dropStoredMe, usersMatching, wipeUser } from '../offline/person';
+import { abandonLegacy, adoptLegacy, clearServerData, dropStoredMe, usersMatching, unwipe, wipeUser } from '../offline/person';
 import { storage } from '../offline/storage';
-import { emitAccountClosed, emitSessionEnded } from './session';
+import { emitAccountClosed, emitSessionEnded, runLeaveDevice } from './session';
 
 type Me = { id: number; status: string; name?: string };
 
@@ -28,6 +28,7 @@ export async function storedUser<U extends Me>(): Promise<U | null> {
 }
 
 async function keep(user: Me): Promise<void> {
+  unwipe(user.id);
   setOwner(user.id);
   await cachePut(userKey(user.id, 'me'), user);
   await cachePut(HOLDER_KEY, user.id);
@@ -76,6 +77,14 @@ export async function refuseToken(tokens: TokenStore, sent: string | null, code:
   emitAccountClosed();
 }
 
+/** L216.2: a `401` to a request that had no token while someone is shown: another tab took the session. */
+export async function refuseUnsigned(tokens: TokenStore, sender: number | null): Promise<void> {
+  if (sender === null || getOwner() !== sender) return;
+  if (!(await tokens.getToken())) await endSession(tokens);
+  setOwner(null);
+  emitSessionEnded();
+}
+
 /**
  * A sign-in answered `403 account_deactivated` or `account_rejected`: the data of the person that email or phone belongs to is wiped
  * (the path of a device offline longer than the server remembers the token). False when nobody stored matches.
@@ -106,6 +115,7 @@ export async function signOutSession(tokens: TokenStore, who: number | null = ge
   const replaced = sent !== undefined && now !== null && now !== sent;
   if (!replaced) await endSession(tokens);
   if (id !== null && !(replaced && getOwner() === id)) await clearServerData(id);
+  await runLeaveDevice();
   if (!replaced) setOwner(null);
   return !replaced;
 }

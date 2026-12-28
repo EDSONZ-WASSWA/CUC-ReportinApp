@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
-import { pickKpi, useDashboard, type Kpi } from '../../features/dashboards/api';
+import { pickKpi, useDashboard, type Kpi, statusFormName } from '../../features/dashboards/api';
 import { DEFAULT_KPI_RANGE, defaultRanges, setRange, trendOptions, DEFAULT_TREND, type KpiKey, type KpiRange, type TrendRange } from '../../features/dashboards/kpiRange';
 import { RangeMenu } from '../../features/dashboards/RangeMenu';
 import { itemsForView } from '../../features/forms/myFormsModel';
@@ -275,7 +275,7 @@ export default function Dashboard() {
       title={t('dashboard.by_form_title')}
       kind="stacked"
       horizontal
-      labels={status.by_form.map((f) => f.form_title)}
+      labels={status.by_form.map(statusFormName)}
       series={[
         { name: t('dashboard.submitted'), data: status.by_form.map((f) => f.on_time + f.late) },
         { name: t('dashboard.missing'), data: status.by_form.map((f) => f.missing) },

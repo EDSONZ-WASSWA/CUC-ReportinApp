@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-import { refuseToken } from './meSession';
+import { refuseToken, refuseUnsigned } from './meSession';
 import { emitPasswordChangeRequired, isPasswordChangeRequired } from './session';
 import { REQUEST_MS, TRANSFER_MS, withTimeLimit } from './timeLimit';
 import { getOwner } from '../offline/owner';
@@ -153,6 +153,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
     // L205, L207: a refused token ends the session (a closed account's data goes too); a refused sign-in
     // attempt says nothing about the stored one.
     if (token) await refuseToken({ getToken, clearToken }, token, err.code, sender);
+    else if (options.auth !== false) await refuseUnsigned({ getToken, clearToken }, sender);
     throw new ApiError(401, String(err.code ?? 'unauthenticated'), String(err.message ?? 'Please sign in again.'));
   }
   if (response.status === 422) {
@@ -170,7 +171,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
   }
   if (!response.ok) {
     // D76: a temporary password is in force; the auth provider sends the user to "Choose a new password".
-    if (isPasswordChangeRequired(response.status, err.code)) emitPasswordChangeRequired();
+    if (isPasswordChangeRequired(response.status, err.code) && (await getToken()) === token && getOwner() === sender) emitPasswordChangeRequired();
     throw new ApiError(
       response.status,
       String(err.code ?? 'error'),

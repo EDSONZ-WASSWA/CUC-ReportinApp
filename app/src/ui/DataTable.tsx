@@ -6,6 +6,7 @@ import { FontSize, Fonts, Radius, Spacing } from '../constants/theme';
 import { useTheme } from '../lib/theme';
 import { GlassCard } from './GlassCard';
 import { EmptyState, SkeletonTable } from './states';
+import { exportPath, removeExport } from '../lib/exportsFolder';
 
 const WIDE = 900;
 
@@ -291,9 +292,13 @@ async function shareText(filename: string, contents: string): Promise<void> {
   }
   const FileSystem = await import('expo-file-system/legacy');
   const Sharing = await import('expo-sharing');
-  const target = `${FileSystem.cacheDirectory}${filename}`;
-  await FileSystem.writeAsStringAsync(target, contents);
-  if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(target, { mimeType: 'text/csv' });
+  const target = await exportPath(filename);
+  try {
+    await FileSystem.writeAsStringAsync(target, contents);
+    if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(target, { mimeType: 'text/csv' });
+  } finally {
+    await removeExport(target);
+  }
 }
 
 const styles = StyleSheet.create({

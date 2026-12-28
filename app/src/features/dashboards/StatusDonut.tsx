@@ -8,6 +8,7 @@ import { ChartCard } from '../../ui/ChartCard';
 import type { Dashboard } from './api';
 import { RangeMenu } from './RangeMenu';
 import type { KpiRange } from './kpiRange';
+import { statusFormName } from './api';
 
 type Status = NonNullable<Dashboard['submission_status']>;
 
@@ -36,7 +37,7 @@ export function StatusDonut({ status, footer, range, onRange, rangeOptions, wind
   return (
     <ChartCard
       title={t('dashboard.submission_status_title')}
-      subtitle={[status.form_title, windowLabel || status.period_label].filter(Boolean).join(' · ')}
+      subtitle={[statusFormName(status), windowLabel || status.period_label].filter(Boolean).join(' · ')}
       kind="donut"
       centerLabel={`${sent}/${due}`}
       centerSub={t('dashboard.submitted').toLowerCase()}

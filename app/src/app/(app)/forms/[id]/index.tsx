@@ -209,7 +209,8 @@ export default function FillScreen() {
           const nextNa = { ...serverMarks, ...naTouchedRef.current };
           naFlagsRef.current = nextNa;
           setNaFlags(nextNa);
-          void clearQueue(id); setPendingCount(dirty.length);
+          if (asked.owner !== null) void clearQueue(id, asked.owner);
+          setPendingCount(dirty.length);
           const merged: Answers = JSON.parse(JSON.stringify(server));
           for (const p of split.kept) {
             const r = readPath(local, p);
@@ -263,7 +264,8 @@ export default function FillScreen() {
             setSync('failed');
           }
       },
-    ));
+    // L216.5: a storage failure while the answer is kept says so.
+    )).catch(() => setSync('failed'));
   }, [id, save, editMode, toast, t]);
 
   useEffect(() => {

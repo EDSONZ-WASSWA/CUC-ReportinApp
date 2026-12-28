@@ -7,6 +7,7 @@ import { Fonts, FontSize, Radius, Type, kpiTone, type KpiTone } from '../constan
 import { useMotion } from '../hooks/use-motion';
 import { useTheme } from '../lib/theme';
 import { useBreakpoint } from './Screen';
+import { groupDigits } from '../features/forms/numberFormat';
 
 type Props = {
   label: string;
@@ -34,7 +35,7 @@ type Props = {
  * reduce-motion.
  */
 export function KpiCard({ label, value, unit, previous, spark, delta, footer, tone = 'blue', onOpen, decimals = 0 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const c = kpiTone(tone, theme);
   const { phone } = useBreakpoint();
@@ -95,7 +96,7 @@ export function KpiCard({ label, value, unit, previous, spark, delta, footer, to
         ) : null}
       </View>
       <Text style={[styles.value, phone && styles.valuePhone, { color: c.fg }]}>
-        {numeric == null ? (value ?? '—') : display.toLocaleString()}
+        {numeric == null ? (value ?? '—') : groupDigits(display, i18n.language)}
         {unit ? <Text style={styles.unit}>{unit === '%' ? unit : ` ${unit}`}</Text> : null}
       </Text>
       <View style={styles.footer}>
