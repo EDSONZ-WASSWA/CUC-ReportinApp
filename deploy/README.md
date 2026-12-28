@@ -42,3 +42,16 @@ Then follow **docs/deployment.md** step by step.
 - **The web build needs no baked API URL.** `app/src/lib/api.ts` resolves
   `<same-origin>/api/v1` for production web builds, so one zip works on any
   domain. `localStorage.cuc_api_base` overrides it at runtime if ever needed.
+- **Security headers and a content security policy (phase 9, L240.3).** The
+  web root's `.htaccess` sends `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, HSTS over HTTPS
+  only, and this policy, fitted to the Expo web export:
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
+  img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self';
+  worker-src 'self'; manifest-src 'self'; media-src 'self' blob:;
+  object-src 'none'; frame-src 'none'; frame-ancestors 'none';
+  base-uri 'self'; form-action 'self'`. The export has no inline script, but
+  React Native Web writes its styles inline at run time (hence
+  `'unsafe-inline'` for styles only). With `--api-url` on another origin, that
+  origin is added to `connect-src` and `img-src`. Answers under `/api` keep
+  Laravel's own headers (`SecurityHeaders` middleware) and get no CSP.

@@ -10,8 +10,11 @@ use App\Services\Structure\StructureTimeline;
 use App\Services\Translations\Terms;
 use App\Support\CurrentConference;
 use App\Support\IdleTokens;
+use App\Support\Security\BreachedPasswordVerifier;
 use App\Support\Settings\Settings;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Validation\UncompromisedVerifier;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\View;
@@ -35,6 +38,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(StructureTimeline::class);
         // The QR code of printed reports and the paper view (D13, L112, L132): SVG by chillerlan/php-qrcode (D86).
         $this->app->singleton(QrRenderer::class, SvgQrRenderer::class);
+        // L240.4: Password::uncompromised() with a short timeout and every miss logged. `extend`, as
+        // Laravel's validation provider is deferred and binds its own verifier when first asked.
+        $this->app->extend(UncompromisedVerifier::class, fn ($verifier, $app) => new BreachedPasswordVerifier(
+            $app->make(HttpFactory::class), BreachedPasswordVerifier::TIMEOUT_SECONDS,
+        ));
     }
 
     /**

@@ -149,7 +149,32 @@ cat > "$WEB/.htaccess" <<'HTACCESS'
         Header set Cache-Control "no-cache"
     </FilesMatch>
 </IfModule>
+
+# L240.3 (phase 9): the web app's security headers and its content security policy, fitted to
+# the Expo web export: no inline scripts (every script is a file under /_expo), but React Native
+# Web writes its styles inline at run time, hence style-src 'unsafe-inline'; downloads use blob:
+# URLs; images may be data: URLs; the push service worker is /push-sw.js. Answers under /api
+# carry Laravel's own headers (App\Http\Middleware\SecurityHeaders), so they are left alone here.
+<IfModule mod_headers.c>
+    <If "%{REQUEST_URI} !~ m#^/api(/|$)#">
+        Header always set Content-Security-Policy "__CSP__"
+        Header always set X-Content-Type-Options "nosniff"
+        Header always set X-Frame-Options "DENY"
+        Header always set Referrer-Policy "no-referrer"
+        Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTPS} == 'on'"
+    </If>
+</IfModule>
 HTACCESS
+
+# The policy: same origin only, plus the API's origin when --api-url names another one.
+API_ORIGIN=""
+if [[ -n "$API_URL" ]]; then
+  API_ORIGIN=" $(printf '%s' "$API_URL" | sed -E 's#^(https?://[^/]+).*#\1#')"
+fi
+CSP="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:${API_ORIGIN}; font-src 'self' data:; connect-src 'self'${API_ORIGIN}; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+sed -i "s|__CSP__|${CSP}|" "$WEB/.htaccess"
+grep -q "Content-Security-Policy \"default-src 'self';" "$WEB/.htaccess" \
+  || { echo "ERROR: failed to write the content security policy into public_html/.htaccess" >&2; exit 1; }
 
 # ------------------------------------------------------- env template + docs
 echo "==> Adding env template, deploy helpers and docs"
