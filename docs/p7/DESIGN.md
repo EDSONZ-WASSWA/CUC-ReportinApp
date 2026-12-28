@@ -274,4 +274,4 @@ The work is mostly:
 3. **A sent report never offers "Preview & submit".** It is checked and fixed if it does.
 4. **Unsent numbers use the grid's number format** (thousands separators and the field's decimals).
 5. **The "Not sent" card shows on every Home view** for a person with queued items, not only the district view, alongside the zone and department views.
-6. **Accepted as built:** "Ask to edit" carries the changed fields. "Discard these changes" is counted, confirmed and limited to that report. The edits route is `POST /submissions/{id}/edits` with the queued `base_version`, because `PUT` refuses a sent report. The contract will say so.
+6. **Accepted as built:** "Ask to edit" carries the changed fields. "Discard these changes" is counted, confirmed and limited to that report. "Review and send" is the normal edit mode, so it sends `POST /submissions/{id}/edits` with the `base_version` of the report as the person reviewed it, not the queued one. `PUT` refuses a sent report (`422 report_sent`). The contract says so.
