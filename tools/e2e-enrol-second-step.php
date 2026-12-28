@@ -20,16 +20,24 @@ use App\Models\User;
 use App\Services\Auth\SecondStep;
 use App\Support\CurrentConference;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\DB;
 
 require __DIR__.'/../api/vendor/autoload.php';
 $app = require __DIR__.'/../api/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 
-$database = (string) config('database.connections.'.config('database.default').'.database');
 if (app()->environment('production')) {
     fwrite(STDERR, "Refused: APP_ENV is production.\n");
     exit(1);
 }
+// DB_URL overrides the host and the database while DB_DATABASE still reads as a scratch name,
+// so it is refused outright; then the name is read from the live connection, not from config.
+$url = (string) (getenv('DB_URL') ?: config('database.connections.'.config('database.default').'.url') ?? '');
+if ($url !== '') {
+    fwrite(STDERR, "Refused: DB_URL is set. Name the scratch database with DB_DATABASE only.\n");
+    exit(1);
+}
+$database = (string) (DB::selectOne('SELECT DATABASE() AS name')->name ?? '');
 if (preg_match('/^cuc_v3_(p\d+[a-z]*shots|e2e[a-z0-9_]*|testing)$/', $database) !== 1) {
     fwrite(STDERR, "Refused: '{$database}' is not a scratch database (cuc_v3_pNshots, cuc_v3_e2e..., cuc_v3_testing).\n");
     exit(1);
