@@ -405,6 +405,26 @@ final class ReportScope
     }
 
     /**
+     * L202: the report as this user may see it on the district screens (the district list, the
+     * overview, the quarter tab, the Churches tab and a church's row). A draft is the filler's
+     * working copy: to anyone who may not fill it (canFillSubmission: the district's pastors and
+     * associates, a fill delegate) it is no report at all, so its period shows `not_started`, counts
+     * as missing and carries no id, status, answers or row status. Sent and returned reports are
+     * unchanged for everyone. $form, when given, is the submission's form (saves its query).
+     */
+    public static function shownTo(User $user, ?Submission $submission, ?Form $form = null): ?Submission
+    {
+        if ($submission === null || $submission->status !== 'draft') {
+            return $submission;
+        }
+        if ($form !== null && (int) $form->id === (int) $submission->form_id && ! $submission->relationLoaded('form')) {
+            $submission->setRelation('form', $form);
+        }
+
+        return self::canFillSubmission($user, $submission) ? $submission : null;
+    }
+
+    /**
      * submissionsQuery + the list/export filters (form key, period, year, zone,
      * district, status, late). Shared by GET submissions and the export endpoints.
      *

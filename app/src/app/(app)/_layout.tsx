@@ -70,10 +70,10 @@ function Shell() {
   // L175: the menu entry shows for pastors and associates only while something waits for them.
   const { data: pendingSignOffs } = usePendingSignOffs(isPastor);
   
-  // Tapping a native push notification deep-links to the report (spec 3 push behaviour).
+  // Tapping a native push notification deep-links to the report or the announcement (spec 3 push behaviour, L203.4).
   useEffect(() => {
     let unsub: (() => void) | undefined;
-    void listenForPushTaps((id) => router.push(`/(app)/reports/${id}` as never)).then((u) => { unsub = u; });
+    void listenForPushTaps((href) => router.push(href as never)).then((u) => { unsub = u; });
     return () => unsub?.();
   }, []);
 

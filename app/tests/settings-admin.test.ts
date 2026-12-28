@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   baselineOf, buildAppRows, buildBatches, buildValuesPayload, choicesOf, cleanFigures, controlFor, countChanges, describeGroup,
   draftId, filterRows, flatten, initialText, isLockedTerm, isMissingLuganda, mapEntryErrors, mapFieldErrors,
-  figureOptions, figureFieldText, figureFieldsOf, figureForms, formOptionChoices, logoProblem, normaliseDenominations, parseDenomination, pickFigureForm, referencePrefix, termGroup,
+  figureOptions, figureFieldText, figureFieldsOf, figureForms, logoProblem, normaliseDenominations, parseDenomination, pickFigureForm, referencePrefix, termGroup,
   type SettingGroup, type TranslationRow,
 } from '../src/features/settings/model';
 
@@ -19,7 +19,6 @@ const orgGroup: SettingGroup = {
     { key: 'money.denominations', type: 'currencies', value: { UGX: [1000] } },
     { key: 'money.fund_columns', type: 'fund_columns', value: [] },
     { key: 'dashboard.figures', type: 'figures', value: {}, options: [{ figure: 'membership', kind: 'number' }] },
-    { key: 'exports.assembled_forms', type: 'form_keys', value: [] },
     { key: 'session.idle_timeout_minutes', type: 'integer', value: 120 },
     { key: 'something.new', type: 'brand_new_type', value: 'x' },
   ],
@@ -31,7 +30,7 @@ describe('rendering a group by item type', () => {
     expect(controls).toEqual({
       'org.name': 'text', 'org.logo': 'readonly', 'org.letterhead.email': 'email', 'calendar.week_start': 'select',
       'calendar.cycles': 'multi', 'calendar.timezone': 'timezone', 'money.denominations': 'denominations',
-      'money.fund_columns': 'fund_columns', 'dashboard.figures': 'figures', 'exports.assembled_forms': 'forms',
+      'money.fund_columns': 'fund_columns', 'dashboard.figures': 'figures',
       'session.idle_timeout_minutes': 'number', 'something.new': 'readonly',
     });
     expect(controlFor({ type: 'text' })).toBe('multiline');
@@ -143,10 +142,6 @@ describe('dashboard figures', () => {
     expect(figureForms(tithe).map((f) => f.form_key)).toEqual(['b']);
     expect(figureOptions(undefined)).toEqual([]);
     expect(figureOptions({ fields: [] })).toEqual([]);
-  });
-  it('reads the assembled-forms options', () => {
-    expect(formOptionChoices({ forms: [{ form_key: 'w', form_name: 'Women' }] })).toEqual([{ value: 'w', label: 'Women (w)' }]);
-    expect(formOptionChoices(undefined)).toEqual([]);
   });
   it('drops the field when the form changes and removes figures with no form', () => {
     expect(pickFigureForm({ form_key: 'a', field_key: 'x.y' }, 'b')).toEqual({ form_key: 'b' });

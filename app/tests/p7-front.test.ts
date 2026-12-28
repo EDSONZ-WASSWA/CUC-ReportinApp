@@ -14,25 +14,33 @@ import { homeCardView } from '../src/features/dashboards/homeCard';
 import type { FormDefinition } from '../src/features/forms/types';
 import { itemsForView, topReminders, HOME_REMINDERS } from '../src/features/forms/myFormsModel';
 import type { MyFormItem } from '../src/features/forms/types';
-import { notificationHref } from '../src/features/notifications/href';
+import { notificationHref, pushHref } from '../src/features/notifications/href';
 import {
-  compilableForms, compiledFileName, compiledPath, defaultDeptFilters, departmentChoices, entryPill, forForm,
+  compilableForms, compiledFileName, compiledPath, defaultDeptFilters, departmentChoices, entryPill, forForm, mayFill,
   requestHref, requestPreset, rosterPath, sentOf, windowParams, zoneSummaries, type RosterZone,
 } from '../src/features/reports/departmentModel';
 import { viewKind } from '../src/lib/viewScope';
 
-describe('view kinds (L198)', () => {
+describe('view kinds (L198, L203.6)', () => {
   const dept = { unit: { kind: 'department' } };
   const pastor = { position: 'district_pastor' };
+  it('takes the switch from context.views, not from the postings', () => {
+    // A delegated or acting role the postings do not show is offered, in the server's order.
+    expect(viewKind({ postings: [pastor] }, ['district', 'department'])).toMatchObject({ dual: true, start: 'district', views: ['district', 'department'] });
+    // A posting the server does not count gives no view.
+    expect(viewKind({ postings: [pastor], all_postings: [dept] }, ['district'])).toMatchObject({ dual: false, views: ['district'] });
+    expect(viewKind({ zone_leaderships: [{ type: 'zone' }], all_postings: [dept] }, ['zone', 'department']).views).toEqual(['zone', 'department']);
+  });
   it('a director with no other posting is in the department view with no switch', () => {
-    expect(viewKind({ all_postings: [dept] })).toMatchObject({ dual: false, start: 'department', views: ['department'] });
+    expect(viewKind({ all_postings: [dept] }, ['department'])).toMatchObject({ dual: false, start: 'department' });
   });
-  it('a director who pastors gets "My department" beside the district', () => {
-    expect(viewKind({ postings: [pastor], all_postings: [dept] })).toMatchObject({ dual: true, start: 'district', views: ['district', 'department'] });
+  it('the conference and delegated views are not switch options', () => {
+    expect(viewKind({}, ['conference']).views).toEqual([]);
+    expect(viewKind({}, ['delegated']).dual).toBe(false);
   });
-  it('a zone leader with a department switches between zone and department; an office posting is not a department', () => {
-    expect(viewKind({ zone_leaderships: [{ type: 'zone' }], all_postings: [dept] }).views).toEqual(['zone', 'department']);
-    expect(viewKind({ postings: [pastor], all_postings: [{ unit: { kind: 'office' } }] }).dual).toBe(false);
+  it('has no switch until the dashboard has answered, and starts where the postings point', () => {
+    expect(viewKind({ postings: [pastor], all_postings: [dept] })).toMatchObject({ dual: false, views: [], start: 'district' });
+    expect(viewKind({ all_postings: [dept] }).start).toBe('department');
   });
   it('My Forms in the department view lists what the district view does', () => {
     const items = [{ subject: { type: 'district', id: 1 } }, { subject: { type: 'zone', id: 2 } }] as unknown as MyFormItem[];
@@ -216,6 +224,27 @@ describe('announcements (L200)', () => {
   });
   it('a notification opens its announcement', () => {
     expect(notificationHref({ type: 'announcement', data: { announcement_id: 9 } })).toBe('/(app)/announcements?id=9');
+  });
+});
+
+describe('push taps (L203.4)', () => {
+  it('open the announcement or the report, the same way the in-app notification does', () => {
+    expect(pushHref({ announcement_id: 9 })).toBe(notificationHref({ type: 'announcement', data: { announcement_id: 9 } }));
+    expect(pushHref({ announcement_id: 9 })).toBe('/(app)/announcements?id=9');
+    expect(pushHref({ submission_id: 4 })).toBe('/(app)/reports/4');
+    expect(pushHref({})).toBeNull();
+    expect(pushHref(undefined)).toBeNull();
+  });
+});
+
+describe('the Draft status choice (L203.3)', () => {
+  it('is offered to someone who may fill a report', () => {
+    expect(mayFill({ permissions: ['reports.view.district', 'reports.fill.district'], roles: [] })).toBe(true);
+    expect(mayFill({ permissions: [], roles: ['delegated_user'] })).toBe(true);
+  });
+  it('is not offered to a viewer', () => {
+    expect(mayFill({ permissions: ['reports.view.all', 'reports.export'], roles: ['president'] })).toBe(false);
+    expect(mayFill(null)).toBe(false);
   });
 });
 

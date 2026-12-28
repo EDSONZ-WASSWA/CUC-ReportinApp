@@ -171,3 +171,38 @@ The work is mostly:
   - Reason: L199 already keeps drafts out of My Reports for viewers. The district screens were the one place a director or officer could still see half-filled work, or that a pastor had started. A viewer acts on "sent or not sent", and the date makes the rest plain.
 - **A department's status counts the forms it receives as well as the forms it owns.** That status is `reports_submitted` on its Home and the roster. "Receives" means the department is a recipient of the form or of one of its sections (D68).
   - Reason: a director who receives the district monthly report's sections treats those reports as their own. Leaving them out would show "0 sent" beside a list of sent reports.
+
+**L203. Raised by the phase 7 frontend.**
+1. **PDF attachments from a phone wait for the owner.** They need `expo-document-picker`: a first-party Expo SDK 58 package, version 58.0.5, about 113 KB unpacked, with no dependencies of its own.
+   - The rule on libraries asks for the owner's yes, so it is not added in phase 7. On a phone an announcement takes a photo attachment; a PDF is attached from a computer.
+   - The question is listed for the owner in `INTEGRATION_STATUS.md`.
+2. **The settings editor for `exports.assembled_forms` goes.** Its code and strings are removed, because L197 removed the setting.
+3. **"Draft" in a Reports status filter is offered only to someone who may fill a report.** They see their own drafts; everyone else does not get the choice.
+   - Reason: viewers never see drafts (L199, L202), so for them the choice is always empty.
+4. **Tapping an announcement's push notification opens that announcement,** as the in-app notification does (L200).
+5. **One announcement is read with `GET /announcements/{id}`**, in the inbox item's shape.
+   - **Who may read it:**
+     - its audience, while it is published and not hidden;
+     - its author and holders of `announcements.moderate`, in any state.
+   - Anyone else gets `404`, so a hidden announcement is not confirmed to exist.
+   - It does not mark the announcement read; the app still calls `POST /announcements/{id}/read`.
+   - Reason: paging through the inbox to find one announcement costs more as the inbox grows, and fails for an old one.
+6. **The Home's view switch comes from the dashboard's `context.views`.** It does not come from the postings in `/me`.
+   - Reason: the server decides which views a user has, delegations and acting roles included. One source means the switch never offers a view the server then refuses.
+7. **Accepted as built:**
+   - the Form filter of My Reports, applied in the app over the roster (one department's forms, a small list);
+   - My Reports opening on the current year and quarter, with the current year and the four before;
+   - the forms the Union report screen offers;
+   - the by-zone rings on the department view, counting its own forms.
+8. **Form names on charts are readable.** A chart whose bars are forms lays them out horizontally, each name in full on up to two lines.
+   - Reason: "Youth Ministries Monthly Report" and "Youth Ministries Quarterly Report" differ only in the middle, so any shortening leaves two bars that read the same.
+
+**L204. Follow-ups to L203.**
+1. **The empty Exports group goes.** L197 removed `exports.assembled_forms`, and with it the group's only item.
+   - The server drops `exports` from the settings registry's groups. The app drops the group's label and intro strings.
+   - The settings screen skips any group with no items, so an empty group never shows as a bare heading.
+   - Stored values stay in the database, unread (as L197 says).
+2. **`/me` carries the user's views.** The list is `views` and comes from the same server function that fills the dashboard's `context.views`.
+   - The app shell reads the views from `/me` (cached offline like the rest of `/me`). It makes no extra `GET /dashboard` call just to learn them.
+   - The Home keeps reading `context.views` from the dashboard it loads anyway.
+   - Reason: on shared hosting, building a whole dashboard on every page load for a short list is waste. The server still decides the views (L203.6).

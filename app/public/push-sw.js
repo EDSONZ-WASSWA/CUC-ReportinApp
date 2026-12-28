@@ -9,7 +9,9 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const submission = event.notification.data && event.notification.data.submission_id;
-  const url = submission ? `/reports/${submission}` : '/notifications';
+  const data = event.notification.data || {};
+  const url = data.submission_id ? `/reports/${data.submission_id}`
+    : data.announcement_id ? `/announcements?id=${data.announcement_id}`
+      : '/notifications';
   event.waitUntil(clients.openWindow(url));
 });

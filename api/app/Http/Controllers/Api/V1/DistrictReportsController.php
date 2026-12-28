@@ -40,11 +40,18 @@ class DistrictReportsController extends Controller
     /** Header, month strip and tab counts for the district page. */
     public function overview(Request $request, District $district): JsonResponse
     {
+        return $request->user()->withPostingMemo(fn () => $this->overviewFor($request, $district));
+    }
+
+    private function overviewFor(Request $request, District $district): JsonResponse
+    {
         $form = $this->monthlyForm();
         [$year, $month] = $this->monthParam($request);
         $period = $this->monthPeriod($year, $month);
         $this->canSeeDistrict($request, $district, $form, $period);
-        $submission = $period ? $this->submissionFor($form, $period, $district) : null;
+        $user = $request->user();
+        // L202: a draft the caller may not fill is no report on these screens.
+        $submission = $period ? ReportScope::shownTo($user, $this->submissionFor($form, $period, $district), $form) : null;
 
         $churches = $this->activeChurches($district, $period);
         $filled = $submission
@@ -69,7 +76,8 @@ class DistrictReportsController extends Controller
             ->whereIn('period_id', $periods->pluck('id'))->get()->keyBy('period_id');
         $subs = Submission::query()
             ->where('form_id', $form->id)->where('district_id', $district->id)
-            ->whereIn('period_id', $periods->pluck('id'))->get()->keyBy('period_id');
+            ->whereIn('period_id', $periods->pluck('id'))->get()
+            ->map(fn (Submission $s) => ReportScope::shownTo($user, $s, $form))->filter()->keyBy('period_id');
 
         foreach (range(1, $year === $openYear ? $openMonth : 12) as $m) {
             $p = $periods->get($m);
@@ -125,7 +133,8 @@ class DistrictReportsController extends Controller
         $this->canSeeDistrict($request, $district, $form, $period);
         abort_unless($period, 404, 'No monthly period exists for that month.');
 
-        $submission = $this->submissionFor($form, $period, $district);
+        // L202: a draft the caller may not fill is no report: no rows, no values, no id.
+        $submission = ReportScope::shownTo($request->user(), $this->submissionFor($form, $period, $district), $form);
         $version = $submission?->formVersion ?? $form->versionForPeriod($period) ?? $form->currentVersion;
         $definition = $version ? new Definition($version->definition) : null;
         $section = $definition ? collect($definition->sections())->firstWhere('layout', 'church_table') : null;
@@ -184,7 +193,8 @@ class DistrictReportsController extends Controller
         abort_unless($period, 404, 'No monthly period exists for that month.');
         abort_unless($this->churchInDistrict($church, $district, $period), 404);
 
-        $submission = $this->submissionFor($form, $period, $district)
+        // L202: a draft the caller may not fill is no report (403 below, as with none).
+        $submission = ReportScope::shownTo($request->user(), $this->submissionFor($form, $period, $district), $form)
             ?? ($this->canFillDistrict($request, $district, $form)
                 ? SubmissionService::draft($request->user(), $form, $period)
                 : null);
@@ -332,7 +342,7 @@ class DistrictReportsController extends Controller
     public function quarter(Request $request, District $district): JsonResponse
     {
         $input = $request->validate(['year' => ['required', 'integer'], 'quarter' => ['required', 'integer', 'min:1', 'max:4']]);
-        $data = $this->quarterData($request, $district, (int) $input['year'], (int) $input['quarter']);
+        $data = $request->user()->withPostingMemo(fn () => $this->quarterData($request, $district, (int) $input['year'], (int) $input['quarter']));
         abort_unless($data['visible'], 403, 'This district is outside your scope.');
         unset($data['visible']);
 
@@ -390,6 +400,11 @@ class DistrictReportsController extends Controller
     /** The flat district list (several-zone viewers): district, zone, month status. */
     public function districts(Request $request): JsonResponse
     {
+        return $request->user()->withPostingMemo(fn () => $this->districtList($request));
+    }
+
+    private function districtList(Request $request): JsonResponse
+    {
         $form = $this->monthlyForm();
         [$year, $month] = $this->monthParam($request);
         $period = $this->monthPeriod($year, $month);
@@ -402,10 +417,11 @@ class DistrictReportsController extends Controller
         }
         $zones = Zone::query()->get(['id', 'name'])->keyBy('id');
 
+        // L202: a draft the caller may not fill is no report: `not_started`, counted as missing.
         $subs = $period ? Submission::query()
             ->where('form_id', $form->id)->where('period_id', $period->id)
             ->whereIn('district_id', (clone $query)->pluck('id'))
-            ->get()->keyBy('district_id') : collect();
+            ->get()->map(fn (Submission $s) => ReportScope::shownTo($request->user(), $s, $form))->filter()->keyBy('district_id') : collect();
         $waivers = $period ? PeriodWaiver::query()->where('subject_type', 'district')
             ->where('form_id', $form->id)->where('period_id', $period->id)
             ->whereIn('district_id', (clone $query)->pluck('id'))->get()->keyBy('district_id') : collect();
@@ -577,9 +593,10 @@ class DistrictReportsController extends Controller
         $items = [];
         $submitted = 0;
         foreach ($forms as $f) {
-            $sub = $quarterPeriod ? Submission::query()
+            // L202: a draft the caller may not fill is no report.
+            $sub = $quarterPeriod ? ReportScope::shownTo($user, Submission::query()
                 ->where('form_id', $f->id)->where('period_id', $quarterPeriod->id)
-                ->where('district_id', $district->id)->first() : null;
+                ->where('district_id', $district->id)->first(), $f) : null;
             if (! $sub && $quarterPeriod && ! $f->isOpenFor($quarterPeriod)) {
                 continue;
             }

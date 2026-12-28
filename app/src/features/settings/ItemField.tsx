@@ -10,7 +10,7 @@ import { labelStyle, helperStyle } from '../../ui/field';
 import { DenominationsEditor, FiguresEditor, FundColumnsView } from './editors';
 import { Banner, ToggleChip } from './parts';
 import { TimezonePicker } from './TimezonePicker';
-import { choicesOf, controlFor, formOptionChoices, type FigureSource, type SettingItem } from './model';
+import { choicesOf, controlFor, type FigureSource, type SettingItem } from './model';
 
 export const itemId = (key: string) => key.replace(/\./g, '_');
 
@@ -178,9 +178,6 @@ export function ItemField({ item, value, onChange, errors }: {
     case 'figures':
       body = <FiguresEditor item={item} value={(value && typeof value === 'object' ? value : {}) as Record<string, FigureSource>} onChange={onChange} errors={errors} />;
       break;
-    case 'forms':
-      body = <FormKeysPicker item={item} label={label} helper={helper} value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} error={err} />;
-      break;
     default:
       body = (
         <View>
@@ -193,27 +190,6 @@ export function ItemField({ item, value, onChange, errors }: {
     <View style={styles.item}>
       {body}
       {pending}
-    </View>
-  );
-}
-
-/** `exports.assembled_forms`: `options.forms` is what PUT accepts (L55): zone-subject forms with a published version. */
-function FormKeysPicker({ item, label, helper, value, onChange, error }: {
-  item: SettingItem; label: string; helper: string; value: string[]; onChange: (v: string[]) => void; error?: string;
-}) {
-  const { theme } = useTheme();
-  const choices = formOptionChoices(item.options);
-  for (const v of value) if (!choices.some((c) => c.value === v)) choices.push({ value: v, label: v });
-  return (
-    <View accessibilityRole="group" accessibilityLabel={label}>
-      <Text style={labelStyle(theme)}>{label}</Text>
-      <View style={styles.chips}>
-        {choices.map((c) => {
-          const on = value.includes(c.value);
-          return <ToggleChip key={c.value} label={c.label} on={on} onPress={() => onChange(on ? value.filter((v) => v !== c.value) : [...value, c.value])} />;
-        })}
-      </View>
-      {error ? <Text accessibilityRole="alert" style={[helperStyle(theme), { color: theme.danger }]}>{error}</Text> : helper ? <Text style={helperStyle(theme)}>{helper}</Text> : null}
     </View>
   );
 }

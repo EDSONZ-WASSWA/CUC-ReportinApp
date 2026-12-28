@@ -270,7 +270,8 @@ export default function Dashboard() {
     <ChartCard
       title={t('dashboard.by_form_title')}
       kind="stacked"
-      labels={status.by_form.map((f) => trunc(f.form_title, 16))}
+      horizontal
+      labels={status.by_form.map((f) => f.form_title)}
       series={[
         { name: t('dashboard.submitted'), data: status.by_form.map((f) => f.on_time + f.late) },
         { name: t('dashboard.missing'), data: status.by_form.map((f) => f.missing) },

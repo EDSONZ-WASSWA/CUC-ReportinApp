@@ -25,6 +25,7 @@ import { ReportChip } from '../../../features/reports/ReportChip';
 import type { Submission } from '../../../features/forms/types';
 import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { mayFill } from '../../../features/reports/departmentModel';
 import { useTheme } from '../../../lib/theme';
 import { DataTable, type DataColumn } from '../../../ui/DataTable';
 import { GlassCard } from '../../../ui/GlassCard';
@@ -91,7 +92,7 @@ export default function ReportsScreen() {
 }
 
 function GroupedReportsInbox() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const cd = useConfDate();
   const { station } = useViewScope();
   const { t } = useTranslation();
@@ -164,7 +165,7 @@ function GroupedReportsInbox() {
     { value: 'late', label: t('reports.status_late') },
     ...(isGrouped ? [{ value: 'missing', label: t('reports.status_missing') }] : []),
     { value: 'returned', label: t('reports.status_returned') },
-    { value: 'draft', label: t('reports.status_draft') },
+    ...(mayFill(user) ? [{ value: 'draft', label: t('reports.status_draft') }] : []),
   ];
 
   const exportExcel = () => {

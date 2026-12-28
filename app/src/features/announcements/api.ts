@@ -24,6 +24,16 @@ export function useInbox() {
   });
 }
 
+/** L203.5: one announcement, in the inbox item's shape; 404 when it is gone or hidden from the reader. */
+export function useAnnouncement(id: number | undefined) {
+  return useQuery({
+    queryKey: ['announcements', 'one', id],
+    queryFn: () => api<InboxAnnouncement>(`announcements/${id}`),
+    enabled: id !== undefined,
+    retry: false,
+  });
+}
+
 export function useMarkAnnouncementRead() {
   const qc = useQueryClient();
   return useMutation({

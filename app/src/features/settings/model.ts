@@ -7,7 +7,7 @@
 
 export type SettingType =
   | 'string' | 'text' | 'email' | 'url' | 'timezone' | 'enum' | 'integer' | 'list'
-  | 'currencies' | 'fund_columns' | 'figures' | 'form_keys' | 'read_only';
+  | 'currencies' | 'fund_columns' | 'figures' | 'read_only';
 
 export type SettingItem = {
   key: string;
@@ -25,7 +25,7 @@ export type SettingGroup = { key: string; items: SettingItem[] };
 /** Which control renders an item. Unknown types fall back to a read-only display. */
 export type Control =
   | 'text' | 'multiline' | 'email' | 'url' | 'timezone' | 'select' | 'number'
-  | 'multi' | 'denominations' | 'fund_columns' | 'figures' | 'forms' | 'readonly';
+  | 'multi' | 'denominations' | 'fund_columns' | 'figures' | 'readonly';
 
 export function controlFor(item: Pick<SettingItem, 'type'>): Control {
   switch (item.type) {
@@ -40,21 +40,11 @@ export function controlFor(item: Pick<SettingItem, 'type'>): Control {
     case 'currencies': return 'denominations';
     case 'fund_columns': return 'fund_columns';
     case 'figures': return 'figures';
-    case 'form_keys': return 'forms';
     default: return 'readonly';
   }
 }
 
 export type Choice = { value: string; label?: string };
-
-/** `options: {forms: [{form_key, form_name}]}` of `exports.assembled_forms` as select choices. */
-export function formOptionChoices(options: unknown): { value: string; label: string }[] {
-  const forms = (options as { forms?: unknown } | null | undefined)?.forms;
-  if (!Array.isArray(forms)) return [];
-  return forms
-    .filter((f): f is FigureForm => !!f && typeof f === 'object' && typeof (f as FigureForm).form_key === 'string')
-    .map((f) => ({ value: f.form_key, label: `${f.form_name ?? f.form_key} (${f.form_key})` }));
-}
 
 /** `options` may be a list of strings or of `{value, label?}`; anything else is no choices. */
 export function choicesOf(options: unknown): Choice[] {
