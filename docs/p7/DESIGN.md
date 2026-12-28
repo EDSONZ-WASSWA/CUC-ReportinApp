@@ -420,3 +420,17 @@ The work is mostly:
    - It caches the app's own files only, never an API answer, because answers can hold giving by name (D2).
    - A new release replaces the old files.
    - Reason: a service worker that caches the wrong thing, or never lets go of an old version, is hard to undo on every browser that has it. It deserves its own design and tests, not a corner of phase 7.
+
+**L218. L215 as built.**
+1. **Accepted as built:**
+   - A draft that is not in review holds no name. If two drafts pick one name, the first sent for review keeps it, and the other is refused at submit or publish.
+   - An import whose title collides keeps that title, with the `display_name_taken` warning. Its draft must get a display name before it saves.
+   - Saving an empty start date removes the stored row, so the empty default applies again.
+   - My Forms keeps the current period.
+   - The quarterly send gate no longer asks for months before the start date.
+2. **Left as they are, on purpose:**
+   - The one-form roster (`GET /submissions/roster?form=`) ignores the start date. It shows a period the person chose, and "not submitted" for that period is true.
+   - So does the officer's manual reminder, which is an explicit action.
+3. **The JSON compile gets its own count:** 30 a minute per user. The PDF and Excel keep 10 a minute between them.
+   - Reason: the zone summary screen loads the JSON each time a director opens a zone or form. With one shared count of 10, browsing ten zone summaries would refuse the next download, while the files are the heavy part.
+4. **The builder shows `display_name_taken` on its field.** That field is the display name, or the title when the answer says `field: "title"`. The message reads "Another form already lists under this name. Choose another." It replaces the generic error.
