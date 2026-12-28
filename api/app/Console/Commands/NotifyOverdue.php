@@ -18,6 +18,7 @@ use App\Services\Structure\StructureTimeline;
 use App\Support\Access;
 use App\Support\ConferenceClock;
 use App\Support\CurrentConference;
+use App\Support\ReportingStart;
 use Illuminate\Console\Command;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -65,7 +66,8 @@ class NotifyOverdue extends Command
             $on = $period->starts_on->toDateString();
             $districts = $allDistricts->whereIn('id', StructureTimeline::listedDistrictIds($on))->values();
             foreach ($forms as $form) {
-                $version = $form->isOpenFor($period) ? $form->versionForPeriod($period) : null;
+                // L215.2: nor a period before reporting started.
+                $version = $form->isOpenFor($period) && ReportingStart::expects($period) ? $form->versionForPeriod($period) : null;
                 if (! $version || ! $form->pastDue($period)) {
                     continue;
                 }

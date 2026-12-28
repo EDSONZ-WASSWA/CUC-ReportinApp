@@ -17,6 +17,7 @@ use App\Services\Structure\StructureTimeline;
 use App\Services\Translations\Terms;
 use App\Support\ConferenceClock;
 use App\Support\FiscalCalendar;
+use App\Support\ReportingStart;
 use App\Support\Settings\FigureSources;
 use App\Support\Settings\Settings;
 use Brick\Math\BigDecimal;
@@ -753,6 +754,10 @@ final class DashboardService
             $late = (int) ($counts->get($form->id)?->late ?? 0);
             $dueOn = $form->dueOn($period);
             $pastDue = $form->pastDue($period);
+            if (! ReportingStart::expects($period, (int) $this->user->conference_id)) {
+                // L215.2: a period before reporting started expects only the reports sent for it.
+                [$expected, $pastDue] = [$submitted, false];
+            }
 
             $rows[] = [
                 'form_key' => $form->key,
@@ -1316,11 +1321,13 @@ final class DashboardService
         $districts = $this->districts->whereIn('id', $districtIds)->groupBy('zone_id');
         $pastDue = self::pastDue($form, $period);
         $split = fn (int $unsent) => $pastDue ? [$unsent, 0] : [0, $unsent];
+        // L215.2: a period before reporting started expects only the reports sent for it.
+        $expects = ReportingStart::expects($period, (int) $this->user->conference_id);
 
         $zones = $this->zones->whereIn('id', $districts->keys());
         $onTime = 0;
         $late = 0;
-        $byZone = $zones->map(function (Zone $zone) use ($districts, $submitted, $split, &$onTime, &$late) {
+        $byZone = $zones->map(function (Zone $zone) use ($districts, $submitted, $split, $expects, &$onTime, &$late) {
             $expected = $districts->get($zone->id, collect())->count();
             $zOnTime = 0;
             $zLate = 0;
@@ -1331,6 +1338,7 @@ final class DashboardService
             }
             $onTime += $zOnTime;
             $late += $zLate;
+            $expected = $expects ? $expected : $zOnTime + $zLate;
             [$missing, $notDue] = $split($expected - $zOnTime - $zLate);
 
             return [
@@ -1345,7 +1353,7 @@ final class DashboardService
             ];
         })->values()->all();
 
-        $expected = $districtIds->count();
+        $expected = $expects ? $districtIds->count() : $onTime + $late;
         [$missing, $notDue] = $split($expected - $onTime - $late);
         $counts = ['expected' => $expected, 'on_time' => $onTime, 'late' => $late, 'missing' => $missing, 'not_due' => $notDue];
         $window = $this->quarterWindow($period);
@@ -1941,7 +1949,10 @@ final class DashboardService
         ];
     }
 
-    /** Per-district compliance across the current set of latest periods (zone/conference views). */
+    /**
+     * Per-district compliance across the current set of latest periods (zone/conference views). A
+     * period before reporting started (L215.2) counts only where the district sent its report.
+     */
     private function districtBreakdown(Collection $forms, Collection $districtIds): array
     {
         $latest = $this->latestStarted();
@@ -1949,34 +1960,47 @@ final class DashboardService
         foreach ($forms as $form) {
             $period = $latest->get($form->cycle);
             if ($period && $form->subjectLevelFor($period) === 'district') {
-                $latestPeriodIds[] = [$form->id, $period->id, $form->pastDue($period)];
+                $latestPeriodIds[] = [$form->id, $period->id, $form->pastDue($period),
+                    ReportingStart::expects($period, (int) $this->user->conference_id)];
             }
         }
         if ($latestPeriodIds === []) {
             return [];
         }
 
-        $submitted = Submission::query()
+        // district id => "form|period" => sent reports.
+        $sent = Submission::query()
             ->where('status', 'submitted')
             ->whereIn('district_id', $districtIds)
             ->where(fn ($q) => collect($latestPeriodIds)->each(fn ($fp) => $q->orWhere(
                 fn ($qq) => $qq->where('form_id', $fp[0])->where('period_id', $fp[1])
             )))
-            ->selectRaw('district_id, count(*) as n')
+            ->selectRaw('district_id, form_id, period_id, count(*) as n')
+            ->groupBy('district_id', 'form_id', 'period_id')
+            ->get()
             ->groupBy('district_id')
-            ->pluck('n', 'district_id');
+            ->map(fn (Collection $rows) => $rows->mapWithKeys(fn ($r) => [$r->form_id.'|'.$r->period_id => (int) $r->n]));
 
-        $anyPastDue = collect($latestPeriodIds)->contains(fn ($fp) => $fp[2]);
+        $owed = array_values(array_filter($latestPeriodIds, fn ($fp) => $fp[3]));
+        $notOwed = array_values(array_filter($latestPeriodIds, fn ($fp) => ! $fp[3]));
+        $anyPastDue = collect($owed)->contains(fn ($fp) => $fp[2]);
 
         return $this->districts
             ->whereIn('id', $districtIds)
-            ->map(fn (object $d) => [
-                'id' => $d->id,
-                'name' => $d->name,
-                'submitted' => (int) ($submitted[$d->id] ?? 0),
-                'expected' => count($latestPeriodIds),
-                'overdue' => $anyPastDue ? count($latestPeriodIds) - (int) ($submitted[$d->id] ?? 0) : 0,
-            ])
+            ->map(function (object $d) use ($sent, $owed, $notOwed, $anyPastDue) {
+                $mine = $sent->get($d->id, collect());
+                $count = fn (array $pairs) => array_sum(array_map(fn ($fp) => (int) $mine->get($fp[0].'|'.$fp[1], 0), $pairs));
+                $sentOwed = $count($owed);
+                $sentOther = $count($notOwed);
+
+                return [
+                    'id' => $d->id,
+                    'name' => $d->name,
+                    'submitted' => $sentOwed + $sentOther,
+                    'expected' => count($owed) + $sentOther,
+                    'overdue' => $anyPastDue ? count($owed) - $sentOwed : 0,
+                ];
+            })
             ->values()
             ->all();
     }

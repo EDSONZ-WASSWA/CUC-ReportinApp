@@ -401,7 +401,7 @@ test('a church-level version is not compilable (422 not_compilable)', function (
         ->assertStatus(422)->assertJsonPath('error.code', 'not_compilable');
 });
 
-test('the compiled PDF and Excel have a per-user limit of 10 a minute (L211.7)', function () {
+test('the compiled PDF, Excel and JSON share a per-user limit of 10 a minute (L211.7, L215.4)', function () {
     $q = p7bQuarter();
     p7bReport($this->makerere, p7bDistrictScope());
     $url = '/api/v1/forms/'.P7B_KEY."/periods/{$q->id}";
@@ -411,8 +411,9 @@ test('the compiled PDF and Excel have a per-user limit of 10 a minute (L211.7)',
     }
     $this->get("{$url}/compiled.pdf?zone={$this->zone->id}", $headers)->assertStatus(429)
         ->assertJsonPath('error.code', 'too_many_requests')->assertHeader('Retry-After');
-    // The JSON compile is not a file: not counted. Another user has their own count.
-    $this->getJson("{$url}/compiled?zone={$this->zone->id}", $headers)->assertOk();
+    // L215.4: the JSON runs the same compile, so it shares the count. Another user has their own count.
+    $this->getJson("{$url}/compiled?zone={$this->zone->id}", $headers)->assertStatus(429)
+        ->assertJsonPath('error.code', 'too_many_requests')->assertHeader('Retry-After');
     $other = $this->makeUser('departmental_director');
     $this->postToUnit($other, 'youth_chaplaincy_music');
     $this->get("{$url}/compiled.xlsx?zone={$this->zone->id}", p7bAs($other))->assertOk();

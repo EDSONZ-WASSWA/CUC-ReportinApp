@@ -11,6 +11,7 @@ use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\User;
 use App\Support\ConferenceClock;
+use App\Support\ReportingStart;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
@@ -168,13 +169,15 @@ final class MyFormsList
         $submissions->each(fn (Submission $s) => $periodById->has($s->period_id) ? $s->setRelation('period', $periodById->get($s->period_id)) : null);
 
         $items = [];
+        $startsOn = ReportingStart::on((int) $this->user->conference_id);
         foreach ($wanted as [$form, $subject, $list, $current, $postedOn]) {
             $key = SubmissionService::subjectKeyOf($subject);
-            // L194: the day the form's first version applies from (Form::appliesFrom). L201: a version
-            // with no `applies_from` has always applied, so the caller's posting start alone bounds.
-            $published = $form->versions->whereNotNull('published_at');
-            $alwaysApplied = $published->contains(fn ($v) => $v->applies_from === null);
-            $firstApplies = $alwaysApplied ? null : $published->map(fn ($v) => Form::appliesFrom($v))->min();
+            // L194: the day the form's first version applies from; L201: null when a version with no
+            // `applies_from` has always applied (L215.4: the model's rule). A form never published owes nothing earlier.
+            $firstApplies = $form->firstAppliesOn();
+            $neverPublished = $form->versions->whereNotNull('published_at')->isEmpty();
+            // L194, L215.2: the later of the caller's posting start and the conference's reporting start.
+            $bound = collect([$postedOn, $startsOn])->filter()->max();
             foreach ($list as $period) {
                 $pair = $form->id.'|'.$period->id.'|'.$key;
                 $submission = $submissions->get($pair);
@@ -188,12 +191,13 @@ final class MyFormsList
                 if (! $includePast && ! $isCurrent) {
                     // An earlier period stays only while its report is not sent (L173) and is not
                     // waived (D64). With no report it is owed only when it ended on or after the
-                    // form's first version applies and the caller's posting started (L194).
+                    // form's first version applies, the caller's posting started (L194) and
+                    // reporting started (L215.2).
                     if ($submission?->status === 'submitted' || $waivers->has($pair)) {
                         continue;
                     }
                     $endsOn = $period->ends_on->toDateString();
-                    if (! $submission && ((! $alwaysApplied && ($firstApplies === null || $endsOn < $firstApplies)) || ($postedOn !== null && $endsOn < $postedOn))) {
+                    if (! $submission && ($neverPublished || ($firstApplies !== null && $endsOn < $firstApplies) || ($bound !== null && $endsOn < $bound))) {
                         continue;
                     }
                 }
@@ -420,7 +424,8 @@ final class MyFormsList
             }
             foreach (range($firstMonth, $firstMonth + 2) as $m) {
                 $p = $this->months->first(fn (Period $x) => (int) $x->year === (int) $quarter->year && (int) $x->number === $m);
-                if (! $p || ! $monthlyForm->appliesToPeriod($p) || isset($missing[$m])) {
+                // L215.2: a month before reporting started is not missing.
+                if (! $p || ! $monthlyForm->appliesToPeriod($p) || isset($missing[$m]) || ! ReportingStart::expects($p)) {
                     continue;
                 }
                 if (! isset($this->done[$monthlyForm->id.'|'.$p->id.'|'.$districtId])) {

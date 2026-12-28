@@ -181,7 +181,10 @@ final class Settings
             Conference::query()->whereKey($conferenceId)->update([$entry['column'] => $stored]);
         } else {
             $row = Setting::withoutGlobalScope('conference')->where('conference_id', $conferenceId)->where('key', $key)->first();
-            if ($row) {
+            if ($stored === null) {
+                // L215.2: null clears a stored value back to the default (the column holds JSON, never NULL).
+                $row?->delete();
+            } elseif ($row) {
                 $row->update(['value' => $stored]);
             } else {
                 Setting::withoutGlobalScope('conference')->create(['conference_id' => $conferenceId, 'key' => $key, 'value' => $stored]);

@@ -16,6 +16,7 @@ use App\Models\Submission;
 use App\Models\Target;
 use App\Models\User;
 use App\Support\ConferenceClock;
+use App\Support\ReportingStart;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -121,8 +122,9 @@ class AdminOverviewController extends Controller
                 ->where('starts_on', '<=', ConferenceClock::today($form->conference_id))
                 ->orderByDesc('year')->orderByDesc('number')
                 ->first();
-            // A retired form sends no reminder for a period it is closed for (L145).
-            if (! $period || ! $form->isOpenFor($period)) {
+            // A retired form sends no reminder for a period it is closed for (L145), nor any form for
+            // a period before reporting started (L215.2).
+            if (! $period || ! $form->isOpenFor($period) || ! ReportingStart::expects($period)) {
                 continue;
             }
             $due = $form->dueOn($period);

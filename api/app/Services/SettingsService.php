@@ -183,6 +183,10 @@ final class SettingsService
         if ($entry['type'] === 'integer') {
             return [(int) $value, null];
         }
+        if ($entry['type'] === 'date') {
+            // L215.2: Y-m-d (checked by the rules) or null to clear.
+            return [$value === null || $value === '' ? null : (string) $value, null];
+        }
         if ($key === 'money.default_currency') {
             $ok = Currency::withoutGlobalScope('conference')->where('conference_id', $conferenceId)
                 ->where('code', $value)->where('active', true)->exists();

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Models\Concerns\BelongsToConference;
 use App\Services\ReportingRules;
 use App\Support\ConferenceClock;
+use App\Support\ReportingStart;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
@@ -99,13 +100,15 @@ class Form extends Model
     /**
      * L211.4: one meaning of "open" for the roster and the Home. A period counts for a subject that
      * has no report for it only when the form is open for it (L145) and it does not end before the
-     * day the form's first version applies (L201).
+     * day the form's first version applies (L201) nor before the conference's reporting start
+     * date (L215.2).
      */
     public function countsAsOpen(Period $period): bool
     {
         $first = $this->firstAppliesOn();
 
-        return $this->isOpenFor($period) && ($first === null || $period->ends_on->toDateString() >= $first);
+        return $this->isOpenFor($period) && ($first === null || $period->ends_on->toDateString() >= $first)
+            && ReportingStart::expects($period, (int) $this->conference_id);
     }
 
     public function isReadable(): bool

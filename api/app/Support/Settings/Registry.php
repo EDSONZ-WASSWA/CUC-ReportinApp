@@ -79,6 +79,8 @@ final class Registry
             'calendar.week_start' => self::entry('calendar', 'enum', 'sunday', next: 'weekly', rules: ['required', 'string'], options: self::WEEK_STARTS),
             'calendar.fiscal_year_start_month' => self::entry('calendar', 'integer', 1, next: 'annual', rules: ['required', 'integer', 'in:1,4,7,10'], options: [1, 4, 7, 10]),
             'calendar.cycles' => self::entry('calendar', 'list', self::CYCLES, rules: ['required', 'array', 'min:1'], options: self::CYCLES),
+            // L215.2: the go-live date; a period that ends before it is not expected (App\Support\ReportingStart).
+            'reporting.starts_on' => self::entry('calendar', 'date', null, rules: ['nullable', 'date_format:Y-m-d']),
 
             'money.default_currency' => self::entry('money', 'enum', null, column: 'default_currency', rules: ['required', 'string', 'max:8']),
             'money.denominations' => self::entry('money', 'currencies', [], rules: ['present', 'array']),
