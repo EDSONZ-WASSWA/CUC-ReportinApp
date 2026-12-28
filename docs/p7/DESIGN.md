@@ -403,7 +403,13 @@ The work is mostly:
 
 **L217. Offline on the web.**
 1. **The phone app is the offline client.** D13, and Offline first, speak of drafts and the queue on the phone. A native build carries every screen, so all of it opens offline.
-2. **On the web, a tab already open keeps working offline.** After sign-in, while online, the app loads the scripts of the screens a person needs to fill and preview a report. It uses expo-router's own `router.prefetch`. Those screens are:
+2. **On the web, a tab already open keeps working offline.** After sign-in, while online, the app loads the scripts of the screens a person needs to fill and preview a report. It uses a dynamic `import()` of the route files (`app/src/lib/screenScripts.ts`). That is plain JavaScript, which Metro splits into the same scripts, so it needs no library.
+   - Not `router.prefetch`: tested in an exported build, it downloaded nothing. The signed-in shell is a `Slot`, which renders only the focused screen.
+   - It runs 1.5 s after the shell shows, on the web only, once per page, signed in with `/me` answered and online.
+   - A failed fetch is tried again at the next change of connection or sign-in.
+   - It mounts no screen and calls no API.
+   
+   Those screens are:
    - Home and My Forms;
    - the fill screen and its preview;
    - the report page;
