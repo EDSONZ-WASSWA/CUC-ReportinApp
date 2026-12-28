@@ -82,6 +82,32 @@ class Form extends Model
             && $period->starts_on->toDateString() < $this->retired_from->toDateString();
     }
 
+    /**
+     * The day the form's first published version applies from, or null when one has always applied
+     * (L201: a published version with no `applies_from`). Reads the loaded `versions`.
+     */
+    public function firstAppliesOn(): ?string
+    {
+        $versions = $this->versions->whereNotNull('published_at');
+        if ($versions->isEmpty() || $versions->contains(fn (FormVersion $v) => $v->applies_from === null)) {
+            return null;
+        }
+
+        return $versions->map(fn (FormVersion $v) => $v->applies_from->toDateString())->min();
+    }
+
+    /**
+     * L211.4: one meaning of "open" for the roster and the Home. A period counts for a subject that
+     * has no report for it only when the form is open for it (L145) and it does not end before the
+     * day the form's first version applies (L201).
+     */
+    public function countsAsOpen(Period $period): bool
+    {
+        $first = $this->firstAppliesOn();
+
+        return $this->isOpenFor($period) && ($first === null || $period->ends_on->toDateString() >= $first);
+    }
+
     public function isReadable(): bool
     {
         return in_array($this->status, self::READABLE, true);

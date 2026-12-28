@@ -1,4 +1,5 @@
 /** The department Home (L198), pure: what the trend can draw and the rows of the latest reports. */
+import { formName } from '../../lib/formName';
 import type { Dashboard } from './api';
 
 export type TrendPoint = NonNullable<Dashboard['trend']>[number];
@@ -11,7 +12,7 @@ export function trendFigures(trend: readonly TrendPoint[]): ('membership' | 'bap
 export function latestRows(latest: Dashboard['latest']) {
   return (latest ?? []).map((r) => ({
     id: r.id,
-    title: r.form.title,
+    title: formName(r.form),
     subject: r.subject.name,
     period: r.period.label,
     submittedAt: r.submitted_at,

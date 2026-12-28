@@ -19,7 +19,7 @@ import { mayMarkRead, type InboxAnnouncement } from './model';
  * `openId` (from a notification) reads that one announcement and opens it (L203.5).
  */
 export function AnnouncementInbox({ openId, onClose }: { openId?: number; onClose?: () => void }) {
-  const { data, isLoading, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useInbox();
+  const { data, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useInbox();
   const { t } = useTranslation();
   const markRead = useMarkAnnouncementRead();
   const rows = (data?.pages ?? []).flatMap((p) => p.data);
@@ -36,9 +36,9 @@ export function AnnouncementInbox({ openId, onClose }: { openId?: number; onClos
 
   return (
     <>
-      {isLoading ? <SkeletonBlock lines={4} /> : null}
+      {!data && !error ? <SkeletonBlock lines={4} /> : null}
       {error ? <ErrorState message={error.message} onRetry={() => void refetch()} /> : null}
-      {!isLoading && !error && rows.length === 0 ? <EmptyState title={t('announcements.empty')} /> : null}
+      {data && rows.length === 0 ? <EmptyState title={t('announcements.empty')} /> : null}
       {openId && gone ? <EmptyState title={t('announcements.gone')} /> : null}
       {openId && one.error && !gone ? <ErrorState message={one.error.message} onRetry={() => void one.refetch()} /> : null}
       {rows.map((a) => (

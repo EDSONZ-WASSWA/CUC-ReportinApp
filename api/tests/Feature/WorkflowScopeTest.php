@@ -120,7 +120,7 @@ test('return → edit → resubmit keeps revisions, resolves the correction, kee
     $correction = Correction::withoutGlobalScope('conference')->where('submission_id', $submission->id)->firstOrFail();
     expect($correction->requested_by)->toBe($officer->id)->and($correction->resolved_at)->toBeNull();
     // Pastor got the in-app notification; the returner did not notify themselves.
-    expect(AppNotification::query()->where('user_id', $pastor->id)->where('type', 'report_returned')->exists())->toBeTrue();
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->where('type', 'report_returned')->exists())->toBeTrue();
     expect(AuditLog::withoutGlobalScope('conference')->where('action', 'submission.return')->where('subject_id', (string) $submission->id)->exists())->toBeTrue();
 
     $resubmit = $this->postJson("/api/v1/submissions/{$submission->id}/submit", [], be($pastor));
@@ -129,7 +129,7 @@ test('return → edit → resubmit keeps revisions, resolves the correction, kee
 
     $correction->refresh();
     expect($correction->resolved_at)->not->toBeNull()->and($correction->resolved_by)->toBe($pastor->id);
-    expect(AppNotification::query()->where('user_id', $officer->id)->where('type', 'report_resubmitted')->exists())->toBeTrue();
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $officer->id)->where('type', 'report_resubmitted')->exists())->toBeTrue();
 
     $revisions = $this->getJson("/api/v1/submissions/{$submission->id}/revisions", be($pastor));
     expect($revisions->json('data.*.action'))->toBe(['submit', 'return', 'resubmit']);
@@ -401,23 +401,23 @@ test('the overdue command notifies the right users exactly once', function () {
     $this->artisan('reports:notify-overdue')->assertSuccessful();
     $key = "overdue:sabbath_school_q:{$period->id}:district:{$district->id}";
 
-    $toPastor = AppNotification::query()->where('user_id', $pastor->id)->where('type', 'report_overdue')
+    $toPastor = AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->where('type', 'report_overdue')
         ->where('data->key', $key);
     expect($toPastor->count())->toBe(1);
     // Pastor copy carries no colleague contact list; officer copy does.
     expect($toPastor->first()->data['pastors'] ?? null)->toBeNull();
-    $toOfficer = AppNotification::query()->where('user_id', $officer->id)->where('type', 'report_overdue')
+    $toOfficer = AppNotification::withoutGlobalScope('conference')->where('user_id', $officer->id)->where('type', 'report_overdue')
         ->where('data->key', $key);
     expect($toOfficer->count())->toBe(1);
     expect($toOfficer->first()->data['pastors'][0])->toHaveKeys(['name', 'phone', 'email']);
-    expect(AppNotification::query()->where('user_id', $zoneLeader->id)->where('data->key', $key)->count())->toBe(1);
-    expect(AppNotification::query()->where('user_id', $deptMember->id)->where('data->key', $key)->count())->toBe(1);
-    expect(AppNotification::query()->where('user_id', $outsider->id)->where('data->key', $key)->count())->toBe(0);
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $zoneLeader->id)->where('data->key', $key)->count())->toBe(1);
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $deptMember->id)->where('data->key', $key)->count())->toBe(1);
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $outsider->id)->where('data->key', $key)->count())->toBe(0);
 
     // Second run is a no-op.
-    $before = AppNotification::count();
+    $before = AppNotification::withoutGlobalScope('conference')->count();
     $this->artisan('reports:notify-overdue')->assertSuccessful();
-    expect(AppNotification::count())->toBe($before);
+    expect(AppNotification::withoutGlobalScope('conference')->count())->toBe($before);
 });
 
 test('dashboard: pastor sees district view with KPIs and peers; officer sees conference view', function () {
@@ -512,7 +512,7 @@ test('notifications endpoints serve only the caller’s inbox', function () {
     $noteId = $list->json('data.0.id');
     $this->postJson("/api/v1/notifications/{$noteId}/read", [], $headers)->assertOk();
     // Another user's notification id cannot be read-marked by this caller.
-    $foreign = AppNotification::query()->where('user_id', $other->id)->firstOrFail();
+    $foreign = AppNotification::withoutGlobalScope('conference')->where('user_id', $other->id)->firstOrFail();
     $this->postJson("/api/v1/notifications/{$foreign->id}/read", [], $headers)->assertNotFound();
     $this->postJson('/api/v1/notifications/read-all', [], $headers)->assertOk();
     $this->getJson('/api/v1/notifications/unread-count', $headers)->assertJsonPath('unread', 0);
@@ -601,7 +601,7 @@ test('submit notifies the recipient units only, not other viewers or fellow repo
 
     submittedSabbath($district, $pastor);
 
-    $has = fn (User $u) => AppNotification::query()
+    $has = fn (User $u) => AppNotification::withoutGlobalScope('conference')
         ->where('user_id', $u->id)->where('type', 'report_submitted')->exists();
     // Only the form's recipient units are notified (D64); officers read it in their lists.
     expect($has($deptMember))->toBeTrue()
@@ -639,7 +639,7 @@ test('a form with no owning department notifies only report viewers', function (
         SubmissionService::submit($submission->refresh(), $pastor);
     });
 
-    $has = fn (User $u) => AppNotification::query()
+    $has = fn (User $u) => AppNotification::withoutGlobalScope('conference')
         ->where('user_id', $u->id)->where('type', 'report_submitted')->exists();
     expect($has($officer))->toBeTrue()
         ->and($has($deptMember))->toBeFalse();

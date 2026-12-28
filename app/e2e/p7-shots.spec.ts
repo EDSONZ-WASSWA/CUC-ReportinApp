@@ -61,6 +61,8 @@ const SHOTS: { name: string; route: string; queued?: boolean; gone?: boolean; wh
   { name: 'my-reports', route: '/reports' },
   // At 1440 a report opens beside the tree; at 390 the same tap opens the report page, so only the wide one is taken.
   { name: 'my-reports-panel', route: '/reports', act: async (page, width) => { if (width >= 1200) await page.getByRole('button', { name: /Youth Ministries Quarterly Report Q4 2026: Submitted$/ }).first().click(); } },
+  // L213.5: the whole option list shows, at both widths.
+  { name: 'my-reports-status', route: '/reports', act: async (page) => { await page.getByRole('button', { name: 'Status: All statuses' }).click(); await page.getByRole('button', { name: 'Not submitted', exact: true }).waitFor(); } },
   { name: 'zone-summary', route: '/union-reports?form=youth_q&period=4&zone=1' },
   { name: 'union-report', route: '/union-reports' },
   { name: 'announcements-inbox', route: '/announcements' },

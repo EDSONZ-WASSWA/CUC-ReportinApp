@@ -12,6 +12,7 @@ import { DatePicker } from '../../ui/DatePicker';
 import { Tag } from '../settings/parts';
 import type { RefList, SentRef } from './api';
 import { hiddenCount, knownError } from './model';
+import { formName } from '../../lib/formName';
 
 /** A dialog whose body scrolls when the preview is long (the shared Modal does not scroll). */
 export function Dialog({ visible, title, onClose, children, footer }: { visible: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
@@ -51,7 +52,7 @@ export function refusalText(t: TFunction, code: string, vars: { min?: string; co
 }
 
 function refLine(r: SentRef): string {
-  return `${r.form.title} · ${r.period.label} · ${r.subject.name}`;
+  return `${formName(r.form)} · ${r.period.label} · ${r.subject.name}`;
 }
 
 /** At most 10 items of a list the API counted, with "and N more". */

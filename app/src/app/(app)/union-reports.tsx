@@ -24,6 +24,7 @@ import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
 import { SegmentedControl } from '../../ui/SegmentedControl';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
+import { formName } from '../../lib/formName';
 
 /**
  * The compiled report (L197): a form's own paper layout with the sent reports' figures summed. Without a zone it
@@ -86,7 +87,7 @@ export default function UnionReportsScreen() {
           style={styles.select}
           label={t('reports.filter_form')}
           value={formKey ?? null}
-          options={choices.map((f) => ({ value: f.key, label: f.name }))}
+          options={choices.map((f) => ({ value: f.key, label: formName(f) }))}
           onChange={(v) => { setForm(v); setPeriod(null); }}
         />
         <NeuSelect

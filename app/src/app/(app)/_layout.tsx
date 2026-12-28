@@ -30,7 +30,7 @@ import { Icon } from '../../ui/Icon';
 import { Overlay } from '../../ui/Overlay';
 import { Popover } from '../../ui/Popover';
 import { ScreenTransition } from '../../ui/ScreenTransition';
-import { OfflineBanner } from '../../ui/states';
+import { OfflineBanner, ShellBannerShown } from '../../ui/states';
 import { BrandLogo } from '../../ui/BrandLogo';
 import { LanguageToggle } from '../../ui/LanguageToggle';
 import { ThemeToggle } from '../../ui/ThemeToggle';
@@ -186,9 +186,11 @@ function Shell() {
         ) : null}
         <View style={styles.body} {...({ dataSet: { printFlow: '1' } } as object)}>
           {!online || offline ? <View style={styles.offlineWrap}><OfflineBanner server={online && serverDown} /></View> : null}
-          <ScreenTransition routeKey={pathname}>
-            <Slot />
-          </ScreenTransition>
+          <ShellBannerShown.Provider value={!online || offline}>
+            <ScreenTransition routeKey={pathname}>
+              <Slot />
+            </ScreenTransition>
+          </ShellBannerShown.Provider>
         </View>
         {!wide ? (
           <GlassSurface level="bar" chrome style={styles.tabBar}>

@@ -251,7 +251,7 @@ test('ask for review notifies the filler and keeps the status', function () {
 
     $this->postJson("/api/v1/submissions/{$submission->id}/review", ['note' => 'Check C.'], p1h($recipient))->assertOk()
         ->assertJsonPath('submission.status', 'submitted');
-    expect(AppNotification::query()->where('user_id', $pastor->id)->where('type', 'report_review_requested')->exists())->toBeTrue();
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->where('type', 'report_review_requested')->exists())->toBeTrue();
 });
 
 test('waivers belong to the recipients of the form', function () {
@@ -340,7 +340,7 @@ test('two people editing different fields merge; the same field is a conflict, t
     $this->putJson("/api/v1/submissions/{$submission->id}", ['answers' => ['a' => ['a2' => 4]], 'changed_paths' => ['a.a2'], 'base_version' => $base], p1h($associate))->assertOk();
     $answers = $submission->fresh()->answers;
     expect($answers['a']['a1'])->toBe(3)->and($answers['a']['a2'])->toBe(4);
-    expect(AppNotification::query()->where('type', 'draft.merged')->whereIn('user_id', [$pastor->id, $associate->id])->count())->toBe(2);
+    expect(AppNotification::withoutGlobalScope('conference')->where('type', 'draft.merged')->whereIn('user_id', [$pastor->id, $associate->id])->count())->toBe(2);
 
     // Same field from the old base: 409 draft_conflict; the other path is still saved.
     $conflict = $this->putJson("/api/v1/submissions/{$submission->id}", [
@@ -392,7 +392,7 @@ test('editing inside the window keeps status, lateness and receipt and records e
     expect($changes->pluck('field_path')->all())->toBe(['a.a1', 'a.a4'])
         ->and($changes[0]->old_value)->toBe(2)->and($changes[0]->new_value)->toBe(6)
         ->and((float) $changes[1]->new_value - (float) $changes[1]->old_value)->toBe(4.0);
-    expect(AppNotification::query()->where('user_id', $recipient->id)->where('type', 'report_edited')->exists())->toBeTrue();
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $recipient->id)->where('type', 'report_edited')->exists())->toBeTrue();
     $history = $this->getJson("/api/v1/submissions/{$submission->id}/changes", p1h($recipient))->assertOk()->json('data');
     expect($history[0]['field_path'])->toBe('a.a1');
 });
@@ -411,7 +411,7 @@ test('after the window an edit needs a granted request', function () {
     $this->getJson('/api/v1/admin/edit-requests?status=pending', p1h($admin))->assertOk()->assertJsonCount(1, 'data');
     $this->postJson('/api/v1/admin/edit-requests/'.$request->json('edit_request.id').'/grant', ['hours' => 2], p1h($admin))->assertOk()
         ->assertJsonPath('edit_request.status', 'granted');
-    expect(AppNotification::query()->where('user_id', $pastor->id)->where('type', 'edit_request_decided')->exists())->toBeTrue();
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->where('type', 'edit_request_decided')->exists())->toBeTrue();
 
     $this->postJson("/api/v1/submissions/{$submission->id}/edits", $edit, p1h($pastor))->assertOk();
     expect(SubmissionChange::query()->where('submission_id', $submission->id)->value('reason'))->toBe('edit_grant');
@@ -431,7 +431,7 @@ test('an intervention needs a recipient’s approval, is read-only, audited and 
         ->assertCreated()->json('intervention.id');
     $this->postJson('/api/v1/interventions', ['submission_id' => $submission->id, 'reason' => 'again please'], p1h($admin))->assertStatus(409)
         ->assertJsonPath('error.code', 'intervention_pending');
-    expect(AppNotification::query()->where('user_id', $recipient->id)->where('type', 'intervention_requested')->exists())->toBeTrue();
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $recipient->id)->where('type', 'intervention_requested')->exists())->toBeTrue();
 
     $this->getJson("/api/v1/interventions/{$id}/report", p1h($admin))->assertStatus(422);
     // An officer who does not receive the form cannot decide.
@@ -462,10 +462,11 @@ test('announcements reach exactly their audience and hidden ones disappear', fun
     $titles = fn (User $u) => collect($this->getJson('/api/v1/announcements', p1h($u))->assertOk()->json('data'))->pluck('title');
     expect($titles($pastor))->toContain('Pastors meeting')
         ->and($titles($director))->not->toContain('Pastors meeting');
-    expect(AppNotification::query()->where('type', 'announcement')->where('user_id', $pastor->id)->exists())->toBeTrue()
-        ->and(AppNotification::query()->where('type', 'announcement')->where('user_id', $director->id)->exists())->toBeFalse();
+    expect(AppNotification::withoutGlobalScope('conference')->where('type', 'announcement')->where('user_id', $pastor->id)->exists())->toBeTrue()
+        ->and(AppNotification::withoutGlobalScope('conference')->where('type', 'announcement')->where('user_id', $director->id)->exists())->toBeFalse();
 
-    $this->postJson("/api/v1/admin/announcements/{$id}/hide", [], p1h($director))->assertForbidden();
+    // L211.5: to another sender, someone else's announcement does not exist.
+    $this->postJson("/api/v1/admin/announcements/{$id}/hide", [], p1h($director))->assertNotFound();
     $this->postJson("/api/v1/admin/announcements/{$id}/hide", [], p1h($author))->assertOk();
     expect($titles($pastor))->not->toContain('Pastors meeting');
     $this->deleteJson("/api/v1/admin/announcements/{$id}", [], p1h($author))->assertOk();
@@ -504,7 +505,7 @@ test('a waived subject gets no reminder', function () {
 
     $this->travelTo($due->copy()->subDays(1)->setTime(9, 0));
     $this->artisan('reports:notify-reminders')->assertSuccessful();
-    expect(AppNotification::query()->where('user_id', $pastor->id)->where('type', 'report_reminder')
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->where('type', 'report_reminder')
         ->where('data->form', 'sabbath_school_q')->where('data->period_id', $period->id)->exists())->toBeFalse();
 });
 
@@ -549,7 +550,7 @@ test('a treasurer registers for a church and the district pastor approves', func
         'accept_policy' => true,
     ])->assertCreated();
     $user = User::withoutGlobalScopes()->where('email', 'grace.treasurer@example.test')->firstOrFail();
-    expect(AppNotification::query()->where('user_id', $pastor->id)->where('type', 'registration_pending')->exists())->toBeTrue();
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->where('type', 'registration_pending')->exists())->toBeTrue();
 
     expect($this->getJson('/api/v1/treasurer-registrations', p1h($pastor))->assertOk()->json('data.0.id'))->toBe($user->id);
     $this->postJson("/api/v1/treasurer-registrations/{$user->id}/approve", [], p1h($otherPastor))->assertForbidden();

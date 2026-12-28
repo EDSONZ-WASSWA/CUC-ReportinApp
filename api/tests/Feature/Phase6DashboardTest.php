@@ -268,9 +268,13 @@ test('the donut counts missing only past due, not due yet apart, by department, 
     $quarter = collect($this->getJson('/api/v1/dashboard?range=quarter', p6dH($pastor))->assertOk()->json('submission_status.by_form'))->keyBy('form_key');
     expect($quarter['sabbath_school_q'])->toMatchArray(['expected' => 1, 'on_time' => 0, 'missing' => 0, 'not_due' => 1]);
 
-    // A form first published after a period ended owes nothing for it.
-    p6dIn(fn () => FormVersion::query()->where('form_id', Form::query()->where('key', 'youth_m')->value('id'))
-        ->update(['published_at' => '2026-10-10 08:00:00']));
+    // One meaning of open (L211.4, the L201 rule): a version with no applies_from has always applied,
+    // however late it was published; a first version applying from a later day owes nothing before it.
+    $youthVersions = fn () => FormVersion::query()->where('form_id', Form::query()->where('key', 'youth_m')->value('id'));
+    p6dIn(fn () => $youthVersions()->update(['published_at' => '2026-10-10 08:00:00', 'applies_from' => null]));
+    $youth = collect($this->getJson('/api/v1/dashboard', p6dH($pastor))->assertOk()->json('submission_status.by_form'))->firstWhere('form_key', 'youth_m');
+    expect($youth)->toMatchArray(['expected' => 11, 'missing' => 10, 'not_due' => 1]);
+    p6dIn(fn () => $youthVersions()->update(['applies_from' => '2026-10-01']));
     $youth = collect($this->getJson('/api/v1/dashboard', p6dH($pastor))->assertOk()->json('submission_status.by_form'))->firstWhere('form_key', 'youth_m');
     expect($youth)->toMatchArray(['expected' => 2, 'missing' => 1, 'not_due' => 1]);
 

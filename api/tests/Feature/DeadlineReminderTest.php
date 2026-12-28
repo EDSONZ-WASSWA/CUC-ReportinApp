@@ -32,7 +32,7 @@ function drKey(Form $form, Period $period, string $type, int $id): string
 
 function drReminders(User $user, string $key): int
 {
-    return AppNotification::query()->where('user_id', $user->id)->where('type', 'report_reminder')
+    return AppNotification::withoutGlobalScope('conference')->where('user_id', $user->id)->where('type', 'report_reminder')
         ->where('data->key', $key)->count();
 }
 
@@ -60,9 +60,9 @@ test('a district missing a monthly report due in exactly 7 days is reminded once
     expect(drReminders($outsider, $key))->toBe(0);
 
     // Second run the same day is a no-op.
-    $before = AppNotification::count();
+    $before = AppNotification::withoutGlobalScope('conference')->count();
     $this->artisan('reports:notify-reminders')->assertSuccessful();
-    expect(AppNotification::count())->toBe($before);
+    expect(AppNotification::withoutGlobalScope('conference')->count())->toBe($before);
 });
 
 test('reminders fire every day inside the default window and not outside it', function () {
@@ -77,7 +77,7 @@ test('reminders fire every day inside the default window and not outside it', fu
     ]);
 
     $this->artisan('reports:notify-reminders')->assertSuccessful();
-    $reminders = fn (Period $period) => AppNotification::query()->where('user_id', $pastor->id)
+    $reminders = fn (Period $period) => AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)
         ->where('type', 'report_reminder')->where('data->period_id', $period->id)->count();
     expect($reminders($in6))->toBeGreaterThan(0)
         ->and($reminders($out8))->toBe(0)
@@ -127,7 +127,7 @@ test('post-deadline reminder fires 5 days after due and does not collide with th
     expect(drReminders($pastor, drKey($form, $period, 'district', $district->id)))->toBe(1);
     // The overdue sweep independently notifies about the same form+period+subject.
     $overdueKey = "overdue:{$form->key}:{$period->id}:district:{$district->id}";
-    expect(AppNotification::query()->where('user_id', $pastor->id)->where('type', 'report_overdue')
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->where('type', 'report_overdue')
         ->where('data->key', $overdueKey)->count())->toBe(1);
 });
 
@@ -173,7 +173,7 @@ test('zone-level forms remind the zone leader, not district pastors', function (
     expect(drReminders($zoneLeader, drKey($form, $period, 'zone', $district->zone_id)))->toBe(1);
     // The pastor is reminded about the district-level quarterly forms sharing this period,
     // but never about the zone-level one — that report is the zone leader's job.
-    expect(AppNotification::query()->where('user_id', $pastor->id)->where('type', 'report_reminder')
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->where('type', 'report_reminder')
         ->where('data->form', 'womens_ministries_q')->where('data->period_id', $period->id)->count())->toBe(0);
 });
 
@@ -214,6 +214,6 @@ test('manual reminder for a zone-level form reaches zone leaders (zones have no 
     ], $this->tokenHeaders($officer));
 
     $response->assertOk();
-    expect(AppNotification::query()->where('user_id', $zoneLeader->id)->where('type', 'report_reminder')
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $zoneLeader->id)->where('type', 'report_reminder')
         ->where('data->form', $form->key)->where('data->period_id', $period->id)->exists())->toBeTrue();
 });

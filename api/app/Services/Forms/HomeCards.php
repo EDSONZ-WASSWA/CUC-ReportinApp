@@ -421,7 +421,7 @@ final class HomeCards
             $sum = $sum->plus(BigDecimal::of((string) $value));
         }
 
-        return $total === 'average' ? $sum->dividedBy(count($values), self::SCALE, RoundingMode::HALF_UP) : $sum;
+        return $total === 'average' ? $sum->dividedBy(count($values), self::SCALE, RoundingMode::HalfUp) : $sum;
     }
 
     /**
@@ -487,7 +487,7 @@ final class HomeCards
                 return null;
             }
 
-            return $num->multipliedBy(100)->dividedBy($den, 1, RoundingMode::HALF_UP)->toFloat();
+            return $num->multipliedBy(100)->dividedBy($den, 1, RoundingMode::HalfUp)->toFloat();
         };
         [$n, $d, $pn, $pd] = [$at('numerator', $period), $at('denominator', $period), $at('numerator', $previous), $at('denominator', $previous)];
 

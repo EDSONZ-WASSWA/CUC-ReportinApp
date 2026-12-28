@@ -38,7 +38,7 @@ it('approves: activates the posting, grants the matching role and notifies the p
     expect($pastor->status)->toBe('approved')
         ->and($pastor->hasRole($role))->toBeTrue()
         ->and(Posting::withoutGlobalScopes()->where('user_id', $pastor->id)->value('status'))->toBe('active')
-        ->and(AppNotification::query()->where('user_id', $pastor->id)->value('type'))->toBe('account_approved');
+        ->and(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->value('type'))->toBe('account_approved');
 })->with([['district_pastor', Access::DISTRICT_PASTOR], ['associate_pastor', Access::ASSOCIATE_PASTOR]]);
 
 it('approves a second District Pastor with a warning (D31: overlap is allowed, listed to fix)', function () {
@@ -71,7 +71,7 @@ it('rejects with a reason and refuses to decide twice', function () {
 
     $this->postJson("/api/v1/registrations/{$pastor->id}/reject", ['reason' => 'Unknown to the office'], $headers)->assertOk();
     expect($pastor->refresh()->status)->toBe('rejected')
-        ->and(AppNotification::query()->where('user_id', $pastor->id)->value('body'))->toBe('Unknown to the office');
+        ->and(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->value('body'))->toBe('Unknown to the office');
 
     $this->postJson("/api/v1/registrations/{$pastor->id}/approve", [], $headers)
         ->assertStatus(409)->assertJsonPath('error.code', 'already_decided');

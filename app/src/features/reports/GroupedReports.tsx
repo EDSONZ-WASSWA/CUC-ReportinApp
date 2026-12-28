@@ -17,6 +17,7 @@ import { downloadExport } from './download';
 import { useReportsPalette, type ReportsPalette } from './palette';
 import { rosterPillKey } from './rosterPill';
 import { ReportChip } from './ReportChip';
+import { formName } from '../../lib/formName';
 
 type Props = {
   groups: ReportGroup[];
@@ -478,7 +479,7 @@ function SubmissionRow({ submission, p, indent }: { submission: Submission; p: R
       style={[styles.submissionRow, { borderTopColor: p.line }, indent && styles.indent]}
     >
       <View style={styles.submissionMain}>
-        <Text style={[styles.submissionTitle, { color: p.theme.text }]} numberOfLines={1}>{submission.form.title}</Text>
+        <Text style={[styles.submissionTitle, { color: p.theme.text }]} numberOfLines={1}>{formName(submission.form)}</Text>
         <Text style={[styles.small, { color: p.theme.textSoft }]} numberOfLines={1}>
           {[submission.period?.label, submission.reference_no].filter(Boolean).join(' · ')}
         </Text>

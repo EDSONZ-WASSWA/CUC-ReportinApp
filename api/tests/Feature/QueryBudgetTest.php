@@ -30,6 +30,10 @@ const QB_DASHBOARD_BUDGET = 31;
 
 const QB_LIST_BUDGET = 20;
 
+// p7 L197: the compiled zone summary and Union report (the form, its version, the reports, the
+// structure, the scope's reach and the letterhead, each read once).
+const QB_COMPILE_BUDGET = 30;
+
 /** A protected TestCase helper (makeUser, district, cuc) called from a plain function. */
 function qbHelper(TestCase $t, string $method, mixed ...$args): mixed
 {
@@ -217,4 +221,34 @@ test('the roster across forms (L199) runs no query per form, district or period'
 
     expect($after)->toBe($before, 'the roster\'s queries grew with more forms and districts')
         ->and($after)->toBeLessThanOrEqual(QB_LIST_BUDGET, 'the roster is over budget');
+});
+
+test('the compiled report (L197) runs no query per district or report', function () {
+    [$zone, $users] = qbUsers($this);
+    $director = $users['departmental_director'];
+    $quarter = qbQuarter();
+    $add = fn (int $n, string $tag) => app(CurrentConference::class)->within(qbHelper($this, 'cuc')->id, function () use ($n, $tag, $zone, $quarter) {
+        $form = Form::query()->where('key', 'youth_q')->firstOrFail();
+        foreach (range(1, $n) as $i) {
+            $district = District::query()->create(['zone_id' => $zone->id, 'name' => "QB {$tag} Compile District {$i}"]);
+            Submission::query()->create([
+                'form_id' => $form->id, 'form_version_id' => $form->current_version_id, 'period_id' => $quarter->id,
+                'subject_type' => 'district', 'district_id' => $district->id, 'zone_id' => $zone->id,
+                'status' => 'submitted', 'is_late' => false, 'submitted_at' => now(), 'reference_no' => "QB-C-{$tag}-{$district->id}",
+                'answers' => ['a' => ['a1' => $i]],
+            ]);
+        }
+    });
+    $add(2, 'a');
+    $uris = ["/api/v1/forms/youth_q/periods/{$quarter->id}/compiled?zone={$zone->id}", "/api/v1/forms/youth_q/periods/{$quarter->id}/compiled"];
+
+    collect($uris)->each(fn ($uri) => qbQueries($this, $uri, $director)); // warm-up, as above
+    $before = collect($uris)->mapWithKeys(fn ($uri) => [$uri => qbQueries($this, $uri, $director)]);
+    $add(4, 'b');
+    $after = collect($uris)->mapWithKeys(fn ($uri) => [$uri => qbQueries($this, $uri, $director)]);
+
+    foreach ($uris as $uri) {
+        expect($after[$uri])->toBe($before[$uri], "{$uri}: queries grew with more districts and reports")
+            ->and($after[$uri])->toBeLessThanOrEqual(QB_COMPILE_BUDGET, "{$uri}: over budget");
+    }
 });

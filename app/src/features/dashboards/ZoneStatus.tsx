@@ -7,6 +7,7 @@ import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { Icon } from '../../ui/Icon';
 import type { DistrictFormStatus } from './api';
+import { formName } from '../../lib/formName';
 
 /** Which forms a district has sent and which are missing (L177). Each state has a mark and a word, not colour alone. */
 export function ZoneStatusCard({ rows }: { rows: DistrictFormStatus[] }) {
@@ -29,14 +30,14 @@ export function ZoneStatusCard({ rows }: { rows: DistrictFormStatus[] }) {
                 <Pressable
                   key={f.key}
                   accessibilityRole={f.submission_id ? 'link' : 'text'}
-                  accessibilityLabel={`${f.title}${f.period?.label ? ` ${f.period.label}` : ''}: ${word}`}
+                  accessibilityLabel={`${formName(f)}${f.period?.label ? ` ${f.period.label}` : ''}: ${word}`}
                   disabled={!f.submission_id}
                   onPress={() => router.push(`/(app)/reports/${f.submission_id}` as never)}
                   style={[styles.pill, { backgroundColor: tint.bg }]}
                 >
                   <Icon name={sent ? 'check' : missing ? 'close' : 'calendar'} size={13} color={tint.fg} />
                   <Text style={[styles.pillText, { color: tint.fg }]} numberOfLines={1}>
-                    {f.title}{f.period?.label ? ` · ${f.period.label}` : ''} · {word}
+                    {formName(f)}{f.period?.label ? ` · ${f.period.label}` : ''} · {word}
                   </Text>
                 </Pressable>
               );

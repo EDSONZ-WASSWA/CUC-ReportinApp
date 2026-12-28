@@ -177,7 +177,7 @@ test('a grant for all forms tells the officer so in the notification', function 
     $this->postJson('/api/v1/admin/delegations', ['user_id' => $delegate->id, 'scope_type' => 'district', 'scope_id' => $this->district('Makerere')->id,
         'expires_on' => now()->addDays(10)->toDateString(), 'requested_by' => $president->id], rfh($admin))->assertCreated();
 
-    $note = AppNotification::query()->where('user_id', $president->id)->where('type', 'delegation_granted')->sole();
+    $note = AppNotification::withoutGlobalScope('conference')->where('user_id', $president->id)->where('type', 'delegation_granted')->sole();
     expect($note->body)->toContain('may fill '.__('cuc.delegation.all_forms').' for Makerere');
 });
 

@@ -20,7 +20,7 @@ export async function notSentReports(listed: Pick<MyFormItem, 'submission_id'>[]
     return {
       id,
       state,
-      title: cached?.form?.title ? label(cached.form.title) : null,
+      title: cached?.form?.title ? label(cached.form.display_name ?? cached.form.title) : null,
       period: cached?.period?.label ?? null,
       due_on: cached?.period?.due_on ?? null,
     };

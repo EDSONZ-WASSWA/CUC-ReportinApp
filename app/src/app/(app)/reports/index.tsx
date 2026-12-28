@@ -37,6 +37,7 @@ import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
 import { StatusBadge } from '../../../ui/StatusBadge';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
+import { formName } from '../../../lib/formName';
 
 type ReportView = 'zone' | 'department' | 'list';
 
@@ -209,7 +210,7 @@ function GroupedReportsInbox() {
             style={styles.select}
             label={t('reports.filter_form')}
             value={filters.form ?? ''}
-            options={[{ value: '', label: t('common.all') }, ...(forms.data ?? []).map((f) => ({ value: f.key, label: f.name }))]}
+            options={[{ value: '', label: t('common.all') }, ...(forms.data ?? []).map((f) => ({ value: f.key, label: formName(f) }))]}
             onChange={(v) => set({ form: v || undefined, period: undefined })}
           />
           <NeuSelect
@@ -353,7 +354,7 @@ function RecentSubmissions() {
         >
           <View style={styles.recentRowMain}>
             <Text style={[styles.recentForm, { color: theme.text }]} numberOfLines={1}>
-              {s.form.display_name ?? s.form.title}
+              {formName(s.form)}
             </Text>
             <Text style={[styles.recentMeta, { color: theme.textSoft }]} numberOfLines={1}>
               {[s.district ?? s.zone, s.period?.label].filter(Boolean).join(' · ')}
@@ -401,7 +402,7 @@ function reportColumns(t: (key: string) => string): DataColumn<Submission>[] {
     {
       key: 'form',
       label: t('common.form'),
-      value: (s) => s.form.title,
+      value: (s) => formName(s.form),
       flex: 2,
       hideable: false,
     },

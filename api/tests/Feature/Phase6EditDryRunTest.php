@@ -99,7 +99,7 @@ test('a dry run answers what an edit would change and find, and saves nothing (L
         'revisions' => SubmissionRevision::query()->where('submission_id', $sent->id)->count(),
         'changes' => SubmissionChange::query()->where('submission_id', $sent->id)->count(),
         'audit' => AuditLog::withoutGlobalScopes()->where('action', 'submission.edit')->count(),
-        'notices' => AppNotification::query()->where('type', 'report_edited')->count(),
+        'notices' => AppNotification::withoutGlobalScope('conference')->where('type', 'report_edited')->count(),
     ]);
     $before = $counts();
     $stored = $sent->fresh();

@@ -233,8 +233,8 @@ final class DashboardService
         return array_filter([
             'role_view' => $view,
             'context' => $this->context($view, $period, $zoneFilter, $range, $window, $trendRange),
-            // L198, D23, D52: a department that owns no published form yet.
-            'empty' => $department ? $this->ownedForms()->isEmpty() : null,
+            // L198, D23, D52, L211.3: a department that neither owns nor receives a readable form.
+            'empty' => $department ? $forms->isEmpty() : null,
             'period_summaries' => $this->periodSummaries($forms, $districtIds, $zoneIds),
             'kpis' => $kpis,
             'membership_trend' => $sees('membership') ? $this->membershipTrend($districtIds) : null,
@@ -1397,8 +1397,9 @@ final class DashboardService
      * dashboard quarter; district and zone views: every readable form over the range window, L171).
      * For each form, every period of its cycles ending inside the window counts, at the subject level
      * of the version governing it ($levels: the levels counted); a zone-level period counts zones, a
-     * district-level one districts. A period the form was not open for (L145), or that ended before
-     * the form was first published, counts only the reports sent for it. An unsent report is
+     * district-level one districts. A period the form was not open for (L145), or that ends before
+     * the form's first version applies (L201; one rule with the roster, L211.4), counts only the
+     * reports sent for it. An unsent report is
      * `missing` once past its due date, else `not_due`.
      *
      * @param  list<string>  $levels
@@ -1416,11 +1417,8 @@ final class DashboardService
         $zoneRows = $this->zones->whereIn('id', $zoneIds)->keyBy('id');
         $periods = $this->periodsEnding($forms->flatMap(fn (Form $f) => self::cyclesOf($f))->unique()->values(), $w, $six);
         $inWindow = $periods->filter(fn (Period $p) => $p->ends_on->toDateString() >= $w['from'] && $p->ends_on->toDateString() <= $w['to']);
-        $conferenceId = (int) $this->user->conference_id;
-
         $counted = []; // form id => list of [Period, is zone level, open]
         foreach ($forms as $form) {
-            $first = $form->versions->whereNotNull('published_at')->min('published_at');
             foreach (self::cyclesOf($form) as $cycle) {
                 foreach ($inWindow->where('cycle', $cycle) as $p) {
                     // Another cycle of the form's versions counts only where a version of it governs.
@@ -1431,8 +1429,7 @@ final class DashboardService
                     if (! in_array($level, $levels, true)) {
                         continue;
                     }
-                    $open = $form->isOpenFor($p) && ($first === null
-                        || ! ConferenceClock::parse($p->ends_on->toDateString(), $conferenceId)->endOfDay()->lt($first));
+                    $open = $form->countsAsOpen($p);
                     $counted[$form->id][] = [$p, $level === 'zone', $open];
                 }
             }

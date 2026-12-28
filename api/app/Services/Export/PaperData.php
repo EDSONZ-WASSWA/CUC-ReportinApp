@@ -1131,7 +1131,11 @@ final class PaperData
             $out[] = self::sectionTitle(['key' => $section['key'], 'title' => (string) $caption], (string) $blockKey, true);
             // L190: a block's own marks are keyed `<section>.<block>.<field>`.
             $blockContext = ['na_block' => $section['key'].'.'.$blockKey] + $context;
-            foreach (Visibility::trimSections($section['block_sections'] ?? [], $block) as $inner) {
+            // Compiled sums were trimmed per report before they were added: not again on the sums.
+            $inners = ! empty($context['compiled'])
+                ? array_values(array_filter((array) ($section['block_sections'] ?? []), fn ($s) => is_array($s) && is_string($s['key'] ?? null)))
+                : Visibility::trimSections($section['block_sections'] ?? [], $block);
+            foreach ($inners as $inner) {
                 array_push($out, ...self::section($inner, $block[$inner['key']] ?? null, $blockContext, (string) $blockKey));
             }
         }
