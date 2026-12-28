@@ -38,7 +38,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-28 | p7 | new `GET /announcements/{id}` | One announcement in the inbox item's shape: its audience while published and not hidden, its author and `announcements.moderate` in any state; anyone else, a deleted one and another conference's id `404`. Marks nothing read, not audited. | D40, L200, L203 |
 | 2026-12-28 | p7 | `GET /me` (and the `user` of `POST /auth/login`, `PATCH /me/preferences`), `GET /admin/settings` | `user.views`, the dashboard's `context.views` rule (L204); the empty `exports` settings group is dropped. | L198, L204 |
 | 2026-12-28 | p7 | every signed-in route (a failed sign-in by token), `POST /admin/users/{id}/deactivate`, `POST /registrations/{id}/reject`, `POST /treasurer-registrations/{id}/reject` | A token deleted with its account answers `401 account_deactivated` or `account_rejected`; every other `401` unchanged. New table `revoked_tokens` (migration `2026_12_28_700006`), pruned daily after 180 days. | L205, L207 |
-| 2026-12-28 | p7 | `PUT /submissions/{id}` | A save on a sent report answers `422 report_sent` (was a bare `422` with a message); its changes go through `POST /submissions/{id}/edits`, carrying the `base_version` of the report as the person reviewed it. No field removed. | D66, L209 |
+| 2026-12-28 | p7 | `PUT /submissions/{id}`, `PATCH /districts/{id}/churches/{church}/monthly` | A save on a sent report answers `422 report_sent` (was a bare `422` with a message); its changes go through `POST /submissions/{id}/edits`, carrying the `base_version` of the report as the person reviewed it. No field removed. | D66, L209 |
 
 ## Phase 7: departmental screens, Union reports and announcements (contract, 2026-12-27)
 
@@ -258,13 +258,13 @@ A form version with no `applies_from` has always applied. The earlier-period bou
 - Read only when authentication has failed: no extra query on a signed-in request.
 
 ### `PUT /submissions/{id}` on a sent report (L209.6, changed)
-- A save (`PUT /submissions/{id}`) on a report that has been sent (`status: submitted`) answers `422` with the error envelope and code **`report_sent`** (message `cuc.errors.report_sent`). Before, it was a bare `422` with an English message and no code. Nothing is written.
+- A save (`PUT /submissions/{id}`, and a church row of the monthly grid, `PATCH /districts/{id}/churches/{church}/monthly`) on a report that has been sent (`status: submitted`) answers `422` with the error envelope and code **`report_sent`** (message `cuc.errors.report_sent`). Before, it was a bare `422` with an English message and no code. Nothing is written.
 - Changes to a sent report go through `POST /submissions/{id}/edits` (its dry run and its edit window, unchanged). That request carries the `base_version` of the report as the person reviewed it, not a version saved earlier in the offline queue. A returned report (`status: returned`) still saves with `PUT`.
 - The body is validated first, as before: a malformed body on a sent report is still `422 validation_failed`.
 - A queue held against a sent report goes only through "Review and send" (L209.1), the normal edit mode, which sends that `POST /submissions/{id}/edits`; an edit that changes nothing answers `422 no_changes` and clears that queue (L209.2).
 
 ### Error codes (new in phase 7)
-`422 not_compilable` (a church-level period on the compile), `422 audience_locked`, `422 already_published` (was a bare `422`), `422 announcement_hidden`, `401 account_deactivated` and `401 account_rejected` (a revoked token, L207.1). `422 report_sent` (a save on a sent report, L209.6). Validation failures of the new query values are `422 validation_failed`.
+`422 not_compilable` (a church-level period on the compile), `422 audience_locked`, `422 already_published` (was a bare `422`), `422 announcement_hidden`, `401 account_deactivated` and `401 account_rejected` (a revoked token, L207.1). `422 report_sent` (a save on a sent report: `PUT /submissions/{id}` or a church row `PATCH`, L209.6). Validation failures of the new query values are `422 validation_failed`.
 
 ## Phase 6: pastor, associate, zone leader and station director screens (contract, 2026-12-27)
 
