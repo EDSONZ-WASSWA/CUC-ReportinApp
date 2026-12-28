@@ -121,9 +121,9 @@ test.describe('p5 real screenshots', () => {
       await page.waitForTimeout(3000);
       await shot(page, 'import-report', 1440, scheme);
 
-      await page.goto('/admin/system', { waitUntil: 'domcontentloaded' });
-      await expect(page.getByText(/form\.(draft|publish|review)/).first()).toBeVisible({ timeout: 90_000 });
-      await page.getByText(/form\.(publish|review\.submit|draft\.update)/).first().click();
+      await page.goto('/admin/audit', { waitUntil: 'domcontentloaded' });
+      await expect(page.getByText(/^Form (draft|published|sent for review|review)/).first()).toBeVisible({ timeout: 90_000 });
+      await page.getByText(/^Form (published|sent for review|draft saved)/).first().click();
       await page.waitForTimeout(1200);
       await shot(page, 'audit-detail', 1440, scheme);
     });

@@ -16,7 +16,7 @@ const config = { ...CONFIG, organisation: { ...CONFIG.organisation, help: HELP, 
 
 export const ADMIN = {
   ...USER,
-  permissions: ['users.manage', 'users.approve', 'departments.manage', 'delegations.manage', 'postings.manage', 'edit_requests.decide', 'audit.view', 'staff.view', 'structure.manage', 'structure.rename', 'settings.manage', 'reporting_policies.manage', 'currencies.manage', 'backups.manage', 'forms.design', 'announcements.send', 'interventions.request', 'data.purge'],
+  permissions: ['users.manage', 'users.approve', 'departments.manage', 'delegations.manage', 'postings.manage', 'edit_requests.decide', 'audit.view', 'staff.view', 'structure.manage', 'structure.rename', 'settings.manage', 'reporting_policies.manage', 'currencies.manage', 'backups.manage', 'forms.design', 'announcements.send', 'interventions.request', 'data.purge', 'support.manage'],
   postings: [], zone_leaderships: [],
 };
 
@@ -76,8 +76,50 @@ const DIRECTORY = {
 type Seen = { method: string; path: string; search: string; body: unknown };
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
 
+const row = (id: number, action: string, category: string, patch: Record<string, unknown> = {}) => ({
+  id, at: at(-id / 10), action, category, user: named(1, 'Ivy Admin'), subject: { type: 'user', id: 52 }, ip: '102.134.10.7', user_agent: 'Mozilla/5.0', meta: {}, redacted: [], ...patch,
+});
+const AUDIT = [
+  row(1, 'submission.return', 'reports', { subject: { type: 'submission', id: 311 }, meta: { note: null, reference_no: 'CUC-2026-000311' }, redacted: ['note'] }),
+  row(2, 'role.grant', 'roles', { meta: { role: 'zone_leader', via: 'posting' } }),
+  row(3, 'auth.login_failed', 'sign_in', { user: null }),
+  row(4, 'settings.update', 'configuration', { subject: { type: null, id: null }, meta: { key: 'org.name', old: 'CUC', new: 'Central Uganda Conference' } }),
+];
+const PAGE = (data: unknown[]) => ({ data, meta: { current_page: 1, last_page: 1, per_page: 50, total: data.length } });
+const SECURITY = {
+  counts: { failed_sign_ins: 31, lockouts: 2, new_devices: 6, second_step_failures: 1 },
+  warnings: [
+    { kind: 'address_failures', ip: '41.210.1.9', count: 24, from: at(-1.05), to: at(-1) },
+    { kind: 'new_devices', user: named(52, 'Mary Nakato'), count: 4, day: day(-2) },
+  ],
+};
+const ROLES = { roles: [
+  { role: 'it_admin', label: 'IT Administrator', permissions: ['users.manage', 'audit.view', 'settings.manage', 'support.manage'], second_step_required: true },
+  { role: 'zone_leader', label: 'Zone Leader', permissions: ['reports.fill.zone', 'reports.view.zone', 'reports.export'], second_step_required: false },
+  { role: 'delegated_user', label: 'Delegated User', permissions: [], second_step_required: false },
+] };
+const STATUS = {
+  checked_at: at(0), versions: { app: '1.0.0', php: '8.3.14', laravel: '12.4.0', database: '10.11.8-MariaDB' },
+  database: { size_bytes: 52_428_800, pending_migrations: 1 }, storage: { free_bytes: 8 * 1024 ** 3, total_bytes: 20 * 1024 ** 3, used_pct: 60 },
+  queue: { pending: 2, oldest_pending_at: at(-0.01), failed: 1, last_failed_at: at(-1) }, scheduler: { last_tick_at: at(-0.02), ok: false },
+  tasks: [
+    { command: 'backup:run', schedule: 'daily 02:00', last_started_at: at(-1), last_finished_at: at(-1), last_result: 'success', last_duration_ms: 41200 },
+    { command: 'reminders:send', schedule: 'hourly', last_started_at: at(-0.1), last_finished_at: at(-0.1), last_result: 'failure', last_duration_ms: 900 },
+    { command: 'accounts:lift-suspensions', schedule: 'daily 00:10', last_started_at: null, last_finished_at: null, last_result: null, last_duration_ms: null },
+  ],
+  backup: { last_status: 'succeeded', last_success_at: at(-1), overdue: false },
+  integrations: { mail: { configured: true, mailer: 'smtp' }, push: { native: true, web: false }, pdf: { ok: true }, excel: { ok: true }, storage: { writable: true }, sms: { status: 'future' } },
+  release: { version: '1.0.0', commit: '6fbc9d0', built_at: at(-9), deployed_at: at(-8) }, environment: { name: 'production', debug: false },
+};
+const issue = (id: number, patch: Record<string, unknown> = {}) => ({
+  id, title: 'Cannot sign in on the new phone', category: 'sign_in', status: 'open', description: 'The code by email does not arrive.', resolution: null,
+  reporter: { user: null, name: 'Elder Kato' }, account: named(52, 'Mary Nakato'), reference_no: null, created_by: named(1, 'Ivy Admin'), created_at: at(-2), updated_at: at(-1),
+  escalated_at: null, resolved_at: null, resolved_by: null, ...patch,
+});
+const ISSUES = [issue(12), issue(11, { title: 'Upload stops at half', category: 'upload', status: 'escalated', account: null, escalated_at: at(-1) })];
+
 /** `signedIn: false` answers only the public reads, with no stored token. */
-export async function mockConsole(page: Page, signedIn = true): Promise<{ requests: Seen[] }> {
+export async function mockConsole(page: Page, signedIn = true, extra: string[] = []): Promise<{ requests: Seen[] }> {
   const requests: Seen[] = signedIn ? (await mockAccounts(page)).requests : [];
   if (!signedIn) {
     await page.context().addInitScript((api) => {
@@ -105,7 +147,7 @@ export async function mockConsole(page: Page, signedIn = true): Promise<{ reques
     if (p === 'auth/register') return answer({ status: 'pending' }, 201);
     if (!signedIn) return route.fulfill({ status: 401, headers: cors, contentType: 'application/json', body: '{"error":{"code":"unauthenticated","message":"x"}}' });
 
-    if (p === 'me') return answer({ user: ADMIN });
+    if (p === 'me') return answer({ user: { ...ADMIN, permissions: [...ADMIN.permissions, ...extra] } });
     if (p === 'admin/overview') return answer(OVERVIEW);
     if (p === 'backups') return get ? answer(BACKUPS) : refuse('backup_running');
     if (p === 'admin/reporting-policies/preview') return answer({ effective_from: day(20), periods: [{ id: 1, label: 'February 2027' }, { id: 2, label: 'March 2027' }], forms: ['church_monthly', 'district_monthly'] });
@@ -122,7 +164,18 @@ export async function mockConsole(page: Page, signedIn = true): Promise<{ reques
     if (p === 'admin/settings') return answer(SETTINGS);
     if (p === 'admin/deletion-requests') return answer({ data: [DELETION], meta: { total: 1, current_page: 1, last_page: 1 } });
     if (p.startsWith('admin/deletion-requests/')) return answer({ ok: true });
-    if (p === 'admin/audit-logs') return answer({ data: [], meta: { current_page: 1, last_page: 1 } });
+    if (p === 'admin/audit-logs') return answer(PAGE(AUDIT));
+    if (p === 'admin/audit-logs/actions') return answer({ categories: ['sign_in', 'roles', 'reports'], actions: AUDIT.map((a) => ({ action: a.action, category: a.category })) });
+    if (p === 'admin/audit-logs/export.xlsx') { seen(); return route.fulfill({ status: 200, headers: cors, contentType: 'application/octet-stream', body: 'xlsx' }); }
+    if (p === 'admin/security/summary') return answer(SECURITY);
+    if (p === 'admin/security/events') return answer(PAGE([AUDIT[2], row(5, 'auth.new_device', 'sign_in', { user: named(52, 'Mary Nakato') })]));
+    if (p === 'admin/roles') return answer(ROLES);
+    if (p === 'admin/system/status') return answer(STATUS);
+    if (p === 'admin/system/releases') return answer({ data: [STATUS.release, { version: '0.9.0', commit: 'a1b2c3d', built_at: at(-40), deployed_at: at(-39) }] });
+    if (p === 'admin/system/mail-test') return answer({ sent_to: 'i\u2022\u2022\u2022@e\u2022\u2022\u2022.test' }, 202);
+    if (p === 'admin/support-issues') return get ? answer(PAGE(url.searchParams.get('category') === 'security' ? [] : ISSUES)) : answer({ issue: issue(13, body as Record<string, unknown>) }, 201);
+    if (/^admin\/support-issues\/\d+$/.test(p)) return answer({ issue: issue(12) });
+    if (/^backups\/\d+\/restore-tests$/.test(p)) return answer({ restore_test: { id: 2, tested_on: day(0), result: 'passed' } }, 201);
     if (p === 'me/deletion-request') {
       if (get) return answer({ deletion_request: mine });
       if (req.method() === 'DELETE') { mine = null; return answer({ ok: true }); }

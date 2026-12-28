@@ -580,7 +580,9 @@ test.describe('phase 8 real API', () => {
         if (who === 'president') await expect(page).toHaveURL(/\/dashboard$/);
         await settle(page, calls);
         out[`${who} ${route}`] = new URL(page.url()).pathname;
-        expect(new URL(page.url()).pathname).toBe(who === 'president' ? '/dashboard' : route);
+        // L250.3: the IT admin's two old addresses lead into the console.
+        const moved = route === '/approvals' || route === '/backups' ? `/admin${route}` : route;
+        expect(new URL(page.url()).pathname).toBe(who === 'president' ? '/dashboard' : moved);
       }
       await context.close();
     }
