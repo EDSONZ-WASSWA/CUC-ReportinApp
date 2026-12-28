@@ -401,7 +401,7 @@ test('a church-level version is not compilable (422 not_compilable)', function (
         ->assertStatus(422)->assertJsonPath('error.code', 'not_compilable');
 });
 
-test('the compiled PDF, Excel and JSON share a per-user limit of 10 a minute (L211.7, L215.4)', function () {
+test('the compiled PDF and Excel have a per-user limit of 10 a minute (L211.7)', function () {
     $q = p7bQuarter();
     p7bReport($this->makerere, p7bDistrictScope());
     $url = '/api/v1/forms/'.P7B_KEY."/periods/{$q->id}";
@@ -411,10 +411,26 @@ test('the compiled PDF, Excel and JSON share a per-user limit of 10 a minute (L2
     }
     $this->get("{$url}/compiled.pdf?zone={$this->zone->id}", $headers)->assertStatus(429)
         ->assertJsonPath('error.code', 'too_many_requests')->assertHeader('Retry-After');
-    // L215.4: the JSON runs the same compile, so it shares the count. Another user has their own count.
-    $this->getJson("{$url}/compiled?zone={$this->zone->id}", $headers)->assertStatus(429)
-        ->assertJsonPath('error.code', 'too_many_requests')->assertHeader('Retry-After');
+    // The JSON compile has its own count (L218.3): not counted here. Another user has their own count.
+    $this->getJson("{$url}/compiled?zone={$this->zone->id}", $headers)->assertOk();
     $other = $this->makeUser('departmental_director');
     $this->postToUnit($other, 'youth_chaplaincy_music');
     $this->get("{$url}/compiled.xlsx?zone={$this->zone->id}", p7bAs($other))->assertOk();
+});
+
+test('the JSON compile has its own per-user limit of 30 a minute (L218.3)', function () {
+    $q = p7bQuarter();
+    p7bReport($this->makerere, p7bDistrictScope());
+    $url = '/api/v1/forms/'.P7B_KEY."/periods/{$q->id}";
+    $headers = p7bAs($this->director);
+    foreach (range(1, 30) as $i) {
+        $this->getJson("{$url}/compiled?zone={$this->zone->id}", $headers)->assertOk();
+    }
+    $this->getJson("{$url}/compiled?zone={$this->zone->id}", $headers)->assertStatus(429)
+        ->assertJsonPath('error.code', 'too_many_requests')->assertHeader('Retry-After');
+    // The files keep their own count; another user has their own JSON count.
+    $this->get("{$url}/compiled.xlsx?zone={$this->zone->id}", $headers)->assertOk();
+    $other = $this->makeUser('departmental_director');
+    $this->postToUnit($other, 'youth_chaplaincy_music');
+    $this->getJson("{$url}/compiled?zone={$this->zone->id}", p7bAs($other))->assertOk();
 });
