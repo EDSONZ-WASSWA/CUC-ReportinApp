@@ -15,7 +15,7 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
-import { editedPaths } from '../../../../features/forms/calculatedPaths';
+import { editedPaths, typedPaths } from '../../../../features/forms/calculatedPaths';
 import { settleMarks, dropCovered, isMarkConflict, resolveMarkConflict, keepsTheirsMasked } from '../../../../features/forms/markConflicts';
 import { toReview, classifyEditFailure } from '../../../../features/forms/editReview';
 import { editErrorText } from '../../../../features/forms/editErrors';
@@ -34,7 +34,7 @@ import type { ChurchRowStatus } from '../../../../features/forms/churchStatus';
 import { useTerms } from '../../../../i18n/useTerms';
 import { ApiError } from '../../../../lib/api';
 import { mergeRemoteAnswers } from '../../../../offline/merge';
-import { clearQueue, collapseQueue, enqueue, getQueue, isRefusal, markRefused } from '../../../../offline/queue';
+import { clearQueue, collapseQueue, getQueue } from '../../../../offline/queue';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
@@ -44,6 +44,11 @@ import { useToast } from '../../../../ui/ToastProvider';
 import { retiredErrorKey } from '../../../../features/structure/model';
 import { AttentionPanel } from '../../../../features/forms/AttentionPanel';
 import { clearIfNothingChanges, needsAttention, offersFinish } from '../../../../features/forms/attention';
+import { DiscardQueued } from '../../../../features/forms/DiscardQueued';
+import { keepFailedSave, serverCannotAnswer } from '../../../../features/forms/keepSave';
+import { useCachedSubmission } from '../../../../features/forms/useCachedSubmission';
+import { askSession, type AskedSession } from '../../../../lib/askSession';
+import { getToken } from '../../../../lib/storage';
 import { useQueuedBatches } from '../../../../features/forms/useQueuedBatches';
 
 type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
@@ -166,10 +171,14 @@ export default function FillScreen() {
     const paths = [...new Set(changedRef.current)];
     const sentNa = { ...naTouchedRef.current };
     setSync('saving');
-    return new Promise<void>((resolve) => save.mutate(
-      { id, answers: answersFor(paths, current), na_flags: sentNa, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined },
-      {
-        onSuccess: (d) => {
+    const body = { id, answers: answersFor(paths, current), na_flags: sentNa, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined };
+    // Promises, not mutate() callbacks: a save still has to be kept after its screen has gone (L210.1).
+    return askSession(getToken).then((asked) => save.mutateAsync(body).then(
+      async (d) => {
+          if (!(await asked.unchanged())) {
+            if (asked.owner !== null) await clearQueue(id, asked.owner);
+            return;
+          }
           resolvedRef.current = [];
           const server = asAnswers(d.submission.answers);
           baselineRef.current = server;
@@ -200,7 +209,7 @@ export default function FillScreen() {
           const nextNa = { ...serverMarks, ...naTouchedRef.current };
           naFlagsRef.current = nextNa;
           setNaFlags(nextNa);
-          if (id) { void clearQueue(id); setPendingCount(dirty.length); }
+          void clearQueue(id); setPendingCount(dirty.length);
           const merged: Answers = JSON.parse(JSON.stringify(server));
           for (const p of split.kept) {
             const r = readPath(local, p);
@@ -216,18 +225,17 @@ export default function FillScreen() {
             timerRef.current = setTimeout(() => flushRef.current(), 1500);
           }
         },
-        onError: (e) => {
-          // L207.3: what was queued and is now refused says so in My Forms and on Home.
-          if (e instanceof ApiError && isRefusal(e.status) && id) void markRefused(id);
-          if (e instanceof ApiError && e.status === 0 && id) {
-            // Offline — persist the pending paths so they replay on reconnect.
-            const values: Record<string, unknown> = {};
-            for (const p of paths) {
-              const r = readPath(current, p);
-              if (r.found) values[p] = r.value;
-            }
-            void enqueue(id, { paths, values, na_flags: sentNa, base_version: versionRef.current, form_version: formVersionRef.current })
-              .then((q) => setPendingCount(collapseQueue(q).paths.length));
+      async (e: unknown) => {
+          // Offline or a server that cannot answer (L210.3): the pending paths are kept and replay on reconnect.
+          const values: Record<string, unknown> = {};
+          for (const p of paths) {
+            const r = readPath(current, p);
+            if (r.found) values[p] = r.value;
+          }
+          const kept = await keepFailedSave(asked, id, { paths, values, na_flags: sentNa, base_version: body.base_version, form_version: body.form_version }, e);
+          if (!kept.mine) return;
+          if (e instanceof ApiError && serverCannotAnswer(e.status)) {
+            if (kept.queue) setPendingCount(collapseQueue(kept.queue).paths.length);
             setSync('offline');
           } else if (e instanceof ApiError && e.status === 409 && e.code === 'draft_conflict' && id) {
             // D66: the server kept every other path; the user chooses theirs or mine for these.
@@ -254,8 +262,6 @@ export default function FillScreen() {
           } else {
             setSync('failed');
           }
-        },
-        onSettled: () => resolve(),
       },
     ));
   }, [id, save, editMode, toast, t]);
@@ -487,20 +493,27 @@ export default function FillScreen() {
     na_flags: Object.keys(naTouchedRef.current).length > 0 ? { ...naTouchedRef.current } : undefined,
   });
   // L209.2: what was queued is already in the report, so there is nothing to send and nothing to attend to.
-  const dropIfUnchanged = async (outcome: unknown): Promise<boolean> => {
-    if (!id || !(await clearIfNothingChanges(id, outcome))) return false;
+  const [stuck, setStuck] = useState(false);
+  const reportNow = () => ({ definition, answers: baselineRef.current ?? submission?.answers, na_flags: submission?.na_flags });
+  const dropIfUnchanged = async (outcome: unknown, asked: AskedSession): Promise<boolean> => {
+    if (!id || !(await asked.unchanged())) return false;
+    const result = await clearIfNothingChanges(id, outcome, reportNow(), asked.owner);
+    // L210.5: not held by the report, so the queue stays and the panel offers Discard.
+    if (result === 'differs') setStuck(true);
+    if (result !== 'cleared') return false;
     toast.info(t('fill.unsent_already_there'));
     router.replace(`/(app)/reports/${id}` as never);
     return true;
   };
-  const saveEdit = () => {
+  const saveEdit = async () => {
     if (!id || !answersRef.current) return;
-    if (editedPaths(definition?.sections, changedRef.current).length === 0 && Object.keys(naTouchedRef.current).length === 0) { void clearIfNothingChanges(id, { code: 'no_changes' }); router.replace(`/(app)/reports/${id}` as never); return; }
+    if (editedPaths(definition?.sections, changedRef.current).length === 0 && Object.keys(naTouchedRef.current).length === 0) { void clearIfNothingChanges(id, { code: 'no_changes' }, reportNow()); router.replace(`/(app)/reports/${id}` as never); return; }
     setEditError(null);
+    const asked = await askSession(getToken);
     dryRun.mutate(editBody(), {
-      onSuccess: (r) => void dropIfUnchanged(r).then((dropped) => { if (!dropped) setReview(toReview(r)); }),
+      onSuccess: (r) => void dropIfUnchanged(r, asked).then((dropped) => { if (!dropped) setReview(toReview(r)); }),
       onError: async (e) => {
-        if (await dropIfUnchanged(e)) return;
+        if (await dropIfUnchanged(e, asked)) return;
         // L196.2: someone changed the report since the edit began; take the new version, or every tap gives the same 409.
         if (classifyEditFailure(e).kind === 'conflict') { void recheckAfterConflict(e as ApiError); return; }
         setEditError(editErrorText(e, t));
@@ -529,16 +542,17 @@ export default function FillScreen() {
       setEditError(editErrorText(e2, t));
     }
   };
-  const confirmEdit = (acknowledged: string[], notes: Record<string, string>) => {
+  const confirmEdit = async (acknowledged: string[], notes: Record<string, string>) => {
     if (!id || !answersRef.current) return;
     setEditError(null);
     setNoteProblems({});
+    const asked = await askSession(getToken);
     editSent.mutate(
       { ...editBody(), acknowledged_warnings: acknowledged, warning_notes: Object.keys(notes).length ? notes : undefined },
       {
-        onSuccess: () => { void clearQueue(id); setReview(null); toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
+        onSuccess: () => { if (asked.owner !== null) void clearQueue(id, asked.owner); setReview(null); toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
         onError: async (e) => {
-          if (await dropIfUnchanged(e)) return;
+          if (await dropIfUnchanged(e, asked)) return;
           if (classifyEditFailure(e).kind === 'conflict') { void recheckAfterConflict(e as ApiError); return; }
           // A warning raised since the dry run comes back with the error: show it in the same sheet.
           const w = e instanceof ApiError && e.code === 'warnings_unacknowledged'
@@ -556,6 +570,9 @@ export default function FillScreen() {
 
   const { data: revisions } = useRevisions(id);
   const queued = useQueuedBatches(id);
+  // L210.6: a report with a queue that can no longer be opened is shown from the copy this device keeps.
+  const noAccess = queued.length > 0 && error instanceof ApiError && (error.status === 403 || error.status === 404);
+  const copy = useCachedSubmission(id, noAccess);
   const sendBackNote = useMemo(
     () => [...(revisions ?? [])].reverse().find((r) => r.action === 'return')?.note ?? null,
     [revisions],
@@ -573,6 +590,21 @@ export default function FillScreen() {
     );
   }
 
+  if (error && noAccess && id !== null) {
+    if (copy === undefined) return <Screen><SkeletonBlock height={200} /></Screen>;
+    return (
+      <Screen>
+        {copy ? (
+          <AttentionPanel submission={{ ...copy, id, can: {}, edit_request: null }} queue={queued} names={{ ...answerChurchNames(copy.answers), ...churchNames(copy.church_rows) }} noAccess />
+        ) : (
+          <>
+            <ErrorState message={error.message} onRetry={() => void refetch()} />
+            <DiscardQueued submissionId={id} count={typedPaths(undefined, collapseQueue(queued).paths).length} />
+          </>
+        )}
+      </Screen>
+    );
+  }
   if (error) {
     return (
       <Screen>
@@ -598,8 +630,14 @@ export default function FillScreen() {
   const attention = needsAttention(submission.status, queued.length > 0, editMode && !!editable);
   const shownAnswers = attention ? submission.answers ?? draftAnswers : draftAnswers;
   const names = { ...answerChurchNames(draftAnswers), ...churchNames(churchRows ?? submission.church_rows) };
-  const attentionPanel = attention ? (
-    <AttentionPanel submission={submission} queue={queued} names={names} onReview={() => router.push(`/(app)/forms/${id}?edit=1` as never)} />
+  const attentionPanel = attention || (stuck && queued.length > 0) ? (
+    <AttentionPanel
+      submission={submission}
+      queue={queued}
+      names={names}
+      onReview={editMode ? undefined : () => router.push(`/(app)/forms/${id}?edit=1` as never)}
+      onDiscarded={editMode ? () => router.replace(`/(app)/reports/${id}` as never) : undefined}
+    />
   ) : null;
 
   const conflictModal = (
@@ -734,7 +772,7 @@ export default function FillScreen() {
         banner={<>{attentionPanel}{editBanner}{movedBanner}{returnBanner}</>}
         finishLabel={editMode ? (dryRun.isPending ? t('forms.saving') : t('reports.review_changes')) : undefined}
         noFinish={!offersFinish(submission.status, editMode && !!editable)}
-        onFinish={() => { if (editMode) { saveEdit(); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
+        onFinish={() => { if (editMode) { void saveEdit(); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
       />
     </>
   );

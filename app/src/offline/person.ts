@@ -1,4 +1,6 @@
 /** L206: what one person has stored on this device, pure (no React): unsent changes, wiping, the upgrade move. */
+import { typedPaths } from '../features/forms/calculatedPaths';
+import type { SectionDef } from '../features/forms/types';
 import { userKey, userPrefix } from './owner';
 import { collapseQueue, type QueuedBatch } from './queue';
 import { storage } from './storage';
@@ -21,20 +23,22 @@ export async function unsentCount(userId: number): Promise<number> {
   let n = 0;
   for (const id of await queuedIds(userId)) {
     const queue = (await storage.get<QueuedBatch[]>(userKey(userId, `queue:${id}`))) ?? [];
-    n += collapseQueue(queue).paths.length;
+    // Counted as the report's own panel counts them: what was typed.
+    const cached = await storage.get<{ submission?: { definition?: { sections?: SectionDef[] } } }>(userKey(userId, `sub:${id}`));
+    n += typedPaths(cached?.submission?.definition?.sections, collapseQueue(queue).paths).length;
   }
   return n;
 }
 
-/** The names of those whose unsent changes are waiting on this device (the sign-in note). */
-export async function waitingNames(): Promise<string[]> {
+/** Those whose unsent changes are waiting on this device (the sign-in note). */
+export async function waitingPeople(): Promise<{ id: number; name: string }[]> {
   const ids = [...new Set((await storage.keys()).flatMap((k) => QUEUE_KEY.exec(k)?.[1] ?? []).map(Number))];
-  const names: string[] = [];
+  const people: { id: number; name: string }[] = [];
   for (const id of ids) {
     const me = await storage.get<{ name?: string }>(userKey(id, 'me'));
-    if (me?.name && (await unsentCount(id)) > 0) names.push(me.name);
+    if (me?.name && (await unsentCount(id)) > 0) people.push({ id, name: me.name });
   }
-  return names;
+  return people;
 }
 
 export type StoredIdentity = { id?: number; name?: string; email?: string; phone?: string };

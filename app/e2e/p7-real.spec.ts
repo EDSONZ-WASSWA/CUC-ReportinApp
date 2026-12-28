@@ -1,0 +1,117 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { APIRequestContext, Page } from '@playwright/test';
+
+import { expect, test } from './fixtures';
+
+/**
+ * Phase 7 against a real API and a scratch database (no mocks). Skipped unless P7_E2E=1.
+ *   P7_E2E=1 E2E_BASE_URL=http://127.0.0.1:8082 E2E_API_BASE_URL=http://127.0.0.1:8001/api/v1 \
+ *     npx playwright test e2e/p7-real.spec.ts --project=desktop
+ * The scratch database holds the demo seed (password demo123). The API must run with a router script (php -S ... public/index.php).
+ * Output: design/p7/final (gitignored).
+ */
+const ENABLED = !!process.env.P7_E2E;
+const API = process.env.E2E_API_BASE_URL ?? 'http://127.0.0.1:8001/api/v1';
+const OUT = process.env.P7_REAL_DIR ?? path.resolve(__dirname, '../../design/p7/final');
+const PASSWORD = 'demo123';
+
+async function tokenFor(request: APIRequestContext, identifier: string): Promise<string> {
+  const res = await request.post(`${API}/auth/login`, { data: { identifier, password: PASSWORD, device_name: 'p7-real' }, headers: { Accept: 'application/json' }, timeout: 300_000 });
+  expect(res.status(), `sign-in ${identifier}`).toBe(200);
+  return (await res.json()).token as string;
+}
+
+async function openAs(page: Page, request: APIRequestContext, identifier: string, route: string, scheme: 'light' | 'dark' = 'light', width = 1440, height = 1000) {
+  const token = await tokenFor(request, identifier);
+  await page.setViewportSize({ width, height });
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
+  await page.evaluate((t) => window.localStorage.setItem('auth.token', t), token);
+  await page.goto(route, { waitUntil: 'domcontentloaded' });
+  return token;
+}
+
+async function expectNoHScroll(page: Page, what: string) {
+  const found = await page.evaluate(() => {
+    const pageOver = Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, document.body.scrollWidth - document.body.clientWidth);
+    const boxes = Array.from(document.querySelectorAll('*')).filter((e) => {
+      const s = getComputedStyle(e); return (s.overflowY === 'auto' || s.overflowY === 'scroll') && e.clientWidth > 0;
+    });
+    const box = boxes.map((e) => ({ over: e.scrollWidth - e.clientWidth, what: `${e.tagName} sw=${e.scrollWidth} cw=${e.clientWidth} ${(e.textContent ?? '').slice(0, 30)}` })).sort((a, b) => b.over - a.over)[0];
+    return { pageOver, box };
+  });
+  expect(found.pageOver, `${what}: the page scrolls sideways`).toBeLessThanOrEqual(1);
+  if (found.box) expect(found.box.over, `${what}: a scroll box overflows (${found.box.what})`).toBeLessThanOrEqual(3);
+}
+
+const SCREENS: { who: string; route: string; name: string; ready: RegExp }[] = [
+  { who: 'youth@cuc.org', route: '/dashboard', name: 'f1-home-director', ready: /Adventurer investiture|Reports submitted|submitted/i },
+  { who: 'ministerial@cuc.org', route: '/dashboard', name: 'f1-home-director-empty', ready: /No forms are set up/i },
+  { who: 'youth@cuc.org', route: '/reports', name: 'f2-my-reports', ready: /\d+ \/ \d+ submitted/i },
+  { who: 'president@cuc.org', route: '/union-reports', name: 'f3-4-union', ready: /Download PDF/i },
+  { who: 'president@cuc.org', route: '/announcements', name: 'f5-announcements-president', ready: /Inbox/i },
+  { who: 'youth@cuc.org', route: '/announcements', name: 'f5-announcements-director', ready: /Inbox/i },
+];
+
+test.describe('phase 7 real API', () => {
+  test.skip(!ENABLED, 'P7_E2E=1 turns on the real-API run');
+  test.describe.configure({ mode: 'serial' });
+  test.use({ actionTimeout: 120_000 });
+
+  test('screens of flows 1-5 at 1440 and 390, light and dark', async ({ page, request }) => {
+    test.setTimeout(3_600_000);
+    fs.mkdirSync(OUT, { recursive: true });
+    for (const s of SCREENS) {
+      if (process.env.P7_ONLY && !s.name.includes(process.env.P7_ONLY)) continue;
+      for (const [w, h] of [[1440, 2200], [390, 2600]] as const) {
+        for (const scheme of ['light', 'dark'] as const) {
+          await openAs(page, request, s.who, s.route, scheme, w, h);
+          await expect(page.getByText(s.ready).first()).toBeVisible({ timeout: 240_000 });
+          await page.waitForTimeout(1500);
+          if (w === 390) await expectNoHScroll(page, `${s.name} ${w} ${scheme}`);
+          await page.screenshot({ path: path.join(OUT, `${s.name}_${w}_${scheme}.png`), fullPage: true });
+        }
+      }
+    }
+  });
+
+  test('flows 7 and 8: pastor reminders, status filter, no extra dashboard call, settings, notification gone', async ({ page, request }) => {
+    test.setTimeout(1_200_000);
+    const facts: Record<string, unknown> = {};
+    // 7: pastor Home reminders
+    const dash: string[] = [];
+    page.on('request', (r) => { if (/\/dashboard(\?|$)/.test(r.url())) dash.push(r.url()); });
+    await openAs(page, request, 'pastor@cuc.org', '/dashboard');
+    const seeAll = page.getByText(/^See all \(\d+\)$/).first();
+    await expect(seeAll).toBeVisible({ timeout: 240_000 });
+    facts.seeAll = await seeAll.textContent();
+    facts.reminderButtons = await page.getByText(/Fill|Continue|Start/).count();
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(OUT, 'f7-home-pastor_1440_light.png'), fullPage: true });
+    await seeAll.click();
+    await page.waitForURL(/\/forms/, { timeout: 60_000 });
+    facts.afterSeeAllUrl = page.url();
+    // 8: no extra GET /dashboard off Home
+    dash.length = 0;
+    await page.goto('/reports', { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(15_000);
+    facts.dashboardCallsOnReports = dash.length;
+    // 8: Draft filter for pastor vs director vs president
+    for (const who of ['pastor@cuc.org', 'youth@cuc.org', 'president@cuc.org']) {
+      await openAs(page, request, who, '/reports');
+      await page.waitForTimeout(20_000);
+      const statusField = page.getByText('Status', { exact: true }).first();
+      await statusField.click({ trial: false }).catch(() => {});
+      await page.waitForTimeout(500);
+      facts[`draftOption_${who}`] = await page.getByText(/^Draft$/).count();
+      await page.keyboard.press('Escape');
+    }
+    // 8: settings has no Exports group
+    await openAs(page, request, 'admin@cuc.org', '/admin/settings');
+    await page.waitForTimeout(20_000);
+    facts.settingsExports = await page.getByText(/^Exports?$/i).count();
+    fs.writeFileSync(path.join(OUT, '..', 'facts-7-8.json'), JSON.stringify(facts, null, 2));
+    console.log('FACTS78 ' + JSON.stringify(facts));
+  });
+});

@@ -3,12 +3,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useOnline } from '../offline/net';
-import { getOwner } from '../offline/owner';
+import { getOwner, setOwner } from '../offline/owner';
 import { sendQueued } from '../offline/send';
 import { api, ApiError } from './api';
 import { closeRefusedSignIn, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
-import { onAccountClosed, onPasswordChangeRequired } from './session';
+import { onAccountClosed, onPasswordChangeRequired, onSessionEnded } from './session';
 import { clearToken, getToken, setToken } from './storage';
 
 export type User = {
@@ -89,6 +89,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [show],
   );
 
+  // L210.4: a refused token signs the person out on screen at once, not only in storage.
+  useEffect(
+    () =>
+      onSessionEnded(() => {
+        setOwner(null);
+        show(null);
+        setOffline(false);
+        setServerDown(false);
+      }),
+    [show],
+  );
+
   const refresh = useCallback(async () => {
     const answer = await loadUser<User>({
       getToken,
@@ -97,11 +109,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (!answer) return userRef.current;
     if (answer.closed) setClosed(true);
-    show(answer.user);
+    show(answer.closed ? null : answer.user);
     setOffline(answer.stale);
     setServerDown(!!answer.serverDown);
     if (!answer.stale && answer.user?.status === 'approved' && !answer.user.must_change_password) void registerForPush();
-    return answer.user;
+    return answer.closed ? null : answer.user;
   }, [show]);
 
   useEffect(() => {
@@ -171,12 +183,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [show]);
 
   const signOut = useCallback(async () => {
+    // Who is signing out, taken before the request (L210.1).
+    const who = getOwner();
+    const sent = await getToken();
     try {
       await api('auth/logout', { method: 'POST' });
     } catch {
       // a dead server must not trap the user in the app
     }
-    await signOutSession({ getToken, clearToken });
+    if (!(await signOutSession({ getToken, clearToken }, who, sent))) return;
     show(null);
     setOffline(false);
     setServerDown(false);

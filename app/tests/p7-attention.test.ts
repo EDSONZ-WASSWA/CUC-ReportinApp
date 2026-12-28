@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearIfNothingChanges, needsAttention, offersFinish, requestReason, showValue, unsentRows } from '../src/features/forms/attention';
+import { clearIfNothingChanges, holdsQueued, needsAttention, offersFinish, requestReason, showValue, unsentRows } from '../src/features/forms/attention';
 import { homeNeedsNotSentCard, notSentReports } from '../src/features/forms/notSent';
 import type { FieldDef, FormDefinition, MyFormItem } from '../src/features/forms/types';
 import en from '../src/i18n/en.json';
@@ -84,16 +84,33 @@ describe('a batch that cannot be resent (L208.1)', () => {
   });
 
   describe('L209.2: a queued edit that changes nothing', () => {
+    const held = { definition, answers: { stats: { a: '4', b: 2 } } };
     it.each([['422 no_changes', { status: 422, code: 'no_changes' }], ['a dry run with no change', { changes: [] }]])('%s clears that report’s queue and attention', async (_name, outcome) => {
       await enqueue(4, batch(['stats.a'], { 'stats.a': 9 }));
       await markRefused(3);
-      expect(await clearIfNothingChanges(3, outcome)).toBe(true);
+      expect(await clearIfNothingChanges(3, outcome, held)).toBe('cleared');
       expect(await queueStates()).toEqual({ 4: 'waiting' });
       expect(needsAttention('submitted', (await getQueue(3)).length > 0, false)).toBe(false);
     });
     it.each([{ changes: [{ path: 'stats.a' }] }, { code: 'edit_conflict' }, undefined])('%j keeps it', async (outcome) => {
-      expect(await clearIfNothingChanges(3, outcome)).toBe(false);
+      expect(await clearIfNothingChanges(3, outcome, held)).toBe(null);
       expect(await queueStates()).toEqual({ 3: 'waiting' });
+    });
+  });
+
+  describe('L210.5: "already there" only when the report holds the values', () => {
+    const none = { code: 'no_changes' };
+    it.each([
+      ['another value', { definition, answers: { stats: { a: 4, b: 3 } } }],
+      ['a section that is not shown', { definition: { sections: [] } as unknown as FormDefinition, answers: {} }],
+    ])('keeps the queue for %s', async (_name, report) => {
+      expect(await clearIfNothingChanges(3, none, report)).toBe('differs');
+      expect((await getQueue(3)).length).toBe(1);
+    });
+    it('an emptied field counts only where the definition shows it', () => {
+      const queue = [{ ...batch(['stats.a'], {}), queued_at: '' }];
+      expect(holdsQueued({ definition, answers: {} }, queue)).toBe(true);
+      expect(holdsQueued({ definition: { sections: [] } as unknown as FormDefinition, answers: {} }, queue)).toBe(false);
     });
   });
 

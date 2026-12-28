@@ -9,7 +9,7 @@ import { useAuth } from '../lib/auth';
 import { useConfig } from '../lib/ConfigProvider';
 import { takeReturnTo } from '../lib/return-to';
 import { homeFor } from '../lib/session';
-import { waitingNames } from '../offline/person';
+import { waitingPeople } from '../offline/person';
 import { useTheme } from '../lib/theme';
 import { BrandLogo } from '../ui/BrandLogo';
 import { GlassCard } from '../ui/GlassCard';
@@ -24,9 +24,9 @@ export default function Login() {
   // L205: opened with no connection and no stored user; if `/me` answers later, the app opens by itself.
   const [openedOffline] = useState(offline);
   // L206: whose unsent changes are waiting on this device.
-  const [waiting, setWaiting] = useState<string[]>([]);
+  const [waiting, setWaiting] = useState<{ id: number; name: string }[]>([]);
   useEffect(() => {
-    void waitingNames().then(setWaiting);
+    void waitingPeople().then(setWaiting);
   }, [closed]);
   const { reset } = useLocalSearchParams<{ reset?: string }>();
   const { t } = useTranslation();
@@ -72,7 +72,7 @@ export default function Login() {
         <Text style={[styles.heading, { color: theme.text }]}>{t('auth.login_title', { app: appName })}</Text>
         {reset === '1' && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.reset_success')}</Text> : null}
         {offline && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t(serverDown ? 'auth.server_unavailable' : 'auth.no_connection')}</Text> : null}
-        {waiting.map((name) => <Text key={name} style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.unsent_waiting', { name })}</Text>)}
+        {waiting.map(({ id, name }) => <Text key={id} style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.unsent_waiting', { name })}</Text>)}
         {closed ? <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{t('auth.account_closed')}</Text> : null}
         {error && !closed ? <Text style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{error}</Text> : null}
         <NeuInput

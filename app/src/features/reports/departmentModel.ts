@@ -177,3 +177,8 @@ export function requestPreset(params: { kind?: string | string[]; form?: string 
 export function mayFill(user: { permissions?: string[]; roles?: string[] } | null | undefined): boolean {
   return (user?.permissions ?? []).some((p) => p.startsWith('reports.fill.')) || (user?.roles ?? []).includes('delegated_user');
 }
+
+/** A station's row says so, unless its name already does. */
+export function zoneHeading(name: string, type: string | undefined, stationWord: string): string {
+  return type === 'station' && !name.toLowerCase().includes(stationWord.toLowerCase()) ? `${name} · ${stationWord}` : name;
+}

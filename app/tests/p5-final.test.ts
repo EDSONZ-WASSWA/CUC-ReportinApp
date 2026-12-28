@@ -27,7 +27,8 @@ describe('P5R-03 (D45): form_version on every save', () => {
   it('the online save and the queued save both send the form version', () => {
     const screen = src('app/(app)/forms/[id]/index.tsx');
     expect(screen).toContain('form_version: formVersionRef.current, resolved_paths');
-    expect(screen).toContain('base_version: versionRef.current, form_version: formVersionRef.current })');
+    // The queued batch carries the versions the save was sent with.
+    expect(screen).toContain('base_version: body.base_version, form_version: body.form_version }');
     // The ref is seeded from the payload and refreshed from every save and quiet poll.
     expect(screen).toContain('formVersionRef.current = serverFormVersion');
     expect(screen).toContain('formVersionRef.current = d.submission.form_version');

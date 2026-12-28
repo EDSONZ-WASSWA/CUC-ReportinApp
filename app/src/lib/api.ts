@@ -3,6 +3,8 @@ import { Platform } from 'react-native';
 
 import { refuseToken } from './meSession';
 import { emitPasswordChangeRequired, isPasswordChangeRequired } from './session';
+import { REQUEST_MS, TRANSFER_MS, withTimeLimit } from './timeLimit';
+import { getOwner } from '../offline/owner';
 import { clearToken, getToken } from './storage';
 
 /**
@@ -83,33 +85,46 @@ type Options = {
 };
 
 /** For the requests made with `fetch` directly (uploads): the same handling of a refused token. */
-export const tokenRefused = (code: string | undefined): Promise<void> => refuseToken({ getToken, clearToken }, code);
+export const tokenRefused = (sent: string, code: string | undefined, sender: number | null): Promise<void> =>
+  refuseToken({ getToken, clearToken }, sent, code, sender);
+
+const unreachable = () => new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.');
+
+/** An upload or a PDF or Excel download: its own time limit, and no connection is status 0 as everywhere. */
+export async function transfer<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  try {
+    return await withTimeLimit(TRANSFER_MS, run);
+  } catch (error) {
+    throw error instanceof ApiError ? error : unreachable();
+  }
+}
 
 export async function api<T = unknown>(path: string, options: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   let token: string | null = null;
+  const sender = getOwner();
   if (options.auth !== false) {
     token = await getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
 
   let response: Response;
-  try {
-    response = await fetch(`${API_BASE}/${path.replace(/^\//, '')}`, {
-      method: options.method ?? 'GET',
-      headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-    });
-  } catch {
-    throw new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.');
-  }
-
   let payload: Record<string, unknown> = {};
   try {
-    payload = (await response.json()) as Record<string, unknown>;
+    ({ response, payload } = await withTimeLimit(REQUEST_MS, async (signal) => {
+      const answer = await fetch(`${API_BASE}/${path.replace(/^\//, '')}`, {
+        method: options.method ?? 'GET',
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+        signal,
+      });
+      // A non-JSON page (a proxy or a server crash) reads as empty.
+      const read = (await answer.json().catch(() => ({}))) as Record<string, unknown>;
+      return { response: answer, payload: read };
+    }));
   } catch {
-    // non-JSON error page (e.g. a proxy or server crash)
+    throw unreachable();
   }
 
   // Backend envelope (bootstrap/app.php): { error: { code, message, details } }.
@@ -118,7 +133,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
   if (response.status === 401) {
     // L205, L207: a refused token ends the session (a closed account's data goes too); a refused sign-in
     // attempt says nothing about the stored one.
-    if (token) await refuseToken({ getToken, clearToken }, err.code);
+    if (token) await refuseToken({ getToken, clearToken }, token, err.code, sender);
     throw new ApiError(401, String(err.code ?? 'unauthenticated'), String(err.message ?? 'Please sign in again.'));
   }
   if (response.status === 422) {

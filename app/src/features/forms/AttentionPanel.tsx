@@ -5,12 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useTheme } from '../../lib/theme';
 import { useConfDate } from '../../lib/useConfDate';
-import { clearQueue, type QueuedBatch } from '../../offline/queue';
+import type { QueuedBatch } from '../../offline/queue';
 import { GlassCard } from '../../ui/GlassCard';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { useRequestEdit } from './api';
 import { requestReason, showValue, unsentRows } from './attention';
+import { DiscardQueued } from './DiscardQueued';
 import { editErrorText } from './editErrors';
 import type { Submission } from './types';
 
@@ -18,17 +19,20 @@ import type { Submission } from './types';
  * L208.1 "Needs your attention": the unsent values beside the report's current ones, read-only, with "Ask to edit"
  * where the person may ask, and "Discard these changes", the only way queued work is thrown away by hand.
  */
-export function AttentionPanel({ submission, queue, names, onReview }: {
+export function AttentionPanel({ submission, queue, names, onReview, onDiscarded, noAccess }: {
   submission: Submission;
   queue: QueuedBatch[];
   names: Record<string, string>;
-  onReview: () => void;
+  onReview?: () => void;
+  onDiscarded?: () => void;
+  /** L210.6: the report can no longer be opened; `submission` is the copy this device keeps. */
+  noAccess?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const cd = useConfDate();
   const ask = useRequestEdit();
-  const [dialog, setDialog] = useState<'ask' | 'discard' | null>(null);
+  const [dialog, setDialog] = useState<'ask' | null>(null);
   const [note, setNote] = useState('');
 
   const rows = unsentRows(submission.definition, submission.answers ?? {}, submission.na_flags, queue, names, t);
@@ -38,7 +42,7 @@ export function AttentionPanel({ submission, queue, names, onReview }: {
   return (
     <GlassCard style={[styles.card, { borderColor: theme.warnBorder }]}>
       <Text accessibilityRole="header" style={[styles.title, { color: theme.warnText }]}>{t('forms.needs_attention')}</Text>
-      <Text style={[styles.text, { color: theme.text }]}>{t('fill.unsent_explain')}</Text>
+      <Text style={[styles.text, { color: theme.text }]}>{t(noAccess ? 'fill.unsent_no_access' : 'fill.unsent_explain')}</Text>
       {rows.map((r) => (
         <View key={r.path} style={[styles.row, { borderTopColor: theme.border }]}>
           <Text style={[styles.field, { color: theme.text }]}>{r.title}</Text>
@@ -52,9 +56,9 @@ export function AttentionPanel({ submission, queue, names, onReview }: {
       ))}
       {request?.status === 'pending' ? <Text style={soft}>{t('reports.edit_asked_on', { date: cd.dateTime(request.requested_at) })}</Text> : null}
       <View style={styles.actions}>
-        {submission.can?.edit ? <NeuButton title={t('fill.unsent_review')} size="sm" onPress={onReview} /> : null}
+        {submission.can?.edit && onReview ? <NeuButton title={t('fill.unsent_review')} size="sm" onPress={onReview} /> : null}
         {submission.can?.request_edit ? <NeuButton title={t('reports.ask_to_edit')} size="sm" onPress={() => { ask.reset(); setDialog('ask'); }} /> : null}
-        <NeuButton title={t('fill.unsent_discard')} variant="secondary" size="sm" onPress={() => setDialog('discard')} />
+        <DiscardQueued submissionId={submission.id} count={rows.length} onDiscarded={onDiscarded} />
       </View>
 
       <Modal visible={dialog === 'ask'} title={t('reports.ask_to_edit_title')} onClose={() => setDialog(null)}>
@@ -74,13 +78,6 @@ export function AttentionPanel({ submission, queue, names, onReview }: {
           disabled={ask.isPending}
           onPress={() => ask.mutate({ id: submission.id, reason: requestReason(rows, note, t) }, { onSuccess: () => { setDialog(null); setNote(''); } })}
         />
-      </Modal>
-      <Modal visible={dialog === 'discard'} title={t('fill.unsent_discard_title')} onClose={() => setDialog(null)}>
-        <Text style={[styles.text, styles.gap, { color: theme.text }]}>{t('fill.unsent_discard_confirm', { count: rows.length })}</Text>
-        <View style={styles.actions}>
-          <NeuButton title={t('common.cancel')} variant="secondary" onPress={() => setDialog(null)} />
-          <NeuButton title={t('fill.unsent_discard')} onPress={() => { setDialog(null); void clearQueue(submission.id); }} />
-        </View>
       </Modal>
     </GlassCard>
   );

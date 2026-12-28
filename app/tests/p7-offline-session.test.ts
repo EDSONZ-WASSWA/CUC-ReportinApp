@@ -5,7 +5,7 @@ import { homeFor, onAccountClosed } from '../src/lib/session';
 import { viewKind } from '../src/lib/viewScope';
 import { cacheGet, cacheKeys, cachePut } from '../src/offline/cache';
 import { setOwner } from '../src/offline/owner';
-import { unsentCount, waitingNames } from '../src/offline/person';
+import { unsentCount, waitingPeople } from '../src/offline/person';
 import { clearQueue, enqueue, getQueue, isRefusal, markRefused, queueStates, subscribeQueue } from '../src/offline/queue';
 import { queueRow } from '../src/features/forms/queueRow';
 import { filtersFor, refusedFilter, topReminders } from '../src/features/forms/myFormsModel';
@@ -159,7 +159,7 @@ describe('the offline store belongs to one person (L206)', () => {
   });
   it('the sign-in note names whose changes are waiting', async () => {
     await signOutSession(tokens);
-    expect(await waitingNames()).toEqual(['Paul Pastor']);
+    expect(await waitingPeople()).toEqual([{ id: 7, name: 'Paul Pastor' }]);
   });
   it('the next person neither sees nor sends them', async () => {
     await signOutSession(tokens);
@@ -189,7 +189,7 @@ describe('the offline store belongs to one person (L206)', () => {
     expect(await sendQueued(pastor.id, put)).toEqual([3]);
     expect(calls).toEqual([{ id: 3, body: { answers: { a: { a1: 5, a2: 2, a3: 9 } }, na_flags: undefined, changed_paths: ['a.a1', 'a.a3'], base_version: 1, form_version: undefined } }]);
     expect(await unsentCount(pastor.id)).toBe(0);
-    expect(await waitingNames()).toEqual([]);
+    expect(await waitingPeople()).toEqual([]);
   });
   it('stay queued when the server does not take them', async () => {
     for (const status of [0, 409, 422, 503]) {
@@ -247,7 +247,7 @@ describe('a closed account leaves the device (L207.1)', () => {
   it.each(['account_deactivated', 'account_rejected'])('a 401 %s wipes, ends the session and says so', async (code) => {
     let told = 0;
     const off = onAccountClosed(() => { told += 1; });
-    await refuseToken(tokens, code);
+    await refuseToken(tokens, 'token', code);
     off();
     expect([await mine(), token, await storedUser(), told]).toEqual([[], null, null, 1]);
   });
@@ -256,7 +256,7 @@ describe('a closed account leaves the device (L207.1)', () => {
     expect(await mine()).toEqual([]);
   });
   it('a plain 401 wipes nothing', async () => {
-    await refuseToken(tokens, 'unauthenticated');
+    await refuseToken(tokens, 'token', 'unauthenticated');
     expect(token).toBeNull();
     expect(await unsentCount(pastor.id)).toBe(2);
     expect(await cacheGet('offline:u7:my-forms')).not.toBeNull();
@@ -264,7 +264,7 @@ describe('a closed account leaves the device (L207.1)', () => {
   it.each(['paul@example.test ', '0700 123 456', '+256700123456'])('a refused sign-in as %s wipes a signed-out person', async (identifier) => {
     await signOutSession(tokens);
     expect(await closeByIdentifier(tokens, identifier)).toBe(true);
-    expect([await mine(), await waitingNames()]).toEqual([[], []]);
+    expect([await mine(), await waitingPeople()]).toEqual([[], []]);
   });
   it('a refused sign-in also finds the person after a plain 401, and ends a live session', async () => {
     expect(await closeByIdentifier(tokens, 'paul@example.test')).toBe(true);

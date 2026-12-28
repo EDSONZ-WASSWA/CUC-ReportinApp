@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize } from '../constants/theme';
 import { homeCardView } from '../features/dashboards/homeCard';
+import { groupDigits } from '../features/forms/numberFormat';
 import type { HomeCard } from '../features/builder/api';
 import { useTheme } from '../lib/theme';
 import { ChartCard } from './ChartCard';
@@ -14,7 +15,7 @@ import { KpiCard } from './KpiCard';
  * A card built from sample figures says so, and is never drawn as real.
  */
 export function HomeStatCard({ card }: { card: HomeCard }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const v = homeCardView(card);
   const mark = v.sample ? <Text style={[styles.sample, { color: theme.warnText }]}>{t('builder.home.sample')}</Text> : undefined;
@@ -42,12 +43,13 @@ export function HomeStatCard({ card }: { card: HomeCard }) {
         value={v.value}
         unit="%"
         decimals={1}
+        previous={v.previous}
         delta={delta}
         tone={v.points !== null && v.points < 0 ? 'red' : 'blue'}
         footer={(
           <View>
             {v.numerator !== null && v.denominator !== null ? (
-              <Text style={[styles.empty, { color: theme.textSoft }]}>{t('dashboard.ratio_of', { part: v.numerator.toLocaleString(), whole: v.denominator.toLocaleString() })}</Text>
+              <Text style={[styles.empty, { color: theme.textSoft }]}>{t('dashboard.ratio_of', { part: groupDigits(v.numerator, i18n.language), whole: groupDigits(v.denominator, i18n.language) })}</Text>
             ) : null}
             {mark}
           </View>
@@ -72,7 +74,7 @@ export function HomeStatCard({ card }: { card: HomeCard }) {
       kind="donut"
       subtitle={subtitle}
       data={v.data}
-      centerLabel={v.total.toLocaleString()}
+      centerLabel={groupDigits(v.total, i18n.language)}
       footer={<View>{mark}</View>}
     />
   );

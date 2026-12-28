@@ -119,9 +119,6 @@ export default function UnionReportsScreen() {
 
       {data ? (
         <>
-          <Text style={[styles.from, { color: theme.text }]} accessibilityRole="header">
-            {t('reports.compiled_from', { sent: data.sent, count: data.expected, level: terms.level(data.subject_level, 1).toLowerCase() })}
-          </Text>
           <Text style={[styles.scope, { color: theme.textSoft }]}>{[data.scope.name, periodRow?.label].filter(Boolean).join(' · ')}</Text>
           <PaperViewer
             paper={data.paper}
@@ -185,7 +182,6 @@ function Districts({ rows, level }: { rows: CompiledDistrict[]; level: 'district
 const styles = StyleSheet.create({
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', marginBottom: 16, paddingVertical: 16, paddingHorizontal: 20 },
   select: { flex: 1, minWidth: 180, marginBottom: 0 },
-  from: { fontSize: FontSize.lg, fontFamily: Fonts.heading },
   scope: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginBottom: 10 },
   table: { marginTop: 16 },
   tableTitle: { fontSize: FontSize.lg, fontFamily: Fonts.heading, marginBottom: 6 },

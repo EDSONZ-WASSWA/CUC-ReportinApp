@@ -53,7 +53,7 @@ const signOut = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign out' }).last().click();
 };
 
-const SHOTS: { name: string; route: string; queued?: boolean; who?: 'station'; emptyHome?: boolean; act?: (page: Page, width: number) => Promise<void> }[] = [
+const SHOTS: { name: string; route: string; queued?: boolean; gone?: boolean; who?: 'station'; emptyHome?: boolean; act?: (page: Page, width: number) => Promise<void> }[] = [
   { name: 'department-home', route: '/dashboard' },
   { name: 'department-home-empty', route: '/dashboard', emptyHome: true },
   { name: 'request-preset', route: '/requests/forms/new?kind=change&form=youth_q' },
@@ -72,6 +72,8 @@ const SHOTS: { name: string; route: string; queued?: boolean; who?: 'station'; e
   { name: 'attention', route: '/forms/990', queued: true },
   { name: 'attention-ask', route: '/forms/990', queued: true, act: async (page) => { await button(page, 'Ask to edit').click(); } },
   { name: 'attention-discard', route: '/forms/990', queued: true, act: async (page) => { await button(page, 'Discard these changes').click(); } },
+  // L210.6: the report can no longer be opened; the panel comes from the cached copy.
+  { name: 'attention-gone', route: '/forms/990', queued: true, gone: true },
   { name: 'signout-question', route: '/profile', queued: true, act: signOut },
   { name: 'signin-note', route: '/profile', queued: true, act: async (page) => {
     await signOut(page);
@@ -108,12 +110,13 @@ test.describe('p7 screenshots', () => {
     const queues = await page.evaluate(() => Object.keys(window.localStorage).filter((k) => k.startsWith('offline:u1:queue:')).sort());
     expect(queues).toEqual(['offline:u1:queue:913', 'offline:u1:queue:916']);
   });
-  test('L209: nothing goes onto a sent report by itself; Review and send clears a queue that changes nothing', async ({ page }) => {
+  test('L209: nothing goes onto a sent report by itself; an empty dry run clears the queue only when the report holds the values', async ({ page }) => {
     await mockQueued(page);
     const posts: { dry_run?: boolean }[] = [];
+    let answers: unknown = SENT.answers;
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
     await page.route(`${P6_API}/submissions/990`, (route) => (route.request().method() === 'GET'
-      ? route.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ submission: { ...SENT, can: { edit: true, request_edit: false } } }) })
+      ? route.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ submission: { ...SENT, answers, can: { edit: true, request_edit: false } } }) })
       : route.fallback()));
     await page.route(`${P6_API}/submissions/990/edits`, (route) => {
       if (route.request().method() !== 'POST') return route.fulfill({ status: 204, headers: cors });
@@ -127,8 +130,17 @@ test.describe('p7 screenshots', () => {
     expect(posts).toEqual([]);
     await button(page, 'Review and send').click();
     await button(page, 'Review changes').click();
+    // L210.5: the report holds other values, so the queue stays and Discard is offered.
+    await expect(button(page, 'Discard these changes')).toBeVisible();
+    expect(await page.evaluate(() => window.localStorage.getItem('offline:u1:queue:990'))).not.toBeNull();
+    const held = JSON.parse(JSON.stringify(SENT.answers)) as { churches: Record<string, Record<string, unknown>> };
+    held.churches.church_1.members = 391;
+    held.churches.church_2.tithe = 9800000;
+    answers = held;
+    await page.goto('/forms/990?edit=1');
+    await button(page, 'Review changes').click();
     await expect.poll(() => page.evaluate(() => window.localStorage.getItem('offline:u1:queue:990'))).toBeNull();
-    expect(posts.map((p) => p.dry_run)).toEqual([true]);
+    expect(posts.map((p) => p.dry_run)).toEqual([true, true]);
   });
   for (const scheme of SCHEMES) {
     for (const s of SHOTS) {
@@ -136,6 +148,11 @@ test.describe('p7 screenshots', () => {
         await page.emulateMedia({ colorScheme: scheme });
         if (s.queued) await mockQueued(page, s.who);
         else await mockP7(page, { emptyHome: s.emptyHome });
+        if (s.gone) {
+          await page.route(`${P6_API}/submissions/990`, (route) => (route.request().method() === 'GET'
+            ? route.fulfill({ status: 403, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, contentType: 'application/json', body: JSON.stringify({ error: { code: 'forbidden', message: 'You may not see this report.' } }) })
+            : route.fallback()));
+        }
         for (const v of SIZES) {
           if (s.name === 'my-reports-panel' && v.width < 1200) continue;
           // a tall window so the whole page is in one image (the page scrolls inside the shell)

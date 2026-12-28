@@ -16,8 +16,9 @@ export type AppNotification = {
  */
 export function notificationHref(n: Pick<AppNotification, 'type' | 'data'>): string | null {
   const sid = n.data?.submission_id;
-  if (sid) return `/(app)/reports/${sid}`;
-  if (n.data?.announcement_id) return `/(app)/announcements?id=${n.data.announcement_id}`;
+  if (Number.isInteger(sid)) return `/(app)/reports/${sid}`;
+  const aid = n.data?.announcement_id;
+  if (Number.isInteger(aid)) return `/(app)/announcements?id=${aid}`;
   if (n.type === 'delegation_granted') return '/(app)/reports';
   return null;
 }

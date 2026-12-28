@@ -34,6 +34,17 @@ export type SentAnnouncement = {
   can: { edit: boolean; publish: boolean; hide: boolean; unhide: boolean; delete: boolean };
 };
 
+/**
+ * Whether opening one announcement records it as read. A draft never does, and neither does one the inbox leaves
+ * out although it belongs in the pages loaded: that is a hidden one, shown only to its author or a moderator.
+ */
+export function mayMarkRead(target: InboxAnnouncement, rows: Pick<InboxAnnouncement, 'id' | 'published_at'>[], more: boolean): boolean {
+  if (target.read || !target.published_at) return false;
+  if (rows.some((r) => r.id === target.id)) return true;
+  const oldest = rows.at(-1)?.published_at;
+  return more && !!oldest && target.published_at < oldest;
+}
+
 export const audienceKey = (kind: string): string => `announcements.audience_${(AUDIENCES as readonly string[]).includes(kind) ? kind : 'legacy'}`;
 
 export type SentAction = 'edit' | 'publish' | 'hide' | 'unhide' | 'delete';

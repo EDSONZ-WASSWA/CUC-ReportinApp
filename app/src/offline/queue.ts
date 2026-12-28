@@ -1,4 +1,4 @@
-import { getOwner, ownKey, userPrefix } from './owner';
+import { getOwner, userKey, userPrefix } from './owner';
 import { storage } from './storage';
 
 /**
@@ -17,8 +17,11 @@ export type QueuedBatch = {
   queued_at: string;
 };
 
-/** The signed-in person's queue (L206): nobody else's is ever read or written. */
-const keyFor = (submissionId: number) => ownKey(`queue:${submissionId}`);
+/**
+ * One person's queue (L206): the signed-in person's, or `owner`'s for a request they made before someone else
+ * signed in (L210.1).
+ */
+const keyFor = (owner: number | null, rest: string) => (owner === null ? null : userKey(owner, rest));
 
 /** L207.3: queued changes are waiting to be sent, or the server has refused them. */
 export type QueueState = 'waiting' | 'refused';
@@ -53,23 +56,23 @@ export async function queueStates(): Promise<QueueStates> {
 export const isRefusal = (status: number): boolean => status >= 400 && status < 500 && ![401, 408, 429].includes(status);
 
 /** Marks a queued report as refused by the server; nothing to mark without a queue. */
-export async function markRefused(submissionId: number): Promise<void> {
-  const key = ownKey(`refused:${submissionId}`);
-  if (key === null || (await getQueue(submissionId)).length === 0) return;
+export async function markRefused(submissionId: number, owner: number | null = getOwner()): Promise<void> {
+  const key = keyFor(owner, `refused:${submissionId}`);
+  if (key === null || (await getQueue(submissionId, owner)).length === 0) return;
   await storage.set(key, true);
   queueChanged();
 }
 
-export async function getQueue(submissionId: number): Promise<QueuedBatch[]> {
-  const key = keyFor(submissionId);
+export async function getQueue(submissionId: number, owner: number | null = getOwner()): Promise<QueuedBatch[]> {
+  const key = keyFor(owner, `queue:${submissionId}`);
   return key === null ? [] : (await storage.get<QueuedBatch[]>(key)) ?? [];
 }
 
 /** Merge a failed save attempt into the queue (paths are unioned per batch). */
-export async function enqueue(submissionId: number, batch: Omit<QueuedBatch, 'queued_at'>): Promise<QueuedBatch[]> {
-  const key = keyFor(submissionId);
+export async function enqueue(submissionId: number, batch: Omit<QueuedBatch, 'queued_at'>, owner: number | null = getOwner()): Promise<QueuedBatch[]> {
+  const key = keyFor(owner, `queue:${submissionId}`);
   if (key === null) return [];
-  const queue = await getQueue(submissionId);
+  const queue = await getQueue(submissionId, owner);
   const last = queue[queue.length - 1];
   if (last && last.base_version === batch.base_version && last.form_version === batch.form_version) {
     // Same base — fold into the tail batch so the queue stays compact.
@@ -88,11 +91,11 @@ export async function enqueue(submissionId: number, batch: Omit<QueuedBatch, 'qu
   return queue;
 }
 
-export async function clearQueue(submissionId: number): Promise<void> {
-  const key = keyFor(submissionId);
+export async function clearQueue(submissionId: number, owner: number | null = getOwner()): Promise<void> {
+  const key = keyFor(owner, `queue:${submissionId}`);
   if (key === null) return;
   await storage.remove(key);
-  await storage.remove(ownKey(`refused:${submissionId}`)!);
+  await storage.remove(keyFor(owner, `refused:${submissionId}`)!);
   queueChanged();
 }
 

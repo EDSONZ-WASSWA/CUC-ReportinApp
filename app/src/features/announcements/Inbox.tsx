@@ -12,7 +12,7 @@ import { NeuButton } from '../../ui/NeuButton';
 import { EmptyState, ErrorState, SkeletonBlock } from '../../ui/states';
 import { useAnnouncement, useInbox, useMarkAnnouncementRead } from './api';
 import { AttachmentLink } from './Attachment';
-import type { InboxAnnouncement } from './model';
+import { mayMarkRead, type InboxAnnouncement } from './model';
 
 /**
  * Everyone's announcement inbox, 25 a page. Unread items are emphasised and tapping marks them read.
@@ -27,7 +27,8 @@ export function AnnouncementInbox({ openId, onClose }: { openId?: number; onClos
   const gone = one.error instanceof ApiError && one.error.status === 404;
   const target = openId && !gone ? one.data : undefined;
 
-  const unread = target && !target.read ? target.id : undefined;
+  // Wait for the inbox: it tells a published announcement from a hidden one.
+  const unread = target && data && mayMarkRead(target, rows, !!hasNextPage) ? target.id : undefined;
   const { mutate } = markRead;
   useEffect(() => {
     if (unread) mutate(unread);
@@ -42,7 +43,7 @@ export function AnnouncementInbox({ openId, onClose }: { openId?: number; onClos
       {openId && one.error && !gone ? <ErrorState message={one.error.message} onRetry={() => void one.refetch()} /> : null}
       {rows.map((a) => (
         <GlassCard key={a.id} style={[styles.card, !a.read && styles.unread]}>
-          <Pressable onPress={() => !a.read && mutate(a.id)} accessibilityRole="button" accessibilityState={{ selected: !a.read }}>
+          <Pressable onPress={() => !a.read && mutate(a.id)} accessibilityRole="button" accessibilityLabel={a.read ? undefined : `${t('announcements.unread')}. ${a.title}. ${a.body}`}>
             <Body a={a} />
           </Pressable>
           {a.attachment ? <AttachmentLink id={a.id} attachment={a.attachment} /> : null}

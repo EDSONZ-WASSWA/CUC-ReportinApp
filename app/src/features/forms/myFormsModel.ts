@@ -117,13 +117,13 @@ export function reminders(items: MyFormItem[]): MyFormItem[] {
 /** L201: how many reminders Home shows before "See all (N)". */
 export const HOME_REMINDERS = 5;
 
-/** Home's capped reminders: overdue first (oldest first), then due soonest; `total` counts them all. */
 /** L207.3: the tab My Forms opens on when a refused report sits outside the usual one; undefined with none. */
 export function refusedFilter(items: MyFormItem[], filters: string[], states: QueueStates): string | undefined {
   const refused = items.find((i) => i.submission_id !== null && states[i.submission_id] === 'refused');
   return refused ? filters.find((f) => inFilter(refused, f)) : undefined;
 }
 
+/** Home's capped reminders: overdue first (oldest first), then due soonest; `total` counts them all. */
 export function topReminders(items: MyFormItem[], limit = HOME_REMINDERS, states: QueueStates = {}): { shown: MyFormItem[]; total: number; more: boolean } {
   const stateOf = (i: MyFormItem) => (i.submission_id === null ? undefined : states[i.submission_id]);
   // L207.3: a refused report comes first, sent or not, so the cap never hides it; a sent one with a queue is listed too.
