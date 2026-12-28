@@ -80,3 +80,67 @@ function withScratchDatabase(string $name, callable $restore): void
         $server->exec("DROP DATABASE IF EXISTS `{$name}`");
     }
 }
+
+/**
+ * The SQL inside a backup made by a test (L242): decrypted with the test run's key pair, then
+ * gunzipped. The decrypted copy is deleted at once; with $removeFile the encrypted file goes too.
+ */
+function backupSql(App\Models\Backup $backup, bool $removeFile = true): string
+{
+    $file = App\Services\BackupService::absolutePath($backup);
+    $out = $file.'.test-'.bin2hex(random_bytes(4)).'.gz';
+    try {
+        $sha = App\Support\Security\BackupCipher::decrypt($file, $out, TestCase::backupKeypair());
+        expect($sha)->toBe($backup->plain_sha256);
+        $sql = gzdecode((string) file_get_contents($out));
+    } finally {
+        @unlink($out);
+        if ($removeFile) {
+            @unlink($file);
+        }
+    }
+
+    return (string) $sql;
+}
+
+/*
+ * L244: a sent report whose giving section names a member and an amount nobody else uses, so a
+ * test can look for either in any answer, file or backup.
+ */
+const SENTINEL_MEMBER = 'Zebedee Quillfeather-Okwonga';
+const SENTINEL_AMOUNT = 7340921;
+
+/** A district's sent Q4 2026 sabbath_school_q report on a new version with a giving section holding the sentinels. */
+function sentinelReport(App\Models\District $district, string $reference = 'SENTINEL-1'): App\Models\Submission
+{
+    $definition = ['schema_version' => 2, 'key' => 'sabbath_school_q', 'title' => ['en' => 'SENTINEL TEST'], 'cycle' => 'quarterly',
+        'subject_level' => 'district', 'entry_mode' => 'district', 'checks' => [], 'sections' => [
+            ['key' => 'main', 'letter' => 'A', 'title' => ['en' => 'GENERAL'], 'layout' => 'fields', 'fields' => [
+                ['key' => 'members', 'type' => 'integer', 'label' => ['en' => 'Members']],
+            ]],
+            ['key' => 'gv', 'letter' => 'B', 'title' => ['en' => 'GIVING'], 'layout' => 'fields', 'personal_data' => 'giving', 'fields' => [
+                ['key' => 'member', 'type' => 'text', 'label' => ['en' => 'Member'], 'member_name' => true],
+                ['key' => 'amount', 'type' => 'integer', 'label' => ['en' => 'Amount']],
+            ]],
+        ]];
+    $conferenceId = test()->cuc()->id;
+
+    return app(App\Support\CurrentConference::class)->within($conferenceId, function () use ($definition, $district, $reference) {
+        $form = App\Models\Form::query()->where('key', 'sabbath_school_q')->firstOrFail();
+        $version = App\Models\FormVersion::query()->create([
+            'form_id' => $form->id, 'version' => (int) App\Models\FormVersion::query()->where('form_id', $form->id)->max('version') + 1,
+            'definition' => $definition, 'checksum' => hash('sha256', (string) json_encode($definition)),
+            'cycle' => 'quarterly', 'subject_level' => 'district',
+        ]);
+        $period = App\Models\Period::query()->where('cycle', 'quarterly')->where('year', 2026)->where('number', 4)->firstOrFail();
+
+        return App\Models\Submission::query()->create([
+            'form_id' => $form->id, 'form_version_id' => $version->id, 'period_id' => $period->id,
+            'subject_type' => 'district', 'district_id' => $district->id, 'zone_id' => $district->zone_id,
+            'status' => 'submitted', 'submitted_at' => now(), 'first_submitted_at' => now(),
+            'reference_no' => $reference, 'answers_version' => 1,
+            'answers' => ['main' => ['members' => 40], 'gv' => ['member' => SENTINEL_MEMBER, 'amount' => SENTINEL_AMOUNT]],
+            'edit_window_ends_at' => now()->addDays(3),
+        ]);
+    });
+}

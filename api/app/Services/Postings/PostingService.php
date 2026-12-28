@@ -10,16 +10,20 @@ use App\Models\EditRequest;
 use App\Models\Posting;
 use App\Models\User;
 use App\Models\Zone;
+use App\Services\Accounts\AccountControl;
+use App\Services\Accounts\RoleChanges;
 use App\Services\AuditLogger;
 use App\Support\Access;
 use App\Support\ConferenceClock;
 use App\Support\CurrentConference;
 use Illuminate\Support\Facades\DB;
-use Spatie\Permission\PermissionRegistrar;
 
 /**
  * Opening, ending and transferring postings (D31). Roles follow postings: opening a posting assigns
- * its role, ending the last posting of that kind removes it. Every change is audited.
+ * its role, ending the last posting of that kind removes it (`role.grant`, `role.revoke`, L243.2).
+ * Every change is audited. An office posting, or any posting of a privileged account, is made only
+ * by a system owner (L241.1); an IT admin's posting change on a content account tells its holder
+ * (L241.2) unless the caller sends one notice of its own.
  */
 final class PostingService
 {
@@ -28,25 +32,31 @@ final class PostingService
      *
      * @param  array<string, mixed>  $attributes  user_id, post_type, position, district_id?, church_id?, zone_id?, department_id?, starts_on?, ends_on?, status?
      */
-    public static function open(array $attributes, ?User $actor, bool $acknowledge = false): Posting
+    public static function open(array $attributes, ?User $actor, bool $acknowledge = false, bool $notice = true): Posting
     {
         $posting = new Posting(self::normalise($attributes));
         self::validate($posting, $actor);
+        if ($actor !== null) {
+            AccountControl::assertCanPost($actor, $posting);
+        }
         $warnings = PostingRules::warningsFor($posting);
         if ($warnings !== [] && ! $acknowledge) {
             throw new AppException(409, 'posting_warnings', details: ['warnings' => $warnings]);
         }
 
-        return DB::transaction(function () use ($posting, $actor, $warnings) {
+        return DB::transaction(function () use ($posting, $actor, $warnings, $notice) {
             $posting->save();
             if ($posting->status === 'active') {
-                self::assignRole($posting->user, self::roleFor($posting));
+                self::assignRole($posting->user, self::roleFor($posting), $actor, $posting->id);
             }
             AuditLogger::record('posting.open', $posting->conference_id, $actor?->id, 'posting', $posting->id, [
                 'user_id' => $posting->user_id, 'post_type' => $posting->post_type, 'position' => $posting->position,
                 'target' => self::target($posting), 'starts_on' => $posting->starts_on?->toDateString(),
                 'acknowledged_warnings' => $warnings,
             ]);
+            if ($notice && $posting->user) {
+                AccountControl::changed($actor, $posting->user, 'posting_changed', AccountControl::postingBrief($posting));
+            }
 
             $posting->warnings = $warnings;
 
@@ -59,11 +69,14 @@ final class PostingService
      * else holds the post after that date, the returned posting carries the `post_vacant` warning
      * (D31: a warning, never a block).
      */
-    public static function end(Posting $posting, ?string $endsOn, ?User $actor, ?string $reason = null): Posting
+    public static function end(Posting $posting, ?string $endsOn, ?User $actor, ?string $reason = null, bool $notice = true): Posting
     {
         $endsOn ??= ConferenceClock::today();
+        if ($actor !== null) {
+            AccountControl::assertCanPost($actor, $posting);
+        }
 
-        return DB::transaction(function () use ($posting, $endsOn, $actor, $reason) {
+        return DB::transaction(function () use ($posting, $endsOn, $actor, $reason, $notice) {
             $posting->ends_on = $endsOn;
             $posting->ended_by = $actor?->id;
             $posting->end_reason = $reason;
@@ -72,12 +85,16 @@ final class PostingService
             }
             $posting->save();
             if ($posting->status === 'ended') {
-                self::dropRoleIfLast($posting);
+                self::dropRoleIfLast($posting, $actor);
             }
             $posting->warnings = PostingRules::vacantAfter($posting, $endsOn) ? [PostingRules::POST_VACANT] : [];
             AuditLogger::record('posting.end', $posting->conference_id, $actor?->id, 'posting', $posting->id, [
                 'user_id' => $posting->user_id, 'ends_on' => $endsOn, 'reason' => $reason, 'warnings' => $posting->warnings,
             ]);
+            $holder = $posting->user()->first();
+            if ($notice && $holder) {
+                AccountControl::changed($actor, $holder, 'posting_changed', AccountControl::postingBrief($posting));
+            }
 
             return $posting;
         });
@@ -139,14 +156,10 @@ final class PostingService
         };
     }
 
-    public static function assignRole(User $user, string $role): void
+    /** Gives the role a posting confers, audited `role.grant {via: posting}` when it is new. */
+    public static function assignRole(User $user, string $role, ?User $actor = null, ?int $postingId = null): void
     {
-        self::withTeam($user, function () use ($user, $role) {
-            $user->unsetRelation('roles');
-            if (! $user->hasRole($role)) {
-                $user->assignRole($role);
-            }
-        });
+        RoleChanges::grant($user, $role, 'posting', $actor, $postingId);
     }
 
     private static function unitRole(Posting $posting): string
@@ -159,7 +172,7 @@ final class PostingService
         return Access::DEPARTMENTAL_DIRECTOR;
     }
 
-    private static function dropRoleIfLast(Posting $posting): void
+    private static function dropRoleIfLast(Posting $posting, ?User $actor = null): void
     {
         $role = self::roleFor($posting);
         $user = $posting->user()->first();
@@ -170,24 +183,7 @@ final class PostingService
             ->where('status', 'active')
             ->get()->contains(fn (Posting $p) => self::roleFor($p) === $role);
         if (! $stillHolds) {
-            self::withTeam($user, function () use ($user, $role) {
-                $user->unsetRelation('roles');
-                if ($user->hasRole($role)) {
-                    $user->removeRole($role);
-                }
-            });
-        }
-    }
-
-    private static function withTeam(User $user, callable $callback): void
-    {
-        $registrar = app(PermissionRegistrar::class);
-        $previous = $registrar->getPermissionsTeamId();
-        $registrar->setPermissionsTeamId($user->conference_id ?? 0);
-        try {
-            $callback();
-        } finally {
-            $registrar->setPermissionsTeamId($previous);
+            RoleChanges::revoke($user, $role, 'posting', $actor, $posting->id);
         }
     }
 

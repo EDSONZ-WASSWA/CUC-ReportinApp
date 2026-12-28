@@ -140,6 +140,22 @@ return [
         'second_step_no_pending' => 'Start setting up the authenticator app again.',
         'second_step_not_enabled' => 'The second sign-in step is not turned on for this account.',
         'mail_unavailable' => 'The email could not be sent. Try again later, or use your authenticator app or a recovery code.',
+        // Phase 9: encrypted backups (L242).
+        'invalid_status' => 'This cannot be done in its present state (:status).',
+        // Phase 9: account control (L241).
+        'privileged_account' => 'Only a system owner can change the accounts of the officers, IT admins and system owners.',
+        // users:privileged (L241.1), at the console only.
+        'not_privileged' => 'This command manages the officers\', IT admins\' and system owners\' accounts only; manage this account in the app.',
+        'last_system_owner' => 'This is the last system owner who can sign in; make or reactivate another one first.',
+        'email_taken' => 'An account with this email already exists.',
+        'target_required' => 'Name the account (its id or email).',
+        'ambiguous_target' => 'More than one account matches; use the account id.',
+        'office_not_found' => 'That office does not exist in this conference.',
+        'backup_running' => 'A backup is already running. Wait for it to finish.',
+        'backup_not_encrypted' => 'This backup was made before backups were encrypted, so it is not served. Use a newer backup.',
+        'backup_key_missing' => 'Backups cannot run: the system owners\' backup key (BACKUP_PUBLIC_KEY) is not set or not valid.',
+        'encryption_unavailable' => 'Backups cannot run: the server cannot encrypt them (the PHP sodium extension is missing).',
+        'backup_failed' => 'The backup could not be made (:error_code). The system owners and IT admins have been told.',
     ],
 
     'password_reset' => [
@@ -177,6 +193,16 @@ return [
             'code' => 'Your sign-in code is :code.',
             'expires' => 'It works once, until :expires (:timezone time).',
             'not_you' => 'If you are not signing in, someone else may know your password: change it and contact the IT admin.',
+        ],
+        'account_changed_by_admin' => [
+            'subject' => 'Your :app account was changed by the IT admin',
+            'line' => ':what',
+        ],
+        'backup_failed' => [
+            'subject' => ':app: a database backup failed',
+            'line' => 'The database backup could not be made. Error code: :error.',
+            'next' => 'Open the console to run it again. If it keeps failing, check the backup key (BACKUP_PUBLIC_KEY), the PHP sodium extension and the free disk space.',
+            'action' => 'Open the console',
         ],
         'email_changed' => [
             'subject' => 'The email of your :app account was changed',
@@ -298,6 +324,16 @@ return [
             'title' => 'Your sign-in security changed',
             'body' => ':what If this was not you, tell the IT admin at once.',
         ],
+        // Phase 9 (L241.2): an IT admin's change to the account; the officers see it too.
+        'account_changed_by_admin' => [
+            'title' => 'Your account was changed by the IT admin',
+            'body' => ':what If you did not ask for this, tell the Conference office.',
+        ],
+        // Phase 9 (L242.3).
+        'backup_failed' => [
+            'title' => 'A database backup failed',
+            'body' => 'The backup could not be made (:error). Open Backups to run it again.',
+        ],
     ],
 
     // Phase 9: words the security notices fill in.
@@ -311,6 +347,18 @@ return [
             'enrolled' => 'An authenticator app was set up for your account, with new recovery codes.',
             'disabled' => 'The second sign-in step was turned off for your account.',
             'recovery_codes_regenerated' => 'New recovery codes were made for your account; the old ones no longer work.',
+            'reset' => 'The second sign-in step of your account was reset and every device was signed out; you will set it up again at your next sign-in.',
+        ],
+    ],
+
+    // Phase 9 (L241.2): what the IT admin changed on an account, in the holder's notice.
+    'accounts' => [
+        'change' => [
+            'created' => 'The IT admin made an account for you.',
+            'password_reset' => 'The IT admin set a temporary password on your account.',
+            'second_step_reset' => 'The IT admin reset the second sign-in step of your account; you will set it up again at your next sign-in.',
+            'email_changed' => 'The IT admin changed the email address of your account.',
+            'posting_changed' => 'The IT admin changed your posting.',
         ],
     ],
 

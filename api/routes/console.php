@@ -27,7 +27,8 @@ Schedule::command('periods:generate')->monthly()->timezone($tz);
 // this line drains the database queue (push notifications, exports) each tick.
 Schedule::command('queue:work --stop-when-empty')->everyMinute()->withoutOverlapping();
 
-Schedule::command('backup:run')->weeklyOn(0, '02:00')->timezone($tz);
+// L242.3: daily (was weekly); backup:remind tells the IT admins when none succeeded in 26 hours.
+Schedule::command('backup:run')->dailyAt('02:00')->timezone($tz);
 Schedule::command('backup:remind')->dailyAt('08:00')->timezone($tz);
 
 // Expired password-reset tokens: the broker deletes a token when it is used, never when it lapses.

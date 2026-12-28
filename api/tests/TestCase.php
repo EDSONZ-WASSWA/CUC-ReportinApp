@@ -19,6 +19,7 @@ use App\Services\Structure\StructureTimeline;
 use App\Support\Access;
 use App\Support\ConferenceClock;
 use App\Support\CurrentConference;
+use App\Support\Security\BackupCipher;
 use App\Support\Security\Base32;
 use App\Support\Security\Totp;
 use Carbon\CarbonImmutable;
@@ -71,6 +72,14 @@ abstract class TestCase extends BaseTestCase
     /** When true, the faked breached-password service answers 503, as when it cannot be reached. */
     protected bool $breachServiceDown = false;
 
+    /** The backup key pair of this test run (L242.1), made once per process and never written to disk. */
+    private static ?string $backupKeypair = null;
+
+    public static function backupKeypair(): string
+    {
+        return self::$backupKeypair ??= sodium_crypto_box_keypair();
+    }
+
     protected function setUp(): void
     {
         // Before the application boots, so the seed (published versions, governing form shape,
@@ -83,6 +92,18 @@ abstract class TestCase extends BaseTestCase
         // service (L240.4) is faked here for every test; a test adds its own fakes for the rest.
         Http::preventStrayRequests();
         Http::fake(['api.pwnedpasswords.com/*' => fn (HttpRequest $request) => $this->breachServiceAnswer($request)]);
+
+        // L242: backups made by tests are sealed to this run's key and written to a test folder, so
+        // a test never adds to, reads or removes the real storage/app/backups.
+        BackupCipher::$availableOverride = null;
+        config([
+            'backup.public_key' => base64_encode(sodium_crypto_box_publickey(self::backupKeypair())),
+            'backup.directory' => storage_path('framework/testing/backups'),
+            'backup.owner_alert_emails' => null,
+            // The PHP dumper reads through the test's own connection, so a dump holds the test's rows;
+            // mysqldump would read only what is committed. A path that is no file turns it off.
+            'backup.mysqldump' => storage_path('framework/testing/no-mysqldump'),
+        ]);
     }
 
     /** The faked range answer of the breached-password service: SUFFIX:COUNT lines for the prefix. */

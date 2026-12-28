@@ -8,6 +8,7 @@ use App\Models\Submission;
 use App\Services\InterventionService;
 use App\Services\RecipientResolver;
 use App\Services\SubmissionService;
+use App\Support\Like;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,7 +31,7 @@ class InterventionController extends Controller
         ]);
         $rows = Submission::query()->with(['form:id,key,name,display_name', 'period:id,label', 'district:id,name', 'zone:id,name', 'church:id,name'])
             ->whereIn('status', ['submitted', 'returned'])
-            ->when($input['reference'] ?? null, fn (Builder $q, $ref) => $q->where('reference_no', 'like', '%'.$ref.'%'))
+            ->when($input['reference'] ?? null, fn (Builder $q, $ref) => $q->where('reference_no', 'like', '%'.Like::escape((string) $ref).'%'))
             ->when($input['form'] ?? null, fn (Builder $q, $key) => $q->whereHas('form', fn ($f) => $f->where('key', $key)))
             ->when($input['period'] ?? null, fn (Builder $q, $id) => $q->where('period_id', $id))
             ->when($input['district'] ?? null, fn (Builder $q, $id) => $q->where('district_id', $id))

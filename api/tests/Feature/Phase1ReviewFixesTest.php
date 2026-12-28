@@ -242,8 +242,9 @@ test('no posting route gives an IT admin a reporting role', function () {
         'starts_on' => now()->addDay()->toDateString(), 'acknowledge_warnings' => true,
     ], rfh($admin))->assertStatus(422)->assertJsonPath('error.code', 'it_admin_role_conflict');
     expect(Posting::withoutGlobalScope('conference')->find($pastorPosting->id)->ends_on)->toBeNull();
+    // Phase 9 (L241.1, G3): another IT admin's account is privileged, refused before any posting rule.
     $this->postJson("/api/v1/admin/users/{$otherAdmin->id}/posting", ['district_id' => $district->id, 'position' => 'district_pastor'], rfh($admin))
-        ->assertStatus(422)->assertJsonPath('error.code', 'it_admin_role_conflict');
+        ->assertForbidden()->assertJsonPath('error.code', 'privileged_account');
     $this->postJson('/api/v1/admin/zone-leaders', ['zone_id' => $district->zone_id, 'user_id' => $otherAdmin->id, 'acknowledge_warnings' => true], rfh($admin))
         ->assertStatus(422)->assertJsonPath('error.code', 'it_admin_role_conflict');
 
@@ -621,11 +622,10 @@ test('the routing and policy unique keys refuse duplicates with null columns', f
 test('the PHP dumper leaves generated columns out so the dump restores', function () {
     config(['backup.mysqldump' => PHP_BINARY]); // not mysqldump: forces the PHP dumper
     $backup = BackupService::run();
-    // The dump of the test database is read here only: it never stays in storage/app/backups.
-    $dump = storage_path('app/'.$backup->path);
-    $sql = gzdecode(file_get_contents($dump));
-    unlink($dump);
-    expect(is_file($dump))->toBeFalse();
+    // The dump of the test database is read here only (L242: decrypted with the test key), and its
+    // file is removed at once.
+    $sql = backupSql($backup);
+    expect(is_file(BackupService::absolutePath($backup)))->toBeFalse();
     expect($sql)->toContain('php dumper')->toContain('INSERT INTO `reporting_policies` (');
 
     // On a connection of its own (withScratchDatabase): the test's transaction stays open.

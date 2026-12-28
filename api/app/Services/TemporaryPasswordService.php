@@ -61,8 +61,11 @@ final class TemporaryPasswordService
             && $user->password_temporary_until->isPast();
     }
 
-    /** Reset: the account gets a new temporary password and is signed out everywhere. */
-    public function reset(User $user, #[\SensitiveParameter] string $password, User $by): void
+    /**
+     * Reset: the account gets a new temporary password and is signed out everywhere. $by is null
+     * when a system owner resets at the console (`users:privileged`, L241.1).
+     */
+    public function reset(User $user, #[\SensitiveParameter] string $password, ?User $by): void
     {
         $user->forceFill(self::attributes($password))->save();
         $user->tokens()->delete();
@@ -72,10 +75,10 @@ final class TemporaryPasswordService
     }
 
     /** Audits a temporary password just set on the account and emails the user (never the password). */
-    public function announce(User $user, User $by, string $reason): void
+    public function announce(User $user, ?User $by, string $reason): void
     {
         $emailed = filled($user->email);
-        AuditLogger::record('auth.temporary_password_set', $user->conference_id, $by->id, 'user', $user->id, [
+        AuditLogger::record('auth.temporary_password_set', $user->conference_id, $by?->id, 'user', $user->id, [
             'reason' => $reason,
             'expires_at' => $user->password_temporary_until?->toIso8601String(),
             'emailed' => $emailed,

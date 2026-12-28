@@ -9,6 +9,8 @@ use App\Models\Department;
 use App\Models\District;
 use App\Models\Posting;
 use App\Models\User;
+use App\Services\Accounts\AccountControl;
+use App\Services\Accounts\RoleChanges;
 use App\Services\AuditLogger;
 use App\Services\Auth\SecondStep;
 use App\Services\Postings\PostingService;
@@ -21,16 +23,22 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Spatie\Permission\PermissionRegistrar;
 
 /**
  * Account administration (section 11.4): the IT admin creates accounts (including departmental
  * ones), edits details, moves postings keeping history, retires = deactivates, and resets
  * passwords. Every password set here is temporary (D76): shown once to the IT admin, who tells the
  * user; the user must replace it at the first sign-in; it expires unused after 72 hours.
+ *
+ * L241: privileged accounts (officers, IT admins, system owners) are changed only by system owners
+ * (`403 privileged_account`), and every change the IT admin makes to a content account tells its
+ * holder and is listed for the officers (AccountControl).
  */
 class UserAdminController extends Controller
 {
+    /** Recorded as changed only in the audit log (L256.8). */
+    private const PERSONAL_FIELDS = ['name', 'email', 'phone'];
+
     public function index(Request $request): JsonResponse
     {
         $request->validate([
@@ -90,6 +98,7 @@ class UserAdminController extends Controller
             'password' => ['nullable', 'string', new PasswordRule],
         ]);
 
+        AccountControl::assertCanGrantRole($request->user(), $input['role']);
         $conferenceId = $request->user()->conference_id;
         $temporary = $input['password'] ?? TemporaryPasswordService::generate();
 
@@ -105,12 +114,13 @@ class UserAdminController extends Controller
                 'decided_by' => $request->user()->id,
                 'decided_at' => now(),
             ]);
-            $this->assignRole($user, $input['role']);
+            RoleChanges::grant($user, $input['role'], 'admin', $request->user());
 
             // Every post is a posting (D31, D40); a new account is saved even when its post breaks the
             // usual pattern, and the warnings come back in the response (and on the to-fix list).
+            // One `created` notice for the account, not one per posting (L241.2).
             $open = function (array $a) use ($conferenceId, $user, $request, &$warnings) {
-                $posting = PostingService::open(['conference_id' => $conferenceId, 'user_id' => $user->id] + $a, $request->user(), true);
+                $posting = PostingService::open(['conference_id' => $conferenceId, 'user_id' => $user->id] + $a, $request->user(), true, false);
                 $warnings = [...$warnings, ...$posting->warnings];
 
                 return $posting;
@@ -152,6 +162,7 @@ class UserAdminController extends Controller
 
             AuditLogger::record('user.create', $conferenceId, $request->user()->id, 'user', $user->id, ['role' => $input['role']]);
             $passwords->announce($user, $request->user(), 'create');
+            AccountControl::changed($request->user(), $user, 'created');
 
             return $user;
         });
@@ -173,14 +184,28 @@ class UserAdminController extends Controller
             'phone' => ['nullable', 'string', 'max:32'],
             'language' => ['nullable', 'string', 'max:8'],
         ]);
+        AccountControl::assertCanManage($request->user(), $user);
+        if (array_key_exists('email', $input)) {
+            $input['email'] = mb_strtolower((string) $input['email']);
+        }
         $oldEmail = $user->email;
+        $before = $user->only(array_keys($input));
         $user->update($input);
-        AuditLogger::record('user.update', $user->conference_id, $request->user()->id, 'user', $user->id, ['fields' => array_keys($input)]);
+        $changed = array_keys(array_filter($input, fn ($value, $key) => (string) ($before[$key] ?? '') !== (string) ($value ?? ''), ARRAY_FILTER_USE_BOTH));
+        // G14, L256.8: name, email and phone are recorded as changed only, never their values (the
+        // log outlives an account closed under L254); other fields keep before and after.
+        $values = array_diff($changed, self::PERSONAL_FIELDS);
+        AuditLogger::record('user.update', $user->conference_id, $request->user()->id, 'user', $user->id, [
+            'changed' => array_values($changed),
+            'before' => (object) array_intersect_key($before, array_flip($values)),
+            'after' => (object) array_intersect_key($input, array_flip($values)),
+        ]);
         // L238.7: someone else changed the email, so the email fallback is off for 72 hours and the
-        // old address is told.
-        if (array_key_exists('email', $input) && mb_strtolower((string) $oldEmail) !== mb_strtolower((string) $user->email)
+        // old address is told (G14); the holder is told too (L241.2).
+        if (in_array('email', $changed, true) && mb_strtolower((string) $oldEmail) !== mb_strtolower((string) $user->email)
             && $request->user()->id !== $user->id) {
             SecondStep::emailChangedByOther($user, $oldEmail, $request->user());
+            AccountControl::changed($request->user(), $user, 'email_changed');
         }
 
         return response()->json(['user' => $this->detail($user->fresh(['roles', 'postings.district.zone', 'postings.church']))]);
@@ -190,6 +215,7 @@ class UserAdminController extends Controller
     public function posting(Request $request, User $user): JsonResponse
     {
         $this->ownConference($request, $user);
+        AccountControl::assertCanManage($request->user(), $user);
         $input = $request->validate([
             'district_id' => ['required', 'integer', 'exists:districts,id'],
             'position' => ['required', 'string', 'in:district_pastor,associate_pastor'],
@@ -202,13 +228,14 @@ class UserAdminController extends Controller
             // ends through the postings service, so roles stay in step (D31).
             $endsOn = $input['starts_on'] ?? ConferenceClock::today();
             $user->postings()->activePastorate()->get()
-                ->each(fn (Posting $p) => PostingService::end($p, $endsOn, $request->user(), 'moved'));
+                ->each(fn (Posting $p) => PostingService::end($p, $endsOn, $request->user(), 'moved', false));
             $this->assertChurchInDistrict($input['church_id'] ?? null, (int) $input['district_id']);
             $posting = PostingService::open([
                 'conference_id' => $user->conference_id, 'user_id' => $user->id, 'post_type' => Posting::TYPE_DISTRICT,
                 'district_id' => (int) $input['district_id'], 'position' => $input['position'],
                 'church_id' => $input['church_id'] ?? null, 'starts_on' => $input['starts_on'] ?? null,
-            ], $request->user(), true);
+            ], $request->user(), true, false);
+            AccountControl::changed($request->user(), $user, 'posting_changed', AccountControl::postingBrief($posting));
             AuditLogger::record('user.posting', $user->conference_id, $request->user()->id, 'user', $user->id, [
                 'district_id' => $input['district_id'], 'position' => $input['position'], 'warnings' => $posting->warnings,
             ]);
@@ -226,6 +253,7 @@ class UserAdminController extends Controller
     {
         $this->ownConference($request, $user);
         abort_if($user->id === $request->user()->id, 422, 'You cannot deactivate your own account.');
+        AccountControl::assertCanManage($request->user(), $user);
         // L207.1: the tokens go, each one's hash kept, so a device still bearing one is told why.
         DB::transaction(function () use ($user) {
             $user->update(['status' => 'deactivated']);
@@ -239,6 +267,12 @@ class UserAdminController extends Controller
     public function reactivate(Request $request, User $user): JsonResponse
     {
         $this->ownConference($request, $user);
+        AccountControl::assertCanManage($request->user(), $user);
+        // G4: only a deactivated account comes back; a pending or rejected registration is approved
+        // through the approvals, never here.
+        if ($user->status !== 'deactivated') {
+            throw new AppException(409, 'invalid_status', ['status' => (string) $user->status], details: ['status' => $user->status]);
+        }
         $user->update(['status' => 'approved']);
         AuditLogger::record('user.reactivate', $user->conference_id, $request->user()->id, 'user', $user->id);
 
@@ -252,6 +286,7 @@ class UserAdminController extends Controller
     public function resetPassword(Request $request, User $user, TemporaryPasswordService $passwords): JsonResponse
     {
         $this->ownConference($request, $user);
+        AccountControl::assertCanManage($request->user(), $user);
         $input = $request->validate([
             'password' => ['nullable', 'string', new PasswordRule],
         ]);
@@ -259,6 +294,7 @@ class UserAdminController extends Controller
         DB::transaction(function () use ($user, $temporary, $request, $passwords) {
             $passwords->reset($user, $temporary, $request->user());
             AuditLogger::record('user.reset_password', $user->conference_id, $request->user()->id, 'user', $user->id);
+            AccountControl::changed($request->user(), $user, 'password_reset');
         });
 
         return response()->json([
@@ -273,16 +309,6 @@ class UserAdminController extends Controller
         if ($churchId !== null && ! Church::query()->whereKey((int) $churchId)->where('district_id', $districtId)->exists()) {
             throw AppException::invalid('church_not_in_district', 'church_id');
         }
-    }
-
-    /** @param  string|array<int, string>  $roles */
-    private function assignRole(User $user, string|array $roles): void
-    {
-        $registrar = app(PermissionRegistrar::class);
-        $previous = $registrar->getPermissionsTeamId();
-        $registrar->setPermissionsTeamId($user->conference_id ?? 0);
-        is_array($roles) ? $user->assignRole($roles) : $user->syncRoles([$roles]);
-        $registrar->setPermissionsTeamId($previous);
     }
 
     private function ownConference(Request $request, User $user): void

@@ -2,61 +2,321 @@
 
 namespace App\Services;
 
+use App\Exceptions\AppException;
+use App\Exceptions\BackupFailed;
 use App\Models\Backup;
-use App\Models\Setting;
+use App\Models\BackupRestoreTest;
 use App\Models\User;
+use App\Notifications\SystemAlertNotification;
+use App\Support\Access;
+use App\Support\ConferenceClock;
+use App\Support\Security\BackupCipher;
+use App\Support\Security\EncryptedBackupWriter;
 use App\Support\Settings\Settings;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
+use Throwable;
 
 /**
- * Database backups (build prompt: PHP dumper chunked + streamed, mysqldump only if
- * on PATH — iFastNet shared hosting has no shell tools). Output is a gzip file in
- * storage/app/backups/ (never public). Restore is manual — see docs/backup-restore.md.
+ * Database backups (L242, G1). The dump (mysqldump when it is on PATH, else the PHP dumper:
+ * iFastNet shared hosting has no shell tools) is gzipped and encrypted on the fly to the system
+ * owners' public key, so only ciphertext is ever written (EncryptedBackupWriter). Each run is a
+ * `backups` row with its state, times, error code, the sha256 of the file and of the gzip inside,
+ * and a manifest of rows per table. A failed run alerts the IT admins and the system owners.
+ * Restore is manual and needs the owners' secret key: see docs/backup-restore.md.
  */
 final class BackupService
 {
     private const CHUNK = 500;
 
-    private const RETENTION_DEFAULT = 10;
+    /** No success in this many hours: the backups are overdue (`summary.overdue`, `backup:remind`). */
+    public const OVERDUE_HOURS = 26;
 
-    public static function run(?User $actor = null): Backup
+    /** No passed restore test in this many days: one is due (L242.5). */
+    public const RESTORE_TEST_DAYS = 90;
+
+    /** Failed runs' rows are kept this many days. */
+    public const FAILED_KEEP_DAYS = 90;
+
+    /** A row still `running` after this many hours belongs to a run that died. */
+    private const STALE_RUNNING_HOURS = 6;
+
+    public const ERROR_CODES = ['backup_key_missing', 'encryption_unavailable', 'dump_failed', 'disk_full'];
+
+    /**
+     * One run. Answers the row, `succeeded` or `failed`; `409 backup_running` while another run
+     * holds the lock. Audited `backup.run {trigger, status, error_code}`, by the person or by none.
+     */
+    public static function run(?User $actor = null, string $trigger = 'manual'): Backup
     {
-        $dir = storage_path('app/backups');
-        if (! is_dir($dir)) {
-            mkdir($dir, 0755, true);
+        $lock = Cache::lock('backups:run', self::STALE_RUNNING_HOURS * 3600);
+        if (! $lock->get()) {
+            throw AppException::conflict('backup_running');
         }
-
-        // File name prefix: setting backups.file_prefix (D80).
-        $name = Settings::instance()->get('backups.file_prefix').now()->format('Ymd-His').'.sql.gz';
-        $path = $dir.DIRECTORY_SEPARATOR.$name;
-
-        $mysqldump = self::mysqldumpPath();
-        if ($mysqldump !== null && self::dumpWithMysqldump($mysqldump, $path)) {
-            // mysqldump succeeded
-        } else {
-            if ($mysqldump !== null) {
-                Log::warning('mysqldump failed — falling back to the PHP dumper');
+        try {
+            self::closeStaleRuns();
+            $started = CarbonImmutable::now();
+            $backup = Backup::query()->create([
+                'conference_id' => $actor?->conference_id,
+                'status' => Backup::RUNNING,
+                'kind' => $trigger,
+                'size' => 0,
+                'created_by' => $actor?->id,
+                'started_at' => $started,
+            ]);
+            try {
+                self::perform($backup, $started);
+            } catch (BackupFailed $e) {
+                self::fail($backup, $started, $e->errorCode);
+            } catch (Throwable $e) {
+                // The class and message only: the dumper's queries carry no report figures.
+                Log::error('Backup run failed', ['backup_id' => $backup->id, 'exception' => $e::class, 'message' => $e->getMessage()]);
+                self::fail($backup, $started, 'dump_failed');
             }
-            self::dumpWithPhp($path);
+            AuditLogger::record('backup.run', $actor?->conference_id ?? Settings::instance()->homeConferenceId(), $actor?->id, 'backup', $backup->id, [
+                'trigger' => $trigger, 'status' => $backup->status, 'error_code' => $backup->error_code,
+            ]);
+            if ($backup->status === Backup::SUCCEEDED) {
+                self::enforceRetention();
+            }
+
+            return $backup;
+        } finally {
+            $lock->release();
         }
-
-        $backup = Backup::create([
-            'conference_id' => $actor?->conference_id,
-            'path' => 'backups/'.$name,
-            'size' => filesize($path) ?: 0,
-            'created_by' => $actor?->id,
-        ]);
-
-        self::enforceRetention();
-
-        return $backup;
     }
 
-    /** Absolute filesystem path for streaming (path column is storage-relative). */
+    /** Absolute path of an encrypted backup's file. */
     public static function absolutePath(Backup $backup): string
     {
-        return storage_path('app'.DIRECTORY_SEPARATOR.$backup->path);
+        return rtrim((string) config('backup.directory'), '/\\').DIRECTORY_SEPARATOR.basename((string) $backup->file_name);
+    }
+
+    /**
+     * The key every backup's own key is sealed to: BACKUP_PUBLIC_KEY; outside production, the
+     * development key pair kept in storage when none is set.
+     */
+    public static function publicKey(): string
+    {
+        $configured = config('backup.public_key');
+        if (is_string($configured) && trim($configured) !== '') {
+            return BackupCipher::publicKey($configured)
+                ?? throw new BackupFailed('backup_key_missing', 'BACKUP_PUBLIC_KEY is not a valid public key.');
+        }
+        if (app()->isProduction()) {
+            throw new BackupFailed('backup_key_missing', 'BACKUP_PUBLIC_KEY is not set.');
+        }
+
+        return sodium_crypto_box_publickey(self::developmentKeypair());
+    }
+
+    /**
+     * Local runs only (never production): a key pair made once and kept in storage, so a developer
+     * can open their own backups with `backup:decrypt --secret-key-file=storage/app/backup-dev-keypair.txt`.
+     */
+    private static function developmentKeypair(): string
+    {
+        $file = storage_path('app/backup-dev-keypair.txt');
+        if (is_file($file)) {
+            return BackupCipher::keypairFromSecret((string) file_get_contents($file));
+        }
+        $pair = sodium_crypto_box_keypair();
+        file_put_contents($file, base64_encode($pair)."\n");
+        @chmod($file, 0600);
+
+        return $pair;
+    }
+
+    /**
+     * The figures `GET /backups` shows: the last success and failure, whether backups are overdue
+     * and whether a restore test is due.
+     *
+     * @return array<string, mixed>
+     */
+    public static function summary(): array
+    {
+        $lastSuccess = Backup::query()->where('status', Backup::SUCCEEDED)->max('finished_at');
+        $lastFailure = Backup::query()->where('status', Backup::FAILED)->max('finished_at');
+        $lastTest = BackupRestoreTest::query()->orderByDesc('tested_on')->orderByDesc('id')->first();
+        $lastPassed = BackupRestoreTest::query()->where('result', 'passed')->max('tested_on');
+        $today = ConferenceClock::today();
+
+        return [
+            'last_success_at' => $lastSuccess === null ? null : CarbonImmutable::parse($lastSuccess)->toIso8601String(),
+            'last_failure_at' => $lastFailure === null ? null : CarbonImmutable::parse($lastFailure)->toIso8601String(),
+            'overdue' => self::overdue(),
+            'restore_test_due' => $lastPassed === null
+                || CarbonImmutable::parse($lastPassed)->toDateString() < CarbonImmutable::parse($today)->subDays(self::RESTORE_TEST_DAYS)->toDateString(),
+            'last_restore_test' => $lastTest ? self::restoreTestBrief($lastTest) : null,
+        ];
+    }
+
+    public static function overdue(): bool
+    {
+        $hours = self::hoursSinceLastSuccess();
+
+        return $hours === null || $hours >= self::OVERDUE_HOURS;
+    }
+
+    /** Hours since the newest successful backup, or null when none has succeeded. */
+    public static function hoursSinceLastSuccess(): ?float
+    {
+        $last = Backup::query()->where('status', Backup::SUCCEEDED)->max('finished_at');
+
+        return $last === null ? null : abs(now()->floatDiffInHours(CarbonImmutable::parse($last)));
+    }
+
+    /** @return array{id: int, tested_on: ?string, result: string} */
+    public static function restoreTestBrief(BackupRestoreTest $test): array
+    {
+        return ['id' => $test->id, 'tested_on' => $test->tested_on?->toDateString(), 'result' => $test->result];
+    }
+
+    /**
+     * A real generated column (MySQL "STORED GENERATED"/"VIRTUAL GENERATED", MariaDB "PERSISTENT
+     * GENERATED"), not a column whose default is an expression ("DEFAULT_GENERATED"), which holds
+     * ordinary data and must be dumped.
+     */
+    public static function isGeneratedColumn(string $extra): bool
+    {
+        return preg_match('/\b(STORED|VIRTUAL|PERSISTENT) GENERATED\b/i', $extra) === 1;
+    }
+
+    private static function perform(Backup $backup, CarbonImmutable $started): void
+    {
+        if (! BackupCipher::available()) {
+            throw new BackupFailed('encryption_unavailable', 'ext-sodium is not available.');
+        }
+        $public = self::publicKey();
+        $dir = rtrim((string) config('backup.directory'), '/\\');
+        if (! is_dir($dir) && ! @mkdir($dir, 0750, true) && ! is_dir($dir)) {
+            throw new BackupFailed('dump_failed', 'The backup directory cannot be created.');
+        }
+
+        // File name prefix: setting backups.file_prefix (D80); the time is UTC.
+        $prefix = (string) Settings::instance()->get('backups.file_prefix', Settings::instance()->homeConferenceId());
+        $name = $prefix.$started->utc()->format('Ymd-His').'.sql.gz.enc';
+        for ($n = 2; is_file($dir.DIRECTORY_SEPARATOR.$name); $n++) {
+            $name = $prefix.$started->utc()->format('Ymd-His')."-{$n}.sql.gz.enc";
+        }
+        $path = $dir.DIRECTORY_SEPARATOR.$name;
+
+        $counts = self::tableCounts();
+        $writer = new EncryptedBackupWriter($path, $public);
+        try {
+            $dumped = false;
+            $mysqldump = self::mysqldumpPath();
+            if ($mysqldump !== null) {
+                $dumped = self::dumpWithMysqldump($mysqldump, $writer, $dir);
+                if (! $dumped) {
+                    Log::warning('mysqldump failed — falling back to the PHP dumper');
+                    $writer->abandon();
+                    $writer = new EncryptedBackupWriter($path, $public);
+                }
+            }
+            if (! $dumped) {
+                self::dumpWithPhp($writer, $counts);
+            }
+            $file = $writer->finish();
+        } catch (Throwable $e) {
+            $writer->abandon();
+            throw $e;
+        }
+
+        $finished = CarbonImmutable::now();
+        $backup->update([
+            'status' => Backup::SUCCEEDED,
+            'path' => $name,
+            'file_name' => $name,
+            'size' => $file['size'],
+            'encrypted' => true,
+            'sha256' => $file['sha256'],
+            'plain_sha256' => $file['plain_sha256'],
+            'manifest' => ['tables' => count($counts), 'rows' => array_sum($counts), 'by_table' => $counts],
+            'finished_at' => $finished,
+            'duration_ms' => (int) max(0, $started->diffInMilliseconds($finished)),
+        ]);
+    }
+
+    private static function fail(Backup $backup, CarbonImmutable $started, string $code): void
+    {
+        $finished = CarbonImmutable::now();
+        $backup->update([
+            'status' => Backup::FAILED, 'error_code' => $code, 'finished_at' => $finished,
+            'duration_ms' => (int) max(0, $started->diffInMilliseconds($finished)),
+        ]);
+        self::alert($backup);
+    }
+
+    /**
+     * L242.3: a failed run tells every IT admin in the app (`backup_failed`) and by email, and emails
+     * the system owners (OWNER_ALERT_EMAILS). Only the error code, never a figure.
+     */
+    private static function alert(Backup $backup): void
+    {
+        $replace = ['error' => (string) $backup->error_code];
+        $admins = self::itAdmins();
+        foreach ($admins->groupBy('conference_id') as $conferenceId => $group) {
+            NotificationService::notify($group, (int) $conferenceId, 'backup_failed', $replace, ['backup_id' => $backup->id]);
+        }
+        foreach ($admins as $admin) {
+            if (filled($admin->email)) {
+                $admin->notify(new SystemAlertNotification('backup_failed', $replace));
+            }
+        }
+        $owners = self::ownerAlertEmails();
+        if ($owners !== []) {
+            Notification::route('mail', $owners)->notify(new SystemAlertNotification('backup_failed', $replace));
+        }
+    }
+
+    /** @return list<string> OWNER_ALERT_EMAILS, the valid addresses only */
+    public static function ownerAlertEmails(): array
+    {
+        $list = array_map('trim', explode(',', (string) config('backup.owner_alert_emails')));
+
+        return array_values(array_filter($list, fn (string $e) => filter_var($e, FILTER_VALIDATE_EMAIL) !== false));
+    }
+
+    /** @return Collection<int, User> approved IT admins of every conference (the spatie team join sidesteps the request's team) */
+    public static function itAdmins(): Collection
+    {
+        return User::query()
+            ->where('users.status', 'approved')
+            ->whereIn('users.id', DB::table('model_has_roles')
+                ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+                ->where('model_has_roles.model_type', User::class)
+                ->where('roles.name', Access::IT_ADMIN)
+                ->select('model_has_roles.model_id'))
+            ->get();
+    }
+
+    /** A row left `running` by a run that died is closed as failed (the lock has expired since). */
+    private static function closeStaleRuns(): void
+    {
+        Backup::query()->where('status', Backup::RUNNING)
+            ->where('started_at', '<', now()->subHours(self::STALE_RUNNING_HOURS))
+            ->update(['status' => Backup::FAILED, 'error_code' => 'dump_failed', 'finished_at' => now()]);
+    }
+
+    /** @return array<string, int> table => rows */
+    private static function tableCounts(): array
+    {
+        $tablesColumn = 'Tables_in_'.DB::getDatabaseName();
+        $counts = [];
+        foreach (DB::select('SHOW FULL TABLES') as $row) {
+            if (($row->Table_type ?? 'BASE TABLE') !== 'BASE TABLE') {
+                continue;
+            }
+            $table = $row->$tablesColumn;
+            $counts[$table] = (int) DB::table($table)->count();
+        }
+
+        return $counts;
     }
 
     private static function mysqldumpPath(): ?string
@@ -73,42 +333,44 @@ final class BackupService
     }
 
     /**
-     * Password goes through a 0600 --defaults-extra-file, never the command line
-     * (it would be visible in the process list on shared hosting). Returns false
-     * on any failure so the caller falls back to the PHP dumper.
+     * mysqldump's output is read from its pipe straight into the writer, so no plaintext file is
+     * made. The password goes through a 0600 --defaults-extra-file, never the command line (it
+     * would show in the process list on shared hosting), and no shell runs the command. Returns
+     * false on any failure, so the caller starts again with the PHP dumper.
      */
-    private static function dumpWithMysqldump(string $bin, string $path): bool
+    private static function dumpWithMysqldump(string $bin, EncryptedBackupWriter $writer, string $dir): bool
     {
         $db = config('database.connections.'.config('database.default'));
-        $tmp = $path.'.tmp.sql';
-        $cnf = $path.'.cred.cnf';
+        $cnf = $dir.DIRECTORY_SEPARATOR.'.dump-'.bin2hex(random_bytes(8)).'.cnf';
         try {
             file_put_contents($cnf, "[client]\nuser=".($db['username'] ?? 'root')."\npassword=".($db['password'] ?? '')."\n");
-            chmod($cnf, 0600);
-            $cmd = sprintf(
-                '"%s" --defaults-extra-file="%s" --host=%s --port=%s %s > "%s"',
-                $bin,
-                $cnf,
-                escapeshellarg($db['host'] ?? '127.0.0.1'),
-                (int) ($db['port'] ?? 3306),
-                escapeshellarg($db['database']),
-                $tmp,
-            );
-            exec($cmd, $out, $code);
-            if ($code !== 0 || ! is_file($tmp) || filesize($tmp) === 0) {
-                @unlink($tmp);
-
+            @chmod($cnf, 0600);
+            $command = [
+                $bin, '--defaults-extra-file='.$cnf, '--host='.($db['host'] ?? '127.0.0.1'), '--port='.(int) ($db['port'] ?? 3306),
+                '--single-transaction', '--quick', '--default-character-set=utf8mb4', (string) $db['database'],
+            ];
+            $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
+            $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['file', $null, 'w']], $pipes);
+            if (! is_resource($process)) {
                 return false;
             }
-            $in = fopen($tmp, 'rb');
-            $out2 = gzopen($path, 'wb9');
-            stream_copy_to_stream($in, $out2);
-            fclose($in);
-            gzclose($out2);
-            unlink($tmp);
+            $bytes = 0;
+            while (! feof($pipes[1])) {
+                $chunk = fread($pipes[1], 65536);
+                if ($chunk === false) {
+                    break;
+                }
+                if ($chunk !== '') {
+                    $writer->write($chunk);
+                    $bytes += strlen($chunk);
+                }
+            }
+            fclose($pipes[1]);
 
-            return true;
-        } catch (\Throwable) {
+            return proc_close($process) === 0 && $bytes > 0;
+        } catch (BackupFailed $e) {
+            throw $e;
+        } catch (Throwable) {
             return false;
         } finally {
             @unlink($cnf);
@@ -116,33 +378,22 @@ final class BackupService
     }
 
     /**
-     * A real generated column (MySQL "STORED GENERATED"/"VIRTUAL GENERATED", MariaDB "PERSISTENT
-     * GENERATED"), not a column whose default is an expression ("DEFAULT_GENERATED"), which holds
-     * ordinary data and must be dumped.
+     * Pure-PHP dumper: SHOW CREATE TABLE + chunked SELECTs → INSERT statements, streamed into the
+     * writer so memory stays flat on big tables.
+     *
+     * @param  array<string, int>  $counts
      */
-    public static function isGeneratedColumn(string $extra): bool
-    {
-        return preg_match('/\b(STORED|VIRTUAL|PERSISTENT) GENERATED\b/i', $extra) === 1;
-    }
-
-    /**
-     * Pure-PHP dumper: SHOW CREATE TABLE + chunked SELECTs → INSERT statements,
-     * streamed straight into the gzip handle so memory stays flat on big tables.
-     */
-    private static function dumpWithPhp(string $path): void
+    private static function dumpWithPhp(EncryptedBackupWriter $writer, array $counts): void
     {
         $pdo = DB::connection()->getPdo();
-        $gz = gzopen($path, 'wb9');
         // One comment line: the app name is the IT admin's text, so no control character may end it.
-        $appName = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', (string) Settings::instance()->get('org.app_name'));
-        gzwrite($gz, '-- '.$appName.' backup — '.now()->toIso8601String()." (php dumper)\n");
-        gzwrite($gz, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
+        $appName = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', (string) Settings::instance()->get('org.app_name', Settings::instance()->homeConferenceId()));
+        $writer->write('-- '.$appName.' backup — '.now()->toIso8601String()." (php dumper)\n");
+        $writer->write("SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
 
-        $tablesColumn = 'Tables_in_'.DB::getDatabaseName();
-        foreach (DB::select('SHOW TABLES') as $row) {
-            $table = $row->$tablesColumn;
+        foreach ($counts as $table => $count) {
             $create = DB::select("SHOW CREATE TABLE `{$table}`")[0]->{'Create Table'};
-            gzwrite($gz, "DROP TABLE IF EXISTS `{$table}`;\n{$create};\n\n");
+            $writer->write("DROP TABLE IF EXISTS `{$table}`;\n{$create};\n\n");
 
             // Generated columns are computed by the server and refuse explicit values on restore
             // (alive_key, subject_key, ...): name the stored columns and leave those out.
@@ -151,7 +402,7 @@ final class BackupService
                 [DB::getDatabaseName(), $table],
             ))->reject(fn ($c) => self::isGeneratedColumn((string) $c->extra))->pluck('name')->all();
             if ($columns === []) {
-                gzwrite($gz, "\n");
+                $writer->write("\n");
 
                 continue;
             }
@@ -159,47 +410,67 @@ final class BackupService
             // A stable order (the primary key, else every column) so offset paging never skips or repeats rows.
             $order = collect(DB::select("SHOW KEYS FROM `{$table}` WHERE Key_name = 'PRIMARY'"))->sortBy('Seq_in_index')->pluck('Column_name')->all() ?: $columns;
 
-            $count = (int) DB::table($table)->count();
             for ($offset = 0; $offset < $count; $offset += self::CHUNK) {
                 $query = DB::table($table)->select($columns);
                 foreach ($order as $column) {
                     $query->orderBy($column);
                 }
+                $sql = '';
                 foreach ($query->offset($offset)->limit(self::CHUNK)->get() as $r) {
                     $values = implode(',', array_map(
                         fn ($v) => $v === null ? 'NULL' : (is_int($v) || is_float($v) ? (string) $v : $pdo->quote((string) $v)),
                         array_values((array) $r),
                     ));
-                    gzwrite($gz, "INSERT INTO `{$table}` ({$columnList}) VALUES ({$values});\n");
+                    $sql .= "INSERT INTO `{$table}` ({$columnList}) VALUES ({$values});\n";
                 }
+                $writer->write($sql);
             }
-            gzwrite($gz, "\n");
+            $writer->write("\n");
         }
 
-        gzwrite($gz, "SET FOREIGN_KEY_CHECKS=1;\n");
-        gzclose($gz);
+        $writer->write("SET FOREIGN_KEY_CHECKS=1;\n");
     }
 
-    /** Keep only the newest N backups (setting backups.retention, default 10). */
+    /**
+     * L242.4: keep the newest `backups.keep_daily` encrypted successes, plus the newest of each of
+     * the last `backups.keep_monthly` months (conference time); failed rows go after 90 days. A
+     * removed backup's file is deleted and its row soft-deleted; audited `backup.retention_delete`.
+     * Plaintext backups made before phase 9 are never touched by code (L256.12).
+     */
     private static function enforceRetention(): void
     {
-        $value = Settings::instance()->get('backups.retention');
-        $keep = is_numeric($value) ? (int) $value : self::RETENTION_DEFAULT;
-        $stale = Backup::query()->latest('id')->offset(max($keep, 1))->limit(PHP_INT_MAX)->get();
-        foreach ($stale as $old) {
-            @unlink(self::absolutePath($old));
-            $old->forceDelete();
-        }
-    }
+        $settings = Settings::instance();
+        $home = $settings->homeConferenceId();
+        $keepDaily = max(1, (int) $settings->get('backups.keep_daily', $home));
+        $keepMonthly = max(0, (int) $settings->get('backups.keep_monthly', $home));
+        $tz = ConferenceClock::scheduleTimezone();
 
-    /** Latest backup age in days, or null when none exists — used by backup:remind. */
-    public static function lastBackupAgeDays(): ?float
-    {
-        $latest = Backup::query()->latest('id')->first();
-        if (! $latest) {
-            return null;
+        $succeeded = Backup::query()->where('status', Backup::SUCCEEDED)->where('encrypted', true)
+            ->orderByDesc('started_at')->orderByDesc('id')->get();
+        $keep = $succeeded->take($keepDaily)->pluck('id')->flip();
+        if ($keepMonthly > 0) {
+            $from = CarbonImmutable::now($tz)->startOfMonth()->subMonths($keepMonthly - 1)->format('Y-m');
+            $months = [];
+            foreach ($succeeded as $backup) {
+                $month = CarbonImmutable::parse($backup->started_at ?? $backup->created_at)->setTimezone($tz)->format('Y-m');
+                if ($month >= $from && ! isset($months[$month])) {
+                    $months[$month] = true;
+                    $keep[$backup->id] = true;
+                }
+            }
         }
-
-        return $latest->created_at->diffInDays(now());
+        $remove = $succeeded->reject(fn (Backup $b) => isset($keep[$b->id]));
+        $remove = $remove->merge(Backup::query()->where('status', Backup::FAILED)
+            ->where('created_at', '<', now()->subDays(self::FAILED_KEEP_DAYS))->get());
+        if ($remove->isEmpty()) {
+            return;
+        }
+        foreach ($remove as $old) {
+            if ($old->encrypted && filled($old->file_name)) {
+                @unlink(self::absolutePath($old));
+            }
+            $old->delete();
+        }
+        AuditLogger::record('backup.retention_delete', $home, null, 'backup', null, ['ids' => $remove->pluck('id')->values()->all()]);
     }
 }

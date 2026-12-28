@@ -12,6 +12,7 @@ use App\Models\Form;
 use App\Models\Period;
 use App\Models\Submission;
 use App\Models\Zone;
+use App\Services\AuditLogger;
 use App\Services\Export\Compiler;
 use App\Services\Export\PaperData;
 use App\Services\Reports\RosterAcrossForms;
@@ -35,6 +36,7 @@ class ExportController extends Controller
         abort_unless(ReportScope::canView($request->user(), $submission), 403);
 
         $data = PaperData::build($submission->loadMissing(['form', 'formVersion', 'period', 'district', 'zone', 'submitter', 'conference']), $request->user(), $this->locale($request));
+        self::auditExport($request, $submission, 'pdf');
 
         return self::pdfOf($data)->download(($submission->reference_no ?? 'draft').'.pdf');
     }
@@ -43,6 +45,7 @@ class ExportController extends Controller
     {
         Gate::forUser($request->user())->authorize('reports.export');
         abort_unless(ReportScope::canView($request->user(), $submission), 403);
+        self::auditExport($request, $submission, 'xlsx');
 
         return Excel::download(
             new SubmissionXlsxExport($submission, $request->user(), $this->locale($request)),
@@ -172,6 +175,14 @@ class ExportController extends Controller
         $zoneId = $request->validate(['zone' => ['nullable', 'integer']])['zone'] ?? null;
 
         return $zoneId === null ? null : Zone::query()->findOrFail((int) $zoneId);
+    }
+
+    /** L243.2: every PDF or Excel file of one report is audited (no figures in the entry). */
+    private static function auditExport(Request $request, Submission $submission, string $format): void
+    {
+        AuditLogger::record('submission.export', $submission->conference_id, $request->user()->id, 'submission', $submission->id, [
+            'format' => $format, 'reference_no' => $submission->reference_no,
+        ]);
     }
 
     /** The PDF of a paper model (L109): A4 (print.paper) in the form's orientation. */

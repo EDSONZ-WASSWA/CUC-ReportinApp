@@ -58,10 +58,11 @@ function d76SignIn(string $identifier, string $password): string
 it('makes the password set on a new account temporary for 72 hours, audited and emailed without the password', function () {
     $this->freezeSecond();
     $res = $this->postJson('/api/v1/admin/users', [
-        'name' => 'New Secretary', 'email' => 'new.secretary@example.test', 'role' => Access::EXECUTIVE_SECRETARY, 'password' => D76_CHOSEN_TEMPORARY,
+        // Phase 9 (L241.1): an officer's account is the system owners'; the IT admin makes a director's.
+        'name' => 'New Director', 'email' => 'new.director@example.test', 'role' => Access::DEPARTMENTAL_DIRECTOR, 'password' => D76_CHOSEN_TEMPORARY,
     ], $this->tokenHeaders($this->admin))->assertCreated();
 
-    $user = User::query()->where('email', 'new.secretary@example.test')->firstOrFail();
+    $user = User::query()->where('email', 'new.director@example.test')->firstOrFail();
     expect($user->must_change_password)->toBeTrue()
         ->and($user->password_temporary_until->equalTo(now()->addHours(72)))->toBeTrue()
         ->and($res->json('temporary_password'))->toBe(D76_CHOSEN_TEMPORARY)
