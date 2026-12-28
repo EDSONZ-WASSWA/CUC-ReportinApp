@@ -3308,5 +3308,39 @@
     "value_due_other": "Due {{count}} days after the period ends",
     "value_hours_one": "{{count}} hour after sending",
     "value_hours_other": "{{count}} hours after sending"
+  },
+  "privacy": {
+    "title": "Privacy notice",
+    "placeholder": "The privacy notice will be published here.",
+    "updated": "Last updated {{date}}",
+    "help": "Help"
+  },
+  "deletion": {
+    "title": "Delete my account",
+    "hint": "You can ask for your account to be closed. An administrator decides.",
+    "ask": "Ask to delete my account",
+    "body": "When the account is closed, your name, email and phone are removed. Reports and church records stay.",
+    "reason": "Why do you want it deleted?",
+    "send": "Send the request",
+    "pending": "You asked for your account to be deleted on {{date}}. It is waiting.",
+    "withdraw": "Withdraw the request",
+    "queue_title": "Account deletion requests",
+    "queue_hint": "Close an account or refuse the request with a reason.",
+    "none": "No requests here.",
+    "asked_on": "Asked {{date}}",
+    "status": {
+      "pending": "Waiting",
+      "closed": "Closed",
+      "refused": "Refused",
+      "withdrawn": "Withdrawn"
+    },
+    "close_account": "Close account",
+    "refuse": "Refuse",
+    "close_body": "{{name}} is signed out, the posts end today, and the name, email and phone are removed. This cannot be undone.",
+    "refuse_body": "{{name}} is told why.",
+    "note_optional": "Note (optional)",
+    "refuse_reason": "Reason",
+    "closed_done": "Account closed.",
+    "refused_done": "Request refused."
   }
 }

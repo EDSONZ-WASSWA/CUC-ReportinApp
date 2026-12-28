@@ -26,6 +26,13 @@ export function notificationHref(n: Pick<AppNotification, 'type' | 'data'>): str
   }
   // L247: the IT admin's notice names the request, not the report.
   if (Number.isInteger(n.data?.edit_request_id)) return '/(app)/admin/edit-requests';
+  // L254.2: the IT admin's notice opens the queue; the person's opens their Profile.
+  if (Number.isInteger(n.data?.deletion_request_id)) {
+    const decided = type === 'account_deletion_decided' || (!type && n.data?.decision !== undefined);
+    return decided ? '/(app)/profile?tab=security' : '/(app)/admin/deletion-requests';
+  }
+  // L242.4: a failed backup.
+  if (Number.isInteger(n.data?.backup_id)) return '/(app)/admin/backups';
   const sid = n.data?.submission_id;
   if (Number.isInteger(sid)) return `/(app)/reports/${sid}`;
   const aid = n.data?.announcement_id;

@@ -11,6 +11,10 @@ import { useDashboard } from '../../features/dashboards/api';
 import { useUnreadCount } from '../../features/notifications/api';
 import { useMySummary } from '../../features/profile/api';
 import { DevicesPane } from '../../features/security/DevicesPane';
+import { DeleteAccount } from '../../features/privacy/DeleteAccount';
+import { HelpContactLines } from '../../features/privacy/HelpContactLines';
+import { helpLines } from '../../features/privacy/model';
+import { useConfig } from '../../lib/ConfigProvider';
 import { SecondStepPane } from '../../features/security/SecondStepPane';
 import i18n from '../../i18n';
 import { api } from '../../lib/api';
@@ -52,6 +56,7 @@ export default function Profile() {
   }
   const { data: tiles } = useMySummary();
   const online = useOnline();
+  const help = helpLines(useConfig().config.organisation.help);
   const { data: unread } = useUnreadCount();
   const { data: dash } = useDashboard();
   const language = i18n.language === 'lg' ? 'lg' : 'en';
@@ -242,6 +247,8 @@ export default function Profile() {
                 <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
                 <DevicesPane />
                 <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
+                <DeleteAccount />
+                <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
                 <Detail label={t('profile.tile_last_signin')} value={String(tileValue(tiles?.find((x) => x.key === 'last_sign_in')?.value ?? '—'))} />
                 <View style={{ marginTop: 12 }}>
                   <NeuButton title={t('common.sign_out')} variant="danger" onPress={ask} />
@@ -273,6 +280,19 @@ export default function Profile() {
               </Pressable>
             </View>
           ) : null}
+        </GlassCard>
+
+        {/* L254.1, L255: the privacy notice and whom to ask for help. */}
+        <GlassCard style={{ marginTop: 14 }}>
+          {help.length > 0 ? (
+            <>
+              <Text style={[styles.helpTitle, { color: theme.text }]}>{t('privacy.help')}</Text>
+              <HelpContactLines lines={help} />
+            </>
+          ) : null}
+          <Link href={'/privacy' as never} style={[styles.privacyLink, { color: theme.link }]} accessibilityRole="link">
+            {t('privacy.title')}
+          </Link>
         </GlassCard>
 
         {!wide ? (
@@ -400,6 +420,8 @@ const styles = StyleSheet.create({
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, paddingHorizontal: Spacing(6), paddingVertical: 14 },
   footerText: { fontSize: FontSize.xs, fontFamily: Fonts.body },
   footerCenter: { textAlign: 'center', marginTop: 10 },
+  helpTitle: { fontFamily: Fonts.headingSemi, fontSize: FontSize.base, marginBottom: 4 },
+  privacyLink: { fontFamily: Fonts.bodySemi, fontSize: FontSize.sm, paddingVertical: 12 },
   signOutBtn: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: Colors.danger, borderRadius: Radius.control, paddingHorizontal: 20, paddingVertical: 9 },
   signOutFull: { marginTop: 14, alignItems: 'center' },
   signOutText: { color: Colors.danger, fontSize: FontSize.sm, fontFamily: Fonts.bodySemi },

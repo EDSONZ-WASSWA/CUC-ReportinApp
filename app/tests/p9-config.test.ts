@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { currencyBody, currencyErrorKey, currencyReady, EMPTY_CURRENCY } from '../src/features/admin/currency';
 import { changeLines, departmentActions, inUseOf } from '../src/features/admin/departments';
 import { controlFor, historyText, localizedOf, localizedValue } from '../src/features/settings/model';
+import { notificationHref } from '../src/features/notifications/href';
+import { helpLines, lengthOk, privacyText } from '../src/features/privacy/model';
 import { approvalBody, approvalReady, draftOf, inForce, pendingRows, policyBody, valueOf, type Policies, type PolicyRow } from '../src/features/reporting/model';
 
 const row = (patch: Partial<PolicyRow>): PolicyRow => ({ id: 1, scope: 'cycle', cycle: 'monthly', form: null, key: 'due_rule', value: { type: 'days_after_end', days: 5 }, effective_from: '2026-01-01', note: null, ...patch });
@@ -119,5 +121,35 @@ describe('settings (L248.3, L254.1, L257.6)', () => {
     expect(historyText([])).toBe('—');
     expect(historyText(['zone_leader', 'delegated_user'])).toBe('zone_leader, delegated_user');
     expect(historyText('x'.repeat(200))).toHaveLength(161);
+  });
+});
+
+describe('privacy, help and account deletion (L254, L255)', () => {
+  it('shows the notice in the language, else English, else nothing', () => {
+    const privacy = { text: { en: 'Notice' }, updated_at: null };
+    expect(privacyText(privacy, 'lg')).toBe('Notice');
+    expect(privacyText({ text: { en: 'Notice', lg: 'Ekirango' }, updated_at: null }, 'lg')).toBe('Ekirango');
+    expect(privacyText({ text: null, updated_at: null }, 'en')).toBeNull();
+    expect(privacyText(undefined, 'en')).toBeNull();
+  });
+
+  it('lists only the help details that are set', () => {
+    expect(helpLines({ name: '', phone: '', email: '' })).toEqual([]);
+    expect(helpLines({ phone: '+256 700 000 000', email: 'help@example.test' })).toEqual([
+      { kind: 'phone', value: '+256 700 000 000', href: 'tel:+256700000000' },
+      { kind: 'email', value: 'help@example.test', href: 'mailto:help@example.test' },
+    ]);
+  });
+
+  it('counts a reason without its spaces', () => {
+    expect(lengthOk('  ab  ', 3, 500)).toBe(false);
+    expect(lengthOk('abc', 3, 500)).toBe(true);
+  });
+
+  it('opens the queue for the IT admin and Profile for the person', () => {
+    expect(notificationHref({ type: 'account_deletion_requested', data: { deletion_request_id: 3 } })).toBe('/(app)/admin/deletion-requests');
+    expect(notificationHref({ type: 'account_deletion_decided', data: { deletion_request_id: 3, decision: 'refused' } })).toBe('/(app)/profile?tab=security');
+    expect(notificationHref({ type: '', data: { deletion_request_id: 3 } })).toBe('/(app)/admin/deletion-requests');
+    expect(notificationHref({ type: 'backup_failed', data: { backup_id: 8 } })).toBe('/(app)/admin/backups');
   });
 });
