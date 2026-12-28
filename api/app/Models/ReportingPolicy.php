@@ -27,7 +27,7 @@ class ReportingPolicy extends Model
 
     protected function casts(): array
     {
-        return ['value' => 'json', 'effective_from' => 'date'];
+        return ['value' => 'json', 'effective_from' => 'date', 'approved_on' => 'date'];
     }
 
     public function form(): BelongsTo

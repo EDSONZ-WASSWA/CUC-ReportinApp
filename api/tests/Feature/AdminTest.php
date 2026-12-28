@@ -185,7 +185,8 @@ it('keeps one default currency and deactivates instead of deleting', function ()
 });
 
 it('updates settings and the due-date offset for new periods only', function () {
-    putJson('/api/v1/admin/settings', ['name' => 'Renamed Conference', 'due_offset_days' => 9], $this->tokenHeaders($this->admin))->assertOk();
+    // L256.15, L261.1: the due offset is a policy, written with its approval.
+    putJson('/api/v1/admin/settings', ['name' => 'Renamed Conference', 'due_offset_days' => 9, 'approval' => ['by' => 'Executive Committee', 'reference' => 'EXCOM 1', 'on' => now()->subDay()->toDateString()]], $this->tokenHeaders($this->admin))->assertOk();
     expect($this->cuc()->fresh()->name)->toBe('Renamed Conference');
     // F2: the offset is written as cycle due_rule policies, not as a Setting row.
     $rule = DB::table('reporting_policies')->where('scope', 'cycle')->where('cycle', 'monthly')
@@ -197,9 +198,12 @@ it('updates settings and the due-date offset for new periods only', function () 
 });
 
 it('cruds targets', function () {
+    // L249: a target is for a target column (the church tithe form's quarterly target, per church).
+    $church = app(CurrentConference::class)->within($this->cuc()->id,
+        fn () => Church::query()->create(['district_id' => $this->district('Bunga Central')->id, 'name' => 'Target Test Church', 'type' => 'organised']));
     $res = postJson('/api/v1/admin/targets', [
-        'form_key' => 'church_tithe_q', 'field_key' => 'tithe.total', 'scope_type' => 'conference',
-        'year' => now()->year, 'value' => 1000000,
+        'form_key' => 'church_tithe_q', 'field_key' => 'quarterly_target', 'scope_type' => 'church', 'scope_id' => $church->id,
+        'year' => now()->year, 'quarter' => 1, 'value' => 1000000,
     ], $this->tokenHeaders($this->officer))->assertCreated();
     putJson('/api/v1/admin/targets/'.$res->json('target.id'), ['value' => 2000000], $this->tokenHeaders($this->officer))->assertOk();
     deleteJson('/api/v1/admin/targets/'.$res->json('target.id'), [], $this->tokenHeaders($this->officer))->assertOk();

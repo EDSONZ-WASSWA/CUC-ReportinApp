@@ -27,10 +27,8 @@ it('returns every block with the seeded counts for an admin', function () {
     $res = getJson('/api/v1/admin/overview', $this->tokenHeaders($this->admin))->assertOk();
 
     $res->assertJsonStructure([
-        'attention' => [
-            'pending_approvals', 'backup_never_downloaded', 'backup_days_since_download',
-            'duplicate_pastor_districts',
-        ],
+        'attention' => ['backup_never_downloaded', 'backup_days_since_download'],
+        'queues' => ['registrations', 'edit_requests', 'postings_to_fix', 'form_requests', 'interventions', 'backups', 'locked_accounts', 'deletion_requests'],
         'users' => ['active', 'pending'],
         'teams' => ['departments', 'active_delegations'],
         'reference' => ['default_currency', 'targets_year', 'targets_set'],
@@ -39,11 +37,12 @@ it('returns every block with the seeded counts for an admin', function () {
         'system' => ['last_backup_days', 'storage_used_pct'],
     ]);
 
-    expect($res->json('attention.pending_approvals'))->toBe(2)
+    // L261.4: the pending approvals left `attention`; the registrations queue counts pastor claims only.
+    expect($res->json('attention'))->not->toHaveKeys(['pending_approvals', 'duplicate_pastor_districts'])
+        ->and($res->json('queues.registrations'))->toBe(0)
         ->and($res->json('users.pending'))->toBe(2)
         ->and($res->json('users.active'))->toBeGreaterThanOrEqual(1)
         ->and($res->json('attention'))->not->toHaveKey('returned_open') // report status needs reports.view.all (D2, D62)
-        ->and($res->json('attention.duplicate_pastor_districts'))->toBe([])
         ->and($res->json('teams.departments'))->toBeGreaterThan(0)
         ->and($res->json('forms.published'))->toBeGreaterThan(0);
 });
@@ -70,7 +69,7 @@ it('counts backup age and keeps report status out of the IT admin overview', fun
         ->and($res->json('attention'))->not->toHaveKey('returned_open');
 });
 
-it('flags districts where a pending pastor claim conflicts with the active pastor', function () {
+it('counts a pending pastor claim in the registrations queue, no longer as a duplicate district (L261.4)', function () {
     $district = $this->district('Bunga Central'); // already has the active $this->pastor
     $claimant = $this->makeUser('district_pastor', attributes: ['status' => 'pending']);
     app(CurrentConference::class)->within($this->cuc()->id, fn () => Posting::query()->create([
@@ -79,14 +78,14 @@ it('flags districts where a pending pastor claim conflicts with the active pasto
     ]));
 
     $res = getJson('/api/v1/admin/overview', $this->tokenHeaders($this->admin))->assertOk();
-    $dupes = collect($res->json('attention.duplicate_pastor_districts'));
-    expect($dupes->pluck('id'))->toContain($district->id);
+    expect($res->json('queues.registrations'))->toBe(1)
+        ->and($res->json('attention'))->not->toHaveKey('duplicate_pastor_districts');
 
-    // Rejecting the claim resolves the flag.
+    // Ending the claim takes it off the queue.
     Posting::query()->where('user_id', $claimant->id)->update(['status' => 'ended', 'ends_on' => now()->toDateString()]);
+    Auth::forgetGuards();
     $res = getJson('/api/v1/admin/overview', $this->tokenHeaders($this->admin))->assertOk();
-    expect(collect($res->json('attention.duplicate_pastor_districts'))->pluck('id'))
-        ->not->toContain($district->id);
+    expect($res->json('queues.registrations'))->toBe(0);
 });
 
 it('omits blocks a pastor has no permission for', function () {

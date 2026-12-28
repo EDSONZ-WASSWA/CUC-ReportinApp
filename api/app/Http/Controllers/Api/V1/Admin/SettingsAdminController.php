@@ -3,14 +3,18 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Services\AuditLogger;
+use App\Services\PolicyApproval;
 use App\Services\ReportingRules;
 use App\Services\SettingsService;
+use App\Support\Settings\Registry;
 use App\Support\Settings\Settings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Throwable;
 
 /**
@@ -40,9 +44,13 @@ class SettingsAdminController extends Controller
         ]);
     }
 
+    /** The policy shortcuts: writing any of them needs the policy's approval (L256.15, L261.1). */
+    private const POLICY_FIELDS = ['due_offset_days', 'reminder_days_before', 'reminder_days_after'];
+
     public function update(Request $request): JsonResponse
     {
-        $input = $request->validate([
+        $writesPolicy = $request->hasAny(self::POLICY_FIELDS);
+        $input = $request->validate(($writesPolicy ? PolicyApproval::rules($request->user()->conference_id) : []) + [
             'values' => ['sometimes', 'array'],
             'name' => ['sometimes', 'string', 'max:200'],
             'default_language' => ['sometimes', 'string', 'max:8'],
@@ -55,6 +63,7 @@ class SettingsAdminController extends Controller
         ]);
         $user = $request->user();
         $conference = $user->conference;
+        $approval = $writesPolicy ? PolicyApproval::from($input) : null;
 
         // The legacy fields go through the registry too (validated and audited the same way).
         $values = $input['values'] ?? [];
@@ -64,17 +73,17 @@ class SettingsAdminController extends Controller
             }
         }
 
-        DB::transaction(function () use ($values, $input, $conference, $user) {
+        DB::transaction(function () use ($values, $input, $conference, $user, $approval) {
             if ($values !== []) {
                 SettingsService::update($user, $values);
             }
             // Shortcuts for the reporting policies of the monthly, quarterly and biannual cycles:
             // effective from each cycle's next period, audited (D33).
-            $policyFields = array_intersect_key($input, array_flip(['due_offset_days', 'reminder_days_before', 'reminder_days_after']));
+            $policyFields = array_intersect_key($input, array_flip(self::POLICY_FIELDS));
             foreach (ReportingRules::LEGACY_CYCLES as $cycle) {
                 if (array_key_exists('due_offset_days', $input)) {
                     ReportingRules::put($user, 'cycle', $cycle, null, 'due_rule',
-                        ['type' => 'days_after_end', 'days' => (int) $input['due_offset_days']], 'Set on the settings screen');
+                        ['type' => 'days_after_end', 'days' => (int) $input['due_offset_days']], 'Set on the settings screen', approval: $approval);
                 }
                 if (array_key_exists('reminder_days_before', $input) || array_key_exists('reminder_days_after', $input)) {
                     $from = ReportingRules::nextEffectiveFrom($cycle);
@@ -84,7 +93,7 @@ class SettingsAdminController extends Controller
                         $input['reminder_days_before'] ?? $shown['reminder_days_before'],
                         $input['reminder_days_after'] ?? $shown['reminder_days_after'],
                         $current,
-                    ), 'Set on the settings screen');
+                    ), 'Set on the settings screen', approval: $approval);
                 }
             }
             if ($policyFields !== []) {
@@ -93,6 +102,46 @@ class SettingsAdminController extends Controller
         });
 
         return $this->show($request);
+    }
+
+    /**
+     * L248.3: who changed a setting, from what, to what and when, read from the `settings.update`
+     * entries of the conference. The policy shortcuts' entries (`{fields}`) are not listed: those
+     * changes are in the reporting policies. For the logo, the old and new values are file names.
+     */
+    public function history(Request $request): JsonResponse
+    {
+        $input = $request->validate([
+            'key' => ['nullable', 'string', Rule::in(array_keys(Registry::all()))],
+            'page' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $key = $input['key'] ?? null;
+        // L260.3: the audit log has no global scope; the conference is named.
+        $page = AuditLog::query()->where('conference_id', $request->user()->conference_id)
+            ->where('action', 'settings.update')
+            ->when($key !== null, fn ($q) => $q->where('meta->key', $key), fn ($q) => $q->whereNotNull('meta->key'))
+            ->with('user:id,name')->orderByDesc('id')->paginate(25);
+        $file = fn (mixed $v) => is_string($v) && $v !== '' ? basename($v) : null;
+
+        return response()->json([
+            'data' => $page->getCollection()->map(function (AuditLog $a) use ($file) {
+                $meta = (array) $a->meta;
+                $logo = ($meta['key'] ?? null) === 'org.logo';
+
+                return [
+                    'key' => (string) ($meta['key'] ?? ''),
+                    'at' => $a->created_at?->toIso8601String(),
+                    'by' => $a->user ? ['id' => $a->user->id, 'name' => $a->user->name] : null,
+                    'old' => $logo ? $file($meta['old'] ?? null) : ($meta['old'] ?? null),
+                    'new' => $logo ? $file($meta['new'] ?? null) : ($meta['new'] ?? null),
+                    'applies_from' => $meta['applies_from'] ?? null,
+                ];
+            })->values(),
+            'meta' => [
+                'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(),
+                'per_page' => $page->perPage(), 'total' => $page->total(),
+            ],
+        ]);
     }
 
     /**

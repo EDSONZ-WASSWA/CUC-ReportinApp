@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\ChurchController;
 use App\Http\Controllers\Api\V1\ChurchFiguresController;
 use App\Http\Controllers\Api\V1\ConfigController;
 use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\DeletionRequestController;
 use App\Http\Controllers\Api\V1\DeviceController;
 use App\Http\Controllers\Api\V1\DirectoryController;
 use App\Http\Controllers\Api\V1\DistrictController;
@@ -40,6 +41,8 @@ Route::get('directory/registration', [DirectoryController::class, 'registration'
 // Phase 2 (L12, L16): public configuration and translations; a valid token adds the signed-in part.
 Route::get('config', [ConfigController::class, 'config'])->middleware('throttle:config');
 Route::get('i18n/{locale}', [ConfigController::class, 'i18n'])->where('locale', '[a-z]{2}')->middleware('throttle:config');
+// Phase 9 (L254.1): the privacy notice, public.
+Route::get('privacy', [ConfigController::class, 'privacy'])->middleware('throttle:config');
 Route::post('auth/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
 Route::post('auth/login', [AuthController::class, 'login']);
 // Phase 9 (L238.3): the second step answers a sign-in challenge; LoginService keeps the budgets.
@@ -72,6 +75,10 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::get('me/sessions', [SessionController::class, 'index']);
             Route::delete('me/sessions/{session}', [SessionController::class, 'destroy'])->whereNumber('session');
             Route::post('me/sessions/sign-out-others', [SessionController::class, 'signOutOthers']);
+            // Phase 9 (L254.2): asking to close one's own account; the password is checked, so throttled.
+            Route::get('me/deletion-request', [DeletionRequestController::class, 'show']);
+            Route::post('me/deletion-request', [DeletionRequestController::class, 'store'])->middleware('throttle:password-change');
+            Route::delete('me/deletion-request', [DeletionRequestController::class, 'destroy']);
         });
     });
 
@@ -234,6 +241,10 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::get('admin/users/form-options', [Admin\UserAdminController::class, 'formOptions']);
             Route::post('admin/users/{user}/suspend', [Admin\UserAdminController::class, 'suspend'])->whereNumber('user');
             Route::post('admin/users/{user}/unsuspend', [Admin\UserAdminController::class, 'unsuspend'])->whereNumber('user');
+            // Phase 9 part 6 (L254.2): requests to close an account.
+            Route::get('admin/deletion-requests', [Admin\DeletionRequestAdminController::class, 'index']);
+            Route::post('admin/deletion-requests/{deletionRequest}/close', [Admin\DeletionRequestAdminController::class, 'close'])->whereNumber('deletionRequest');
+            Route::post('admin/deletion-requests/{deletionRequest}/refuse', [Admin\DeletionRequestAdminController::class, 'refuse'])->whereNumber('deletionRequest');
             Route::get('admin/users/{user}/security', [Admin\UserSecurityController::class, 'show'])->whereNumber('user');
             Route::post('admin/users/{user}/unlock', [Admin\UserSecurityController::class, 'unlock'])->whereNumber('user');
             Route::post('admin/users/{user}/sign-out', [Admin\UserSecurityController::class, 'signOut'])->whereNumber('user');
@@ -271,6 +282,10 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::get('admin/departments', [Admin\OrgAdminController::class, 'departments']);
             Route::post('admin/departments', [Admin\OrgAdminController::class, 'storeDepartment']);
             Route::put('admin/departments/{department}', [Admin\OrgAdminController::class, 'updateDepartment'])->whereNumber('department');
+            // Phase 9 part 6 (L248.2): retirement and the unit's history.
+            Route::post('admin/departments/{department}/retire', [Admin\OrgAdminController::class, 'retireDepartment'])->whereNumber('department');
+            Route::post('admin/departments/{department}/restore', [Admin\OrgAdminController::class, 'restoreDepartment'])->whereNumber('department');
+            Route::get('admin/departments/{department}/history', [Admin\OrgAdminController::class, 'departmentHistory'])->whereNumber('department');
             Route::get('admin/departments/{department}/members', [Admin\OrgAdminController::class, 'departmentMembers'])->whereNumber('department');
             Route::post('admin/departments/{department}/members', [Admin\OrgAdminController::class, 'addDepartmentMember'])->whereNumber('department');
             Route::delete('admin/departments/{department}/members/{user}', [Admin\OrgAdminController::class, 'removeDepartmentMember'])->whereNumber(['department', 'user']);
@@ -288,6 +303,7 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::middleware('permission:settings.manage')->group(function () {
             Route::get('admin/settings', [Admin\SettingsAdminController::class, 'show']);
             Route::put('admin/settings', [Admin\SettingsAdminController::class, 'update']);
+            Route::get('admin/settings/history', [Admin\SettingsAdminController::class, 'history']);
             Route::post('admin/settings/logo', [Admin\SettingsAdminController::class, 'uploadLogo']);
             Route::delete('admin/settings/logo', [Admin\SettingsAdminController::class, 'deleteLogo']);
             Route::get('admin/translations', [Admin\TranslationAdminController::class, 'index']);

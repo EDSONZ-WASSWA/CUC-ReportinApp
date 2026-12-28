@@ -27,6 +27,16 @@ return [
         'account_suspended_until' => 'This account is suspended until the end of :until. Please contact the Conference office.',
         'self_action' => 'You cannot do this to your own account.',
         'grant_not_live' => 'This edit grant is no longer open.',
+        // Phase 9 part 6 (L248, L249, L254.2).
+        'department_in_use' => 'This department still has members or forms. Move them first.',
+        'office_not_retirable' => 'An office cannot be retired.',
+        'default_currency_required' => 'One currency must be the default. Make another currency the default instead.',
+        'target_field_unknown' => 'That form has no target column of that name.',
+        'target_scope_mismatch' => 'A target of a church table column is set for one church.',
+        'target_scope_unknown' => 'That place is not in the conference.',
+        'currency_unknown' => 'That is not an active currency of the conference.',
+        'target_exists' => 'A target for this form, field, place and period exists already.',
+        'deletion_request_pending' => 'You have already asked to close your account.',
         'account_exists' => 'An account with this email address or phone number already exists.',
         'invalid_phone' => 'Enter a valid phone number.',
         'district_not_in_zone' => 'That district does not belong to the zone you chose.',
@@ -213,6 +223,24 @@ return [
             'line' => 'The email address of your :app account was changed by the IT admin. This address will no longer receive its messages.',
             'fallback_off' => 'For the next 72 hours, sign-in codes are not sent by email to the new address.',
         ],
+        // Phase 9 part 6 (L254.2).
+        'account_deletion_closed' => [
+            'subject' => 'Your :app account was closed',
+            'line' => 'Your :app account was closed, as you asked. You can no longer sign in with it.',
+            'next' => 'The reports you sent stay on record under "Former user". If you did not ask for this, contact the Conference office.',
+        ],
+        'account_deletion_refused' => [
+            'subject' => 'Your request to close your :app account',
+            'line' => 'Your request to close your :app account was not carried out yet. Your account stays open.',
+            'next' => 'Contact the IT admin if you have questions.',
+        ],
+        'account_deletion_note' => 'The IT admin wrote: :note',
+        'account_deletion_requested' => [
+            'subject' => ':app: an officer or administrator asks to close their account',
+            'line' => ':name asked to close their account.',
+            'next' => 'Once their posts are handed over, close the request at the console (users:privileged close).',
+            'action' => 'Open the console',
+        ],
     ],
 
     'notifications' => [
@@ -341,6 +369,15 @@ return [
         'edit_grant_ended' => [
             'title' => 'Editing of :form ended',
             'body' => 'The time to edit the :period report for :subject was ended early.',
+        ],
+        // Phase 9 part 6 (L254.2): never the reason the person gave.
+        'account_deletion_requested' => [
+            'title' => 'Request to close an account',
+            'body' => ':name asks to close their account.',
+        ],
+        'account_deletion_decided' => [
+            'title' => 'Your request to close your account',
+            'body' => 'It was not carried out yet: :note',
         ],
         // Phase 9 (L242.3).
         'backup_failed' => [

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Form;
 use App\Models\Period;
 use App\Models\ReportingPolicy;
+use App\Services\PolicyApproval;
 use App\Services\ReportingRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,17 +22,21 @@ class ReportingPolicyController extends Controller
         return response()->json(['data' => $rows->map(fn (ReportingPolicy $p) => [
             'id' => $p->id, 'scope' => $p->scope, 'cycle' => $p->cycle, 'form' => $p->form?->key,
             'key' => $p->key, 'value' => $p->value, 'effective_from' => $p->effective_from?->toDateString(), 'note' => $p->note,
+            'approval' => PolicyApproval::of($p),
         ])->values(), 'defaults' => ReportingRules::DEFAULTS]);
     }
 
     public function update(Request $request): JsonResponse
     {
-        [$input, $form] = $this->input($request);
-        $row = ReportingRules::put($request->user(), $input['scope'], $input['cycle'] ?? null, $form, $input['key'], $input['value'], $input['note'] ?? null);
+        // L256.15, L261: every policy written names its approval (send_gate_monthly_forms included).
+        [$input, $form] = $this->input($request, PolicyApproval::rules($request->user()->conference_id));
+        $approval = PolicyApproval::from($input);
+        $row = ReportingRules::put($request->user(), $input['scope'], $input['cycle'] ?? null, $form, $input['key'], $input['value'], $input['note'] ?? null, approval: $approval);
 
         return response()->json(['policy' => [
             'id' => $row->id, 'scope' => $row->scope, 'cycle' => $row->cycle, 'form' => $form?->key,
             'key' => $row->key, 'value' => $row->value, 'effective_from' => $row->effective_from?->toDateString(),
+            'note' => $row->note, 'approval' => $approval,
         ]]);
     }
 
@@ -52,10 +57,13 @@ class ReportingPolicyController extends Controller
         ]);
     }
 
-    /** @return array{0: array<string, mixed>, 1: ?Form} */
-    private function input(Request $request): array
+    /**
+     * @param  array<string, list<string>>  $extra  more rules (the approval, on a write)
+     * @return array{0: array<string, mixed>, 1: ?Form}
+     */
+    private function input(Request $request, array $extra = []): array
     {
-        $input = $request->validate([
+        $input = $request->validate($extra + [
             'scope' => ['required', Rule::in(['cycle', 'form'])],
             'cycle' => ['required_if:scope,cycle', 'nullable', Rule::in(ReportingRules::CYCLES)],
             'form_key' => ['required_if:scope,form', 'nullable', 'string'],

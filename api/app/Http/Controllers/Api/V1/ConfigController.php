@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Currency;
+use App\Models\Setting;
 use App\Models\Translation;
 use App\Models\User;
 use App\Services\SettingsService;
@@ -14,6 +15,7 @@ use App\Support\Settings\Settings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -44,6 +46,13 @@ class ConfigController extends Controller
                     'email' => (string) $settings->get('org.letterhead.email', $conferenceId),
                     'website' => (string) $settings->get('org.letterhead.website', $conferenceId),
                 ],
+                // L255: whom to ask for help; L254.1: whether the privacy notice is out.
+                'help' => [
+                    'name' => (string) $settings->get('help.contact_name', $conferenceId),
+                    'phone' => (string) $settings->get('help.contact_phone', $conferenceId),
+                    'email' => (string) $settings->get('help.contact_email', $conferenceId),
+                ],
+                'privacy_published' => self::privacyOf($conferenceId)['text'] !== null,
             ],
             'languages' => self::languages($conferenceId),
             'translations_version' => TranslationVersion::for($conferenceId),
@@ -66,6 +75,33 @@ class ConfigController extends Controller
         }
 
         return response()->json($body);
+    }
+
+    /** GET /privacy (L254.1, public): the owner's approved privacy notice, null until it is set. */
+    public function privacy(): JsonResponse
+    {
+        $user = $this->signedIn();
+        $conferenceId = $user?->conference_id ?? Settings::instance()->homeConferenceId();
+        abort_if($conferenceId === null, 404);
+
+        return response()->json(self::privacyOf((int) $conferenceId));
+    }
+
+    /** @return array{text: array{en: string, lg: ?string}|null, updated_at: ?string} */
+    public static function privacyOf(int $conferenceId): array
+    {
+        $value = (array) Settings::instance()->get('privacy.policy', $conferenceId);
+        $en = trim((string) ($value['en'] ?? ''));
+        if ($en === '') {
+            return ['text' => null, 'updated_at' => null];
+        }
+        $lg = trim((string) ($value['lg'] ?? ''));
+        $saved = Setting::withoutGlobalScope('conference')->where('conference_id', $conferenceId)->where('key', 'privacy.policy')->value('updated_at');
+
+        return [
+            'text' => ['en' => $en, 'lg' => $lg === '' ? null : $lg],
+            'updated_at' => $saved === null ? null : Carbon::parse($saved)->toIso8601String(),
+        ];
     }
 
     public function i18n(Request $request, string $locale): JsonResponse|Response

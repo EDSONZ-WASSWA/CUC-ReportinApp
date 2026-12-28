@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Exceptions\AppException;
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\Delegation;
 use App\Models\Department;
 use App\Models\District;
 use App\Models\Form;
+use App\Models\FormAudience;
 use App\Models\OfficerAssistant;
 use App\Models\Posting;
 use App\Models\User;
@@ -17,6 +19,8 @@ use App\Services\AuditLogger;
 use App\Services\NotificationService;
 use App\Services\Postings\PostingService;
 use App\Support\Access;
+use App\Support\ConferenceClock;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -29,14 +33,16 @@ class OrgAdminController extends Controller
 {
     // ---- Departments and offices (departments.manage) ----
 
+    /** Listed until their retirement day (L248.2); `include_retired=1` lists every unit. */
     public function departments(Request $request): JsonResponse
     {
-        $departments = Department::query()->withCount(['postings as members_count' => fn ($q) => $q->current()->where('post_type', Posting::TYPE_UNIT)])
+        $request->validate(['include_retired' => ['nullable', 'boolean']]);
+        $today = ConferenceClock::today($request->user()->conference_id);
+        $departments = self::withMembers(Department::query())
+            ->when(! $request->boolean('include_retired'), fn (Builder $q) => $q->where(fn (Builder $w) => $w->whereNull('retired_on')->orWhere('retired_on', '>', $today)))
             ->orderBy('sort')->orderBy('name')->get();
 
-        return response()->json(['data' => $departments->map(fn (Department $d) => [
-            'id' => $d->id, 'key' => $d->key, 'name' => $d->name, 'kind' => $d->kind, 'sort' => $d->sort, 'members' => $d->members_count,
-        ])]);
+        return response()->json(['data' => $departments->map(fn (Department $d) => self::departmentRow($d))->values()]);
     }
 
     public function storeDepartment(Request $request): JsonResponse
@@ -46,18 +52,119 @@ class OrgAdminController extends Controller
             'name' => ['required', 'string', 'max:200'],
         ]);
         $department = Department::create($input + ['conference_id' => $request->user()->conference_id]);
-        AuditLogger::record('department.create', $department->conference_id, $request->user()->id, 'department', $department->id, $input);
+        AuditLogger::record('department.create', $department->conference_id, $request->user()->id, 'department', $department->id,
+            ['before' => null, 'after' => $input]);
 
-        return response()->json(['department' => $department->only('id', 'key', 'name')], 201);
+        return response()->json(['department' => self::departmentRow(self::reload($department))], 201);
     }
 
     public function updateDepartment(Request $request, Department $department): JsonResponse
     {
         $input = $request->validate(['name' => ['required', 'string', 'max:200']]);
+        $before = $department->name;
         $department->update($input);
-        AuditLogger::record('department.update', $department->conference_id, $request->user()->id, 'department', $department->id, $input);
+        if ($before !== $department->name) {
+            AuditLogger::record('department.update', $department->conference_id, $request->user()->id, 'department', $department->id,
+                ['before' => ['name' => $before], 'after' => ['name' => $department->name]]);
+        }
 
-        return response()->json(['department' => $department->only('id', 'key', 'name')]);
+        return response()->json(['department' => self::departmentRow(self::reload($department))]);
+    }
+
+    /**
+     * L248.2: a department retires on a date, from which it takes no new posting and leaves the
+     * pickers; past records keep it. Not while it has members or a readable form it owns or
+     * receives (L256.16), and never an office.
+     */
+    public function retireDepartment(Request $request, Department $department): JsonResponse
+    {
+        $today = ConferenceClock::today($department->conference_id);
+        $input = $request->validate(['on' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:'.$today]]);
+        $on = $input['on'] ?? $today;
+        if ($department->isOffice()) {
+            throw AppException::invalid('office_not_retirable');
+        }
+
+        DB::transaction(function () use ($department, $today, $on, $request) {
+            $department = Department::query()->lockForUpdate()->findOrFail($department->id);
+            if ($department->isRetiredOn($today)) {
+                throw AppException::invalid('already_retired');
+            }
+            $members = Posting::query()->where('post_type', Posting::TYPE_UNIT)->where('department_id', $department->id)
+                ->whereIn('status', ['active', 'pending'])
+                ->where(fn (Builder $q) => $q->whereNull('ends_on')->orWhere('ends_on', '>=', $today))->count();
+            $forms = Form::query()->readable()
+                ->where(fn (Builder $q) => $q->where('department_id', $department->id)->orWhereIn('id', FormAudience::query()
+                    ->select('form_id')->where('relation', FormAudience::RECIPIENT)->where('department_id', $department->id)))
+                ->orderBy('key')->pluck('key')->all();
+            if ($members > 0 || $forms !== []) {
+                throw AppException::conflict('department_in_use', ['members' => $members, 'forms' => $forms]);
+            }
+            $before = $department->retired_on?->toDateString();
+            $department->forceFill(['retired_on' => $on])->save();
+            AuditLogger::record('department.retire', $department->conference_id, $request->user()->id, 'department', $department->id,
+                ['before' => ['retired_on' => $before], 'after' => ['retired_on' => $on]]);
+        });
+
+        return response()->json(['department' => self::departmentRow(self::reload($department))]);
+    }
+
+    public function restoreDepartment(Request $request, Department $department): JsonResponse
+    {
+        if ($department->retired_on === null) {
+            throw AppException::invalid('not_retired');
+        }
+        $before = $department->retired_on->toDateString();
+        $department->forceFill(['retired_on' => null])->save();
+        AuditLogger::record('department.restore', $department->conference_id, $request->user()->id, 'department', $department->id,
+            ['before' => ['retired_on' => $before], 'after' => ['retired_on' => null]]);
+
+        return response()->json(['department' => self::departmentRow(self::reload($department))]);
+    }
+
+    /** The unit's changes, newest first (L248.2). Entries from before phase 9 recorded only what they set. */
+    public function departmentHistory(Request $request, Department $department): JsonResponse
+    {
+        // L260.3: the audit log has no global scope; the conference is named.
+        $entries = AuditLog::query()->where('conference_id', $department->conference_id)
+            ->where('subject_type', 'department')->where('subject_id', (string) $department->id)
+            ->whereIn('action', ['department.create', 'department.update', 'department.retire', 'department.restore'])
+            ->with('user:id,name')->orderByDesc('id')->limit(100)->get();
+
+        return response()->json(['data' => $entries->map(function (AuditLog $a) {
+            $meta = (array) $a->meta;
+            $paired = array_key_exists('before', $meta) || array_key_exists('after', $meta);
+            $set = array_diff_key($meta, array_flip(['via', 'operator']));
+
+            return [
+                'id' => $a->id,
+                'action' => $a->action,
+                'at' => $a->created_at?->toIso8601String(),
+                'by' => $a->user ? ['id' => $a->user->id, 'name' => $a->user->name] : null,
+                'before' => $paired ? ($meta['before'] ?? null) : null,
+                'after' => $paired ? ($meta['after'] ?? null) : ($set === [] ? null : $set),
+            ];
+        })->values()]);
+    }
+
+    /** @return array{id: int, key: string, name: string, kind: string, sort: int, members: int, retired_on: ?string} */
+    private static function departmentRow(Department $d): array
+    {
+        return [
+            'id' => $d->id, 'key' => $d->key, 'name' => $d->name, 'kind' => $d->kind, 'sort' => (int) $d->sort,
+            'members' => (int) ($d->members_count ?? 0), 'retired_on' => $d->retired_on?->toDateString(),
+        ];
+    }
+
+    /** @param  Builder<Department>  $query */
+    private static function withMembers(Builder $query): Builder
+    {
+        return $query->withCount(['postings as members_count' => fn ($q) => $q->current()->where('post_type', Posting::TYPE_UNIT)]);
+    }
+
+    private static function reload(Department $department): Department
+    {
+        return self::withMembers(Department::query())->findOrFail($department->id);
     }
 
     /** Members are the unit's current postings (D40); the old department_users rows are frozen. */
