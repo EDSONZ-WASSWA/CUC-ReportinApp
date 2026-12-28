@@ -368,6 +368,17 @@ Q3 is answered by D62 and D69. The other "Ask first" item (which parts of backup
 6. **The `roles` setting type.** The settings screen renders the new type `roles` (`security.second_step_extra_roles`) as a multi-select of its `options`. This is in frontend part 6.
 7. **Real-API end-to-end runs.** These need a second-step fixture: on the scratch database only, the e2e accounts are enrolled with a fixed test secret. The secret never reaches `cuc_v3` or a seeder that production runs.
 
+### L258 After the intervention screens (frontend part 4)
+
+1. **When the Access requests card shows.** The card on My Reports and the officer Home shows while any request is waiting, and also while any grant on the person's reports is live. Without this, the only way to revoke a live grant would be an old notification. The card names the count of each.
+2. **The lock message on the locking failure.** When a failed code answers with `locked_until`, the sign-in screen shows the lock message on that failure, not on the next try. It does not show the tries left.
+3. **The API sends what the screens read.** The intervention object carries:
+   - `submission.subject`, `zone` and `district`;
+   - `views`;
+   - `can {approve, refuse, revoke, withdraw, open}`.
+
+   In `GET /admin/report-index`, `period` and `subject` stay plain strings. Backend part 4 builds to this.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).
