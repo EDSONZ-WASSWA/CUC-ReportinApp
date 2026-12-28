@@ -3,14 +3,17 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Spacing } from '../../constants/theme';
+import { isIsoDate } from '../../lib/calendar';
+import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
+import { DatePicker } from '../../ui/DatePicker';
 import { NeuInput } from '../../ui/NeuInput';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { labelStyle, helperStyle } from '../../ui/field';
 import { DenominationsEditor, FiguresEditor, FundColumnsView } from './editors';
 import { Banner, ToggleChip } from './parts';
 import { TimezonePicker } from './TimezonePicker';
-import { choicesOf, controlFor, type FigureSource, type SettingItem } from './model';
+import { choicesOf, controlFor, dateText, dateValue, type FigureSource, type SettingItem } from './model';
 
 export const itemId = (key: string) => key.replace(/\./g, '_');
 
@@ -50,6 +53,7 @@ export function ItemField({ item, value, onChange, errors }: {
 }) {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
+  const cd = useConfDate();
   const id = itemId(item.key);
   const label = t(`settings.items.${id}.label`, { defaultValue: item.key });
   const help = t(`settings.items.${id}.help`, { defaultValue: '' });
@@ -156,6 +160,20 @@ export function ItemField({ item, value, onChange, errors }: {
           </View>
           {err ? <Text accessibilityRole="alert" style={[helperStyle(theme), { color: theme.danger }]}>{err}</Text> : helper ? <Text style={helperStyle(theme)}>{helper}</Text> : null}
         </View>
+      );
+      break;
+    }
+    case 'date': {
+      const text = dateText(value);
+      body = (
+        <DatePicker
+          label={label}
+          value={text}
+          onChange={(v) => onChange(dateValue(v))}
+          error={err}
+          helper={[helper, isIsoDate(text) ? t('settings.date_set', { date: cd.day(text, true) }) : ''].filter(Boolean).join(' ') || undefined}
+          clearable
+        />
       );
       break;
     }

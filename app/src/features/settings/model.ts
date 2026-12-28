@@ -7,7 +7,7 @@
 
 export type SettingType =
   | 'string' | 'text' | 'email' | 'url' | 'timezone' | 'enum' | 'integer' | 'list'
-  | 'currencies' | 'fund_columns' | 'figures' | 'read_only';
+  | 'currencies' | 'fund_columns' | 'figures' | 'date' | 'read_only';
 
 export type SettingItem = {
   key: string;
@@ -25,7 +25,7 @@ export type SettingGroup = { key: string; items: SettingItem[] };
 /** Which control renders an item. Unknown types fall back to a read-only display. */
 export type Control =
   | 'text' | 'multiline' | 'email' | 'url' | 'timezone' | 'select' | 'number'
-  | 'multi' | 'denominations' | 'fund_columns' | 'figures' | 'readonly';
+  | 'multi' | 'denominations' | 'fund_columns' | 'figures' | 'date' | 'readonly';
 
 export function controlFor(item: Pick<SettingItem, 'type'>): Control {
   switch (item.type) {
@@ -40,9 +40,16 @@ export function controlFor(item: Pick<SettingItem, 'type'>): Control {
     case 'currencies': return 'denominations';
     case 'fund_columns': return 'fund_columns';
     case 'figures': return 'figures';
+    case 'date': return 'date';
     default: return 'readonly';
   }
 }
+
+/** A date setting is `YYYY-MM-DD` or null (L215.2): what its box shows. */
+export const dateText = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/** What the box sends: an emptied or cleared box is null. A half-typed date goes as typed for the server to refuse. */
+export const dateValue = (text: string): string | null => text.trim() || null;
 
 export type Choice = { value: string; label?: string };
 
