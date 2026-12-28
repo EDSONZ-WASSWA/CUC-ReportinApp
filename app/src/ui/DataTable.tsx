@@ -34,6 +34,8 @@ type Props<Row> = {
   /** Column key sorted on first render; user taps a header to re-sort (tap again reverses). */
   defaultSortKey?: string;
   defaultSortDesc?: boolean;
+  /** False where the server orders the rows and only part of them may be loaded: they show as given. Default true. */
+  sortable?: boolean;
   /** Columns hidden until the user enables them in the chooser. */
   defaultHidden?: string[];
   /** When set, shows an "Export CSV" chip that downloads/shares the visible columns. */
@@ -63,6 +65,7 @@ export function DataTable<Row>({
   onRowPress,
   defaultSortKey,
   defaultSortDesc = false,
+  sortable = true,
   defaultHidden,
   exportName,
   loading,
@@ -197,9 +200,10 @@ export function DataTable<Row>({
             {visible.map((c, i) => (
               <Pressable
                 key={c.key}
-                accessibilityRole="button"
+                accessibilityRole={sortable ? 'button' : undefined}
                 accessibilityLabel={c.label}
-                accessibilityState={{ selected: sortKey === c.key }}
+                accessibilityState={sortable ? { selected: sortKey === c.key } : undefined}
+                disabled={!sortable}
                 onPress={() => pressHeader(c.key)}
                 style={[{ flex: c.flex ?? 1, minWidth: MIN_COL - 12 }, sticky(i, theme.hover)]}
               >

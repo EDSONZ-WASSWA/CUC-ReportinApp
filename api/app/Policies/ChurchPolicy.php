@@ -29,6 +29,22 @@ class ChurchPolicy
         return $user->hasAnyRole(Access::OFFICERS);
     }
 
+    /**
+     * The rest of the register (G2: the check ChurchController made inline): the IT admin anywhere,
+     * a pastor (`structure.rename`) in their own district. Officers only rename (D19, D29).
+     */
+    public function maintain(User $user, Church $church): bool
+    {
+        return self::maintainsDistrict($user, (int) $church->district_id);
+    }
+
+    /** maintain() for a district, as adding a church to it needs. */
+    public static function maintainsDistrict(User $user, int $districtId): bool
+    {
+        return $user->hasPermissionTo('structure.manage')
+            || ($user->hasPermissionTo('structure.rename') && $user->currentDistrictIds()->contains($districtId));
+    }
+
     /** Officers and the IT admin rename any church; a pastor the churches of their own district. */
     public function rename(User $user, Church $church): bool
     {

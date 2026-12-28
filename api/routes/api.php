@@ -165,6 +165,8 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::put('churches/{church}', [ChurchController::class, 'update'])->whereNumber('church');
         // Phase 2B (D29, L70): officers rename a district or change its type.
         Route::put('districts/{district}', [DistrictController::class, 'update'])->whereNumber('district');
+        // Phase 8 (L226): the district page of Churches.
+        Route::get('districts/{district}', [DistrictController::class, 'show'])->whereNumber('district');
         // Phase 8 (L224): My Reports' routed cards.
         Route::get('reports/routed', [RoutedReportsController::class, 'index']);
 

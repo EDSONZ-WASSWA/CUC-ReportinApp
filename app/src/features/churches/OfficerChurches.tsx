@@ -64,6 +64,7 @@ export function OfficerChurches() {
 }
 
 function ZoneList({ zones, selected, onOpen }: { zones: ReturnType<typeof useOrgDirectory>; selected?: number; onOpen: (id: number) => void }) {
+  const { t } = useTranslation();
   const { theme } = useTheme();
   const terms = useTerms();
   const [toggled, setToggled] = useState<Record<number, boolean>>({});
@@ -78,7 +79,7 @@ function ZoneList({ zones, selected, onOpen }: { zones: ReturnType<typeof useOrg
             <Pressable accessibilityRole="button" accessibilityState={{ expanded: shown }} onPress={() => setToggled((s) => ({ ...s, [z.id]: !shown }))} style={styles.zoneHead}>
               <Text style={[styles.chevron, { color: theme.textSoft }]} aria-hidden>{shown ? '▾' : '▸'}</Text>
               <Text style={[styles.zoneName, { color: theme.text }]}>{zoneHeading(z.name, z.type, terms.level('station'))}</Text>
-              <Text style={[styles.meta, { color: theme.textSoft }]}>{z.districts.length}</Text>
+              <Text style={[styles.meta, { color: theme.textSoft }]}>{t('reports.district_count', { count: z.districts.length })}</Text>
             </Pressable>
             {shown ? z.districts.map((d) => (
               <Pressable

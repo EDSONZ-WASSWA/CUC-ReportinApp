@@ -48,6 +48,8 @@ function Register() {
   const save = useSaveChurch();
   const rightsUser = { can, postings: user?.postings };
   const addTo = addDistrictId(rightsUser, canPickDistrict, districtId);
+  // L232.8: the IT admin sees the button before choosing where the church goes.
+  const mustPick = canPickDistrict && districtId === undefined;
   const editOf = (c: Church): ChurchEdit => churchEdit(rightsUser, c.district_id);
 
   const [editing, setEditing] = useState<Church | 'new' | null>(null);
@@ -98,10 +100,13 @@ function Register() {
       <PageHeader
         title={t('churches_page.title')}
         description={t('churches_page.description')}
-        actions={addTo === undefined ? undefined : <NeuButton title={t('churches_page.add')} onPress={() => openEditor('new')} />}
+        actions={addTo === undefined && !mustPick ? undefined : <NeuButton title={t('churches_page.add')} disabled={mustPick} onPress={() => openEditor('new')} />}
       />
       {canPickDistrict ? (
-        <DistrictPicker districtId={districtId} onChange={setDistrictId} />
+        <>
+          <DistrictPicker districtId={districtId} onChange={setDistrictId} />
+          {mustPick ? <Text style={[styles.hint, { color: theme.textSoft }]}>{t('churches_page.choose_district_first')}</Text> : null}
+        </>
       ) : (
         <Text style={[styles.hint, { color: theme.textSoft }]}>{user?.postings?.[0]?.district.name ?? ''}</Text>
       )}
