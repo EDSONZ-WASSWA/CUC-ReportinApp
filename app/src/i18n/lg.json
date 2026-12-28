@@ -3194,5 +3194,76 @@
       "retired_on": "Retired from",
       "key": "Key"
     }
+  },
+  "reporting": {
+    "title": "Reporting policies",
+    "hint": "When reports are due, when they may be sent, reminders and the edit window. You record what has been approved; a change applies from the next period.",
+    "by_cycle": "By cycle",
+    "one_form": "One form",
+    "cycle": "Cycle",
+    "form": "Form",
+    "rule": "Rule",
+    "cycles": {
+      "weekly": "Weekly",
+      "monthly": "Monthly",
+      "quarterly": "Quarterly",
+      "biannual": "Twice a year",
+      "annual": "Yearly"
+    },
+    "rules": {
+      "due_rule": "Due date",
+      "reminders": "Reminders",
+      "send_gate": "When a report may be sent",
+      "edit_window_hours": "Edit window"
+    },
+    "gates": {
+      "any_time": "At any time",
+      "after_period_end": "After the period ends",
+      "after_monthlies": "After the monthly reports",
+      "after_period_end_and_monthlies": "After the period ends and the monthly reports"
+    },
+    "weekdays": {
+      "mon": "Monday",
+      "tue": "Tuesday",
+      "wed": "Wednesday",
+      "thu": "Thursday",
+      "fri": "Friday",
+      "sat": "Saturday",
+      "sun": "Sunday"
+    },
+    "in_force": "In force now",
+    "from": {
+      "form": "Set for this form",
+      "cycle": "Set for the cycle",
+      "default": "The system’s default"
+    },
+    "from_date": "From {{date}}: {{value}}",
+    "approved_line": "Approved by {{by}}, reference {{reference}}, {{date}}",
+    "change": "Change",
+    "days_after_end": "Days after the period ends (0 to 120)",
+    "edit_window": "Hours to edit after sending (0 to 720)",
+    "reminders_on": "Send reminders",
+    "reminders_off": "No reminders",
+    "start_before": "Start this many days before the due date",
+    "every": "Remind every how many days",
+    "continue_after": "Keep reminding this many days after the due date",
+    "weekdays_hint": "Only on these days (leave all empty for any day):",
+    "on_days": "On {{days}}.",
+    "value_reminders": "From {{start}} days before, every {{every}} days, until {{after}} days after.",
+    "preview": "Preview",
+    "applies_from": "Applies from {{date}}.",
+    "periods": "Periods: {{list}}",
+    "forms": "Forms: {{list}}",
+    "approval": "Approval",
+    "approval_hint": "Who approved this policy, and the minute or letter that records it.",
+    "approved_by": "Approved by (body or officer)",
+    "reference": "Minute or letter number",
+    "approved_on": "Date approved",
+    "save": "Save the change",
+    "saved": "Saved. It applies from the next period.",
+    "value_due_one": "Due {{count}} day after the period ends",
+    "value_due_other": "Due {{count}} days after the period ends",
+    "value_hours_one": "{{count}} hour after sending",
+    "value_hours_other": "{{count}} hours after sending"
   }
 }
