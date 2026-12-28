@@ -337,6 +337,37 @@ Q3 is answered by D62 and D69. The other "Ask first" item (which parts of backup
 18. The email sign-in code is sent at once, not through the queue, because the queue drains only once a minute.
 19. System status is read with `settings.manage`. Phase 10's portal has its own.
 
+### L257 After the security core (part 2)
+
+1. **Dependency advisories.** On 2026-12-28 `composer audit` reported four advisories in libraries that other packages pull in:
+   - `egulias/email-validator` 4.0.5: two high. Fixed in 4.0.7.
+   - `league/commonmark` 2.11.1: medium. Fixed in 2.12.0.
+   - `masterminds/html5` 2.13.0: medium. Fixed in 2.14.0.
+
+   They are updated with `composer update` named to these three packages only, so nothing else moves. These are patch and minor updates of libraries already in the tree, so no size question arises. The email and PDF tests are run after the update.
+2. **The sign-in tables have no global scope and no soft deletes.** These are `login_challenges`, `sign_in_devices` and `sign_in_locks`. This is accepted as an exception to the tenant and soft-delete rules, for three reasons:
+   - they are read before the person, and so the conference, is known;
+   - they hold only hashes;
+   - pruning must remove spent secrets for good.
+
+   They keep `conference_id`. `DATABASE_SCHEMA.md` records the exception.
+3. **Which locks a password change clears.** A person's own password change or email reset clears the sign-in lock only. The second-step lock stays, so a reset cannot be used to keep guessing codes. The IT admin's reset clears both. Accepted.
+4. **When a lock doubles.** It doubles when it starts within 24 hours of the end of the one before. Accepted.
+5. **Timestamps rewritten on update.** On MariaDB with `explicit_defaults_for_timestamp` off, the first NOT NULL timestamp of a table gets `ON UPDATE CURRENT_TIMESTAMP`. So any update, a soft delete included, would rewrite these four columns:
+   - `submission_signoffs.signed_at`
+   - `submission_receipts.received_at`
+   - `form_version_approvals.decided_at`
+   - `revoked_tokens.revoked_at`
+
+   This breaks the sign-off record. The fix comes now, in part 3:
+   - a new migration gives these columns an explicit definition with no `ON UPDATE`;
+   - a guard test checks `information_schema` and fails if any column other than `updated_at` has `ON UPDATE`;
+   - a test soft-deletes a sign-off and checks that `signed_at` is unchanged.
+
+   The production server's MariaDB version is not known yet. The fix is correct on every version, and `docs/deployment.md` names the setting.
+6. **The `roles` setting type.** The settings screen renders the new type `roles` (`security.second_step_extra_roles`) as a multi-select of its `options`. This is in frontend part 6.
+7. **Real-API end-to-end runs.** These need a second-step fixture: on the scratch database only, the e2e accounts are enrolled with a fixed test secret. The secret never reaches `cuc_v3` or a seeder that production runs.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).
