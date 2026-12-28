@@ -265,3 +265,13 @@ The work is mostly:
    - A signed-out person's stored record keeps name, email and phone, for as long as any of their data is on the device.
    - Choosing "theirs" for every conflict clears the queue.
 5. **Phase 7 closes the offline-per-person work here.** Encryption of the local store and the app lock with fingerprint, face or PIN (AGENT_PROMPT, phones) stay with the security work of a later phase. `INTEGRATION_STATUS.md` lists them.
+
+**L209. Settling L208.**
+1. **A queue against a sent report is never sent by itself.** It goes only through **"Review and send"**: the normal edit mode with the queued values applied and the L182 review before it is sent. That action shows when the person may edit.
+   - The automatic send (L207.2) is for drafts alone.
+   - Reason: an edit to a sent report is a recorded change that others have already read. The person meant to change a draft, so they should see the change and its warnings before it goes onto a sent report.
+2. **A queued edit that changes nothing clears that queue.** The server answers `422 no_changes`, the report already holds the values, and the report leaves "Needs your attention".
+3. **A sent report never offers "Preview & submit".** It is checked and fixed if it does.
+4. **Unsent numbers use the grid's number format** (thousands separators and the field's decimals).
+5. **The "Not sent" card shows on every Home view** for a person with queued items, not only the district view, alongside the zone and department views.
+6. **Accepted as built:** "Ask to edit" carries the changed fields. "Discard these changes" is counted, confirmed and limited to that report. The edits route is `POST /submissions/{id}/edits` with the queued `base_version`, because `PUT` refuses a sent report. The contract will say so.
