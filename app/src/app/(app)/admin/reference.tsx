@@ -1,153 +1,85 @@
-import { useLocalSearchParams } from 'expo-router';
+/** Currencies (L248.4): add and edit, decimals included. Church targets are the officers' and come later (L249). */
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize } from '../../../constants/theme';
-import { useAdminMutation, useCurrencies, useTargets } from '../../../features/admin/api';
+import { Buttons, Heading, Line } from '../../../features/accounts/parts';
+import { useAdminMutation, useCurrencies, type AdminCurrency } from '../../../features/admin/api';
+import { currencyBody, currencyErrorKey, currencyReady, EMPTY_CURRENCY, type CurrencyDraft } from '../../../features/admin/currency';
 import { api } from '../../../lib/api';
-import { useTerms } from '../../../i18n/useTerms';
-import { useAuth } from '../../../lib/auth';
-import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
+import { InlineMessage } from '../../../ui/InlineMessage';
+import { Modal } from '../../../ui/Modal';
 import { NeuButton } from '../../../ui/NeuButton';
+import { NeuCheckbox } from '../../../ui/NeuCheckbox';
+import { NeuInput } from '../../../ui/NeuInput';
+import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
-import { SegmentedControl } from '../../../ui/SegmentedControl';
-import { SkeletonBlock } from '../../../ui/states';
+import { LoadNotice, SkeletonList } from '../../../ui/states';
 
-export default function AdminReference() {
-  const { can } = useAuth();
+export default function Currencies() {
   const { t } = useTranslation();
-  const { theme } = useTheme();
-  const TABS = [
-    { value: 'currencies', label: t('admin.currencies') },
-    { value: 'targets', label: t('admin.targets') },
-  ];
-  const tabs = TABS.filter((tb) => (tb.value === 'currencies' ? can('currencies.manage') : can('targets.manage')));
-  const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState(() =>
-    tabs.some((tb) => tb.value === params.tab) ? (params.tab as string) : (tabs[0]?.value ?? 'currencies'));
-
+  const list = useCurrencies();
+  const [editing, setEditing] = useState<AdminCurrency | 'new' | null>(null);
+  const [saved, setSaved] = useState(false);
   return (
     <Screen>
-      <Text style={[styles.title, { color: theme.text }]}>{t('admin.reference_title')}</Text>
-      <SegmentedControl options={tabs} value={tab} onChange={setTab} />
-      <View style={{ height: 12 }} />
-      {tab === 'currencies' ? <CurrenciesTab /> : null}
-      {tab === 'targets' ? <TargetsTab /> : null}
+      <PageHeader
+        title={t('currencies.title')}
+        description={t('currencies.hint')}
+        actions={<NeuButton title={t('currencies.add')} onPress={() => { setSaved(false); setEditing('new'); }} />}
+      />
+      {saved ? <InlineMessage kind="ok">{t('common.saved')}</InlineMessage> : null}
+      <LoadNotice of={list} />
+      {list.isLoading ? <SkeletonList rows={3} /> : null}
+      {(list.data ?? []).map((c) => (
+        <GlassCard key={c.id} style={styles.card}>
+          <Heading>{`${c.code} — ${c.name}`}</Heading>
+          <Line>{[c.symbol, t('currencies.decimals_line', { count: c.decimals }), c.is_default ? t('admin.default_flag') : null, c.active ? null : t('common.inactive')].filter(Boolean).join(' · ')}</Line>
+          <Buttons>
+            <NeuButton title={t('common.edit')} variant="secondary" accessibilityLabel={`${t('common.edit')} ${c.code}`} onPress={() => { setSaved(false); setEditing(c); }} />
+          </Buttons>
+        </GlassCard>
+      ))}
+      <Modal visible={editing !== null} title={editing === 'new' ? t('currencies.add') : t('currencies.edit_title', { code: editing?.code ?? '' })} onClose={() => setEditing(null)}>
+        {editing ? <CurrencyForm key={editing === 'new' ? 'new' : editing.id} currency={editing === 'new' ? null : editing} onDone={() => { setEditing(null); setSaved(true); }} /> : null}
+      </Modal>
     </Screen>
   );
 }
 
-function CurrenciesTab() {
+function CurrencyForm({ currency, onDone }: { currency: AdminCurrency | null; onDone: () => void }) {
   const { t } = useTranslation();
-  const { theme } = useTheme();
-  const { data, isLoading } = useCurrencies();
-  const [form, setForm] = useState({ code: '', name: '', symbol: '', decimals: '0' });
-  const create = useAdminMutation((b: Record<string, unknown>) => api('admin/currencies', { method: 'POST', body: b }), ['admin-currencies']);
-  const update = useAdminMutation((b: { id: number } & Record<string, unknown>) => api(`admin/currencies/${b.id}`, { method: 'PUT', body: b }), ['admin-currencies']);
-  const [err, setErr] = useState<string | null>(null);
-  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
-
-  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
-
-  return (
-    <>
-      <View style={styles.inline}>
-        <TextInput value={form.code} onChangeText={(v) => set('code', v)} placeholder={t('admin.currency_code')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1 }]} autoCapitalize="characters" />
-        <TextInput value={form.name} onChangeText={(v) => set('name', v)} placeholder={t('common.name')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 2 }]} />
-        <TextInput value={form.symbol} onChangeText={(v) => set('symbol', v)} placeholder={t('admin.currency_symbol')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1 }]} />
-        <NeuButton title={t('common.add')} onPress={() => {
-          setErr(null);
-          create.mutateAsync({ code: form.code.toUpperCase(), name: form.name, symbol: form.symbol, decimals: Number(form.decimals) })
-            .then(() => setForm({ code: '', name: '', symbol: '', decimals: '0' })).catch((e) => setErr(e.message));
-        }} />
-      </View>
-      {err ? <Text style={styles.error}>{err}</Text> : null}
-      {isLoading ? <SkeletonBlock lines={3} /> : null}
-      {(data ?? []).map((c) => (
-        <GlassCard key={c.id} style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.name, { color: theme.text }]}>{c.code} — {c.name}</Text>
-            <Text style={[styles.meta, { color: theme.textSoft }]}>{c.symbol}{c.is_default ? ` · ${t('admin.default_flag')}` : ''}{!c.active ? ` · ${t('common.inactive')}` : ''}</Text>
-          </View>
-          {!c.is_default ? (
-            <View style={styles.btnRow}>
-              <Pressable onPress={() => update.mutateAsync({ id: c.id, is_default: true }).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('admin.make_default')}><Text style={styles.link}>{t('admin.make_default')}</Text></Pressable>
-              <Pressable onPress={() => update.mutateAsync({ id: c.id, active: false }).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('admin.deactivate')}><Text style={styles.error}>{t('admin.deactivate')}</Text></Pressable>
-            </View>
-          ) : null}
-        </GlassCard>
-      ))}
-    </>
+  const [draft, setDraft] = useState<CurrencyDraft>(currency ? { code: currency.code, name: currency.name, symbol: currency.symbol, decimals: String(currency.decimals), is_default: currency.is_default, active: currency.active } : EMPTY_CURRENCY);
+  const [error, setError] = useState<string | null>(null);
+  const save = useAdminMutation(
+    (body: Record<string, unknown>) => api(currency ? `admin/currencies/${currency.id}` : 'admin/currencies', { method: currency ? 'PUT' : 'POST', body }),
+    ['admin-currencies', 'config'],
   );
-}
-
-function TargetsTab() {
-  const { t } = useTranslation();
-  const terms = useTerms();
-  const { theme } = useTheme();
-  const { data, isLoading } = useTargets();
-  const [form, setForm] = useState({ form_key: 'church_tithe_q', field_key: '', scope_type: 'conference', year: String(new Date().getFullYear()), quarter: '', value: '' });
-  const create = useAdminMutation((b: Record<string, unknown>) => api('admin/targets', { method: 'POST', body: b }), ['admin-targets']);
-  const remove = useAdminMutation((id: number) => api(`admin/targets/${id}`, { method: 'DELETE' }), ['admin-targets']);
-  const [err, setErr] = useState<string | null>(null);
-  const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
-
-  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
-
+  const set = (patch: Partial<CurrencyDraft>) => { setDraft((d) => ({ ...d, ...patch })); setError(null); };
+  const submit = () => {
+    setError(null);
+    save.mutateAsync(currencyBody(draft, !currency)).then(onDone).catch((e) => {
+      const key = currencyErrorKey(e);
+      setError(key ? t(key) : (e as Error).message);
+    });
+  };
   return (
-    <>
-      <View style={styles.inline}>
-        <TextInput value={form.form_key} onChangeText={(v) => set('form_key', v)} placeholder="form_key" placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1.4 }]} autoCapitalize="none" />
-        <TextInput value={form.field_key} onChangeText={(v) => set('field_key', v)} placeholder="field_key" placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1.4 }]} autoCapitalize="none" />
-      </View>
-      <View style={styles.inline}>
-        <SegmentedControl
-          options={[{ value: 'conference', label: t('common.conference') }, { value: 'zone', label: terms.level('zone') }, { value: 'district', label: terms.level('district') }]}
-          value={form.scope_type}
-          onChange={(v) => set('scope_type', v)}
-        />
-      </View>
-      <View style={styles.inline}>
-        <TextInput value={form.year} onChangeText={(v) => set('year', v)} placeholder={t('common.year')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1 }]} keyboardType="number-pad" />
-        <TextInput value={form.quarter} onChangeText={(v) => set('quarter', v)} placeholder={t('common.quarter_short')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1 }]} keyboardType="number-pad" />
-        <TextInput value={form.value} onChangeText={(v) => set('value', v)} placeholder={t('common.value')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1.4 }]} keyboardType="number-pad" />
-        <NeuButton title={t('common.add')} onPress={() => {
-          setErr(null);
-          create.mutateAsync({ form_key: form.form_key, field_key: form.field_key, scope_type: form.scope_type, year: Number(form.year), quarter: form.quarter ? Number(form.quarter) : undefined, value: Number(form.value) })
-            .then(() => setForm((f) => ({ ...f, field_key: '', value: '' }))).catch((e) => setErr(e.message));
-        }} />
-      </View>
-      {err ? <Text style={styles.error}>{err}</Text> : null}
-      {isLoading ? <SkeletonBlock lines={3} /> : null}
-      {(data ?? []).map((tg) => (
-        <GlassCard key={tg.id} style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.name, { color: theme.text }]}>{tg.field_key} = {tg.value}</Text>
-            <Text style={[styles.meta, { color: theme.textSoft }]}>{t(`common.${tg.scope_type}`, tg.scope_type)}{tg.scope_id ? ` #${tg.scope_id}` : ''} · {tg.year}{tg.quarter ? ` Q${tg.quarter}` : ''}</Text>
-          </View>
-          <Pressable onPress={() => remove.mutateAsync(tg.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('common.delete')}><Text style={styles.error}>{t('common.delete')}</Text></Pressable>
-        </GlassCard>
-      ))}
-    </>
+    <View>
+      {currency ? null : <NeuInput label={t('admin.currency_code')} value={draft.code} onChangeText={(code) => set({ code })} autoCapitalize="characters" maxLength={8} />}
+      <NeuInput label={t('common.name')} value={draft.name} onChangeText={(name) => set({ name })} maxLength={100} />
+      <NeuInput label={t('admin.currency_symbol')} value={draft.symbol} onChangeText={(symbol) => set({ symbol })} maxLength={16} />
+      <NeuInput label={t('currencies.decimals')} value={draft.decimals} onChangeText={(decimals) => set({ decimals })} keyboardType="number-pad" hint={t('currencies.decimals_hint')} />
+      <NeuCheckbox label={t('currencies.default')} value={draft.is_default} onChange={(is_default) => set({ is_default })} />
+      {currency ? <NeuCheckbox label={t('currencies.active')} value={draft.active} onChange={(active) => set({ active })} /> : null}
+      {error ? <InlineMessage kind="error">{error}</InlineMessage> : null}
+      <Buttons>
+        <NeuButton title={t('common.save')} loading={save.isPending} disabled={!currencyReady(draft)} onPress={submit} />
+      </Buttons>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: FontSize.xl, fontWeight: '800', marginBottom: 10 },
-  section: { fontWeight: '800', marginBottom: 8 },
-  card: { padding: 14 },
-  inline: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 8 },
-  input: {
-    borderWidth: 1, borderRadius: 12, paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  row: { marginBottom: 8, flexDirection: 'row', alignItems: 'center' },
-  name: { fontWeight: '700' },
-  meta: { fontSize: FontSize.sm, marginTop: 2 },
-  btnRow: { flexDirection: 'row', gap: 14, marginTop: 10, alignItems: 'center' },
-  link: { color: Colors.teal, fontWeight: '700' },
-  ok: { color: Colors.teal, fontWeight: '700', marginTop: 8 },
-  error: { color: Colors.danger },
+  card: { marginBottom: 12 },
 });

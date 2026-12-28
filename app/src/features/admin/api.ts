@@ -63,12 +63,13 @@ export function useOrgDirectory(options: { includeRetired?: boolean } = {}) {
 }
 
 /** `kind` is department or office (an officer's office, D27); older responses may omit it. */
-export type Department = { id: number; key: string; name: string; members: number; kind?: 'department' | 'office' | string };
+export type Department = { id: number; key: string; name: string; members: number; retired_on?: string | null; kind?: 'department' | 'office' | string };
 
-export function useDepartments() {
+/** Retired units come only when asked for: the pickers leave them out. */
+export function useDepartments(includeRetired = false) {
   return useQuery({
-    queryKey: ['admin-departments'],
-    queryFn: () => api<{ data: Department[] }>('admin/departments'),
+    queryKey: ['admin-departments', includeRetired],
+    queryFn: () => api<{ data: Department[] }>(includeRetired ? 'admin/departments?include_retired=1' : 'admin/departments'),
     select: (d) => d.data,
   });
 }
@@ -117,18 +118,12 @@ export function useAssistants() {
   });
 }
 
+export type AdminCurrency = { id: number; code: string; name: string; symbol: string; decimals: number; is_default: boolean; active: boolean };
+
 export function useCurrencies() {
   return useQuery({
     queryKey: ['admin-currencies'],
-    queryFn: () => api<{ data: { id: number; code: string; name: string; symbol: string; is_default: boolean; active: boolean }[] }>('admin/currencies'),
-    select: (d) => d.data,
-  });
-}
-
-export function useTargets(form?: string) {
-  return useQuery({
-    queryKey: ['admin-targets', form ?? 'all'],
-    queryFn: () => api<{ data: { id: number; field_key: string; scope_type: string; scope_id: number | null; year: number; quarter: number | null; value: string }[] }>(`admin/targets${form ? `?form=${form}` : ''}`),
+    queryFn: () => api<{ data: AdminCurrency[] }>('admin/currencies'),
     select: (d) => d.data,
   });
 }

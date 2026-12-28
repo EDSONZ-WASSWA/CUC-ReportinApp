@@ -12,9 +12,6 @@ import { describe, expect, it } from 'vitest';
 const FIXED = /Colors\.(white|navy|teal|ink|inkSoft|mist|danger|success|warning)\b/g;
 
 const BASELINE: Record<string, number> = {
-  'app/(app)/admin/reference.tsx': 3,
-  'app/(app)/admin/system.tsx': 2,
-  'app/(app)/admin/teams.tsx': 3,
 
   'app/(app)/admin/approvals.tsx': 3,
   'app/(app)/churches.tsx': 1,

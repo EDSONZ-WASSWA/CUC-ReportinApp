@@ -836,7 +836,6 @@
     "empty": "Nothing to show.",
     "users_title": "Users",
     "teams_title": "Teams",
-    "reference_title": "Reference data",
     "comms_title": "Communications",
     "comms_hint": "Announcements and report reminders",
     "builder_title": "Form builder",
@@ -930,8 +929,6 @@
     "reset_password": "Reset password",
     "create_account": "Create account",
     "settings": "Settings",
-    "currencies": "Currencies",
-    "targets": "Targets",
     "conference_name": "Conference name",
     "due_offset_placeholder": "Due-date offset in days (applies to periods not yet generated)",
     "reminder_days_before_placeholder": "Remind from this many days before the deadline (blank = none)",
@@ -942,7 +939,6 @@
     "currency_code": "Code",
     "currency_symbol": "Symbol",
     "default_flag": "default",
-    "make_default": "Make default",
     "load_form_failed": "Could not load the form",
     "nothing_to_edit": "Nothing to edit",
     "nothing_to_edit_hint": "This form has no published or draft version.",
@@ -3150,6 +3146,53 @@
       "import": "Import data",
       "purge": "Remove test data",
       "interventions": "Access requests"
+    }
+  },
+  "currencies": {
+    "title": "Currencies",
+    "hint": "Money in reports is written in the default currency.",
+    "add": "Add a currency",
+    "edit_title": "Edit {{code}}",
+    "decimals": "Decimal places",
+    "decimals_hint": "From 0 to 4.",
+    "decimals_line_one": "{{count}} decimal place",
+    "decimals_line_other": "{{count}} decimal places",
+    "default": "Default currency",
+    "active": "In use",
+    "default_required": "There must always be one default currency. Make another currency the default instead."
+  },
+  "departments": {
+    "add": "Add a department",
+    "office": "Officers’ office",
+    "rename": "Rename",
+    "retire": "Retire",
+    "restore": "Restore",
+    "history": "History",
+    "retired_on": "retired {{date}}",
+    "retired": "Department retired.",
+    "restored": "Department restored.",
+    "retire_body": "A retired department takes no new posting. Past reports and records keep it.",
+    "retire_on": "Retire from",
+    "in_use_members_one": "It still has {{count}} member. End that posting first.",
+    "in_use_members_other": "It still has {{count}} members. End their postings first.",
+    "in_use_forms": "It still owns or receives these forms: {{forms}}.",
+    "no_history": "No changes recorded.",
+    "dialog": {
+      "members": "Members",
+      "rename": "Rename",
+      "retire": "Retire",
+      "history": "History"
+    },
+    "action": {
+      "create": "Created",
+      "update": "Renamed",
+      "retire": "Retired",
+      "restore": "Restored"
+    },
+    "field": {
+      "name": "Name",
+      "retired_on": "Retired from",
+      "key": "Key"
     }
   }
 }
