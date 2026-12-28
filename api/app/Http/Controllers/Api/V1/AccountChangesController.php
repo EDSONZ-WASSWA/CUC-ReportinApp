@@ -4,10 +4,16 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\Church;
+use App\Models\Department;
+use App\Models\District;
+use App\Models\Posting;
 use App\Models\User;
+use App\Models\Zone;
 use App\Services\Auth\SecondStep;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 /**
  * "Account changes by the IT admin" on Staff (L241.2, L256.4; `account_changes.view`, the three
@@ -32,9 +38,10 @@ class AccountChangesController extends Controller
 
         $ids = $page->getCollection()->flatMap(fn (AuditLog $a) => [(int) $a->subject_id, (int) $a->user_id])->filter()->unique()->values();
         $people = User::query()->whereIn('id', $ids)->get(['id', 'name', 'conference_id'])->keyBy('id');
+        $places = self::places($page->getCollection());
 
         return response()->json([
-            'data' => $page->getCollection()->map(function (AuditLog $a) use ($people) {
+            'data' => $page->getCollection()->map(function (AuditLog $a) use ($people, $places) {
                 $account = $people->get((int) $a->subject_id);
                 $by = $people->get((int) $a->user_id);
                 $posting = $a->meta['posting'] ?? null;
@@ -46,11 +53,61 @@ class AccountChangesController extends Controller
                     'account' => $account ? ['id' => $account->id, 'name' => $account->name, 'roles' => SecondStep::roleNames($account)] : null,
                     'by' => $by ? ['id' => $by->id, 'name' => $by->name] : null,
                     'posting' => is_array($posting) ? [
-                        'post_type' => $posting['post_type'] ?? null, 'position' => $posting['position'] ?? null, 'target' => $posting['target'] ?? null,
+                        'post_type' => $posting['post_type'] ?? null, 'position' => $posting['position'] ?? null,
+                        'target' => self::target($posting, $places),
                     ] : null,
                 ];
             })->values(),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
         ]);
+    }
+
+    /** The audit entry keeps the post type and the place's id; the feed names it (L259.3). */
+    private const TARGET_TYPES = [
+        Posting::TYPE_ZONE => ['zone', Zone::class],
+        Posting::TYPE_DISTRICT => ['district', District::class],
+        Posting::TYPE_CHURCH => ['church', Church::class],
+        Posting::TYPE_UNIT => ['department', Department::class],
+    ];
+
+    /**
+     * The names of every place on the page, one query per kind; retired and removed places keep
+     * their names.
+     *
+     * @param  Collection<int, AuditLog>  $entries
+     * @return array<string, array<int, string>>
+     */
+    private static function places($entries): array
+    {
+        $ids = [];
+        foreach ($entries as $a) {
+            $posting = $a->meta['posting'] ?? null;
+            $kind = is_array($posting) ? (self::TARGET_TYPES[$posting['post_type'] ?? ''] ?? null) : null;
+            if ($kind !== null && is_numeric($posting['target'] ?? null)) {
+                $ids[$kind[0]][] = (int) $posting['target'];
+            }
+        }
+        $names = [];
+        foreach (self::TARGET_TYPES as [$type, $model]) {
+            $names[$type] = empty($ids[$type]) ? [] : $model::withTrashed()->whereIn('id', array_unique($ids[$type]))->pluck('name', 'id')->all();
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param  array<string, mixed>  $posting
+     * @param  array<string, array<int, string>>  $places
+     * @return array{type: string, id: int, name: ?string}|null
+     */
+    private static function target(array $posting, array $places): ?array
+    {
+        $kind = self::TARGET_TYPES[$posting['post_type'] ?? ''] ?? null;
+        if ($kind === null || ! is_numeric($posting['target'] ?? null)) {
+            return null;
+        }
+        $id = (int) $posting['target'];
+
+        return ['type' => $kind[0], 'id' => $id, 'name' => $places[$kind[0]][$id] ?? null];
     }
 }

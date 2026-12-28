@@ -128,6 +128,23 @@ final class AccountControl
         }
     }
 
+    /**
+     * L256.6: the IT admin's unlock and "sign out everywhere" protect an account and open nothing, so
+     * they are allowed on privileged accounts too. The holder is told (in the app and by email), but
+     * they are not "changes" for the officers' feed. Never for one's own account.
+     */
+    public static function told(User $actor, User $account, string $change): void
+    {
+        if ($actor->id === $account->id) {
+            return;
+        }
+        $replace = ['change' => $change, 'what' => __("cuc.accounts.change.{$change}")];
+        NotificationService::notify([$account], $account->conference_id, 'account_changed_by_admin', $replace, ['change' => $change]);
+        if (filled($account->email)) {
+            $account->notify(new SecurityNotification('account_changed_by_admin', $replace));
+        }
+    }
+
     /** @return array{post_type: string, position: string, target: ?int} */
     public static function postingBrief(Posting $posting): array
     {

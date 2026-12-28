@@ -18,6 +18,8 @@ Schedule::command('interventions:expire')->dailyAt('00:30')->timezone($tz);
 // Phase 2: a church or district move whose date has come takes over the current placement columns
 // (L17, L18). Hourly, so each conference's moves apply within the hour after its own midnight (L84).
 Schedule::command('structure:apply-moves')->hourly();
+// Phase 9 (L246.4): a suspension lifts on the day after its last day, in each conference's time.
+Schedule::command('users:lift-suspensions')->hourly();
 
 Schedule::command('reports:notify-reminders')->dailyAt('06:30')->timezone($tz);
 Schedule::command('reports:notify-overdue')->dailyAt('07:00')->timezone($tz);

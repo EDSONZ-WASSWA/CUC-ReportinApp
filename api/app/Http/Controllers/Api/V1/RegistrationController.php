@@ -26,8 +26,9 @@ class RegistrationController extends Controller
 
     public function reject(Request $request, int $user): JsonResponse
     {
-        $input = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
-        $this->approvals->reject($request->user(), $user, $input['reason'] ?? null);
+        // L246.7: the person is told why, so a reason is required.
+        $input = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:500']]);
+        $this->approvals->reject($request->user(), $user, trim($input['reason']));
 
         return response()->json(['ok' => true]);
     }

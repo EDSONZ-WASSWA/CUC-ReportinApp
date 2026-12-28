@@ -7,9 +7,11 @@ use App\Models\LoginChallenge;
 use App\Models\SignInLock;
 use App\Models\User;
 use App\Notifications\SignInCodeNotification;
+use App\Services\Accounts\Suspensions;
 use App\Services\Auth\SecondStep;
 use App\Services\Auth\Sessions;
 use App\Services\Auth\SignInLocks;
+use App\Support\CurrentConference;
 use App\Support\Phone;
 use App\Support\Settings\Settings;
 use Carbon\CarbonImmutable;
@@ -155,6 +157,8 @@ final class LoginService
         $this->assertIpBudget($ipKey);
         $row = $this->liveChallenge($challenge, $ipKey);
         $user = $row->user;
+        // An account suspended or deactivated while the challenge waits gets no code (L246.4).
+        $this->assertStatusDuring($row, $user);
         $fallback = SecondStep::emailFallback($user);
         if (! $fallback['available']) {
             throw self::methodUnavailable($fallback['reason'], $fallback['blocked_until']);
@@ -267,6 +271,17 @@ final class LoginService
     /** The account's status, checked after the right password (L240.1: each refusal audited). */
     private function assertStatus(User $user): void
     {
+        // L246.4: a suspension whose last day has passed lifts at once rather than at the next
+        // hourly run; one still running answers with its last day, never its reason.
+        if ($user->status === 'suspended' && Suspensions::ended($user)) {
+            app(CurrentConference::class)->within($user->conference_id, fn () => Suspensions::unsuspend($user, null, true));
+        }
+        if ($user->status === 'suspended') {
+            $this->failed($user, null, 'account_suspended');
+            $until = $user->suspended_until?->toDateString();
+
+            throw AppException::worded(403, 'account_suspended', 'account_suspended_until', ['until' => (string) $until], ['until' => $until]);
+        }
         $code = match ($user->status) {
             'rejected' => 'account_rejected',
             'deactivated' => 'account_deactivated',

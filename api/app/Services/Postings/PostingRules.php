@@ -134,9 +134,12 @@ final class PostingRules
 
     /**
      * Every post with no holder or more than the usual number, associates without a church and rows
-     * still marked active after their end date. One grouped query per post type.
+     * still marked active after their end date. One grouped query per post type. Only approved
+     * holders count (G10): a deactivated or suspended holder leaves the post vacant. Every row
+     * carries `postings`, the current postings of the post (inactive holders included) for the
+     * transfer tool, or the one posting the row is about; `[]` when there is none (L259.3).
      *
-     * @return list<array{post_type: string, target: array{id: int, name: string}, position: string, holders: int, expected: int, code: string}>
+     * @return list<array{post_type: string, target: array{id: int, name: string}, position: string, holders: int, expected: int, code: string, postings: list<array<string, mixed>>}>
      */
     public static function toFix(): array
     {
@@ -144,7 +147,9 @@ final class PostingRules
         $today = ConferenceClock::today();
         $count = fn (string $type, string $column, string $position) => Posting::query()->current()
             ->where('post_type', $type)->where('position', $position)
+            ->whereHas('user', fn (Builder $u) => $u->where('status', 'approved'))
             ->groupBy($column)->select($column, DB::raw('count(*) as n'))->pluck('n', $column);
+        $user = 'user:id,name,status';
 
         // Retired zones, districts and churches have no post to fill (L19).
         $listedDistricts = StructureTimeline::listedDistrictIds($today);
@@ -157,37 +162,41 @@ final class PostingRules
         foreach ($posts as [$type, $column, $position, $targets]) {
             $holders = $count($type, $column, $position);
             $expected = self::usual($type === 'unit' ? 'office' : $type, $position) ?? 1;
-            foreach ($targets as $target) {
+            $flagged = $targets->filter(fn ($t) => ($n = (int) ($holders[$t->id] ?? 0)) === 0 || $n > $expected)->values();
+            $postings = $flagged->isEmpty() ? collect() : Posting::query()->current()->where('post_type', $type)->where('position', $position)
+                ->whereIn($column, $flagged->pluck('id'))->with($user)->orderBy('starts_on')->orderBy('id')->get()->groupBy($column);
+            foreach ($flagged as $target) {
                 $n = (int) ($holders[$target->id] ?? 0);
-                if ($n === 0 || $n > $expected) {
-                    $out[] = [
-                        'post_type' => $type, 'target' => ['id' => $target->id, 'name' => $target->name],
-                        'position' => $position, 'holders' => $n, 'expected' => $expected,
-                        'code' => $n === 0 ? self::POST_VACANT : self::POST_OVER_FILLED,
-                    ];
-                }
+                $out[] = [
+                    'post_type' => $type, 'target' => ['id' => $target->id, 'name' => $target->name],
+                    'position' => $position, 'holders' => $n, 'expected' => $expected,
+                    'code' => $n === 0 ? self::POST_VACANT : self::POST_OVER_FILLED,
+                    'postings' => ($postings[$target->id] ?? collect())->map(fn (Posting $p) => self::brief($p))->values()->all(),
+                ];
             }
         }
 
         $associates = Posting::query()->current()->where('post_type', Posting::TYPE_DISTRICT)
-            ->where('position', Posting::ASSOCIATE_PASTOR)->whereNull('church_id')->with(['district:id,name', 'user:id,name'])->get();
+            ->where('position', Posting::ASSOCIATE_PASTOR)->whereNull('church_id')->with(['district:id,name', $user])->get();
         foreach ($associates as $p) {
             $out[] = [
                 'post_type' => 'district', 'target' => ['id' => (int) $p->district_id, 'name' => (string) $p->district?->name],
                 'position' => Posting::ASSOCIATE_PASTOR, 'holders' => 1, 'expected' => 1,
                 'code' => self::ASSOCIATE_WITHOUT_CHURCH, 'posting_id' => $p->id, 'user' => $p->user?->name,
+                'postings' => [self::brief($p)],
             ];
         }
         // A church moved to another district leaves postings that still name the old one (D31, L18).
         $outside = Posting::query()->current()->whereNotNull('church_id')->whereNotNull('district_id')
             ->whereIn('post_type', [Posting::TYPE_DISTRICT, Posting::TYPE_CHURCH])
-            ->with(['church:id,name,district_id', 'user:id,name'])->get()
+            ->with(['church:id,name,district_id', $user])->get()
             ->filter(fn (Posting $p) => $p->church && (int) $p->church->district_id !== (int) $p->district_id);
         foreach ($outside as $p) {
             $out[] = [
                 'post_type' => $p->post_type, 'target' => ['id' => (int) $p->church_id, 'name' => (string) $p->church?->name],
                 'position' => $p->position, 'holders' => 1, 'expected' => 1,
                 'code' => self::CHURCH_OUTSIDE_DISTRICT, 'posting_id' => $p->id, 'user' => $p->user?->name,
+                'postings' => [self::brief($p)],
             ];
         }
         // A current posting whose district, church or zone is retired today (L83): end or transfer it.
@@ -198,25 +207,37 @@ final class PostingRules
                 foreach ($retiredBy as $column => $names) {
                     $q->orWhereIn($column, $names->keys()->all() ?: [0]);
                 }
-            })->with('user:id,name')->get();
+            })->with($user)->get();
         foreach ($onRetired as $p) {
             $column = collect(['church_id', 'district_id', 'zone_id'])->first(fn ($c) => $p->{$c} !== null && $retiredBy[$c]->has($p->{$c}));
             $out[] = [
                 'post_type' => $p->post_type, 'target' => ['id' => (int) $p->{$column}, 'name' => (string) $retiredBy[$column][$p->{$column}]],
                 'position' => $p->position, 'holders' => 1, 'expected' => 0,
                 'code' => self::POST_RETIRED, 'posting_id' => $p->id, 'user' => $p->user?->name,
+                'postings' => [self::brief($p)],
             ];
         }
-        $expired = Posting::query()->where('status', 'active')->whereNotNull('ends_on')->where('ends_on', '<', $today)->with('user:id,name')->get();
+        $expired = Posting::query()->where('status', 'active')->whereNotNull('ends_on')->where('ends_on', '<', $today)->with($user)->get();
         foreach ($expired as $p) {
             $out[] = [
                 'post_type' => $p->post_type, 'target' => ['id' => (int) ($p->district_id ?? $p->church_id ?? $p->zone_id ?? $p->department_id), 'name' => (string) $p->user?->name],
                 'position' => $p->position, 'holders' => 1, 'expected' => 0,
                 'code' => self::EXPIRED_BUT_ACTIVE, 'posting_id' => $p->id,
+                'postings' => [self::brief($p)],
             ];
         }
 
         return $out;
+    }
+
+    /** @return array{id: int, user: array{id: int, name: string, status: string}|null, starts_on: ?string} */
+    private static function brief(Posting $p): array
+    {
+        return [
+            'id' => $p->id,
+            'user' => $p->user ? ['id' => $p->user->id, 'name' => $p->user->name, 'status' => $p->user->status] : null,
+            'starts_on' => $p->starts_on?->toDateString(),
+        ];
     }
 
     private static function usual(string $post, string $position): ?int

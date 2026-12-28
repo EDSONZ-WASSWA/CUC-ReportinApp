@@ -588,8 +588,43 @@ final class SubmissionEditService
         AuditLogger::record('edit_request.create', $submission->conference_id, $user->id, 'edit_request', $request->id, [
             'submission_id' => $submission->id, 'reference_no' => $submission->reference_no,
         ]);
+        // L247.2: the IT admins are told. Metadata only (D35), and no `submission_id`: the IT admin
+        // cannot open the report.
+        NotificationService::notify(PermissionHolders::ids($submission->conference_id, 'edit_requests.decide'), $submission->conference_id, 'edit_request_made',
+            self::requestWords($submission) + ['name' => $user->name], ['edit_request_id' => $request->id]);
 
         return $request;
+    }
+
+    /** Ends a live grant now (L247.2): editing closes at once and the requester is told. */
+    public static function endGrant(EditRequest $request, User $admin): EditRequest
+    {
+        if (! $request->isLiveGrant()) {
+            throw AppException::conflict('grant_not_live');
+        }
+
+        return DB::transaction(function () use ($request, $admin) {
+            $now = now();
+            $request->forceFill(['grant_ends_at' => $now, 'ended_at' => $now, 'ended_by' => $admin->id])->save();
+            $submission = $request->submission;
+            AuditLogger::record('edit_request.end', $request->conference_id, $admin->id, 'edit_request', $request->id, [
+                'submission_id' => $submission->id,
+            ]);
+            NotificationService::notify([$request->requested_by], $request->conference_id, 'edit_grant_ended',
+                self::requestWords($submission), ['submission_id' => $submission->id]);
+
+            return $request->refresh();
+        });
+    }
+
+    /** @return array{form: string, subject: string, period: string} */
+    private static function requestWords(Submission $submission): array
+    {
+        return [
+            'form' => (string) $submission->form?->displayName(),
+            'subject' => (string) SubmissionService::subjectName($submission),
+            'period' => (string) $submission->period?->label,
+        ];
     }
 
     public static function grant(EditRequest $request, User $admin, int $hours): EditRequest

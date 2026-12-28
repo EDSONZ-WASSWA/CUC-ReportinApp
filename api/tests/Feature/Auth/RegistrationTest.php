@@ -137,7 +137,7 @@ it('creates a dual pastor+leader account in one step from the admin screen', fun
     $district = test()->district('Makerere', 'CKZ');
     $res = $this->postJson('/api/v1/admin/users', [
         'name' => 'Dual Pastor', 'email' => 'dual@example.test',
-        'role' => 'district_pastor', 'district_id' => $district->id, 'zone_leader' => true,
+        'role' => 'district_pastor', 'district_id' => $district->id, 'zone_leader' => true, 'acknowledge_warnings' => true,
     ], $this->tokenHeaders($this->makeUser(Access::IT_ADMIN)))->assertCreated();
 
     $user = User::query()->where('email', 'dual@example.test')->firstOrFail();

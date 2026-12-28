@@ -32,6 +32,15 @@ class AppException extends Exception
         return new self(404, $code);
     }
 
+    /** A code whose message is a fuller sentence of the catalogue (the same code, more words). */
+    public static function worded(int $status, string $code, string $messageKey, array $replace = [], mixed $details = null): self
+    {
+        $e = new self($status, $code, details: $details);
+        $e->message = __("cuc.errors.{$messageKey}", $replace);
+
+        return $e;
+    }
+
     public static function conflict(string $code, mixed $details = null): self
     {
         return new self(409, $code, details: $details);
