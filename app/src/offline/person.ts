@@ -1,6 +1,7 @@
 /** L206: what one person has stored on this device, pure (no React): unsent changes, wiping, the upgrade move. */
 import { typedPaths } from '../features/forms/calculatedPaths';
 import type { SectionDef } from '../features/forms/types';
+import { runLeaveDevice } from '../lib/session';
 import { userKey, userPrefix } from './owner';
 import { collapseQueue, type QueuedBatch } from './queue';
 import { storage } from './storage';
@@ -66,8 +67,20 @@ export async function clearServerData(userId: number): Promise<void> {
   }
 }
 
+/** L216.4: the accounts wiped in this run. A late failed save for one of them is dropped. */
+const wiped = new Set<number>();
+
+export const wasWiped = (userId: number): boolean => wiped.has(userId);
+
+/** The same account signed in again: it has a device once more. */
+export const unwipe = (userId: number): void => {
+  wiped.delete(userId);
+};
+
 /** A deactivated or rejected account: everything of theirs, the queue included. */
 export async function wipeUser(userId: number): Promise<void> {
+  wiped.add(userId);
+  await runLeaveDevice();
   for (const key of await storage.keys()) {
     if (key.startsWith(userPrefix(userId))) await storage.remove(key);
   }

@@ -56,6 +56,21 @@ export function emitAccountClosed(): void {
   for (const listener of [...closedListeners]) listener();
 }
 
+const leaveListeners = new Set<() => Promise<void>>();
+
+/** L216.3: files of a person kept outside the offline store register their removal here. */
+export function onLeaveDevice(listener: () => Promise<void>): () => void {
+  leaveListeners.add(listener);
+  return () => {
+    leaveListeners.delete(listener);
+  };
+}
+
+/** At sign-out and at a wipe. A failure never stops either. */
+export async function runLeaveDevice(): Promise<void> {
+  await Promise.allSettled([...leaveListeners].map((listener) => listener()));
+}
+
 const endedListeners = new Set<Listener>();
 
 /** Subscribe to "the server no longer takes this token" (L210.4); returns the unsubscribe. */

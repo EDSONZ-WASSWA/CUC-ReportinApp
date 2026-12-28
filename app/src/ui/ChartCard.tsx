@@ -9,6 +9,7 @@ import { FontSize, Fonts, Radius } from '../constants/theme';
 import { useTheme } from '../lib/theme';
 import { GlassCard } from './GlassCard';
 import { labelled, labelStep, lineLabelStep } from './chartLabels';
+import { groupDigits } from '../features/forms/numberFormat';
 
 export type ChartDatum = { label: string; value: number; color?: string };
 export type ChartSeries = { name: string; color?: string; data: number[] };
@@ -58,7 +59,7 @@ function pieSlice(cx: number, cy: number, r: number, a0: number, a1: number): st
  * users get the same figures (7.9).
  */
 export function ChartCard({ title, kind, data = [], series = [], labels = [], horizontal, progress, centerLabel, centerSub, subtitle, footer, controls, reference, height = 180 }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const [table, setTable] = useState(false);
   // Flow charts (bar/line/grouped/stacked) draw against the card's real measured
@@ -282,7 +283,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], ho
             <View key={`${label}-${i}`} style={styles.hRow}>
               <Text style={[styles.legendText, { color: theme.text }]} numberOfLines={2}>{label}</Text>
               <Text style={[styles.hCounts, { color: theme.textSoft }]}>
-                {series.map((s) => `${s.name} ${(s.data[i] ?? 0).toLocaleString()}`).join(' · ')}
+                {series.map((s) => `${s.name} ${groupDigits(s.data[i] ?? 0, i18n.language)}`).join(' · ')}
               </Text>
               <View style={[styles.hBar, { width: `${(totals[i] / stackMax) * 100}%` }]}>
                 {series.map((s, si) => <View key={`${s.name}-${si}`} style={{ flex: s.data[i] ?? 0, backgroundColor: s.color ?? seriesColor(si) }} />)}

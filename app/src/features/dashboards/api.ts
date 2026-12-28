@@ -4,6 +4,7 @@ import { useLocaleParam } from '../../hooks/use-locale';
 import { api } from '../../lib/api';
 import type { HomeCard } from '../builder/api';
 import { DEFAULT_KPI_RANGE, KPI_KEYS, type KpiRange, type KpiRanges, type TrendRange } from './kpiRange';
+import { formName } from '../../lib/formName';
 
 /** L169: every KPI says which range it covers and which cycle it came from, so a quarterly figure can be marked. */
 export type Kpi = {
@@ -64,7 +65,7 @@ export type Dashboard = {
   /** On the department view a figure whose form the caller may not see is null (L198). */
   trend?: { period_id: number; label: string; membership: number | null; baptisms: number | null }[];
   submission_status?: {
-    form_key: string; form_title: string; period_label: string; due_on: string;
+    form_key: string; form_title: string; display_name?: string | null; period_label: string; due_on: string;
     expected: number; on_time: number; late: number; missing: number;
     /** L171: reports not yet due are left out of the donut and named in a small line. */
     not_due?: number;
@@ -73,7 +74,7 @@ export type Dashboard = {
     from?: string | null;
     to?: string | null;
     by_zone: { zone_id: number; code: string; name: string; expected: number; on_time: number; late: number; missing: number }[];
-    by_form?: { form_key: string; form_title: string; expected: number; on_time: number; late: number; missing: number }[];
+    by_form?: { form_key: string; form_title: string; display_name?: string | null; expected: number; on_time: number; late: number; missing: number }[];
     by_department?: ({ key: string; name: string } & Required<StatusCounts>)[];
     spark?: number[];
   };
@@ -156,3 +157,7 @@ export function useDashboard(params?: DashboardParams) {
 export function pickKpi(kpis: Kpi[] | undefined, word: string): Kpi | undefined {
   return (kpis ?? []).find((k) => k.key === word || k.key.startsWith(`${word}_`));
 }
+
+/** The status rows carry the paper title in `form_title` and the list name beside it (L213.1). */
+export const statusFormName = (row: { form_title: string; display_name?: string | null }): string =>
+  formName({ title: row.form_title, display_name: row.display_name });

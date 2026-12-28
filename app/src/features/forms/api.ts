@@ -1,7 +1,7 @@
 /** Server-state hooks for the reporting flow (react-query). */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api, API_BASE, ApiError } from '../../lib/api';
+import { api, API_BASE, ApiError, tokenRefused } from '../../lib/api';
 import { askSession, readThrough } from '../../lib/askSession';
 import { getToken } from '../../lib/storage';
 import { REQUEST_MS, withTimeLimit } from '../../lib/timeLimit';
@@ -11,7 +11,17 @@ import type { EditReview } from './editReview';
 import type { FieldChange } from './historyChanges';
 import type { MyFormItem, MyFormsMeta, PreviewResult, Submission } from './types';
 
+/**
+ * L216.6: the queries that read through the offline store run once even with no connection (TanStack's
+ * `offlineFirst` pauses only the retries), and a lost connection is not retried, so they never hang on a skeleton.
+ */
+const READ_THROUGH = {
+  networkMode: 'offlineFirst' as const,
+  retry: (failures: number, error: Error) => !(error instanceof ApiError && error.status === 0) && failures < 1,
+};
+
 const myFormsQuery = (includePast: boolean) => ({
+  ...READ_THROUGH,
   queryKey: ['my-forms', includePast] as const,
   queryFn: () => readThrough(getToken, cacheKeys.myForms, () =>
     api<{ data: MyFormItem[]; meta?: MyFormsMeta }>(includePast ? 'my/forms?include_past=1' : 'my/forms')),
@@ -28,6 +38,7 @@ export function useMyFormsMeta(enabled = true) {
 
 export function useSubmission(id: number | null) {
   return useQuery({
+    ...READ_THROUGH,
     queryKey: ['submission', id],
     enabled: id != null,
     // Status changes externally (an officer returns a report, a co-editor's
@@ -49,7 +60,7 @@ export type PollResult =
 export async function pollSubmission(id: number, etag: string | null): Promise<PollResult> {
   const key = cacheKeys.submission(id);
   const asked = await askSession(getToken);
-  let answer: { res: Response; body: { submission: Submission } | null };
+  let answer: { res: Response; body: { submission: Submission } | null; code?: string };
   try {
     answer = await withTimeLimit(REQUEST_MS, async (signal) => {
       const res = await fetch(`${API_BASE}/submissions/${id}`, {
@@ -60,15 +71,22 @@ export async function pollSubmission(id: number, etag: string | null): Promise<P
         },
         signal,
       });
-      return { res, body: res.ok ? ((await res.json()) as { submission: Submission }) : null };
+      const code = res.status === 401 ? ((await res.json().catch(() => null)) as { error?: { code?: string } } | null)?.error?.code : undefined;
+      return { res, body: res.ok ? ((await res.json()) as { submission: Submission }) : null, code };
     });
   } catch {
     throw new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.');
   }
-  const { res, body } = answer;
+  const { res, body, code } = answer;
+  if (res.status === 401 && asked.token) {
+    await tokenRefused(asked.token, code, asked.owner);
+    throw new ApiError(401, code ?? 'unauthenticated', 'Please sign in again.');
+  }
+  // L216.5: an answer for a session that is gone is not handed to the screen.
+  if (!(await asked.unchanged())) throw new ApiError(0, 'session_changed', 'Cannot reach the server. Check your connection and try again.');
   if (res.status === 304) return { notModified: true };
   if (!body) throw new ApiError(res.status, 'poll_failed', `Poll failed (${res.status})`);
-  if (await asked.unchanged()) void cachePut(key, body);
+  void cachePut(key, body);
   return { notModified: false, submission: upgradeSubmission(body.submission), etag: res.headers.get('ETag') };
 }
 

@@ -1,11 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
+import { Platform } from 'react-native';
 
 import { useOnline } from '../offline/net';
 import { getOwner, setOwner } from '../offline/owner';
 import { sendQueued } from '../offline/send';
 import { api, ApiError, assertSignedIn } from './api';
+import './exportsFolder';
+import { watchOtherTabs } from './otherTabs';
 import { closeRefusedSignIn, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
 import { onAccountClosed, onPasswordChangeRequired, onSessionEnded } from './session';
@@ -75,6 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [qc]);
   const [returned] = useState(reconnectWatcher);
   const userRef = useRef<User | null>(null);
+  // L216.2: the token this tab is signed in with.
+  const heldRef = useRef<string | null>(null);
   useEffect(() => {
     userRef.current = user;
   }, [user]);
@@ -93,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       onSessionEnded(() => {
+        heldRef.current = null;
         setOwner(null);
         show(null);
         setOffline(false);
@@ -102,6 +108,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const refresh = useCallback(async () => {
+    const sent = await getToken();
+    // Held from the start, so another tab's write during the first load is not taken for a change.
+    heldRef.current ??= sent;
     const answer = await loadUser<User>({
       getToken,
       clearToken,
@@ -109,12 +118,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (!answer) return userRef.current;
     if (answer.closed) setClosed(true);
+    heldRef.current = answer.closed || !answer.user ? null : sent;
     show(answer.closed ? null : answer.user);
     setOffline(answer.stale);
     setServerDown(!!answer.serverDown);
     if (!answer.stale && answer.user?.status === 'approved' && !answer.user.must_change_password) void registerForPush();
     return answer.closed ? null : answer.user;
   }, [show]);
+
+  // L216.2: another tab signed out or signed someone in. This tab forgets what it shows; what is stored is theirs.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return undefined;
+    return watchOtherTabs(window, {
+      getToken,
+      held: () => heldRef.current,
+      onChange: (token) => {
+        heldRef.current = null;
+        setOwner(null);
+        qc.clear();
+        show(null);
+        setOffline(false);
+        setServerDown(false);
+        if (token) void refresh();
+      },
+    });
+  }, [qc, show, refresh]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- async refresh populates state
@@ -177,6 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     await setToken(data.token);
     await rememberSignIn(data.user);
+    heldRef.current = data.token;
     show(data.user);
     setOffline(false);
     setServerDown(false);
@@ -194,6 +223,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // a dead server must not trap the user in the app
     }
     if (!(await signOutSession({ getToken, clearToken }, who, sent))) return;
+    heldRef.current = null;
     show(null);
     setOffline(false);
     setServerDown(false);

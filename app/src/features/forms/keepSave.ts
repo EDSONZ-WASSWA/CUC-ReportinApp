@@ -6,6 +6,7 @@
 import type { AskedSession } from '../../lib/askSession';
 import { accountClosed } from '../../lib/meSession';
 import { userKey } from '../../offline/owner';
+import { wasWiped } from '../../offline/person';
 import { storage } from '../../offline/storage';
 import { enqueue, isRefusal, markRefused, type QueuedBatch } from '../../offline/queue';
 
@@ -20,7 +21,7 @@ export async function keepFailedSave(
   const { status = -1, code } = (error ?? {}) as { status?: number; code?: string };
   const mine = await asked.unchanged();
   const owner = asked.owner;
-  if (owner === null || accountClosed(code)) return { mine, queue: null };
+  if (owner === null || accountClosed(code) || wasWiped(owner)) return { mine, queue: null };
   const queue = serverCannotAnswer(status) || !mine ? await enqueue(submissionId, batch, owner) : null;
   // L212.2: the queue keeps its owner's name, so the sign-in note and their sign-out question can say whose it is.
   if (queue && !mine && asked.who && !(await storage.get<{ name?: string }>(userKey(owner, 'me')))?.name) {

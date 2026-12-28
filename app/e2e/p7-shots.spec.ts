@@ -112,6 +112,20 @@ test.describe('p7 screenshots', () => {
     const queues = await page.evaluate(() => Object.keys(window.localStorage).filter((k) => k.startsWith('offline:u1:queue:')).sort());
     expect(queues).toEqual(['offline:u1:queue:913', 'offline:u1:queue:916']);
   });
+  // L216.6: with no connection a report never read in this run shows its stored copy, not a skeleton. The web build
+  // loads a screen's script when it is first opened, so another report is opened before the connection drops.
+  test('L216.6: a report opened after the connection drops shows the stored copy', async ({ page, context }) => {
+    await mockQueued(page);
+    await page.goto('/forms/916');
+    await page.waitForTimeout(4000);
+    await page.getByRole('link', { name: /My Forms/ }).first().click();
+    const row = page.getByRole('button', { name: /Church monthly report June 2025: Needs your attention/ });
+    await expect(row).toBeVisible();
+    await page.route(`${P6_API}/**`, (route) => route.abort('internetdisconnected'));
+    await context.setOffline(true);
+    await row.click();
+    await expect(page.getByRole('button', { name: 'Discard these changes' })).toBeVisible({ timeout: 20_000 });
+  });
   test('L209: nothing goes onto a sent report by itself; an empty dry run clears the queue only when the report holds the values', async ({ page }) => {
     await mockQueued(page);
     const posts: { dry_run?: boolean }[] = [];

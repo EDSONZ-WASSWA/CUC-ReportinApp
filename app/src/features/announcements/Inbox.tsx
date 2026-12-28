@@ -27,8 +27,8 @@ export function AnnouncementInbox({ openId, onClose }: { openId?: number; onClos
   const gone = one.error instanceof ApiError && one.error.status === 404;
   const target = openId && !gone ? one.data : undefined;
 
-  // Wait for the inbox: it tells a published announcement from a hidden one.
-  const unread = target && data && mayMarkRead(target, rows, !!hasNextPage) ? target.id : undefined;
+  // Its own state says whether it is published; without one (an older server) the inbox tells.
+  const unread = target && (target.state || data) && mayMarkRead(target, rows, !!hasNextPage) ? target.id : undefined;
   const { mutate } = markRead;
   useEffect(() => {
     if (unread) mutate(unread);
