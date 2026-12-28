@@ -51,6 +51,8 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-28 | p8 | `GET /submissions/roster`, `GET /submissions/roster.xlsx`, `GET /interventions/{id}/report` | Phase 8 follow-up: the roster and its export take `form=<key>`, one readable form, else `404` (L231.8); an intervention's report with a giving section is `no-store` too (G1). Additive. | L231, G1 |
 | 2026-12-28 | p8 | `GET /submissions/roster` | After the real-API check (L235.5): `can_waive` is true on an unwaived `not_due` entry too, for a recipient of the form with `reports.waive` (directors too), as on a `not_submitted` one (was false); `POST /waivers` is unchanged. No new field. | D64, L225.5, L235.5 |
 | 2026-12-28 | p9 | `POST /auth/login`, new `POST /auth/second-step` and `POST /auth/second-step/email`, `GET /me`, new `/me/second-step*`, `/me/sessions*`, `/me/deletion-request`, `POST /auth/logout`, `/admin/users*` (new form-options, suspend, unsuspend, unlock, sign-out, security, second-step reset), `/registrations/{id}/reject`, new `GET /staff/account-changes`, `/backups*`, `/admin/audit-logs*`, `/interventions*`, `GET /admin/report-index`, `/admin/postings*`, `/admin/edit-requests*`, `PUT /admin/reporting-policies`, `/admin/departments*`, new `GET /admin/settings/history`, `PUT /admin/currencies/{id}`, `/admin/targets*`, `GET /admin/overview`, new `/admin/security/*`, `/admin/roles`, `/admin/system/*`, `/admin/support-issues*`, `/admin/deletion-requests*`, new `GET /privacy`, `GET /config`, the settings registry, notifications | Phase 9 contract (see "Phase 9"): the second step at sign-in, with a challenge and an enrolment-required restricted session (L238); sessions per client with D46's limits, devices and new-device alerts (L239); sign-in audit, growing lockouts, security headers, breached-password check (L240); privileged accounts for system owners only, notices to the holder and the officers' feed (L241); encrypted daily backups with status, alerts and restore tests (L242); audit scope, filters, export and redaction (L243); interventions additions and the paper view (L245); suspend, the security panel and the cascade options (L246); postings and edit requests (L247); policy approval, departments retire, settings history, currency audit (L248); targets fixes (L249); console queues (L250); security page (L251); system status, mail test and releases (L252); support log (L253); privacy notice and account deletion (L254); help contact (L255). Removed: settings `session.idle_timeout_minutes` and `backups.retention`, the backup row's `path`, `submission_id` on new intervention notifications. | D2, D14, D25, D29, D31, D35, D46, D47, D62, D69, D76–D79, L237–L255, G1–G14 |
+| 2026-12-29 | p9 | `POST /admin/users`, `PUT /admin/users/{id}`, `POST /admin/users/{id}/posting`, `…/deactivate`, `…/reactivate`, `…/reset-password`, `POST /admin/postings`, `POST /admin/postings/transfer`, `POST /admin/postings/{id}/end`, `POST /admin/departments/{id}/members`, new `GET /staff/account-changes`, new `users:privileged`, `/backups*` (new `GET /backups/{id}`, new `POST /backups/{id}/restore-tests`), new `backup:keypair` and `backup:decrypt`, `GET /admin/audit-logs` (new `…/actions` and `…/export.xlsx`), `GET /submissions/{id}/pdf` and `…/xlsx` (audited), `GET /admin/report-index` | Built (part 3, the no-content rule) as written in the Phase 9 section, with the settled points marked there: `403 privileged_account` (L241.1); notices and the officers' feed (L241.2); `user.update {changed, before, after}` (L256.8); encrypted daily backups with status, alerts, retention and restore tests (L242, L256.12, L256.13); the audit log's scope, filters, export and redaction (L243, L256.14); `role.grant` and `role.revoke` (`via`: `posting`, `admin` or `console`; seeders write none); `submission.export`; `reference` and `action` matched literally. The audit log row shape is changed (was the raw paginator). | G1–G5, G14, L241–L244, L256 |
+| 2026-12-29 | p9 | `GET /interventions`, new `GET /interventions/{id}`, new `GET /interventions/{id}/views`, new `POST /interventions/{id}/withdraw`, new `GET /interventions/{id}/paper`, `POST /interventions*` (the object), `GET /interventions/{id}/report` (audit), new `interventions:expire`, `intervention_requested` and `intervention_decided` | Built (part 4) as written in the Phase 9 section, Interventions: `scope` and `status` in SQL with `{data, meta}`; the object adds `submission.period_id`, `subject`, `zone`, `district`, `decided_by`, `decision_note`, `grant_hours`, `views` and `can` (L258.3), `status` adds `withdrawn`; the paper view with names hidden and no verify code or QR (L256.10); `intervention_decided` on revoke too (L256.11); the request notice drops `submission_id` (G9). No field removed from the object. | D62, D69, L245, L256.10, L256.11, L258.3, G9 |
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
@@ -65,12 +67,12 @@ Design: `docs/p9/DESIGN.md` (faults G1 to G14, Lead decisions L237 to L255). Req
 |---|---|---|
 | *new* `accounts.privileged.manage` | `system_owner` | creating, resetting, suspending, deactivating, reactivating, re-posting and second-step-resetting privileged accounts (L241.1) |
 | *new* `support.manage` | `it_admin` | the support log (L253) |
-| *new* `account_changes.view` | `president`, `executive_secretary`, `executive_treasurer` | "Account changes by the IT admin" on Staff (L241.2). **Lead to confirm:** the design names the feed, not its permission. |
+| *new* `account_changes.view` | `president`, `executive_secretary`, `executive_treasurer` | "Account changes by the IT admin" on Staff (L241.2). Settled (L256.4). |
 
 Unchanged: the officers keep `targets.manage` (L249); `users.manage`, `users.approve`, `postings.manage`, `edit_requests.decide`, `backups.manage`, `audit.view`, `settings.manage` and `departments.manage` stay with the IT admin. `RBAC_MATRIX.md` is updated with the build.
 
 - **Privileged account:** an account holding `president`, `executive_secretary`, `executive_treasurer`, `it_admin` or `system_owner`, or the posting asked for would give one of them (a `holder` posting in an office).
-- **Content account:** any other account that can read report content: district and associate pastors, zone leaders, departmental directors, church treasurers and assistants, auditors (phase 11). **Lead to confirm:** officer assistants (`reports.view.all`) and delegated users read reports too but are not in L241.2's list; this contract counts them as content accounts.
+- **Content account:** any other account that can read report content: district and associate pastors, zone leaders, departmental directors, church treasurers and assistants, auditors (phase 11), officer assistants and delegated users (settled, L256.5).
 
 ### Sign-in (L238, L239, L240)
 
@@ -234,13 +236,18 @@ For a caller without `accounts.privileged.manage`, these answer `403 privileged_
 - `POST /admin/postings`, `POST /admin/postings/transfer`, `POST /admin/postings/{id}/end`, and `POST /admin/departments/{id}/members`, for an office `holder` posting or a privileged account's posting;
 - `POST /admin/deletion-requests/{id}/close` of a privileged account.
 
-So an IT admin can no longer reset or deactivate another IT admin (G3). The IT admin may still open these accounts (`GET /admin/users/{id}`), sign them out and unlock them. **Lead to confirm:** L241.1 does not list sign-out and unlock; neither gives any access.
+So an IT admin can no longer reset or deactivate another IT admin (G3). The IT admin may still open these accounts (`GET /admin/users/{id}`), sign them out and unlock them (settled, L256.6: both protect the account and open nothing; audited, and the holder is told).
+
+**Built (part 3):** every route above except `suspend`, `unsuspend`, `second-step/reset` (part 5, with the routes themselves) and the deletion `close` (part 6). A transfer checks both postings.
 
 **`php artisan users:privileged`** (new; used until the owner portal exists):
-- Actions: `create --role= --name= --email= [--phone=]`, `reset-password {user}`, `reset-second-step {user} --reason=`, `suspend {user} --until= --reason=`, `unsuspend {user}`, `deactivate {user}`, `reactivate {user}`, `post {user} --office=`, `end-posting {posting}`, `close {deletion-request}`.
-- Every action needs `--by="<owner's name>"` and `--conference=<slug>`.
-- Same rules, audit actions and notices as the API, with `user_id` null and `meta {via: "console", operator}`. A temporary password is printed once.
-- **Lead to confirm:** iFastNet has no shell (`docs/backup-restore.md`). The command would run from a one-off cPanel cron line, or from a machine that reaches the database; `docs/deployment.md` says how.
+- Actions: `create --role= --name= --email= [--phone=]`, `reset-password {user}`, `reset-second-step {user} --reason=`, `suspend {user} --until= --reason=`, `unsuspend {user}`, `deactivate {user}`, `reactivate {user}`, `post {user} --office= [--starts-on=]`, `end-posting {posting} [--ends-on=]`, `close {deletion-request}`.
+  - **Built (part 3):** `create`, `reset-password`, `reset-second-step`, `deactivate`, `reactivate`, `post` and `end-posting`. `suspend` and `unsuspend` come with part 5, `close` with part 6.
+  - `{user}` is the account's id or email, in the conference or a system owner. `--role` is `president`, `executive_secretary`, `executive_treasurer`, `it_admin` or `system_owner`; a system owner gets no conference (team 0), an officer also gets the office's `holder` posting. `--office` is one of the three offices.
+- Every action needs `--by="<owner's name>"` (2–120 characters) and `--conference=<slug>`.
+- Same rules, audit actions and notices as the API, with `user_id` null and `meta {via: "console", operator}` added to every entry the action writes (an entry's own `via`, such as `role.grant {via: posting}`, is kept). A temporary password is printed once, to the terminal only.
+- It manages privileged accounts only: any other target answers `not_privileged` (except `post`, whose posting makes the account privileged), as does `end-posting` of a posting that is not an office's and whose holder is not privileged. Other refusals: `last_system_owner` (deactivating the last system owner who can sign in), `email_taken`, `ambiguous_target` (use the id), `second_step_not_enabled`, `invalid_status {status}` (reactivate only from `deactivated`, G4; deactivate an account already deactivated), validation messages. A refusal prints its code and message and exits 1.
+- Where it runs (settled, L256.7): where a shell exists (cPanel Terminal), or a one-off cron line; `docs/deployment.md` explains both. Phase 10's portal replaces it.
 
 #### Notices on content accounts (L241.2)
 Each of these, done by an IT admin on a content account:
@@ -252,7 +259,9 @@ Each of these, done by an IT admin on a content account:
 
 Each one:
 - tells the holder with `account_changed_by_admin`, in the app and by email when there is one. An email change also emails the old address.
-- is listed for the officers by `GET /staff/account-changes`.
+- is listed for the officers by `GET /staff/account-changes` (from the audit entry `account.changed_by_admin {change, posting?}`, by the IT admin, on the account).
+
+Only a change by an account holding `it_admin`, to another account that is a content account, does this: a system owner's change and the console's are not "the IT admin's". A new account gets one `created` notice, not one per posting; `POST /admin/users/{id}/posting` gives one `posting_changed`. **Built (part 3)**, except the second-step reset (part 5).
 
 **`GET /staff/account-changes?days=30&page=`** (new, `account_changes.view`) → `{data: [{id, at, change, account: {id, name, roles}, by: {id, name}, posting: {post_type, position, target}|null}], meta: {current_page, last_page, per_page, total}}`, newest first.
 - `change` is `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed`.
@@ -300,15 +309,16 @@ The steps of D25's cascade per role, so one picker serves new account, change po
   - no retired item, else `422 item_retired`;
   - a privileged role, else `403 privileged_account`.
 - Sends the L241.2 notices. The D31 `warnings` are as before.
+- **Built (part 3):** the privileged-role check and the notices. The other checks come with part 5.
 
 #### `PUT /admin/users/{id}` (changed, G14)
-- The audit `user.update {before, after}` records the changed fields' old and new values (it recorded field names only).
+- The audit is `user.update {changed: [field], before: {field: value}, after: {field: value}}` (settled, L256.8). `changed` lists every field that changed. `name`, `email` and `phone` are listed there only, never their values, because the audit log outlives an account closed under L254; other fields (`language`) keep their old and new values in `before` and `after`. The email is stored in lower case.
 - An email change:
   - emails the old address;
   - tells the holder with `account_changed_by_admin {change: email_changed}`;
   - blocks the email fallback for 72 hours (L238.7);
   - is listed on the officers' feed.
-- **Lead to confirm:** the audit log is never changed, so an old email or phone kept in `before` stays there after the account is closed (L254). The alternative is to record `email` and `phone` as `{changed: true}` only.
+- **Built (part 3).**
 
 #### Suspend (new, L246.4, `users.manage`)
 - **`POST /admin/users/{id}/suspend {until, reason}`** → `200 {user}` (the list row).
@@ -320,7 +330,7 @@ The steps of D25's cascade per role, so one picker serves new account, change po
   - Audit `user.suspend {until, reason}`.
 - **`POST /admin/users/{id}/unsuspend`** → `200 {user}`, back to `approved`. `409 invalid_status` unless suspended. Audit `user.unsuspend`.
 - **`users:lift-suspensions`** (hourly) lifts a suspension on the day after `until`, in conference time. Audit `user.unsuspend {automatic: true}` with `user_id` null.
-- **`POST /admin/users/{id}/reactivate`** (changed, G4): only from `deactivated` or `suspended`; otherwise `409 invalid_status {status}`. Before, it approved any status.
+- **`POST /admin/users/{id}/reactivate`** (changed, G4, L259.5): only from `deactivated`; otherwise `409 invalid_status {status}`. A suspended account leaves only through unsuspend. Before, it approved any status. **Built (part 3).**
 
 #### The person's security panel (new, L246.6, `users.manage`)
 **`GET /admin/users/{id}/security`:**
@@ -394,47 +404,53 @@ Posting changes by the IT admin send the L241.2 notices.
 **A new edit request** tells the IT admins (holders of `edit_requests.decide`) with `edit_request_made {edit_request_id}`, naming the form, subject and period. It carries no `submission_id`, because the IT admin cannot open the report.
 
 ### Interventions (L245, D62, D69)
+**Built (part 4)**, as below.
+
 **`GET /interventions`** (changed):
-- `scope=to_decide|mine`. Without it, both, as before.
-- `status=pending|approved|refused|revoked|withdrawn|expired`. `pending=1` is kept and means `status=pending`.
-- Paged with `page` and `per_page` (default 25), filtered in SQL. Before, the newest 200 were filtered afterwards, so older pending requests could be missed. The answer is `{data, meta}`.
+- `scope=to_decide|mine`. Without it, both, as before. `mine`: the caller's own requests. `to_decide`: requests on reports of forms the caller receives, for a holder of `interventions.decide`, never the caller's own.
+- `status=pending|approved|refused|revoked|withdrawn|expired`. `pending=1` is kept and means `status=pending`. `approved` lists live grants only; `expired` also lists approved grants whose end has passed before the nightly task marked them (each row already shows them `expired`). Another `scope` or `status` is `422 validation_failed`.
+- Paged with `page` and `per_page` (default 25, at most 100), filtered in SQL, newest first. Before, the newest 200 were filtered afterwards, so older pending requests could be missed. The answer is `{data, meta: {current_page, last_page, per_page, total}}`.
 
 **The intervention object adds:**
 - `submission.period_id`, `submission.subject: {type, id, name}`, `submission.zone: {id, name}|null` and `submission.district: {id, name}|null`;
 - `decided_by: {id, name}|null`, `decision_note` and `grant_hours`;
 - `views: {count, last_at}`;
-- `can: {approve, refuse, revoke, withdraw, open}`.
+- `can: {approve, refuse, revoke, withdraw, open}`, for the caller: `approve` and `refuse` while pending, `revoke` while the grant is live, for a recipient who may decide and did not ask; `withdraw` while pending and `open` while live, for the requester.
+
+The object, in order: `{id, status, submission: {id, reference_no, form, form_display_name, period, period_id, subject: {type, id, name}, zone, district}, requester, requester_kind, reason, decided_by, decided_at, decision_note, grant_hours, expires_at, requested_at, views, can}`. `submission.form` and `period` stay strings (the form's name and the period's label), as the screens read them. `subject.type` is `district`, `church` or `zone`.
 
 `status` adds `withdrawn`. `expired` is now stored by the nightly task; before, it was read from the time.
 
 **New endpoints:**
 - **`GET /interventions/{id}`** → `{intervention}`. For the requester, or a member of a recipient unit with `interventions.decide`; anyone else `404`.
-- **`GET /interventions/{id}/views`** → `{data: [{at, by: {id, name}, format: report|paper}]}`, for the same readers.
-- **`POST /interventions/{id}/withdraw`**: the requester, while the request is pending. Error `409 not_pending`. Audit `intervention.withdraw`.
+- **`GET /interventions/{id}/views`** → `{data: [{at, by: {id, name}, format: report|paper}]}`, for the same readers, newest first. Views written before phase 9 are `report`.
+- **`POST /interventions/{id}/withdraw`** (`interventions.request`) → `200 {intervention}`: the requester, while the request is pending; anyone else `403`. Error `409 not_pending`. Audit `intervention.withdraw {submission_id}`.
 - **`GET /interventions/{id}/paper?locale=`** (`interventions.request`, L245.3): the paper model of `GET /submissions/{id}/paper`, for the requester while the grant is live.
   - Members' names are `"•••"` (D69); the answer adds `read_only: true` and `expires_at`, and is `no-store`.
-  - It has no verification code, no QR and no print or export link. **Lead to confirm:** the design says only "no print or export". Leaving out the QR also keeps the verify code, itself a key to the report, away from the requester.
-  - Errors: `422 intervention_not_live`; `403` for anyone but the requester.
-  - Audit `intervention.view {format: "paper"}`. The JSON view, `GET /interventions/{id}/report`, now writes `format: "report"`.
+  - It has no verification code (`footer.verify: null`), no QR (`qr: null`) and no print or export link (settled, L256.10).
+  - It is built from a copy of the report that is never saved, with no section cut and no giving read: the look is an intervention view. The answer is `{paper}`, `Cache-Control: no-store, private`, with no ETag.
+  - Errors: `403` for anyone but the requester; then `422 intervention_not_live`.
+  - Audit `intervention.view {intervention_id, reference_no, format: "paper"}` on the report. The JSON view, `GET /interventions/{id}/report`, now writes `format: "report"`.
 
 **Task and fix:**
-- **`interventions:expire`** (new, nightly at 00:30 conference time): approved grants whose end has passed become `expired`. Audit `intervention.expire`, with `user_id` null.
-- **`GET /admin/report-index`:** `reference` is now matched literally (`%`, `_` and `\` escaped).
+- **`interventions:expire`** (new, nightly at 00:30 conference time): approved grants whose end has passed become `expired`. Audit `intervention.expire {submission_id, expired_at}` on the intervention, with `user_id` null.
+- **`GET /admin/report-index`:** `reference` is now matched literally (`%`, `_` and `\` escaped). **Built (part 3).**
 
 **Notifications (G9, changed):**
-- `intervention_requested` (to the recipients) carries `data {intervention_id}` and no longer `submission_id`, so it opens the decision, not the report.
-- `intervention_decided` (to the requester) carries `{intervention_id, decision: approved|refused|revoked}` and is also sent on revoke. **Lead to confirm:** L245.5 names the request and the decision only.
+- `intervention_requested` (to the recipients) carries `data {intervention_id}` and no longer `submission_id`, so it opens the decision, not the report. Its text now fills `subject` and `reason` too (they were left as placeholders).
+- `intervention_decided` (to the requester) carries `{intervention_id, decision: approved|refused|revoked}` and is also sent on revoke (settled, L256.11). Its text fills `subject`.
 - Notifications already written keep their data; the app maps these two types before it looks at `submission_id`.
 
 **For the recipients' "Access requests"** (`/access-requests`): the list reads `GET /interventions?scope=to_decide`. The card on My Reports reads `meta.total` of `GET /interventions?scope=to_decide&status=pending&per_page=1`.
 
 ### Backups (L242, G1)
-Permission `backups.manage` as before, except restore tests.
+Permission `backups.manage` as before, except restore tests. **Built (part 3).**
 
 **Encryption.**
 - Each backup is the gzip of the dump, encrypted with libsodium `crypto_secretstream_xchacha20poly1305` under a new random key. The key is sealed (`crypto_box_seal`) to `BACKUP_PUBLIC_KEY` (env: the system owners' base64 X25519 public key).
 - The file is named `<backups.file_prefix><YYYYMMDD-HHMMSS, UTC>.sql.gz.enc`. No plaintext copy is ever written.
-- Production refuses to run without the key (`backup_key_missing`) or without `ext-sodium` (`encryption_unavailable`). Local and testing runs use a generated test key.
+- Production refuses to run without the key (`backup_key_missing`) or without `ext-sodium` (`encryption_unavailable`). A key that is set but is not a valid public key is `backup_key_missing` everywhere. Local runs with no key use a development key pair, generated once into `storage/app/backup-dev-keypair.txt` (never in production); the tests use their own.
+- Format: `CUCBKP` and a version byte, the sealed key (2-byte length first), the secretstream header, then records of 256 KiB each with a 4-byte length. A file cut short, changed, or with data after the final record does not decrypt.
 
 **Schedule.**
 - `backup:run` daily at 02:00 conference time (was weekly).
@@ -448,39 +464,45 @@ Permission `backups.manage` as before, except restore tests.
   "last_restore_test": { "id": 3, "tested_on": "2026-12-20", "result": "passed" } }
 ```
 - `status`: `running`, `succeeded` or `failed`. `trigger`: `schedule` or `manual`. `created_by`: `{id, name}` or null.
-- `sha256`: of the file as downloaded. `error_code`: `backup_key_missing`, `encryption_unavailable`, `dump_failed` or `disk_full`.
+- `sha256`: of the file as downloaded. `error_code`: `backup_key_missing`, `encryption_unavailable`, `dump_failed` or `disk_full`. A run still `running` after 6 hours is closed as `failed` with `dump_failed`.
+- Backups made before phase 9 show `encrypted: false`, `trigger` from who made them, and `started_at` = `finished_at` = when they were made.
 - `GET /backups/{id}` adds `manifest.by_table: {table: rows}`, `plain_sha256` (of the gzip before encryption, which `backup:decrypt` checks) and `restore_tests: [...]`.
 - *removed:* `path` (replaced by `file_name`).
 
 **The endpoints:**
-- **`GET /backups`** adds `summary: {last_success_at, last_failure_at, overdue, restore_test_due, last_restore_test}`. `overdue`: no success in 26 hours. `restore_test_due`: no passed test in 90 days.
-- **`POST /backups`** (changed): `201 {backup}` on success. A failed run is recorded and answers `503 backup_key_missing`, `503 encryption_unavailable` or `500 backup_failed {backup_id, error_code}`. `409 backup_running` while another run is in progress.
-- **`GET /backups/{id}/download`** streams the encrypted file (`application/octet-stream`). A backup made before phase 9 is plaintext and answers `409 backup_not_encrypted`. **Lead to confirm:** whether those old files are deleted by a one-off owner command (destructive), or left until retention removes them.
+- **`GET /backups`** → `{data: [row], summary: {last_success_at, last_failure_at, overdue, restore_test_due, last_restore_test}, meta: {total, current_page, last_page, per_page}}`. `overdue`: no success in 26 hours. `restore_test_due`: no passed test in 90 days.
+- **`POST /backups`** (changed): `201 {backup}` on success. A failed run is recorded and answers `503 backup_key_missing {backup_id}`, `503 encryption_unavailable {backup_id}` or `500 backup_failed {backup_id, error_code}`. `409 backup_running` while another run is in progress.
+- **`GET /backups/{id}/download`** streams the encrypted file (`application/octet-stream`, `no-store`). A backup made before phase 9 is plaintext and answers `409 backup_not_encrypted` (L256.12). A failed run, or a file that is gone, answers `404`. No code deletes the plaintext files: the retention sweep skips every row with `encrypted: false` (see Retention).
 - **`POST /backups/{id}/restore-tests {tested_on, result, notes}`** (new) → `201 {restore_test: {id, backup_id, tested_on, result, notes, by: {id, name}}}`.
   - `tested_on`: a date on or before today. `result`: `passed` or `failed`. `notes`: up to 2000 characters.
-  - Permission `system.portal`: the system owners record restore tests (L242.5); the IT admin reads them. **Lead to confirm.**
-  - Audit `backup.restore_test {result}`.
+  - Permission `system.portal`: the system owners record restore tests (L242.5, settled L256.13); the IT admin reads them (`403` on this route).
+  - A backup that did not succeed: `409 invalid_status {status}`.
+  - Audit `backup.restore_test {restore_test_id, result, tested_on}`.
 
 **Retention** (changed): settings `backups.keep_daily` (14) and `backups.keep_monthly` (12).
-- It keeps the newest `keep_daily` succeeded backups, plus the newest of each of the last `keep_monthly` months.
+- It keeps the newest `keep_daily` succeeded backups, plus the newest of each of the last `keep_monthly` months (conference time). It runs after each successful run.
 - Failed rows are kept 90 days.
+- A removed backup's file is deleted and its row soft-deleted.
+- Plaintext backups (`encrypted: false`, made before phase 9) are never touched by the sweep, so no code deletes them; removing them is the owners' choice. **Lead to confirm:** L256.12 says the sweep removes them in time; this build leaves them, so that no plaintext file is ever deleted by code and the development machine's are kept.
 - *removed:* `backups.retention`.
 - Deletions are audited `backup.retention_delete {ids}`.
 
-**Alerts.** A failed run tells the IT admins with `backup_failed {backup_id}` (param `error`), in the app and by email. It also emails `OWNER_ALERT_EMAILS` (env, comma-separated).
+**Alerts.** A failed run tells the IT admins with `backup_failed {backup_id}` (param `error`), in the app and by email. It also emails `OWNER_ALERT_EMAILS` (env, comma-separated; invalid addresses are skipped).
 
 **Audit.** `backup.run {trigger, status, error_code}` (changed: scheduled runs write it too, with `user_id` null) and `backup.download` as before.
 
 **Commands** (the runbook is `docs/backup-restore.md`):
 - `php artisan backup:keypair` prints a new key pair: the public key for `.env`, and the secret key for the owners to keep offline. Nothing is written to disk.
-- `php artisan backup:decrypt {file} --secret-key-file= [--out=] [--sha256=]` decrypts offline to `.sql.gz`, and checks the plaintext hash when `--sha256` is given.
+- `php artisan backup:decrypt {file} --secret-key-file= [--out=] [--sha256=]` decrypts offline to `.sql.gz` (by default the file name without `.enc`), and checks the plaintext hash when `--sha256` is given; on a mismatch, a wrong key or a damaged file it removes the output and exits 1. The secret key file holds the base64 secret key (32 bytes) or the key pair (64 bytes) that `backup:keypair` printed.
 
 ### Audit log (L243, G5)
+**Built (part 3).**
+
 **`GET /admin/audit-logs`** (changed, `audit.view`):
-- **Scope:** the caller's conference. System owners see every conference, with an optional `conference_id`.
-- **Filters:** `user_id`; `action` (a prefix, matched literally: `%`, `_` and `\` are escaped); `category` (below); `subject_type`; `subject_id`; `ip`; `from` and `to` (dates); `page`; `per_page` (default 50, at most 200).
+- **Scope:** the caller's conference. System owners see every conference, with an optional `conference_id`; anyone else naming another conference gets `403`.
+- **Filters:** `user_id`; `action` (a prefix, matched literally: `%`, `_` and `\` are escaped); `category` (below, else `422`); `subject_type`; `subject_id`; `ip` (exact); `from` and `to` (`YYYY-MM-DD`, conference calendar days, both included, `to` not before `from`); `page`; `per_page` (default 50, at most 200). Newest first.
 - **Answer (changed):** `{data: [{id, at, action, category, user: {id, name}|null, subject: {type, id}, ip, user_agent, meta, redacted: [key]}], meta: {current_page, last_page, per_page, total}}`. Before, it was the raw paginator with `user_id` and `created_at`.
-- **Redaction (L243.3):** for a reader who does not receive the report concerned, `meta.note` and `meta.reason` of `submission.return`, `submission.review_requested`, `submission.edit` and `edit_request.create` are `null`, and their keys are listed in `redacted`. The app shows "(note hidden)". **Lead to confirm:** `null` plus `redacted` instead of the literal text, so the app shows it in the user's language.
+- **Redaction (L243.3, settled L256.14):** for a reader who does not receive the report concerned, `meta.note` and `meta.reason` of `submission.return`, `submission.review_requested`, `submission.edit` and `edit_request.create` are `null`, and their keys are listed in `redacted`. The app shows "(note hidden)" in the user's language. "Receives" is the rule for opening the report (`GET /submissions/{id}`); the report is the entry's subject, or `meta.submission_id` for `edit_request.create`. A system owner with no conference opens no report, so sees the notes hidden.
 
 **Categories** (by action):
 
@@ -498,15 +520,16 @@ Permission `backups.manage` as before, except restore tests.
 | `other` | everything else (`announcement.*`, `audit.export`, `data.purge`, `support.*`, `system.*`) |
 
 **New endpoints:**
-- **`GET /admin/audit-logs/actions`** → `{categories: [key], actions: [{action, category}]}`, for the filter menus. The plain-language names are the app's own translations (L243.4).
+- **`GET /admin/audit-logs/actions?conference_id=`** → `{categories: [key], actions: [{action, category}]}`, for the filter menus: the categories in the order above, and every action written in the caller's scope, sorted (cached for 10 minutes). The plain-language names are the app's own translations (L243.4).
 - **`GET /admin/audit-logs/export.xlsx`**: the same filters.
   - At most 10,000 rows, else `422 export_too_large {total, max}`. Rate limit `compiled-files`.
-  - Columns: Time (conference time), Action, Category, Person, Subject, IP, Details (`meta` as JSON, redacted).
-  - Audit `audit.export {filters, rows}`.
+  - Columns: Time (conference time), Action, Category, Person, Subject, IP, Details (`meta` as JSON, redacted; a hidden key is null there and named after it, `(hidden: note)`). No cell is ever a formula.
+  - Newest first. `403` without `audit.view`.
+  - Audit `audit.export {filters, rows}`; `filters` holds the filters given, without `page` and `per_page`.
 
 **New actions (L243.2):**
-- `role.grant` and `role.revoke {role, via: posting|admin|console|seeder, posting_id?}` on every role change;
-- `submission.export {format: pdf|xlsx, reference_no}`;
+- `role.grant` and `role.revoke {role, via: posting|admin|console, posting_id?}` on every role change, by the person who caused it (null for a scheduled task or the console), only when the account's roles really change. Seeders write none (`seeder` is dropped). A posting that gives a role the account already holds writes nothing;
+- `submission.export {format: pdf|xlsx, reference_no}`, by whoever downloads the file;
 - the sign-in actions above, and the others named in this section.
 
 ### Configuration and reference data (L248)
@@ -677,7 +700,7 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 | Type | To | Params | `data` | Email |
 |---|---|---|---|---|
 | *new* `security_new_device` | the account | `client`, `label`, `at` | `{session_id}` (opens Profile › Devices) | yes |
-| *new* `security_second_step_changed` | the account | `change`: `enrolled`, `disabled` or `recovery_codes_regenerated` | `{change}` | yes |
+| *new* `security_second_step_changed` | the account | `change`: `enrolled`, `disabled`, `recovery_codes_regenerated` or `reset` (someone else reset it: the console now, the IT admin with part 5) | `{change}` | yes |
 | *new* `account_changed_by_admin` | the account | `change`: `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed` | `{change}` | yes (an email change: the old address too) |
 | *new* `account_deletion_requested` | IT admins | `name` | `{deletion_request_id}` | no |
 | *new* `account_deletion_decided` | the account | `decision`: `refused` (Lead to confirm), `note` | `{deletion_request_id}` | yes |
@@ -698,6 +721,8 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 | *new* `users:privileged` | by hand (system owners) |
 | *new* `backup:keypair`, `backup:decrypt` | by hand (system owners, offline) |
 
+`backup:run` exits 1 when the run failed (the row, the audit entry and the alerts are written first).
+
 ### Error codes (new in phase 9)
 - **`401`:** `second_step_challenge_expired`; `account_suspended` (a token revoked with a suspension).
 - **`403`:**
@@ -716,6 +741,7 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 - **`429`:** `second_step_locked {minutes, locked_until}`.
 - **`500`:** `backup_failed {backup_id, error_code}`.
 - **`503`:** `backup_key_missing`, `encryption_unavailable`, `mail_unavailable`, `mail_failed`.
+- **At the console only** (`users:privileged`, printed with exit code 1): `not_privileged`, `last_system_owner`, `email_taken`, `ambiguous_target`, `target_required`, `office_not_found`.
 - Codes already in use that phase 9 also uses: `current_password_wrong`, `district_not_in_zone`, `church_not_in_district`, `item_retired`, `intervention_not_live`, `too_many_attempts`, `too_many_requests`.
 
 ## Phase 8: officer screens, including Churches (contract, 2026-12-28)
