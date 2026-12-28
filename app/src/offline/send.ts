@@ -1,7 +1,8 @@
 /**
  * L206: a person's queued changes are sent when that person is signed in, without waiting for each report to be
  * opened. Only the owner's queue is read, and sending stops as soon as the owner changes. What the server will
- * not take (a conflict, a closed report) stays queued for the fill screen to show.
+ * not take (a conflict, a sent report) stays queued for the fill screen to show. Nothing goes onto a sent report
+ * from here (L209.1): that is only "Review and send", with its review.
  */
 import { answersFor } from '../features/forms/naFlags';
 import { removePath, writePath } from '../features/forms/paths';

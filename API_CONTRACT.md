@@ -37,6 +37,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-28 | p7 | `GET /reports/districts`, `GET /districts/{id}/overview`, `GET /districts/{id}/quarter`, `GET /districts/{id}/church-grid`, `GET /districts/{id}/churches/{church}/monthly` | A draft the caller may not fill is no report on the district screens: `not_started`, counted as missing, no submission id, raw status, values or row status; a church's row is `403`. Fillers (the district's pastors and associates, a fill delegate) unchanged; sent and returned reports unchanged. | D7, L199, L202 |
 | 2026-12-28 | p7 | new `GET /announcements/{id}` | One announcement in the inbox item's shape: its audience while published and not hidden, its author and `announcements.moderate` in any state; anyone else, a deleted one and another conference's id `404`. Marks nothing read, not audited. | D40, L200, L203 |
 | 2026-12-28 | p7 | `GET /me` (and the `user` of `POST /auth/login`, `PATCH /me/preferences`), `GET /admin/settings` | `user.views`, the dashboard's `context.views` rule (L204); the empty `exports` settings group is dropped. | L198, L204 |
+| 2026-12-28 | p7 | every signed-in route (a failed sign-in by token), `POST /admin/users/{id}/deactivate`, `POST /registrations/{id}/reject`, `POST /treasurer-registrations/{id}/reject` | A token deleted with its account answers `401 account_deactivated` or `account_rejected`; every other `401` unchanged. New table `revoked_tokens` (migration `2026_12_28_700006`), pruned daily after 180 days. | L205, L207 |
 
 ## Phase 7: departmental screens, Union reports and announcements (contract, 2026-12-27)
 
@@ -248,8 +249,15 @@ A form version with no `applies_from` has always applied. The earlier-period bou
 ### Settings groups (L204, changed)
 `GET /admin/settings` no longer sends the `exports` group: L197 removed its only item (`exports.assembled_forms`). Groups, in order: `organisation`, `calendar`, `money`, `languages`, `dashboard`, `session`, `backups`. Stored values of the removed key stay in the database, unread; no migration.
 
+### A token revoked with its account (L207.1, changed)
+- Deactivating an account (`POST /admin/users/{id}/deactivate`) and rejecting a registration (`POST /registrations/{id}/reject`, `POST /treasurer-registrations/{id}/reject`) still delete the account's tokens, and keep each one's sha256 hash (table `revoked_tokens`, kept 180 days).
+- A request whose bearer token is such a token answers `401` with the error envelope and code **`account_deactivated`** or **`account_rejected`** (messages `cuc.errors.account_deactivated`, `cuc.errors.account_rejected`, the ones sign-in already uses for its `403`). It counts only while the account is still deactivated or rejected; a reactivated account's old tokens get the plain `401`.
+- Every other unauthenticated request keeps the plain `401 unauthenticated` (or `session_expired`) exactly as before: no token, a random or never-issued token, a token ended by a password reset, an IT admin's reset or a sign-out (L205).
+- The app, on either code, wipes that person's local data (the queue included), ends the session and says "This account is no longer active" (L207.1).
+- Read only when authentication has failed: no extra query on a signed-in request.
+
 ### Error codes (new in phase 7)
-`422 not_compilable` (a church-level period on the compile), `422 audience_locked`, `422 already_published` (was a bare `422`), `422 announcement_hidden`. Validation failures of the new query values are `422 validation_failed`.
+`422 not_compilable` (a church-level period on the compile), `422 audience_locked`, `422 already_published` (was a bare `422`), `422 announcement_hidden`, `401 account_deactivated` and `401 account_rejected` (a revoked token, L207.1). Validation failures of the new query values are `422 validation_failed`.
 
 ## Phase 6: pastor, associate, zone leader and station director screens (contract, 2026-12-27)
 

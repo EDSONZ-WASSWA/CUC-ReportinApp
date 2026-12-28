@@ -46,6 +46,8 @@ export type FillStepperProps = {
   /** What the last step's button does and says (default: preview and submit). */
   onFinish: () => void;
   finishLabel?: string;
+  /** L209.3: no last-step button at all, for a report with nothing left to send. */
+  noFinish?: boolean;
   /** `screen` wraps the page in the app's Screen; `bare` draws only the content (a preview pane). */
   frame?: 'screen' | 'bare';
 };
@@ -146,7 +148,7 @@ export function FillStepper(p: FillStepperProps) {
       accessibilityLabel={t('fill.next_named', { section: sectionHeadingText(nextSection) || nextLabel })}
       onPress={() => setSectionIdx(current + 1)}
     />
-  ) : (
+  ) : p.noFinish ? <View /> : (
     <NeuButton title={p.finishLabel ?? t('fill.preview_submit')} onPress={p.onFinish} />
   );
 

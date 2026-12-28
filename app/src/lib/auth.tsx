@@ -6,7 +6,7 @@ import { useOnline } from '../offline/net';
 import { getOwner } from '../offline/owner';
 import { sendQueued } from '../offline/send';
 import { api, ApiError } from './api';
-import { closeByIdentifier, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
+import { closeRefusedSignIn, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
 import { onAccountClosed, onPasswordChangeRequired } from './session';
 import { clearToken, getToken, setToken } from './storage';
@@ -156,7 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: { identifier, password, device_name: 'app' },
       });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403 && error.code === 'account_deactivated' && await closeByIdentifier({ getToken, clearToken }, identifier)) {
+      if (error instanceof ApiError && await closeRefusedSignIn({ getToken, clearToken }, identifier, error)) {
         setClosed(true);
       }
       throw error;

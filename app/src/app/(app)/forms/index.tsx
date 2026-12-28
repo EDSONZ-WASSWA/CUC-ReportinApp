@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
 import { queueRow, type QueueRow } from '../../../features/forms/queueRow';
 import { useQueueStates } from '../../../features/forms/useQueueStates';
+import { NotSentCard } from '../../../features/forms/NotSentCard';
+import { useNotSent } from '../../../features/forms/useNotSent';
 import type { QueueStates } from '../../../offline/queue';
 import { useDraft, useMyForms, useMyFormsMeta } from '../../../features/forms/api';
 import { dueText } from '../../../features/forms/dueText';
@@ -28,6 +30,7 @@ import { ToneBadge } from '../../../ui/ToneBadge';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
 
 const WIDE = 900;
+const NONE: MyFormItem[] = [];
 
 /** My Forms: the next report to finish, a filter by cycle, one card per department and a reminders panel (L173). */
 export default function MyFormsScreen() {
@@ -47,6 +50,8 @@ export default function MyFormsScreen() {
   const { station, scope } = useViewScope();
   const cd = useConfDate();
   const items = useMemo(() => itemsForView(data ?? [], { station, scope }), [data, station, scope]);
+  // L208.2: queued reports the server's list does not have, against the whole list, not only this view's.
+  const notSent = useNotSent(data ?? (error ? NONE : undefined));
   const posting = user?.postings?.[0];
   const scopeLine = posting ? `${posting.district.name} · ${posting.zone.name}` : (user?.conference?.name ?? '');
 
@@ -104,9 +109,11 @@ export default function MyFormsScreen() {
         <ErrorState message={error.message} onRetry={() => void refetch()} />
       ) : null}
       {draft.error ? <Text accessibilityRole="alert" style={[styles.startError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
-      {!isLoading && !error && items.length === 0 ? (
+      {!isLoading && !error && items.length === 0 && notSent.length === 0 ? (
         <EmptyState title={t('forms.empty_title')} hint={t('forms.empty_hint')} />
       ) : null}
+
+      <NotSentCard reports={notSent} onOpen={(id) => router.push(`/(app)/forms/${id}` as never)} />
 
       {hero ? (
         <GlassCard style={styles.hero}>

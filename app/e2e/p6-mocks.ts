@@ -201,7 +201,7 @@ const FILL_ANSWERS = {
   },
 };
 
-const fillSubmission = {
+export const fillSubmission = {
   id: 901, reference_no: null, form: { key: 'church_monthly', title: 'Church monthly report' }, form_key: 'church_monthly',
   period: { id: 4, label: 'December 2026', due_on: '2027-01-05' }, district: 'Makerere District', district_id: 3, zone_id: 1, zone: 'Central Zone', department: null,
   status: 'draft', display_status: 'draft', is_late: false, completeness_pct: 55, submitted_at: null, received_at: null, answers_version: 5, form_version: 1,

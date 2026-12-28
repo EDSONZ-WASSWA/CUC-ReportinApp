@@ -3,6 +3,7 @@
  * message key for a refused value. The server checks the same things again; these give instant
  * feedback only.
  */
+import { groupDigits } from './numberFormat';
 import type { FieldDef, Label } from './types';
 
 /** Longest text of a label, for sizing decisions (kept free of i18n so it stays testable). */
@@ -147,4 +148,17 @@ export function printNumber(field: Pick<FieldDef, 'decimals'>, type: string, val
   let text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(places).replace(/0+$/, '').replace(/\.$/, '');
   if (text === '-0') text = '0';
   return type === 'percent' ? `${text}%` : text;
+}
+
+/** A read-only number as the grid shows it: thousands separated; a percent and a calculated figure rounded as the server does (L128). */
+export function displayNumber(field: Pick<FieldDef, 'decimals' | 'calc'>, type: string, value: string, lang?: string): string {
+  if (type === 'currency') {
+    const n = Number(value);
+    if (!Number.isNaN(n)) return groupDigits(String(roundHalfAway(n, 0) || 0), lang);
+  }
+  if (type === 'percent' || type === 'decimal' || type === 'calculated' || type === 'integer' || field.calc) {
+    const printed = printNumber(field, type, value);
+    return printed === null ? value : groupDigits(printed, lang);
+  }
+  return value;
 }

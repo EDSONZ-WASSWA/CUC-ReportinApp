@@ -175,6 +175,8 @@ final class ApprovalService
     {
         Posting::query()->where('user_id', $target->id)->where('status', 'pending')->update(['status' => 'rejected']);
         $target->update(['status' => 'rejected', 'decided_by' => $approver->id, 'decided_at' => now(), 'decision_note' => $reason]);
+        // L207.1: a pending account may hold tokens (it signs in to see its state); they go, recorded.
+        RevokedTokens::revokeAll($target, 'rejected');
 
         Notifier::send([$target->id], $target->conference_id, 'account_rejected', [
             'reason' => $reason ?: __('cuc.defaults.rejection_reason'),
