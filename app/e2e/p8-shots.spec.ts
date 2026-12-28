@@ -52,7 +52,9 @@ test.describe('p8 screens', () => {
     const { requests } = await mockP8(page);
     const last = () => requests.filter((r) => r.path === 'dashboard').pop()?.search ?? '';
     await page.goto('/dashboard');
-    await expect.poll(last).toContain('range=year&year=2026');
+    // L232.2: the first request names no year.
+    await expect.poll(last).toContain('range=year');
+    expect(last()).not.toContain('year=');
     await toChurch(page);
     await expect.poll(last).toContain('zone=1&district=7&church=90');
     await expect(page.getByText('Not available for one church')).toBeVisible();

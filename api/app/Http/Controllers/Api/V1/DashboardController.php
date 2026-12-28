@@ -13,6 +13,7 @@ use App\Services\Structure\StructureTimeline;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class DashboardController extends Controller
 {
@@ -41,6 +42,10 @@ class DashboardController extends Controller
             'district' => ['nullable', 'integer'],
             'church' => ['nullable', 'integer'],
         ]);
+        // L234.8: the fiscal year window anchors itself (the current month, else the year's last).
+        if (($data['range'] ?? null) === 'year' && ($request->filled('month') || $request->filled('period'))) {
+            throw ValidationException::withMessages(['range' => __('cuc.errors.range_year_anchor')]);
+        }
         $ranges = [];
         foreach (array_keys(DashboardService::KPIS) as $key) {
             if (isset($data["range_{$key}"])) {

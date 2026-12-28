@@ -27,6 +27,7 @@ use App\Support\ReportingStart;
 use App\Support\Rules\WarningNotes;
 use App\Support\Settings\FigureSources;
 use Carbon\Carbon;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -369,6 +370,8 @@ class DistrictReportsController extends Controller
             'reason' => ['required', 'string', 'min:3', 'max:500'],
         ]);
         $form = Form::query()->findOrFail($input['form_id']);
+        // L234.4: read in the caller's conference, so another conference's period is not found.
+        $period = Period::query()->findOrFail((int) $input['period_id']);
         abort_unless($this->canWaive($request, $form), 403);
 
         $type = $input['subject_type'] ?? 'district';
@@ -379,13 +382,25 @@ class DistrictReportsController extends Controller
             default => ['district_id' => District::query()->findOrFail($subjectId)->id],
         };
 
-        $waiver = PeriodWaiver::query()->create([
-            'form_id' => $form->id, 'period_id' => (int) $input['period_id'], 'subject_type' => $type,
-            'reason' => $input['reason'],
-            'conference_id' => $request->user()->conference_id,
-            'granted_by' => $request->user()->id,
-            'granted_at' => now(),
-        ] + $columns);
+        // L234.4: two recipients may waive one entry; the second is told it is already waived.
+        $subjectColumn = ['church' => 'church_id', 'zone' => 'zone_id'][$type] ?? 'district_id';
+        $taken = fn () => AppException::conflict('already_waived');
+        if (PeriodWaiver::query()->where('form_id', $form->id)->where('period_id', $period->id)
+            ->where('subject_type', $type)->where($subjectColumn, $columns[$subjectColumn])->exists()) {
+            throw $taken();
+        }
+        try {
+            $waiver = PeriodWaiver::query()->create([
+                'form_id' => $form->id, 'period_id' => $period->id, 'subject_type' => $type,
+                'reason' => $input['reason'],
+                'conference_id' => $request->user()->conference_id,
+                'granted_by' => $request->user()->id,
+                'granted_at' => now(),
+            ] + $columns);
+        } catch (UniqueConstraintViolationException) {
+            // The same entry waived at the same moment by another recipient (waivers_subject_unique).
+            throw $taken();
+        }
         AuditLogger::record('waiver.grant', $waiver->conference_id, $request->user()->id, 'period_waiver', $waiver->id,
             ['form_id' => $form->id, 'period_id' => $waiver->period_id, 'subject_type' => $type, 'subject_id' => $subjectId]);
 

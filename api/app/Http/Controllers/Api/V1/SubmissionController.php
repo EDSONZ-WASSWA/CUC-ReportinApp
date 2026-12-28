@@ -725,7 +725,7 @@ class SubmissionController extends Controller
             'form' => ['nullable', 'string', 'max:64', 'regex:/^[a-z0-9_]+$/'],
         ]);
         if (empty($input['unit']) && empty($input['department']) && ! $request->user()->hasPermissionTo('reports.view.all')) {
-            throw ValidationException::withMessages(['unit' => 'Choose unit=mine, unit=received or a department.']);
+            throw ValidationException::withMessages(['unit' => __('cuc.errors.roster_needs_unit')]);
         }
         if (isset($input['form']) && ! Form::query()->readable()->where('key', $input['form'])->exists()) {
             throw AppException::notFound();

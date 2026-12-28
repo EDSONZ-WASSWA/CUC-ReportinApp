@@ -107,7 +107,7 @@ class ChurchController extends Controller
         // G2: the name and type by ChurchPolicy::rename, anything more by ChurchPolicy::maintain.
         $renameOnly = array_diff(array_keys($input), ['name', 'type']) === [];
         if (! ($renameOnly && Gate::forUser($user)->allows('rename', $church))) {
-            abort_unless(Gate::forUser($user)->allows('maintain', $church), 403, self::OWN_DISTRICT_ONLY);
+            abort_unless(Gate::forUser($user)->allows('maintain', $church), 403, __('cuc.errors.own_district_register'));
         }
 
         // Moving a church between districts is the IT admin's structure change.
@@ -186,11 +186,9 @@ class ChurchController extends Controller
         return $request->user()->hasPermissionTo('structure.manage') || $request->user()->hasPermissionTo('reports.view.all');
     }
 
-    private const OWN_DISTRICT_ONLY = 'You can only maintain the register of your own district.';
-
     /** Adding a church to a district (G2): ChurchPolicy's register rule. */
     private function mayWrite(Request $request, int $districtId): void
     {
-        abort_unless(ChurchPolicy::maintainsDistrict($request->user(), $districtId), 403, self::OWN_DISTRICT_ONLY);
+        abort_unless(ChurchPolicy::maintainsDistrict($request->user(), $districtId), 403, __('cuc.errors.own_district_register'));
     }
 }

@@ -198,6 +198,24 @@ Much of phase 8 exists from phases 1–7:
 5. **Accepted: `form=` names a published or retired form of the conference.** A readable form outside the chosen unit or department gives an empty roster, not `404`, as any filter that matches nothing does.
 6. **Accepted: in the roster's Excel, "Submitted at" and "Received at"** are filled only for sent entries.
 
+**L234. After the independent API review (APPROVE WITH NITS: no security, D2, D53 or tenancy defect).** Every point is fixed:
+1. **G1 is tested on every route the contract lists.**
+   - Each giving route answers `no-store` with no `ETag` and writes one `giving.view` row: attachments, changes, suggestions, verify, edits and their dry run, the draft conflict, and the action answers.
+   - The intervention report is tested for `no-store` and masked names. It is the one route that marks its answer itself rather than through `GivingAccess::record`.
+   - Reason: a refactor must not be able to drop the rule on one route with every test still passing.
+2. **The zone view's waived counts are tested:** `districts[].waived`, `district_status`, and `submission_status` by form and by zone.
+3. **A fiscal year starting in July is tested:** the span label, the year so far, the quarters, the previous window and the membership day. CUC starts in January, but the setting allows 4, 7 and 10 (rule 10).
+4. **A second waiver for the same entry answers `409 already_waived`, not a server error.** The President and the Executive Secretary can both waive a `district_monthly` entry, so two clicks on the same entry are expected.
+   - The waiver's `period_id` is read through the conference scope, so another conference's period answers `404`, as every other id does.
+5. **Hard-coded English messages move to `lang/en/cuc.php`.**
+6. **Copied code is merged (D55):**
+   - the routed cards' latest reports and the Home's latest list use one query;
+   - the Home's tithe target and the district Home's ratios use one rule.
+7. **`ChurchPolicy::renamesInDistrict($user, $districtId)`** replaces the throwaway church object built for the district page's `can.rename_churches`.
+8. **`range=year` with `month` or `period` is refused** (`422 validation_failed`, field `range`). The year window has no anchor of the caller's choosing, so the combination has no meaning. The app never sends it.
+9. **The routed cards' reporting start date (L215.2) and the "form not open" rule get their own tests.**
+10. **The five earlier test files this phase changed are run again with the phase 8 files after these fixes:** `QueryBudgetTest`, `WorkflowScopeTest`, `Phase6DashboardTest`, `Phase7L215Test` and `Phase2StructureReviewTest`.
+
 ## 5. Tests the acceptance needs
 - **Pest:**
   - the routed cards per office, and the "not ready yet" card;

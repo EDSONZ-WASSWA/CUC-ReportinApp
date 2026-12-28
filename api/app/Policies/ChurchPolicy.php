@@ -48,6 +48,12 @@ class ChurchPolicy
     /** Officers and the IT admin rename any church; a pastor the churches of their own district. */
     public function rename(User $user, Church $church): bool
     {
+        return self::renamesInDistrict($user, (int) $church->district_id);
+    }
+
+    /** rename() for every church of a district, as the district page's `can.rename_churches` needs (L234.7). */
+    public static function renamesInDistrict(User $user, int $districtId): bool
+    {
         if (! $user->hasPermissionTo('structure.rename')) {
             return false;
         }
@@ -55,6 +61,6 @@ class ChurchPolicy
             return true;
         }
 
-        return $user->currentDistrictIds()->contains((int) $church->district_id);
+        return $user->currentDistrictIds()->contains($districtId);
     }
 }

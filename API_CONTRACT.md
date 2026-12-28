@@ -46,6 +46,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-28 | p7 | `GET /my/forms` | After the second real-API check (see "Phase 7 after the second real-API check"): each item adds `answers_version`, null with no report (L220.2). Additive. | L219, L220 |
 | 2026-12-28 | p7 | `PUT /design/forms/{key}/draft`, `POST /design/forms/{key}/submit-review`, `POST /design/forms/{key}/publish`, `POST /design/forms/import`, `GET/PUT /admin/settings` (new `reporting.starts_on`), `GET /dashboard`, `GET /submissions/roster` (across forms), `GET /reports/districts`, `GET /districts/{id}/quarter`, `GET /my/forms`, `GET /me/summary`, `GET /admin/overview`, the quarterly send gate, the reminder and overdue runs, `GET /forms/{key}/periods/{period}/compiled`, the backup reminder | After the follow-up API review (see "Phase 7 after the follow-up API review"): `display_name_taken` compares listing names, today's, later and in review, both ways and after NFC (L215.1); a new setting `reporting.starts_on`: a period that ends before it is not expected anywhere a report is owed, counted missing or chased (L215.2); the JSON compile gets its own rate limit, 30 a minute per user (`429`, L218.3); each conference's IT admins get the backup reminder under their own conference (L215.4). No field removed or renamed. | D29, L213, L215 |
 | 2026-12-28 | p8 | `GET /dashboard`, new `GET /reports/routed`, `GET /submissions` (list, grouped), `GET /submissions/roster`, new `GET /submissions/roster.xlsx`, `GET /submissions/export.xlsx`, new `GET /districts/{id}`, `PUT /districts/{id}`, `PUT /churches/{id}`, `GET /staff`, `GET /submissions/{id}` and every answer that shows giving | Phase 8 contract (see "Phase 8"): giving answers carry `Cache-Control: no-store` and no ETag, and `GET /submissions/{id}` never answers `304` for them (G1); the dashboard takes `range=year` with `year`, and `district` and `church` on the conference view, checks `zone` (`404`), names the place and lists `years` and `quarters` in `context`, and on the conference view adds `place`, `available` and the tithe `target` to the cards, draws the bars per place level over the window and drops `districts` (L222, L223, L230.4, G5); waived subjects are counted as `waived` and left out of expected and missing everywhere (L230.1); the routed cards (L224); `unit=received`, the roster for officers with neither unit nor department, `waiver`, `can_waive` and `form.id` on entries, and its Excel export with `422 late_not_exportable` (L225); the district page (L226); rename rights in policies (G2); staff filters, paging and named postings (L227, G4); the list export prints the display name (G3). Removed: `districts` on the conference view. | D2, D19, D27, D39, D53, D64, D74, D81, L222–L230, G1–G5 |
+| 2026-12-28 | p8 | `GET /dashboard`, `POST /waivers` | After the API review (L234): `range=year` with `month` or `period` answers `422 validation_failed` (field `range`); a second live waiver for one entry answers `409 already_waived` (was a server error), and a waiver's `period_id` of another conference `404`. | L234 |
 | 2026-12-28 | p8 | `GET /submissions/roster`, `GET /submissions/roster.xlsx`, `GET /interventions/{id}/report` | Phase 8 follow-up: the roster and its export take `form=<key>`, one readable form, else `404` (L231.8); an intervention's report with a giving section is `no-store` too (G1). Additive. | L231, G1 |
 
 ## Phase 8: officer screens, including Churches (contract, 2026-12-28)
@@ -63,10 +64,11 @@ Design: `docs/p8/DESIGN.md` (gap fixes G1 to G5, Lead decisions L222 to L230). R
 
 ### `GET /dashboard` (changed, L222, L223, L230, G5)
 **The window (L222.2, L230.4).** One window for the page: `range=year|quarter|month`. The district and department Homes keep `ytd` and the per-card `range_<kpi>` (L169), which accept `year` too.
-- *new* `range=year` with *new* `year=YYYY`: the conference's **fiscal year** (setting `calendar.fiscal_year_start_month`, which allows only 1, 4, 7 and 10), named by the year of its first month. `422 validation_failed` (field `year`) outside 2000 to 2100. Without `year`: the fiscal year holding the anchor month.
+- *new* `range=year` with *new* `year=YYYY`: the conference's **fiscal year** (setting `calendar.fiscal_year_start_month`, which allows only 1, 4, 7 and 10), named by the year of its first month. `422 validation_failed` (field `year`) outside 2000 to 2100. Without `year`: the current fiscal year, the one holding the current month.
   - A fiscal year that has ended counts whole. The current one counts **so far**: from its first day to the end of the current month.
   - `previous` is the same span of the fiscal year before.
-  - Without `month` and `period`, the anchor month is the current month for the current fiscal year, else the year's last month. The dashboard quarter is the quarter holding it.
+  - The anchor month is the current month for the current fiscal year, else the year's last month. The dashboard quarter is the quarter holding it.
+  - *changed (L234.8):* `range=year` with `month` or `period` answers `422 validation_failed` (field `range`) on every view: the year window has no anchor of the caller's choosing. The per-card `range_<kpi>=year` keeps taking `month`.
   - Membership is the latest figure at or before the end of the anchor month's quarter. Baptisms and tithe are summed over the window (tithe by the year-so-far rule of L169: whole quarters, then the months of the anchor's quarter from the monthly columns).
 - `range=quarter` with `period=<id>` (a quarterly period, as today; another cycle: `422`): the window is that quarter.
 - `range=month` with `month=YYYY-MM` (as today): the window is that month. Membership and baptisms show the quarter holding it, as quarterly figures (L169, L222.3).
@@ -229,8 +231,13 @@ The rights are checked by `DistrictPolicy::rename` and `ChurchPolicy::rename` (r
 ### `GET /submissions/export.xlsx` (G3, fixed)
 The Form column prints the form's display name (L213.1). Before, it printed the form key.
 
+### `POST /waivers` (changed, L234.4)
+- A second live waiver for the same form, period and subject: `409 already_waived` (before: a server error). Two recipients may waive one entry (the President and the Executive Secretary both receive `district_monthly`), so a second click is expected; the app reloads the roster and shows the waiver already there.
+- `period_id` is read in the caller's conference: another conference's period answers `404 not_found`, as every other id. An id that is no period at all stays `422 validation_failed` (field `period_id`).
+
 ### Error codes (new in phase 8)
 - `late_not_exportable` (`422`, field `status`): an export filtered to late reports only.
+- `already_waived` (`409`): `POST /waivers` for a form, period and subject that already have a live waiver.
 - `district_not_in_zone` and `church_not_in_district` already exist. Phase 8 also uses them on `GET /dashboard` and `GET /staff`.
 
 ## Phase 7: departmental screens, Union reports and announcements (contract, 2026-12-27)

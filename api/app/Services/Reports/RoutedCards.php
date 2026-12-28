@@ -8,11 +8,7 @@ use App\Models\FormAudience;
 use App\Models\Period;
 use App\Models\User;
 use App\Services\RecipientResolver;
-use App\Services\ReportScope;
 use App\Support\ConferenceClock;
-use Carbon\CarbonImmutable;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * GET reports/routed (L224; API_CONTRACT.md "Phase 8"): one card per form each of the caller's units
@@ -43,7 +39,7 @@ final class RoutedCards
         $entries = collect(RosterAcrossForms::placedEntries($user, $received,
             fn (Form $form, string $cycle) => $cycle === $form->cycle && $latest->has($cycle) ? [$latest->get($cycle)] : []))
             ->groupBy(fn (array $p) => $p['form']->id);
-        $latestReports = self::latestReports($user, $received->pluck('id'));
+        $latestReports = LatestReports::perForm($user, $received->pluck('id'));
 
         $offices = [];
         foreach ($units as $unit) {
@@ -83,61 +79,5 @@ final class RoutedCards
         }
 
         return $rows->pluck('section_key')->unique()->sort()->values()->all();
-    }
-
-    /**
-     * The five latest sent reports of each form that the caller may open, newest first, in the
-     * dashboard `latest` shape without `form`: one query, each form's five as one branch of a union.
-     *
-     * @return array<int, list<array<string, mixed>>>
-     */
-    private static function latestReports(User $user, Collection $formIds): array
-    {
-        $branches = $formIds->map(fn ($formId) => ReportScope::submissionsQuery($user)
-            ->where('submissions.status', 'submitted')
-            ->where('submissions.form_id', $formId)
-            ->join('periods', 'periods.id', '=', 'submissions.period_id')
-            ->leftJoin('districts', 'districts.id', '=', 'submissions.district_id')
-            ->leftJoin('churches', 'churches.id', '=', 'submissions.church_id')
-            ->leftJoin('zones', 'zones.id', '=', DB::raw('coalesce(submissions.zone_id, districts.zone_id)'))
-            ->orderByDesc('submissions.submitted_at')->orderByDesc('submissions.id')
-            ->limit(5)
-            ->select([
-                'submissions.id', 'submissions.form_id', 'submissions.reference_no', 'submissions.subject_type', 'submissions.submitted_at', 'submissions.is_late',
-                'submissions.district_id', 'submissions.church_id',
-                'periods.id as period_id', 'periods.label as period_label', 'periods.ends_on as period_ends_on',
-                'districts.name as district_name', 'churches.name as church_name',
-                'zones.id as zone_id', 'zones.name as zone_name', 'zones.type as zone_type',
-            ])->toBase())->values();
-        if ($branches->isEmpty()) {
-            return [];
-        }
-        $query = $branches->first();
-        foreach ($branches->slice(1) as $branch) {
-            $query->unionAll($branch);
-        }
-
-        $timezone = ConferenceClock::timezone((int) $user->conference_id);
-        $out = [];
-        $rows = $query->get()->sortBy([['submitted_at', 'desc'], ['id', 'desc']]);
-        foreach ($rows as $r) {
-            $out[(int) $r->form_id][] = [
-                'id' => (int) $r->id,
-                'reference_no' => $r->reference_no,
-                'period' => ['id' => (int) $r->period_id, 'label' => $r->period_label, 'ends_on' => substr((string) $r->period_ends_on, 0, 10)],
-                'subject' => match ($r->subject_type) {
-                    'church' => ['type' => 'church', 'id' => (int) $r->church_id, 'name' => $r->church_name],
-                    'zone' => ['type' => 'zone', 'id' => (int) $r->zone_id, 'name' => $r->zone_name],
-                    default => ['type' => 'district', 'id' => (int) $r->district_id, 'name' => $r->district_name],
-                },
-                'zone' => $r->zone_id !== null ? ['id' => (int) $r->zone_id, 'name' => $r->zone_name, 'type' => $r->zone_type] : null,
-                'submitted_at' => $r->submitted_at !== null
-                    ? CarbonImmutable::parse((string) $r->submitted_at, 'UTC')->setTimezone($timezone)->toIso8601String() : null,
-                // On screen only (D53).
-                'display_status' => $r->is_late ? 'late' : 'submitted',
-            ];
-        }
-
-        return $out;
     }
 }

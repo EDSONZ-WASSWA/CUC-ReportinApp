@@ -14,6 +14,7 @@ use App\Models\Translation;
 use App\Models\User;
 use App\Models\Zone;
 use App\Services\Forms\HomeCards;
+use App\Services\Reports\LatestReports;
 use App\Services\Structure\StructureTimeline;
 use App\Services\Translations\Terms;
 use App\Support\ConferenceClock;
@@ -25,7 +26,6 @@ use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Role-shaped dashboard figures (build prompt section 11.2, phase 6 L168 to L171 and L177). Figures
@@ -592,43 +592,8 @@ final class DashboardService
     private function latest(): array
     {
         $forms = RecipientResolver::visibleFormIdsQuery($this->user);
-        if ($forms === null) {
-            return [];
-        }
-        $rows = ReportScope::submissionsQuery($this->user)
-            ->where('submissions.status', 'submitted')
-            ->whereIn('submissions.form_id', $forms)
-            ->join('forms', 'forms.id', '=', 'submissions.form_id')
-            ->join('periods', 'periods.id', '=', 'submissions.period_id')
-            ->leftJoin('districts', 'districts.id', '=', 'submissions.district_id')
-            ->leftJoin('churches', 'churches.id', '=', 'submissions.church_id')
-            ->leftJoin('zones', 'zones.id', '=', DB::raw('coalesce(submissions.zone_id, districts.zone_id)'))
-            ->orderByDesc('submissions.submitted_at')->orderByDesc('submissions.id')
-            ->limit(5)->toBase()
-            ->get([
-                'submissions.id', 'submissions.reference_no', 'submissions.subject_type', 'submissions.submitted_at', 'submissions.is_late',
-                'submissions.district_id', 'submissions.church_id', 'forms.key as form_key', 'forms.name as form_name', 'forms.display_name as form_display_name',
-                'periods.id as period_id', 'periods.label as period_label', 'periods.ends_on as period_ends_on',
-                'districts.name as district_name', 'churches.name as church_name',
-                'zones.id as zone_id', 'zones.name as zone_name', 'zones.type as zone_type',
-            ]);
 
-        return $rows->map(fn ($r) => [
-            'id' => (int) $r->id,
-            'reference_no' => $r->reference_no,
-            // L213.1: the listing name beside the paper title.
-            'form' => ['key' => $r->form_key, 'title' => $r->form_name, 'display_name' => $r->form_display_name ?? $r->form_name],
-            'period' => ['id' => (int) $r->period_id, 'label' => $r->period_label, 'ends_on' => substr((string) $r->period_ends_on, 0, 10)],
-            'subject' => match ($r->subject_type) {
-                'church' => ['type' => 'church', 'id' => (int) $r->church_id, 'name' => $r->church_name],
-                'zone' => ['type' => 'zone', 'id' => (int) $r->zone_id, 'name' => $r->zone_name],
-                default => ['type' => 'district', 'id' => (int) $r->district_id, 'name' => $r->district_name],
-            },
-            'zone' => $r->zone_id !== null ? ['id' => (int) $r->zone_id, 'name' => $r->zone_name, 'type' => $r->zone_type] : null,
-            'submitted_at' => $r->submitted_at !== null ? CarbonImmutable::parse((string) $r->submitted_at, 'UTC')
-                ->setTimezone(ConferenceClock::timezone((int) $this->user->conference_id))->toIso8601String() : null,
-            'display_status' => $r->is_late ? 'late' : 'submitted',
-        ])->values()->all();
+        return $forms === null ? [] : LatestReports::ofForms($this->user, $forms);
     }
 
     /** Districts this user's view covers — the scope every metric and count runs over. */
@@ -1362,7 +1327,8 @@ final class DashboardService
     /**
      * Tithe received against the quarterly target (L223.4, Q43): the summed `tithe_target` of the
      * window's quarters (a month: its quarter) that have a target above 0, against the tithe received
-     * in those quarters; null with no target set. The rule of `extra.tithe_ratios` (L168).
+     * in those quarters; null with no target set. The officer Home's tithe card and the district and
+     * zone Homes' `extra.tithe_ratios` (L168) both read it (L234.6).
      *
      * @return array{amount: float, received: float, pct: ?float}|null
      */
@@ -2294,26 +2260,8 @@ final class DashboardService
         $received = $received === null ? null : self::total($received);
         $remitted = $remitted === null ? null : self::total($remitted);
 
-        [$from, $to] = self::quarterSpan($w);
-        $target = null;
-        $targetReceived = null;
-        $receivedPoints = $this->points('district', 'tithe_received', $districtIds);
-        foreach ($this->points('district', 'tithe_target', $districtIds) as $districtId => $points) {
-            foreach ($points as $pt) {
-                if ($pt->v === null || $pt->s < $from || $pt->s > $to || BigDecimal::of($pt->v)->isLessThanOrEqualTo(0)) {
-                    continue;
-                }
-                $target = self::add($target, $pt->v);
-                foreach ($receivedPoints[$districtId] ?? [] as $r) {
-                    if ($r->p === $pt->p && $r->v !== null) {
-                        $targetReceived = self::add($targetReceived, $r->v);
-                    }
-                }
-                $targetReceived ??= '0';
-            }
-        }
-        $target = $target === null ? null : (float) $target;
-        $targetReceived = $target === null ? null : (float) ($targetReceived ?? 0);
+        // L234.6: the officer Home's tithe target and these ratios are one rule.
+        $target = $this->titheTarget('district', $districtIds, $w);
 
         return [
             'unit' => $currency,
@@ -2321,9 +2269,9 @@ final class DashboardService
             'received' => $received,
             'remitted' => $remitted,
             'remitted_pct' => self::ratio($remitted, $received, 1, 100.0),
-            'target' => $target,
-            'target_received' => $targetReceived,
-            'target_pct' => self::ratio($targetReceived, $target, 1, 100.0),
+            'target' => $target['amount'] ?? null,
+            'target_received' => $target['received'] ?? null,
+            'target_pct' => $target['pct'] ?? null,
         ];
     }
 

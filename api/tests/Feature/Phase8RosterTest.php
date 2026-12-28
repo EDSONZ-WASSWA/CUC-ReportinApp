@@ -1,9 +1,11 @@
 <?php
 
+use App\Models\Conference;
 use App\Models\District;
 use App\Models\Form;
 use App\Models\FormVersion;
 use App\Models\Period;
+use App\Models\PeriodWaiver;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\ReportingRules;
@@ -22,7 +24,8 @@ use Tests\TestCase;
  * waiver and is counted apart; `can_waive` says who may waive or undo (recipients with
  * reports.waive, directors too), and the waiver endpoints refuse anyone else. The roster's Excel
  * export prints display names and never lateness, refuses a late-only selection and is rate
- * limited. The list export prints the display name too (G3).
+ * limited. The list export prints the display name too (G3). A second waiver for one entry answers
+ * 409 already_waived, and another conference's period is not found (L234.4).
  * The suite's date is 15 November 2026: Q3 2026 is past due, Q4 2026 not yet due.
  */
 
@@ -248,4 +251,41 @@ test('form= narrows the roster and its export to one readable form, with unit an
     expect(collect(array_slice($rows, 1))->pluck(2)->unique()->values()->all())->toBe([$display])
         ->and(count($rows) - 1)->toBe($listed);
     $this->getJson('/api/v1/submissions/roster.xlsx?quarter=2026-Q3&unit=received&form=no_such_form', p8tH($secretary))->assertNotFound();
+});
+
+test('a second waiver for one entry answers 409 already_waived, and another conference\'s period is not found (L234.4)', function () {
+    /** @var TestCase $this */
+    p8tLiveAllYear();
+    $kyanja = $this->district('Kyanja');
+    $president = $this->makeUser('president');
+    $secretary = $this->makeUser('executive_secretary');
+    // district_monthly goes to both: the President whole, the Executive Secretary sections a, f and i.
+    $september = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')->where('year', 2026)->where('number', 9)->firstOrFail();
+    $form = p8tForm('district_monthly');
+    $body = ['form_id' => $form->id, 'period_id' => $september->id, 'subject_type' => 'district', 'subject_id' => $kyanja->id, 'reason' => 'Merged this month'];
+    $live = fn () => p8tIn(fn () => PeriodWaiver::query()->where('form_id', $form->id)->where('period_id', $september->id)->where('district_id', $kyanja->id)->count());
+
+    $first = $this->postJson('/api/v1/waivers', $body, p8tH($president))->assertCreated()->json('waiver');
+    $this->postJson('/api/v1/waivers', $body, p8tH($secretary))->assertStatus(409)
+        ->assertJsonPath('error.code', 'already_waived')->assertJsonPath('error.message', __('cuc.errors.already_waived'));
+    // The old body names the same entry.
+    $this->postJson('/api/v1/waivers', ['form_id' => $form->id, 'period_id' => $september->id, 'district_id' => $kyanja->id, 'reason' => 'Again'], p8tH($president))
+        ->assertStatus(409)->assertJsonPath('error.code', 'already_waived');
+    expect($live())->toBe(1);
+
+    // Undone, it may be waived again.
+    $this->deleteJson("/api/v1/waivers/{$first['id']}", [], p8tH($secretary))->assertOk();
+    $this->postJson('/api/v1/waivers', $body, p8tH($secretary))->assertCreated();
+    expect($live())->toBe(1);
+
+    // Another conference's period is not found, as any id of another conference; an id that is no period stays a 422.
+    $other = Conference::query()->create(['name' => 'Other Conference P8T', 'slug' => 'other-p8t']);
+    $foreign = app(CurrentConference::class)->within($other->id, fn () => Period::query()->create([
+        'cycle' => 'monthly', 'year' => 2026, 'number' => 9, 'label' => 'September 2026',
+        'starts_on' => '2026-09-01', 'ends_on' => '2026-09-30', 'due_on' => '2026-10-05',
+    ]));
+    $this->postJson('/api/v1/waivers', ['period_id' => $foreign->id] + $body, p8tH($president))->assertNotFound();
+    $this->postJson('/api/v1/waivers', ['period_id' => 99999999] + $body, p8tH($president))->assertStatus(422)
+        ->assertJsonPath('error.details.0.field', 'period_id');
+    expect(PeriodWaiver::withoutGlobalScopes()->where('period_id', $foreign->id)->exists())->toBeFalse();
 });
