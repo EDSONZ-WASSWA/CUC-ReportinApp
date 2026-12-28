@@ -42,6 +42,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-28 | p7 | `GET /forms/{key}/periods/{period}/compiled` (and `.pdf`, `.xlsx`, `assembled.*`), `GET /submissions/{id}/paper` (and its PDF and Excel), `PUT /submissions/{id}`, `PATCH /districts/{id}/churches/{church}/monthly`, `GET /dashboard`, `GET /submissions/roster`, `/admin/announcements/{id}*`, `POST /admin/announcements`, `GET /announcements`, `GET /announcements/{id}/attachment`, `GET /reports/church-figures`, `GET /me` | Phase 7 API review fixes (see "Phase 7 API review fixes"): only active blocks count and print; a save re-checked after the lock (`422 report_sent`); compiled reports drop declaration, signature, sign-off and office-use sections, compute a matrix's missing totals and do not trim the sums again; `empty` only with no owned or received form; one meaning of "open"; `404` for another author's announcement; attachments for the author and moderators in any state; rate limits (`429`) on compiled files and announcement uploads; church figures with no sources answer an empty list; `app_notifications` scoped by conference. No field removed. | D2, D3, D23, D52, L201, L210, L211 |
 | 2026-12-28 | p7 | `GET /announcements/{id}` | Adds `state`: `draft`, `published` or `hidden`; its audience only ever gets `published`, the author and `announcements.moderate` the real state (L212.4). Additive. | L203, L212 |
 | 2026-12-28 | p7 | `GET /my/forms`, `GET /dashboard`, `GET /submissions/roster` (across forms), `GET /search`, `GET /districts/{id}/quarter`, the structure answers that list reports, `PUT /design/forms/{key}/draft`, `POST /design/forms/{key}/submit-review`, `POST /design/forms/{key}/publish`, `POST /design/forms/{key}/duplicate`, `POST /design/forms/import`, `PUT /admin/announcements/{id}` | After the real-API check (see "Phase 7 after the real-API check"): a form's listing name `display_name` beside every `title` and `form_title` that lists a form (additive); a display name lists one form only (`422 display_name_taken`; a duplicate leaves the copied display name out; an import drops a taken one with a warning, L213.1); the announcement edit answers the full `AdminAnnouncement`, the Sent row's object (L213.6); the Home's server time is kept under a budget, no shape change (L213.5). | D9, L213 |
+| 2026-12-28 | p7 | `GET /form-reviews`, `GET /form-reviews/{versionId}`, every builder answer with a `Summary` or a `Request`, `GET /form-requests`, `GET /design/requests`, `GET /admin/report-index`, `GET /interventions` (and the intervention answers), `GET /interventions/{id}/report`, `GET /admin/edit-requests`, the notification texts | A form object carries `display_name` beside `name` (additive); notification titles and bodies name a form by its display name, falling back to its title; the paper, its PDF and Excel and the QR verification keep the paper title (see "Phase 7 closing the L213 round"). | D9, D30, L214 |
 
 ## Phase 7: departmental screens, Union reports and announcements (contract, 2026-12-27)
 
@@ -297,6 +298,18 @@ A form version with no `applies_from` has always applied. The earlier-period bou
   - The seeded forms' display names are unique (checked: the 14 forms of `api/database/forms/`; monthly_financial lists under its title).
 - **The announcement edit answers the full row (L213.6).** `PUT /admin/announcements/{id}` (JSON or multipart `_method=PUT`) answers `200 {announcement: AdminAnnouncement}`, the same object, key for key, as that announcement's row in `GET /admin/announcements`: `edited_at` set once a published announcement changed (null on a draft), `reads_count`, `author`, `attachment` and the caller's `can`. Publish answers the same object; hide and unhide answer it beside `ok: true`.
 - **The Home's server time (L213.5).** `GET /dashboard` keeps its shape and its figures; only its cost changes. A Pest test times it on the test seed for the department, officer, zone and pastor views and fails above a budget (`Phase7HomeSpeedTest`: 2 s of server time per view, the faster of two requests after one per view).
+
+### Phase 7 closing the L213 round (L214.3, changed)
+- **The remaining lists name a form by its display name too (additive).** Beside `name` (the paper title, unchanged), a form object now carries `display_name`: the form's `display_name`, else its title (`Form::displayName()`). Where:
+  - `GET /form-reviews`: `data[].form` is `{key, name, display_name}`;
+  - `Summary`: `display_name` beside `name`. That is `form` in `GET /form-reviews/{versionId}` and in every builder answer that returns a Summary (`GET /design/forms`, `POST /design/forms`, `GET /design/forms/{key}`, duplicate, import);
+  - `Request`: `form` is `{key, name, display_name} | null`. That is `GET /form-requests`, `GET /design/requests`, the builder detail's `requests`, `request` in `GET /form-reviews/{versionId}` and every answer that returns one request;
+  - `GET /admin/report-index`: `data[].form` is `{key, name, display_name}`;
+  - `GET /interventions/{id}/report`: `submission.form` is `{id, key, name, display_name}`;
+  - the intervention object (`GET /interventions`, `POST /interventions`, approve, refuse, revoke): `submission.form_display_name` beside `submission.form` (the title);
+  - `GET /admin/edit-requests`: `form_display_name` beside `form` (the title).
+- **Notification texts name a form by its display name (L214.3).** The in-app notification's `title` and `body`, and the push text, fill the `:form` placeholder with the form's display name, else its title (before: always the title). The lang keys and placeholders do not change. Every type that names a form: `report_submitted`, `report_resubmitted`, `report_returned`, `report_review_requested`, `report_edited`, `report_reopened`, `report_overdue`, `report_reminder` (the daily one and the manual one), `draft.merged`, `sign_off_waiting`, `edit_request_decided`, `intervention_requested`, `delegation_granted`, `form_review_requested`, `form_review_decided`, `form_version_moved`. Notifications already written keep their text. Reason: a message must say which report it means; youth_m and youth_q share one paper title.
+- **Unchanged (D9, D30):** the paper (`GET /submissions/{id}/paper`, the compiled report), its PDF and Excel, and the QR verification answer (`verify.form.name`) keep the paper title. `GET /forms/{key}` keeps `form.name`, the paper title the fill screen heads with.
 
 ### Error codes (new in phase 7)
 `422 not_compilable` (a church-level period on the compile), `422 display_name_taken` (L213.1), `422 audience_locked`, `422 already_published` (was a bare `422`), `422 announcement_hidden`, `401 account_deactivated` and `401 account_rejected` (a revoked token, L207.1). `422 report_sent` (a save on a sent report: `PUT /submissions/{id}` or a church row `PATCH`, L209.6). Validation failures of the new query values are `422 validation_failed`.
@@ -655,7 +668,7 @@ Errors use the baseline envelope `{error: {code, message, details}}`. Times are 
   - `meta` is present for `unknown_reference` (`{ref}`), `circular_formula` (`{cycle: [node, …]}`), `missing_translation` (`{locale}`) and `giving_marker_removed` (`{keys: [key, …]}`).
   - The `422 definition_invalid` details list errors only. Clients that read only `{path, code, message}` keep working.
 - **Unit:** `{key, name, kind}`. **User:** `{id, name}`.
-- **Summary** (`GET /design/forms` rows, and `form` in the answers below): the existing keys (`key, name, cycle, subject_level, department, department_key, status, published_version, published_at, draft_version, can_publish`) plus:
+- **Summary** (`GET /design/forms` rows, and `form` in the answers below): the existing keys (`key, name, display_name` (L214.3), `cycle, subject_level, department, department_key, status, published_version, published_at, draft_version, can_publish`) plus:
   - `status`: now also `retired`;
   - `state`: the builder's badge. `retired` when the form is retired; else `in_review` when its unpublished version is in review; else `draft` when it has an unpublished version; else `published`;
   - `draft_state`: `draft | in_review | null`, the state of the unpublished version;
@@ -665,7 +678,7 @@ Errors use the baseline envelope `{error: {code, message, details}}`. Times are 
   - `can_publish`: now true only when the unpublished version is in review with a current `approved` approval.
 - **Version row:** `{version, state, checksum, published_at, applies_from, cycle, subject_level, created_by: User | null, submitted_at, submitted_by: User | null, request_id}`.
 - **Approval:** `{id, version, checksum, decision: "approved" | "changes_requested", applies_to_current_period, note, decided_by: User, unit: Unit, decided_at, current}`. Approvals are append-only (B1, M5).
-- **Request:** `{id, kind: "new" | "change" | "retire" | "settings", status, unit: Unit, form: {key, name} | null, title, details, requested_by: User, created_at, decided_by: User | null, decided_at, decision_note, files: [RequestFile], version: {version, state} | null}`.
+- **Request:** `{id, kind: "new" | "change" | "retire" | "settings", status, unit: Unit, form: {key, name, display_name} | null, title, details, requested_by: User, created_at, decided_by: User | null, decided_at, decision_note, files: [RequestFile], version: {version, state} | null}`.
   - **Status flow:**
     - `open`: made by the owner unit;
     - `building`: accepted by the IT admin;
@@ -847,7 +860,7 @@ Unchanged: `GET /design/templates`, `POST /design/formula/test`.
 
 ### Reviews (`forms.request` plus owner membership; B4, L141, L148)
 
-**`GET /form-reviews`** → `{data: [{version_id, form: {key, name}, version, state, checksum, submitted_at, submitted_by: User, request: {id, kind, title} | null, approval: Approval | null}]}`: the versions in review of forms the caller's units own, oldest first.
+**`GET /form-reviews`** → `{data: [{version_id, form: {key, name, display_name}, version, state, checksum, submitted_at, submitted_by: User, request: {id, kind, title} | null, approval: Approval | null}]}`: the versions in review of forms the caller's units own, oldest first.
 
 **`GET /form-reviews/{versionId}`** → `{form: Summary, version: Version row, definition, previous_definition, diff: [Diff entry], impact: Impact, audiences: Audiences, staged_settings, home_stats: [HomeStat], home_cards: [HomeCard], request: Request | null, approvals: [Approval]}`.
 - The owner sees a version from "in review" on (L148). A version never submitted for review is `404 not_found`. A version of a form the caller's units do not own is `403 forbidden`.
@@ -1672,10 +1685,10 @@ New error codes: `409 already_sent {sent_by, sent_at}`, `409 draft_conflict {pat
 `POST /waivers {form_id, period_id, subject_type: district|zone|church, subject_id, reason}` (old body `{district_id, form_id, period_id, reason}` still accepted): recipients of the form only. `DELETE /waivers/{id}`: same rule. Waived subjects are skipped by reminders, the overdue sweep and the send gate.
 
 ### Edit requests (`edit_requests.decide`, IT admin)
-`GET /admin/edit-requests?status=` → `{data: [{id, status, form, period, subject, requester {id, name}, reason, requested_at, decided_at, grant_ends_at}]}` (no answers). `POST /admin/edit-requests/{id}/grant {hours 1–168}`, `POST /admin/edit-requests/{id}/refuse {note}`. All audited; recipients are told when a report is reopened.
+`GET /admin/edit-requests?status=` → `{data: [{id, status, form, form_display_name, period, subject, requester {id, name}, reason, requested_at, decided_at, grant_ends_at}]}` (no answers). `POST /admin/edit-requests/{id}/grant {hours 1–168}`, `POST /admin/edit-requests/{id}/refuse {note}`. All audited; recipients are told when a report is reopened.
 
 ### Interventions (D62, D69)
-- `GET /admin/report-index?reference=&form=&period=&district=` (`interventions.request`): `{data: [{id, reference_no, form, period, subject, status}]}`, metadata only.
+- `GET /admin/report-index?reference=&form=&period=&district=` (`interventions.request`): `{data: [{id, reference_no, form: {key, name, display_name}, period, subject, status}]}`, metadata only.
 - `POST /interventions {submission_id, reason}` (`interventions.request`): one open request per report and requester (`409 intervention_pending`); notifies the form's recipients.
 - `GET /interventions?pending=1`: the caller's own requests, or those awaiting the caller's decision.
 - `POST /interventions/{id}/approve {hours 1–72, default 24}`, `POST /interventions/{id}/refuse {note}`, `POST /interventions/{id}/revoke`: a recipient of the form (`interventions.decide`).
