@@ -207,8 +207,9 @@ final class RosterAcrossForms
                             'by' => $waiver->granter ? ['id' => $waiver->granter->id, 'name' => $waiver->granter->name] : null,
                             'at' => $waiver->granted_at?->copy()->setTimezone($timezone)->toIso8601String(),
                         ],
-                        // Waive an unwaived entry past due, or undo the waiver of a waived one (L230.2).
-                        'can_waive' => $canWaive[$form->id] && ($waiver !== null || $status === 'not_submitted'),
+                        // Waive an unwaived entry past due or not yet due (L235.5: a waiver known in
+                        // advance stops the reminders), or undo the waiver of a waived one (L230.2).
+                        'can_waive' => $canWaive[$form->id] && ($waiver !== null || in_array($status, ['not_submitted', 'not_due'], true)),
                         '_sort' => [$form->name, $period->starts_on->toDateString(), $period->id],
                     ],
                 ];

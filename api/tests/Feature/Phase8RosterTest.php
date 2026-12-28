@@ -25,7 +25,8 @@ use Tests\TestCase;
  * reports.waive, directors too), and the waiver endpoints refuse anyone else. The roster's Excel
  * export prints display names and never lateness, refuses a late-only selection and is rate
  * limited. The list export prints the display name too (G3). A second waiver for one entry answers
- * 409 already_waived, and another conference's period is not found (L234.4).
+ * 409 already_waived, and another conference's period is not found (L234.4). A recipient may waive
+ * an entry not yet due: it is then counted as waived, no longer as not due (L235.5).
  * The suite's date is 15 November 2026: Q3 2026 is past due, Q4 2026 not yet due.
  */
 
@@ -288,4 +289,56 @@ test('a second waiver for one entry answers 409 already_waived, and another conf
     $this->postJson('/api/v1/waivers', ['period_id' => 99999999] + $body, p8tH($president))->assertStatus(422)
         ->assertJsonPath('error.details.0.field', 'period_id');
     expect(PeriodWaiver::withoutGlobalScopes()->where('period_id', $foreign->id)->exists())->toBeFalse();
+});
+
+test('a recipient may waive an entry not yet due: can_waive is true on it, the waiver is accepted and the counts move from not_due to waived (L235.5)', function () {
+    /** @var TestCase $this */
+    p8tLiveAllYear();
+    $secretary = $this->makeUser('executive_secretary');
+    $kyanja = $this->district('Kyanja');
+    $masaka = $this->district('Masaka');
+    $form = p8tForm('secretary_stats_q');
+    // Q4 2026 is not yet due on 15 November 2026.
+    $q4 = Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')->where('year', 2026)->where('number', 4)->firstOrFail();
+    $roster = fn (User $user, string $query = 'unit=received') => $this->getJson('/api/v1/submissions/roster?quarter=2026-Q4&'.$query, p8tH($user))->assertOk()->json();
+    $card = fn () => collect(collect($this->getJson('/api/v1/reports/routed', p8tH($secretary))->assertOk()->json('offices'))
+        ->firstWhere('unit.key', 'executive_secretary')['cards'])->firstWhere('form.key', 'secretary_stats_q')['counts'];
+    $kyanjaCounts = fn (array $r) => collect($r['zones'])->flatMap(fn ($z) => $z['districts'])->firstWhere('id', $kyanja->id)['counts'];
+
+    $before = $roster($secretary);
+    $cardBefore = $card();
+    expect(p8tEntries($before, 'secretary_stats_q', $kyanja->id)->first())->toMatchArray(['status' => 'not_due', 'waiver' => null, 'can_waive' => true])
+        ->and($before['totals']['not_due'])->toBeGreaterThan(0)
+        ->and($kyanjaCounts($before)['waived'])->toBe(0);
+    // The President receives no secretary_stats_q: no waive right on a not-due entry either (D64).
+    expect(p8tEntries($roster($this->makeUser('president'), ''), 'secretary_stats_q', $kyanja->id)->first())
+        ->toMatchArray(['status' => 'not_due', 'can_waive' => false]);
+
+    $waiver = $this->postJson('/api/v1/waivers', ['form_id' => $form->id, 'period_id' => $q4->id, 'subject_type' => 'district',
+        'subject_id' => $kyanja->id, 'reason' => 'The pastor is on leave next month'], p8tH($secretary))->assertCreated()->json('waiver');
+
+    $after = $roster($secretary);
+    $entry = p8tEntries($after, 'secretary_stats_q', $kyanja->id)->first();
+    // It keeps its status, carries its waiver, and can_waive is now the right to undo it.
+    expect($entry)->toMatchArray(['status' => 'not_due', 'can_waive' => true])
+        ->and($entry['waiver'])->toMatchArray(['id' => $waiver['id'], 'reason' => 'The pastor is on leave next month'])
+        ->and(p8tEntries($after, 'secretary_stats_q', $masaka->id)->first())->toMatchArray(['status' => 'not_due', 'waiver' => null, 'can_waive' => true])
+        ->and($after['totals'])->toMatchArray([
+            'expected' => $before['totals']['expected'] - 1, 'not_due' => $before['totals']['not_due'] - 1,
+            'waived' => $before['totals']['waived'] + 1, 'not_submitted' => $before['totals']['not_submitted'],
+            'sent' => $before['totals']['sent'], 'late' => $before['totals']['late'],
+        ])
+        ->and($kyanjaCounts($after))->toMatchArray([
+            'waived' => 1, 'not_due' => $kyanjaCounts($before)['not_due'] - 1, 'expected' => $kyanjaCounts($before)['expected'] - 1,
+        ]);
+    // The routed card counts it the same way.
+    expect($card())->toMatchArray([
+        'expected' => $cardBefore['expected'] - 1, 'not_due' => $cardBefore['not_due'] - 1, 'waived' => $cardBefore['waived'] + 1,
+    ]);
+
+    // Undone, it is a plain not-due entry again.
+    $this->deleteJson("/api/v1/waivers/{$waiver['id']}", [], p8tH($secretary))->assertOk();
+    $undone = $roster($secretary);
+    expect(p8tEntries($undone, 'secretary_stats_q', $kyanja->id)->first())->toMatchArray(['status' => 'not_due', 'waiver' => null, 'can_waive' => true])
+        ->and($undone['totals'])->toMatchArray(['expected' => $before['totals']['expected'], 'not_due' => $before['totals']['not_due'], 'waived' => $before['totals']['waived']]);
 });
