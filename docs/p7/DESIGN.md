@@ -434,3 +434,35 @@ The work is mostly:
 3. **The JSON compile gets its own count:** 30 a minute per user. The PDF and Excel keep 10 a minute between them.
    - Reason: the zone summary screen loads the JSON each time a director opens a zone or form. With one shared count of 10, browsing ten zone summaries would refuse the next download, while the files are the heavy part.
 4. **The builder shows `display_name_taken` on its field.** That field is the display name, or the title when the answer says `field: "title"`. The message reads "Another form already lists under this name. Choose another." It replaces the generic error.
+
+**L219. After the second real-API check.** It confirmed these:
+- the compile is not doubled and its sections are cut;
+- display names everywhere;
+- the reporting start date sets and clears;
+- announcements;
+- the builder's name refusal;
+- two tabs.
+
+It found one gap:
+1. **A report never opened on the device is never a blank screen offline.**
+   - Today, the fill screen with no stored copy shows only the offline banner, a copy of the layout's, and nothing else.
+   - Instead it shows an error state: "This report is not saved on this device yet. Connect once to open it." with Retry.
+2. **My Forms keeps the reports due next ready for offline.**
+   - While online, after My Forms loads, the app stores the reports the person is likely to fill next, so they open offline. Those are the drafts and returned reports among the ten most urgent items (overdue first, then due soonest), with their form definitions.
+   - Rules:
+     - It fetches them one at a time, in the background.
+     - It stores them under the person's own store (L206).
+     - It runs at most once per My Forms load and skips copies already stored at the same version.
+   - Reason: Offline first says a person can fill and preview a report with no connection. A pastor who opens My Forms in town and then travels must find the next reports on the phone.
+   - Ten keeps the data small on a phone plan.
+   - A report with no draft yet still needs one connection to open, and the message says so.
+3. **The "Reports submitted" KPI tone is checked.** On the youth Home the card read "35 on last year" in the warning colour. The frontend confirms that the tone follows the sign of the change, a fall in warning colour, and that the wording is clear. If it is right, it stays.
+4. **Home timing.** The first youth Home after the scratch server started took 22–24 s; later calls took 0.3–5 s.
+   - Not reproduced. The built-in PHP server answers one request at a time, so a timing taken while the app's own Home requests are in flight queues behind them.
+   - The backend's measurements with an emptied buffer pool in a fresh process were 3–7 s (L214.1).
+   - The production check stays in `docs/deployment.md`.
+5. **Accepted as not proven live, because Pest proves them:**
+   - the 429 of the rate limits;
+   - a fresh notification's display-name text;
+   - the Draft option for a filler (no pastor screen has a status filter, L213.7);
+   - a report where the two filling modes disagree.
