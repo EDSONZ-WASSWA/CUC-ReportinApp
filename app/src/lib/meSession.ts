@@ -18,7 +18,7 @@ export type TokenStore = { getToken: () => Promise<string | null>; clearToken: (
 const HOLDER_KEY = 'offline:owner';
 
 /** A pending account keeps its session (L205): the server grants it nothing anyway. */
-const closed = (user: Me): boolean => user.status === 'deactivated' || user.status === 'rejected';
+const closed = (user: Me): boolean => user.status === 'deactivated' || user.status === 'rejected' || user.status === 'suspended';
 
 const holder = async (): Promise<number | null> => storage.get<number>(HOLDER_KEY);
 
@@ -50,8 +50,9 @@ export async function endSession(tokens: TokenStore): Promise<void> {
   }
 }
 
-/** L207.1: the codes of a token, or a sign-in, of an account that is deactivated or rejected. */
-export const accountClosed = (code: string | undefined): boolean => code === 'account_deactivated' || code === 'account_rejected';
+/** L207.1, L246.4: the codes of a token, or a sign-in, of an account that is deactivated, rejected or suspended. */
+export const accountClosed = (code: string | undefined): boolean =>
+  code === 'account_deactivated' || code === 'account_rejected' || code === 'account_suspended';
 
 /** The account is no longer active: everything of that person leaves the device, the queue included. */
 export async function closeAccount(tokens: TokenStore, userId: number | null = null): Promise<void> {
@@ -75,7 +76,7 @@ export async function refuseToken(tokens: TokenStore, sent: string | null, code:
     return;
   }
   await closeAccount(tokens, sender);
-  emitAccountClosed();
+  emitAccountClosed(code);
 }
 
 /** L216.2: a `401` to a request that had no token while someone is shown: another tab took the session. */
@@ -130,7 +131,7 @@ export async function rememberSignIn(user: Me): Promise<void> {
   setOwner(user.id);
 }
 
-export type Loaded<U> = { user: U | null; stale: boolean; serverDown?: boolean; closed?: boolean };
+export type Loaded<U> = { user: U | null; stale: boolean; serverDown?: boolean; closed?: boolean; suspended?: boolean };
 
 /**
  * Who is signed in, from `GET /me` or, with no connection or no server, from the stored user. `stale` means
@@ -155,7 +156,7 @@ export async function loadUser<U extends Me>(deps: TokenStore & { fetchMe: () =>
       await wipeUser(user.id);
       await endSession(deps);
       setOwner(null);
-      return { user, stale: false, closed: true };
+      return { user, stale: false, closed: true, ...(user.status === 'suspended' ? { suspended: true } : {}) };
     }
     await adoptLegacy(user.id);
     await keep(user);
@@ -169,7 +170,7 @@ export async function loadUser<U extends Me>(deps: TokenStore & { fetchMe: () =>
       // The API client has usually done this already; the token is then gone.
       if (now === sent) await refuseToken(deps, sent, code, owner);
       setOwner(null);
-      return { user: null, stale: false, ...(accountClosed(code) ? { closed: true } : {}) };
+      return { user: null, stale: false, ...(accountClosed(code) ? { closed: true } : {}), ...(code === 'account_suspended' ? { suspended: true } : {}) };
     }
     if (now !== sent) return null;
     if (status !== 0 && status < 500) return null;

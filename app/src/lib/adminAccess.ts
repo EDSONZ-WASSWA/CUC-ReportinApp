@@ -7,7 +7,7 @@
 type Can = (permission: string) => boolean;
 
 /** Permissions that open at least one console page (the IT admin's Admin entry). */
-export const ADMIN_PERMISSIONS = ['users.manage', 'departments.manage', 'delegations.manage', 'currencies.manage', 'settings.manage', 'audit.view', 'data.purge', 'structure.manage', 'interventions.request'];
+export const ADMIN_PERMISSIONS = ['users.manage', 'departments.manage', 'delegations.manage', 'currencies.manage', 'settings.manage', 'audit.view', 'data.purge', 'structure.manage', 'interventions.request', 'postings.manage', 'edit_requests.decide'];
 
 /** First path segment after `/admin`, to the permissions any one of which opens it. */
 const PAGES: Record<string, readonly string[]> = {
@@ -21,6 +21,8 @@ const PAGES: Record<string, readonly string[]> = {
   system: ['audit.view', 'settings.manage', 'data.purge'],
   forms: ['forms.design'],
   interventions: ['interventions.request'],
+  postings: ['postings.manage'],
+  'edit-requests': ['edit_requests.decide'],
 };
 
 /** Pages outside `/admin` that the console opens. */

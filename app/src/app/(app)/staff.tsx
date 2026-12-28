@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useOrgDirectory } from '../../features/admin/api';
+import { AccountChanges } from '../../features/staff/AccountChanges';
 import { telHref, useStaff, type StaffMember } from '../../features/staff/api';
 import { postingPlace, STAFF_ROLES, staffZone, type StaffFilters } from '../../features/staff/model';
 import { useTerms } from '../../i18n/useTerms';
@@ -19,6 +20,7 @@ import { GlassCard } from '../../ui/GlassCard';
 import { NeuButton } from '../../ui/NeuButton';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { Screen } from '../../ui/Screen';
+import { SegmentedControl } from '../../ui/SegmentedControl';
 
 /** Staff directory (D19): read-only, for roles holding staff.view (officers, IT admin). */
 export default function StaffScreen() {
@@ -26,6 +28,7 @@ export default function StaffScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const terms = useTerms();
+  const [tab, setTab] = useState('directory');
   const [text, setText] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -69,6 +72,13 @@ export default function StaffScreen() {
   return (
     <Screen>
       <PageHeader title={t('staff.title')} description={t('staff.description')} />
+      {can('account_changes.view') ? (
+        <View style={styles.tabs}>
+          <SegmentedControl semantics="tabs" options={[{ value: 'directory', label: t('account_changes.directory') }, { value: 'changes', label: t('account_changes.title') }]} value={tab} onChange={setTab} />
+        </View>
+      ) : null}
+      {tab === 'changes' && can('account_changes.view') ? <AccountChanges /> : (
+      <>
       <View {...FIELD_PROPS} style={[styles.search, { backgroundColor: theme.field, borderBottomColor: theme.border }]}>
         <TextInput
           {...FIELD_INPUT_PROPS}
@@ -128,11 +138,14 @@ export default function StaffScreen() {
           ) : null}
         </>
       )}
+      </>
+      )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  tabs: { marginBottom: 12 },
   search: { minHeight: 48, borderTopLeftRadius: Radius.control, borderTopRightRadius: Radius.control, borderBottomWidth: 1, paddingHorizontal: 12, marginBottom: 16, justifyContent: 'center', maxWidth: 480 },
   input: { fontFamily: Fonts.body, fontSize: FontSize.base, minHeight: 44 },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', marginBottom: 16, paddingVertical: 16, paddingHorizontal: 20 },

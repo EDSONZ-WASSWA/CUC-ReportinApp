@@ -16,7 +16,7 @@ const BASELINE: Record<string, number> = {
   'app/(app)/admin/reference.tsx': 3,
   'app/(app)/admin/system.tsx': 2,
   'app/(app)/admin/teams.tsx': 3,
-  'app/(app)/admin/users.tsx': 6,
+
   'app/(app)/approvals.tsx': 3,
   'app/(app)/backups.tsx': 1,
   'app/(app)/churches.tsx': 1,
