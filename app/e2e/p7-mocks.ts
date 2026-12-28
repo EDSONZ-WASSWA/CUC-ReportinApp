@@ -13,7 +13,7 @@ export const API = 'http://api.test/api/v1';
 const DIRECTOR = {
   ...USER, name: 'Dan Director', email: 'dan@example.test', language: 'en', roles: ['departmental_director'],
   permissions: ['reports.view.seen_by', 'reports.export', 'forms.request', 'announcements.send'],
-  postings: [], zone_leaderships: [],
+  postings: [], zone_leaderships: [], views: ['department'],
   all_postings: [{ post_type: 'unit', position: 'director', unit: { id: 4, key: 'youth', name: 'Youth Ministries', kind: 'department' } }],
 };
 

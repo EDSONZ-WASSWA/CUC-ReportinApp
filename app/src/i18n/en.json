@@ -181,7 +181,8 @@
     "claim_station_director": "Are you the director of {{zone}}?",
     "claim_leadership_hint": "The officers will review this claim when they decide on your registration.",
     "password_rule": "Use {{min}} to {{max}} characters, with at least one letter and one number.",
-    "change_password_different": "It must be different from the temporary password."
+    "change_password_different": "It must be different from the temporary password.",
+    "no_connection": "No connection. Connect to the internet to sign in."
   },
   "dashboard": {
     "welcome": "Welcome, {{name}}",
@@ -1213,7 +1214,6 @@
       "money": "Money",
       "languages": "Languages",
       "dashboard": "Dashboard figures",
-      "exports": "Exports",
       "session": "Session",
       "backups": "Backups",
       "reminders": "Deadlines and reminders"
@@ -1224,7 +1224,6 @@
       "money": "The default currency and the notes and coins offered when a treasurer counts cash.",
       "languages": "The languages people can choose in the app. English stays as the fallback.",
       "dashboard": "Which form and field feed each figure on the dashboard. Pick a form first, then the field.",
-      "exports": "Forms that can be exported as one assembled document for a period.",
       "session": "How long a signed-in person can be idle before they are asked to sign in again.",
       "backups": "The name and number of database backups kept."
     },

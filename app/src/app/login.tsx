@@ -1,4 +1,4 @@
-import { Link, router, useLocalSearchParams } from 'expo-router';
+import { Link, Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +19,9 @@ import { Screen } from '../ui/Screen';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
 export default function Login() {
-  const { signIn } = useAuth();
+  const { signIn, user: signedIn, offline } = useAuth();
+  // L205: opened with no connection and no stored user; if `/me` answers later, the app opens by itself.
+  const [openedOffline] = useState(offline);
   const { reset } = useLocalSearchParams<{ reset?: string }>();
   const { t } = useTranslation();
   const { appName, config } = useConfig();
@@ -46,6 +48,8 @@ export default function Login() {
     }
   }
 
+  if (openedOffline && !busy && signedIn && homeFor(signedIn) !== '/login') return <Redirect href={homeFor(signedIn) as never} />;
+
   return (
     <Screen style={styles.center}>
       <View style={styles.toggles}>
@@ -61,6 +65,7 @@ export default function Login() {
       <GlassCard style={styles.card}>
         <Text style={[styles.heading, { color: theme.text }]}>{t('auth.login_title', { app: appName })}</Text>
         {reset === '1' && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.reset_success')}</Text> : null}
+        {offline && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.no_connection')}</Text> : null}
         {error ? <Text style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{error}</Text> : null}
         <NeuInput
           label={t('auth.identifier_label')}

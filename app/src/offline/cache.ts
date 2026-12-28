@@ -7,12 +7,22 @@ import { storage } from './storage';
 export const cacheKeys = {
   submission: (id: number) => `offline:sub:${id}`,
   myForms: 'offline:my-forms',
+  /** The last `/me` user (L205), see lib/meSession.ts. */
+  me: 'offline:me',
   formDef: (formKey: string) => `offline:formdef:${formKey}`,
 };
 
 export async function cachePut<T>(key: string, value: T): Promise<void> {
   try {
     await storage.set(key, value);
+  } catch {
+    // cache failures never break the screen
+  }
+}
+
+export async function cacheRemove(key: string): Promise<void> {
+  try {
+    await storage.remove(key);
   } catch {
     // cache failures never break the screen
   }

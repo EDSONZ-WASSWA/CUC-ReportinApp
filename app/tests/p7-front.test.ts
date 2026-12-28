@@ -21,24 +21,24 @@ import {
 } from '../src/features/reports/departmentModel';
 import { viewKind } from '../src/lib/viewScope';
 
-describe('view kinds (L198, L203.6)', () => {
+describe('view kinds (L198, L203.6, L204)', () => {
   const dept = { unit: { kind: 'department' } };
   const pastor = { position: 'district_pastor' };
-  it('takes the switch from context.views, not from the postings', () => {
+  it('takes the switch from /me views, not from the postings', () => {
     // A delegated or acting role the postings do not show is offered, in the server's order.
-    expect(viewKind({ postings: [pastor] }, ['district', 'department'])).toMatchObject({ dual: true, start: 'district', views: ['district', 'department'] });
+    expect(viewKind({ postings: [pastor], views: ['district', 'department'] })).toMatchObject({ dual: true, start: 'district', views: ['district', 'department'] });
     // A posting the server does not count gives no view.
-    expect(viewKind({ postings: [pastor], all_postings: [dept] }, ['district'])).toMatchObject({ dual: false, views: ['district'] });
-    expect(viewKind({ zone_leaderships: [{ type: 'zone' }], all_postings: [dept] }, ['zone', 'department']).views).toEqual(['zone', 'department']);
+    expect(viewKind({ postings: [pastor], all_postings: [dept], views: ['district'] })).toMatchObject({ dual: false, views: ['district'] });
+    expect(viewKind({ zone_leaderships: [{ type: 'zone' }], all_postings: [dept], views: ['zone', 'department'] }).views).toEqual(['zone', 'department']);
   });
   it('a director with no other posting is in the department view with no switch', () => {
-    expect(viewKind({ all_postings: [dept] }, ['department'])).toMatchObject({ dual: false, start: 'department' });
+    expect(viewKind({ all_postings: [dept], views: ['department'] })).toMatchObject({ dual: false, start: 'department' });
   });
   it('the conference and delegated views are not switch options', () => {
-    expect(viewKind({}, ['conference']).views).toEqual([]);
-    expect(viewKind({}, ['delegated']).dual).toBe(false);
+    expect(viewKind({ views: ['conference'] }).views).toEqual([]);
+    expect(viewKind({ views: ['delegated'] }).dual).toBe(false);
   });
-  it('has no switch until the dashboard has answered, and starts where the postings point', () => {
+  it('has no switch when /me sends no views (an older server), and starts where the postings point', () => {
     expect(viewKind({ postings: [pastor], all_postings: [dept] })).toMatchObject({ dual: false, views: [], start: 'district' });
     expect(viewKind({ all_postings: [dept] }).start).toBe('department');
   });

@@ -10,7 +10,7 @@ import { NeuButton } from '../ui/NeuButton';
 import { Screen } from '../ui/Screen';
 
 export default function Pending() {
-  const { user, signOut, refresh } = useAuth();
+  const { signOut, refresh } = useAuth();
   const { t } = useTranslation();
   const { theme } = useTheme();
   const { fresh } = useLocalSearchParams<{ fresh?: string }>();
@@ -27,8 +27,10 @@ export default function Pending() {
           title={t('states.try_again')}
           variant="secondary"
           onPress={async () => {
-            await refresh();
-            if (user?.status === 'approved') router.replace('/(app)/dashboard');
+            // A pending account's session is not kept (L205), so a second look signs in again.
+            const user = await refresh();
+            if (!user) router.replace('/login');
+            else if (user.status === 'approved') router.replace('/(app)/dashboard');
           }}
         />
         <NeuButton

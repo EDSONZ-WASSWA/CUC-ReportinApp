@@ -1,6 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { api, ApiError } from './api';
+import { useOnline } from '../offline/net';
+import { api } from './api';
+import { endSession, loadUser, reconnectWatcher, rememberSignIn } from './meSession';
 import { registerForPush } from './push';
 import { onPasswordChangeRequired } from './session';
 import { clearToken, getToken, setToken } from './storage';
@@ -24,38 +26,63 @@ export type User = {
   /** `type` tells a zone leader from a station director (API_CONTRACT Phase 6, L177). */
   zone_leaderships?: { zone: { id: number; code: string; name: string }; type?: 'zone' | 'station' }[];
   /** Every current posting of any type (D40); a unit posting carries the department or office. */
+  /** L204: the views the user may switch between, the same list as the dashboard's `context.views`; absent on an older server. */
+  views?: string[];
   all_postings?: { post_type: string; position: string; unit: { id: number; key: string; name: string; kind: string } | null }[];
 };
 
 type AuthState = {
   user: User | null;
   loading: boolean;
+  /** L205: `/me` could not be reached; `user` is the stored one, or null when there is none. */
+  offline: boolean;
   signIn: (identifier: string, password: string) => Promise<User>;
   signOut: () => Promise<void>;
-  refresh: () => Promise<void>;
+  /** Asks `/me` again and returns who is signed in. */
+  refresh: () => Promise<User | null>;
   can: (permission: string) => boolean;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
 
+/** While `/me` is unanswered it is asked again this often: a weak signal gives no "online" event. */
+const STALE_RETRY_MS = 60_000;
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const [offline, setOffline] = useState(false);
+  const online = useOnline();
+  const [returned] = useState(reconnectWatcher);
+  const userRef = useRef<User | null>(null);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
   const refresh = useCallback(async () => {
-    try {
-      const token = await getToken();
-      if (!token) {
-        setUser(null);
-        return;
-      }
-      const data = await api<{ user: User }>('me');
-      setUser(data.user);
-      if (data.user.status === 'approved' && !data.user.must_change_password) void registerForPush();
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 401 || error.status === 0)) setUser(null);
-    }
+    const answer = await loadUser<User>({
+      getToken,
+      clearToken,
+      fetchMe: async () => (await api<{ user: User }>('me')).user,
+    });
+    if (!answer) return userRef.current;
+    setUser(answer.user);
+    setOffline(answer.stale);
+    if (!answer.stale && answer.user?.status === 'approved' && !answer.user.must_change_password) void registerForPush();
+    return answer.user;
   }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- async refresh populates state
+    if (returned(offline, online)) void refresh();
+  }, [returned, offline, online, refresh]);
+
+  useEffect(() => {
+    if (!offline) return undefined;
+    const timer = setInterval(() => void refresh(), STALE_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [offline, refresh]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- async refresh populates state
@@ -79,7 +106,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: { identifier, password, device_name: 'app' },
     });
     await setToken(data.token);
+    await rememberSignIn(data.user);
     setUser(data.user);
+    setOffline(false);
     if (data.user.status === 'approved' && !data.user.must_change_password) void registerForPush();
     return data.user;
   }, []);
@@ -90,15 +119,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // a dead server must not trap the user in the app
     }
-    await clearToken();
+    await endSession({ getToken, clearToken });
     setUser(null);
+    setOffline(false);
   }, []);
 
   const can = useCallback((permission: string) => user?.permissions.includes(permission) ?? false, [user]);
 
   const value = useMemo(
-    () => ({ user, loading, signIn, signOut, refresh, can }),
-    [user, loading, signIn, signOut, refresh, can],
+    () => ({ user, loading, offline, signIn, signOut, refresh, can }),
+    [user, loading, offline, signIn, signOut, refresh, can],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

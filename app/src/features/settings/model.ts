@@ -378,6 +378,11 @@ export function isLockedTerm(key: string, locale: Locale): boolean {
   return locale === 'en' && key.startsWith('department.');
 }
 
+/** The groups the screen lists (L204): a group with no items is skipped, so it never shows as a bare heading. */
+export function shownGroups(groups: SettingGroup[]): SettingGroup[] {
+  return groups.filter((g) => g.items.length > 0);
+}
+
 /** The controls a group renders, in order: what the screen shows for `groups[].items[]`. */
 export function describeGroup(group: SettingGroup): { key: string; control: Control; editable: boolean }[] {
   const editable = new Set(editableItems(group).map((i) => i.key));

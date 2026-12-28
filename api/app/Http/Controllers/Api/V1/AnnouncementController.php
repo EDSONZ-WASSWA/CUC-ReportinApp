@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Announcement;
 use App\Models\AnnouncementRead;
+use App\Models\User;
 use App\Services\AnnouncementAudience;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 
 /** The announcements inbox every user sees: published announcements + read tracking. */
@@ -17,30 +20,27 @@ class AnnouncementController extends Controller
     {
         $user = $request->user();
         $readIds = AnnouncementRead::query()->where('user_id', $user->id)->pluck('announcement_id');
-        // D40, G4: only announcements addressed to the caller, never hidden ones, all found in SQL
-        // before the page is cut. Legacy rows (old JSON audiences, a closed set: none is written
-        // from phase 7) are matched to the caller first.
-        $kinds = AnnouncementAudience::kindsOf($user);
-        $legacyIds = Announcement::query()->where('audience_kind', 'legacy')->whereNotNull('published_at')->whereNull('hidden_at')
-            ->get(['id', 'author_id', 'audience_kind', 'audience'])
-            ->filter(fn (Announcement $a) => AnnouncementAudience::isAddressedTo($user, $a, $kinds))->pluck('id');
-        $rows = Announcement::query()->whereNotNull('published_at')->whereNull('hidden_at')->with('author:id,name')
-            ->where(fn ($q) => $q->whereIn('audience_kind', $kinds)->orWhereIn('id', $legacyIds)->orWhere('author_id', $user->id))
-            ->orderByDesc('published_at')->orderByDesc('id')->paginate(25);
-        $rows->setCollection($rows->getCollection()->map(fn (Announcement $a) => [
-            'id' => $a->id,
-            'title' => $a->title,
-            'body' => $a->body,
-            'author' => $a->author?->name,
-            'audience_kind' => $a->audience_kind,
-            'published_at' => $a->published_at?->toIso8601String(),
-            'read' => $readIds->contains($a->id),
-            'has_attachment' => $a->attachment_path !== null,
-            'attachment' => $a->attachmentDetails(),
-            'edited_at' => $a->edited_at?->toIso8601String(),
-        ]));
+        $rows = self::inbox($user)->with('author:id,name')->orderByDesc('published_at')->orderByDesc('id')->paginate(25);
+        $rows->setCollection($rows->getCollection()->map(fn (Announcement $a) => self::item($a, $readIds->contains($a->id))));
 
         return response()->json($rows);
+    }
+
+    /**
+     * One announcement (L203.5), in the inbox item's shape: for its audience while it is published
+     * and not hidden (the inbox's own query), for its author and moderators in any state. Anyone
+     * else gets 404, so a hidden announcement is not confirmed to exist. Reading it marks nothing
+     * read (POST …/read does) and is not audited.
+     */
+    public function show(Request $request, Announcement $announcement): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless(Gate::forUser($user)->allows('viewInAnyState', $announcement)
+            || self::inbox($user)->whereKey($announcement->id)->exists(), 404);
+        $announcement->loadMissing('author:id,name');
+        $read = AnnouncementRead::query()->where('user_id', $user->id)->where('announcement_id', $announcement->id)->exists();
+
+        return response()->json(self::item($announcement, $read));
     }
 
     public function read(Request $request, Announcement $announcement): JsonResponse
@@ -61,6 +61,39 @@ class AnnouncementController extends Controller
         abort_unless($announcement->attachment_path && Storage::disk('local')->exists($announcement->attachment_path), 404);
 
         return Storage::disk('local')->response($announcement->attachment_path, $announcement->attachment_name);
+    }
+
+    /**
+     * D40, G4: the caller's inbox, found in SQL: published, not hidden, addressed to the caller (or
+     * written by them). Legacy rows (old JSON audiences, a closed set: none is written from phase 7)
+     * are matched to the caller first.
+     */
+    private static function inbox(User $user): Builder
+    {
+        $kinds = AnnouncementAudience::kindsOf($user);
+        $legacyIds = Announcement::query()->where('audience_kind', 'legacy')->whereNotNull('published_at')->whereNull('hidden_at')
+            ->get(['id', 'author_id', 'audience_kind', 'audience'])
+            ->filter(fn (Announcement $a) => AnnouncementAudience::isAddressedTo($user, $a, $kinds))->pluck('id');
+
+        return Announcement::query()->whereNotNull('published_at')->whereNull('hidden_at')
+            ->where(fn ($q) => $q->whereIn('audience_kind', $kinds)->orWhereIn('id', $legacyIds)->orWhere('author_id', $user->id));
+    }
+
+    /** @return array<string, mixed> one inbox item */
+    private static function item(Announcement $a, bool $read): array
+    {
+        return [
+            'id' => $a->id,
+            'title' => $a->title,
+            'body' => $a->body,
+            'author' => $a->author?->name,
+            'audience_kind' => $a->audience_kind,
+            'published_at' => $a->published_at?->toIso8601String(),
+            'read' => $read,
+            'has_attachment' => $a->attachment_path !== null,
+            'attachment' => $a->attachmentDetails(),
+            'edited_at' => $a->edited_at?->toIso8601String(),
+        ];
     }
 
     /** Published (or the caller's own draft), not hidden, and addressed to the caller — the inbox rule. */

@@ -203,6 +203,35 @@ The work is mostly:
    - The settings screen skips any group with no items, so an empty group never shows as a bare heading.
    - Stored values stay in the database, unread (as L197 says).
 2. **`/me` carries the user's views.** The list is `views` and comes from the same server function that fills the dashboard's `context.views`.
-   - The app shell reads the views from `/me` (cached offline like the rest of `/me`). It makes no extra `GET /dashboard` call just to learn them.
+   - The app shell reads the views from `/me` (offline, from the stored `/me` of L205). It makes no extra `GET /dashboard` call just to learn them.
    - The Home keeps reading `context.views` from the dashboard it loads anyway.
    - Reason: on shared hosting, building a whole dashboard on every page load for a short list is waste. The server still decides the views (L203.6).
+
+**L205. The app opens offline with the last signed-in user.**
+- Found in phase 7: `app/src/lib/auth.tsx` set the user to null when `GET /me` failed for want of a connection (status 0). An offline start with a valid token therefore landed on the sign-in screen.
+- **The rule:**
+  - The app keeps the last `/me` answer in the offline cache (`app/src/offline/cache.ts`, the store the drafts and the send queue use). It follows whatever protection that store gets later (AGENT_PROMPT: local drafts encrypted on the device).
+  - **Offline start, token present:** the app opens with the stored user and shows that it is offline. It refreshes `/me` when the connection returns.
+  - **What clears both the token and the stored user:**
+    - a `401`;
+    - signing out;
+    - a `/me` answer whose account is deactivated or rejected. A **pending** account keeps its session, so the person can tap "Try again" on the pending screen, offline too; the server grants a pending account nothing anyway;
+    - signing in as another person.
+  - **No stored user** (first sign-in on the device, or after clearing): the sign-in screen, with a "no connection" note.
+  - **The server cannot answer** (a 5xx, including maintenance): treated like no connection. The app opens with the stored user, shows that the server is unavailable, and retries.
+  - **Retry:** `/me` is retried when the device comes back online and every 60 seconds while it stays unanswered. A weak signal can report "online" throughout.
+  - **A refused sign-in clears nothing.** Only a 401 on a request that carried a token does.
+  - **Permissions:** the stored user's permissions only decide what the app shows. The server still checks every request when it is sent.
+- Reason: offline first, from AGENT_PROMPT's performance rules: everything needed to fill and preview a report works with no connection. A pastor opening the app with no signal must reach their drafts. The views of L204.2 then work offline as well.
+
+
+**L206. The offline store belongs to one person.**
+- Found in phase 7: the offline cache and the send queue were shared by everyone who signed in on a device. On a shared phone, the second person's app could show the first person's cached reports. It could also send the first person's unsent changes under the second person's sign-in, recording the wrong person on the report.
+- **The rule:**
+  - **Personal data is kept per user id:** the cached reports and drafts, My Forms, the stored `/me` and the send queue. Form definitions hold nothing personal and stay shared.
+  - The app reads and sends only the signed-in person's items.
+  - **Another person's unsent changes** stay on the device, untouched. They are sent only when that person signs in again. The sign-in screen says so: "Unsent changes from <name> are waiting on this device; they are sent when <name> signs in again."
+  - **Signing out with unsent changes asks first:** "You have N changes not sent yet. They stay on this device and are sent when you sign in again." Signing out then clears that person's cached server data (it can be fetched again) and keeps their drafts and queue.
+  - **A deactivated or rejected account's local data is wiped,** queue included, at the next `/me` that says so (AGENT_PROMPT: "a deactivated account's local data is wiped at the next sync").
+  - **Upgrade:** items stored before this change belong to the user of the stored token. They are moved under that user at the first `/me` after the upgrade. With no stored token they are kept untouched and never sent. The app is not in use yet, so this case exists only on test devices.
+- Reason: unsent work is never discarded silently (D66 and the offline rules), and one person's reports and edits must never appear as another's (D2, D24, audit).

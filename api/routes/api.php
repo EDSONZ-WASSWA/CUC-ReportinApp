@@ -163,6 +163,8 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
 
         Route::get('directory/org', [DirectoryController::class, 'org']);
         Route::get('announcements', [AnnouncementController::class, 'index']);
+        // L203.5: one announcement, the inbox item's shape; 404 for anyone it is not for.
+        Route::get('announcements/{announcement}', [AnnouncementController::class, 'show'])->whereNumber('announcement');
         Route::post('announcements/{announcement}/read', [AnnouncementController::class, 'read'])->whereNumber('announcement');
         Route::get('announcements/{announcement}/attachment', [AnnouncementController::class, 'attachment'])->whereNumber('announcement');
 

@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
+import { endSession } from './meSession';
 import { emitPasswordChangeRequired, isPasswordChangeRequired } from './session';
 import { clearToken, getToken } from './storage';
 
@@ -111,7 +112,8 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
   const err = (payload.error ?? {}) as { code?: string; message?: string; details?: unknown };
 
   if (response.status === 401) {
-    await clearToken();
+    // L205: a refused token takes the stored user with it; a refused sign-in attempt says nothing about it.
+    if (options.auth !== false) await endSession({ getToken, clearToken });
     throw new ApiError(401, String(err.code ?? 'unauthenticated'), String(err.message ?? 'Please sign in again.'));
   }
   if (response.status === 422) {

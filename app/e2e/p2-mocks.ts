@@ -85,7 +85,6 @@ export const SETTINGS = {
         district_monthly_report: { form_key: 'district_monthly' },
       }, { options: FIGURE_OPTIONS }),
     ] },
-    { key: 'exports', items: [item('exports.assembled_forms', 'form_keys', ['womens_ministries_q'], { options: { forms: [{ form_key: 'womens_ministries_q', form_name: "Women's Ministries (quarterly)" }] } })] },
     { key: 'session', items: [item('session.idle_timeout_minutes', 'integer', 120)] },
     { key: 'backups', items: [item('backups.file_prefix', 'string', 'cuc-backup-'), item('backups.retention', 'integer', 10)] },
   ],
