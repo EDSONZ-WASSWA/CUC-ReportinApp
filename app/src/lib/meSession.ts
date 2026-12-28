@@ -68,7 +68,7 @@ export async function refuseToken(tokens: TokenStore, code: string | undefined):
 }
 
 /**
- * A sign-in answered `403 account_deactivated`: the data of the person that email or phone belongs to is wiped
+ * A sign-in answered `403 account_deactivated` or `account_rejected`: the data of the person that email or phone belongs to is wiped
  * (the path of a device offline longer than the server remembers the token). False when nobody stored matches.
  */
 export async function closeByIdentifier(tokens: TokenStore, identifier: string): Promise<boolean> {
@@ -79,6 +79,12 @@ export async function closeByIdentifier(tokens: TokenStore, identifier: string):
     else await wipeUser(id);
   }
   return ids.length > 0;
+}
+
+/** L207.1, L208.3: wipes on a sign-in refused because the account is deactivated or rejected, and on nothing else. */
+export async function closeRefusedSignIn(tokens: TokenStore, identifier: string, error: unknown): Promise<boolean> {
+  const { status, code } = error as { status?: number; code?: string };
+  return status === 403 && accountClosed(code) && closeByIdentifier(tokens, identifier);
 }
 
 /** Sign-out: also clears what the server can send again, and keeps the queue (L206). */

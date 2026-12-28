@@ -451,7 +451,9 @@
     "printed_rows_other": "The paper form prints {{count}} rows.",
     "church_status_needs_correction": "Needs correction",
     "waiting_to_send": "Waiting to send",
-    "needs_attention": "Needs your attention"
+    "needs_attention": "Needs your attention",
+    "not_sent": "Not sent",
+    "report_n": "Report {{id}}"
   },
   "reports": {
     "title": "Alipoota",
@@ -1205,7 +1207,19 @@
     "conflict_mine_na": "You marked this not applicable",
     "conflict_mine_typed": "You typed {{value}}",
     "mark_dropped_value": "A value was dropped because the field is marked not applicable.",
-    "conflict_masked": "A value you cannot see"
+    "conflict_masked": "A value you cannot see",
+    "unsent_explain": "This report has been sent. These changes on this device were not saved to it.",
+    "unsent_current": "In the report: {{value}}",
+    "unsent_mine": "Your change: {{value}}",
+    "unsent_review": "Review and send",
+    "unsent_discard": "Discard these changes",
+    "unsent_discard_title": "Discard changes?",
+    "unsent_discard_confirm_one": "{{count}} unsent change will be deleted from this device. This cannot be undone.",
+    "unsent_discard_confirm_other": "{{count}} unsent changes will be deleted from this device. This cannot be undone.",
+    "unsent_request_reason": "Changes not yet sent: {{fields}}.",
+    "unsent_request_note": "Add a note (optional)",
+    "unsent_rows_one": "{{count}} row",
+    "unsent_rows_other": "{{count}} rows"
   },
   "settings": {
     "title": "Settings",

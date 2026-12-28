@@ -58,6 +58,8 @@ function compactValue(v: number | null): number | null {
 }
 
 /** Home dashboard — role-shaped from GET dashboard (spec 7.8). */
+const NO_FORMS: MyFormItem[] = [];
+
 export default function Dashboard() {
   const { user, can } = useAuth();
   const { t } = useTranslation();
@@ -99,7 +101,7 @@ export default function Dashboard() {
   const wide = view === 'conference' || view === 'zone' || view === 'department';
 
   // District view only: the same list My Forms shows, with the days left the server counted (D82).
-  const { data: myForms } = useMyForms(view === 'district');
+  const { data: myForms, isError: myFormsFailed } = useMyForms(view === 'district');
   const draft = useDraft();
   const openDueNow = (item: MyFormItem) => {
     if (item.submission_id) {
@@ -365,7 +367,7 @@ export default function Dashboard() {
 
   const districtBody = (
     <>
-      <RemindersCard items={itemsForView(myForms ?? [], { station, scope })} onOpen={openDueNow} busy={draft.isPending} onSeeAll={() => router.push('/(app)/forms' as never)} />
+      <RemindersCard items={itemsForView(myForms ?? [], { station, scope })} listed={myForms ?? (myFormsFailed ? NO_FORMS : undefined)} onOpen={openDueNow} onOpenReport={(id) => router.push(`/(app)/forms/${id}` as never)} busy={draft.isPending} onSeeAll={() => router.push('/(app)/forms' as never)} />
       {draft.error ? <Text accessibilityRole="alert" style={[styles.dueError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
 
       {kpiRow}

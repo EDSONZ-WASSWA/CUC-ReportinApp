@@ -13,17 +13,31 @@ import type { MyFormItem } from '../forms/types';
 import { HOME_REMINDERS, topReminders } from '../forms/myFormsModel';
 import { queueRow } from '../forms/queueRow';
 import { useQueueStates } from '../forms/useQueueStates';
+import { NotSentRow } from '../forms/NotSentRow';
+import { useNotSent } from '../forms/useNotSent';
 
 /**
  * L172: every report of the current and open periods that is not yet sent, soonest due first, coloured by the
  * L173 rule. Tapping a reminder opens the report. Nothing to send: "Everything is sent."
  */
-export function RemindersCard({ items, onOpen, onSeeAll, busy }: { items: MyFormItem[]; onOpen: (item: MyFormItem) => void; onSeeAll: () => void; busy?: boolean }) {
+export function RemindersCard({ items, listed, onOpen, onOpenReport, onSeeAll, busy }: {
+  items: MyFormItem[];
+  /** The whole server list, undefined while it loads: a queued report not in it shows first (L208.2). */
+  listed: MyFormItem[] | undefined;
+  onOpen: (item: MyFormItem) => void;
+  onOpenReport: (submissionId: number) => void;
+  onSeeAll: () => void;
+  busy?: boolean;
+}) {
   const { t } = useTranslation();
   const cd = useConfDate();
   const { theme } = useTheme();
   const states = useQueueStates();
-  const { shown, total, more } = topReminders(items, HOME_REMINDERS, states);
+  const notSent = useNotSent(listed);
+  const due = topReminders(items, Math.max(0, HOME_REMINDERS - notSent.length), states);
+  const { shown } = due;
+  const total = due.total + notSent.length;
+  const more = due.more;
   return (
     <GlassCard style={styles.card}>
       <View style={styles.head}>
@@ -35,6 +49,7 @@ export function RemindersCard({ items, onOpen, onSeeAll, busy }: { items: MyForm
           <ToneBadge tone="sent" label={t('dashboard.reminders_done')} />
         </View>
       ) : null}
+      {notSent.map((report) => <NotSentRow key={report.id} report={report} onOpen={onOpenReport} />)}
       {shown.map((item) => {
         const tone = reportTone({ sent: isSent(item.display_status), daysLeft: item.days_left });
         const queued = queueRow(item, states);

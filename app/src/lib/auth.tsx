@@ -6,7 +6,7 @@ import { useOnline } from '../offline/net';
 import { getOwner } from '../offline/owner';
 import { sendQueued } from '../offline/send';
 import { api, ApiError } from './api';
-import { closeByIdentifier, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
+import { closeRefusedSignIn, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
 import { onAccountClosed, onPasswordChangeRequired } from './session';
 import { clearToken, getToken, setToken } from './storage';
@@ -113,7 +113,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sender = user && !offline && user.status === 'approved' && !user.must_change_password ? user.id : null;
   const send = useCallback(async (userId: number) => {
     if (getOwner() !== userId) return;
-    const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body }));
+    const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body }), {
+      get: (id) => api(`submissions/${id}`),
+      edit: (id, body) => api(`submissions/${id}/edits`, { method: 'POST', body }),
+    });
     if (sent.length === 0) return;
     void qc.invalidateQueries({ queryKey: ['submission'] });
     void qc.invalidateQueries({ queryKey: ['my-forms'] });
@@ -156,7 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: { identifier, password, device_name: 'app' },
       });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403 && error.code === 'account_deactivated' && await closeByIdentifier({ getToken, clearToken }, identifier)) {
+      if (error instanceof ApiError && await closeRefusedSignIn({ getToken, clearToken }, identifier, error)) {
         setClosed(true);
       }
       throw error;

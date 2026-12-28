@@ -42,6 +42,9 @@ import { StatusBadge } from '../../../../ui/StatusBadge';
 import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../../ui/states';
 import { useToast } from '../../../../ui/ToastProvider';
 import { retiredErrorKey } from '../../../../features/structure/model';
+import { AttentionPanel } from '../../../../features/forms/AttentionPanel';
+import { needsAttention } from '../../../../features/forms/attention';
+import { useQueuedBatches } from '../../../../features/forms/useQueuedBatches';
 
 type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
 
@@ -127,7 +130,7 @@ export default function FillScreen() {
         naTouchedRef.current = queuedNa;
         formVersionRef.current = collapsed.form_version ?? serverFormVersion;
         setPendingCount(paths.length);
-        setSync('offline');
+        if (!editMode) setSync('offline');
         answersRef.current = merged;
         setDraftAnswers(merged);
       } else {
@@ -142,7 +145,7 @@ export default function FillScreen() {
       baselineRef.current = server;
       versionRef.current = submission.answers_version ?? 0;
     })();
-  }, [submission?.answers, submission?.answers_version, submission?.na_flags, serverFormVersion, id]);
+  }, [submission?.answers, submission?.answers_version, submission?.na_flags, serverFormVersion, id, editMode]);
 
   // "new?form=X&period=Y" → create/find the draft then deep-link to it.
   useEffect(() => {
@@ -525,7 +528,7 @@ export default function FillScreen() {
     editSent.mutate(
       { ...editBody(), acknowledged_warnings: acknowledged, warning_notes: Object.keys(notes).length ? notes : undefined },
       {
-        onSuccess: () => { setReview(null); toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
+        onSuccess: () => { void clearQueue(id); setReview(null); toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
         onError: (e) => {
           if (classifyEditFailure(e).kind === 'conflict') { void recheckAfterConflict(e as ApiError); return; }
           // A warning raised since the dry run comes back with the error: show it in the same sheet.
@@ -543,6 +546,7 @@ export default function FillScreen() {
   };
 
   const { data: revisions } = useRevisions(id);
+  const queued = useQueuedBatches(id);
   const sendBackNote = useMemo(
     () => [...(revisions ?? [])].reverse().find((r) => r.action === 'return')?.note ?? null,
     [revisions],
@@ -580,6 +584,14 @@ export default function FillScreen() {
   // Days left are counted in the conference time zone (L187), never from the device clock.
   // A sent report has nothing left to count; an overdue one says so (it was clamped to 0 days left before).
   const left = dueOn && submission.status !== 'submitted' ? cd.daysLeft(dueOn) : null;
+
+  // L208.1: what can no longer be saved as a draft is listed beside the report as the server holds it.
+  const attention = needsAttention(submission.status, queued.length > 0, editMode && !!editable);
+  const shownAnswers = attention ? submission.answers ?? draftAnswers : draftAnswers;
+  const names = { ...answerChurchNames(draftAnswers), ...churchNames(churchRows ?? submission.church_rows) };
+  const attentionPanel = attention ? (
+    <AttentionPanel submission={submission} queue={queued} names={names} onReview={() => router.push(`/(app)/forms/${id}?edit=1` as never)} />
+  ) : null;
 
   const conflictModal = (
     <ConflictModal conflicts={conflicts} definition={definition} myValueOf={(p) => readPath(answersRef.current ?? {}, p).value} onResolve={resolveConflicts} onClose={() => setConflicts(null)} />
@@ -676,7 +688,7 @@ export default function FillScreen() {
         key={`${review ? 'open' : 'closed'}-${reviewSeq}`}
         review={review}
         noteProblems={noteProblems}
-        names={{ ...answerChurchNames(draftAnswers), ...churchNames(churchRows ?? submission.church_rows) }}
+        names={names}
         definition={definition}
         saving={editSent.isPending}
         error={editError}
@@ -686,7 +698,7 @@ export default function FillScreen() {
       <FillStepper
         variant={phone ? 'phone' : wide ? 'wide' : 'stepper'}
         definition={definition}
-        answers={draftAnswers}
+        answers={shownAnswers}
         editable={!!editable}
         renderer={{
           onChange: editable ? onChange : undefined,
@@ -694,7 +706,7 @@ export default function FillScreen() {
           onRemoveRow: editable ? onRemoveRow : undefined,
           carryLocks,
           newFields,
-          naFlags,
+          naFlags: attention ? naFromSubmission(submission.na_flags) : naFlags,
           onToggleNa: editable ? onToggleNa : undefined,
           confirmations: signOffConfirmations(submission),
           autoValues: submission.auto_values,
@@ -704,13 +716,13 @@ export default function FillScreen() {
           pendingPaths: () => changedRef.current,
         }}
         daysLeft={left}
-        topRow={<>{backLink}{syncIndicator}</>}
+        topRow={<>{backLink}{attention ? null : syncIndicator}</>}
         title={`${label(submission.form.title)} · ${submission.period?.label}`}
         badge={<StatusBadge status={submission.display_status} />}
         subline={`${submission.district ?? submission.zone ?? ''} · ${t('common.due', { date: cd.day(dueOn, true) })}`}
         chips={chipsAll}
         suggest={suggestButton}
-        banner={<>{editBanner}{movedBanner}{returnBanner}</>}
+        banner={<>{attentionPanel}{editBanner}{movedBanner}{returnBanner}</>}
         finishLabel={editMode ? (dryRun.isPending ? t('forms.saving') : t('reports.review_changes')) : undefined}
         onFinish={() => { if (editMode) { saveEdit(); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
       />
