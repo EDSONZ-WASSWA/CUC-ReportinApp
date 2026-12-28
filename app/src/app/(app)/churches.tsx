@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { Colors, FontSize, Fonts, Radius } from '../../constants/theme';
 import { useOrgDirectory } from '../../features/admin/api';
 import { useChurches, useSaveChurch, useTypeChoices, type Church } from '../../features/churches/api';
+import { addDistrictId, churchEdit, churchEditBody, type ChurchEdit } from '../../features/churches/rights';
 import { useTerms } from '../../i18n/useTerms';
 import { useAuth } from '../../lib/auth';
 import { useConfig } from '../../lib/ConfigProvider';
@@ -38,6 +39,9 @@ export default function ChurchesScreen() {
   const list = useChurches(districtId);
   const { data, isLoading, error } = list;
   const save = useSaveChurch();
+  const rightsUser = { can, postings: user?.postings };
+  const addTo = addDistrictId(rightsUser, canPickDistrict, districtId);
+  const editOf = (c: Church): ChurchEdit => churchEdit(rightsUser, c.district_id);
 
   const [editing, setEditing] = useState<Church | 'new' | null>(null);
   const [name, setName] = useState('');
@@ -68,10 +72,9 @@ export default function ChurchesScreen() {
     save.mutate(
       {
         id: current?.id,
-        district_id: editing === 'new' ? (canPickDistrict ? districtId : undefined) : moved,
-        name,
-        type: chosenType,
-        active,
+        ...(current
+          ? churchEditBody(editOf(current), { name, type: chosenType, active, districtId: moved })
+          : { name, type: chosenType, active, district_id: addTo }),
       },
       {
         onSuccess: () => setEditing(null),
@@ -88,7 +91,7 @@ export default function ChurchesScreen() {
       <PageHeader
         title={t('churches_page.title')}
         description={t('churches_page.description')}
-        actions={<NeuButton title={t('churches_page.add')} onPress={() => openEditor('new')} />}
+        actions={addTo === undefined ? undefined : <NeuButton title={t('churches_page.add')} onPress={() => openEditor('new')} />}
       />
       {canPickDistrict ? (
         <DistrictPicker districtId={districtId} onChange={setDistrictId} />
@@ -117,7 +120,7 @@ export default function ChurchesScreen() {
       ) : null}
 
       {filtered.map((c) => (
-        <Pressable key={c.id} onPress={() => openEditor(c)} accessibilityRole="button">
+        <Pressable key={c.id} onPress={() => openEditor(c)} disabled={editOf(c) === 'none'} accessibilityRole={editOf(c) === 'none' ? undefined : 'button'}>
           <GlassCard style={styles.row}>
             <View style={{ flex: 1 }}>
               <Text style={[styles.name, { color: theme.text }]}>{c.name}</Text>
@@ -152,14 +155,16 @@ export default function ChurchesScreen() {
           </View>
         ) : null}
         <View style={{ height: 10 }} />
-        <SegmentedControl
-          options={[
-            { value: 'yes', label: t('churches_page.active') },
-            { value: 'no', label: t('churches_page.inactive') },
-          ]}
-          value={active ? 'yes' : 'no'}
-          onChange={(v) => setActive(v === 'yes')}
-        />
+        {editing === 'new' || (editing !== null && editOf(editing) === 'full') ? (
+          <SegmentedControl
+            options={[
+              { value: 'yes', label: t('churches_page.active') },
+              { value: 'no', label: t('churches_page.inactive') },
+            ]}
+            value={active ? 'yes' : 'no'}
+            onChange={(v) => setActive(v === 'yes')}
+          />
+        ) : null}
         {formError ? <Text style={styles.formError}>{formError}</Text> : null}
         <View style={{ height: 14 }} />
         <NeuButton title={save.isPending ? t('churches_page.saving') : t('common.save')} disabled={name.trim() === '' || !chosenType || save.isPending} onPress={submit} />
