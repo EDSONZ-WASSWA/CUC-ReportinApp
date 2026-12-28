@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 import { useTranslation } from 'react-i18next';
 
 import { FontSize } from '../../../../constants/theme';
+import { deviceOnline } from '../../../../lib/deviceOnline';
 import { useAuth } from '../../../../lib/auth';
 import { useTheme } from '../../../../lib/theme';
 import { useFetchSuggestions } from '../../../../features/forms/paper/api';
@@ -612,7 +613,7 @@ export default function FillScreen() {
       <Screen>
         {/* L219.1: the shell has the offline banner; this says why there is nothing here. */}
         <ErrorState
-          message={error instanceof ApiError && error.status === 0 ? t('fill.not_on_device') : error.message}
+          message={error instanceof ApiError && error.status === 0 ? t(deviceOnline() ? 'auth.server_unavailable' : 'fill.not_on_device') : error.message}
           onRetry={() => void refetch()}
         />
       </Screen>

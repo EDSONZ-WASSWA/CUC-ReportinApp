@@ -9,6 +9,7 @@ import { PaperPanel } from '../../../../features/forms/paper/PaperPanel';
 import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
 import { pickAndUploadAttachment } from '../../../../features/forms/upload';
 import { label, type Answers, type FormDefinition } from '../../../../features/forms/types';
+import { deviceOnline } from '../../../../lib/deviceOnline';
 import { ApiError } from '../../../../lib/api';
 import { useAuth } from '../../../../lib/auth';
 import { ackPayload, groupWarnings, placesText } from '../../../../features/forms/groupWarnings';
@@ -96,7 +97,7 @@ export default function PreviewScreen() {
     return (
       <Screen>
         {loadError ? (
-          <ErrorState message={loadError instanceof ApiError && loadError.status === 0 ? t('fill.not_on_device') : loadError.message} onRetry={() => void refetch()} />
+          <ErrorState message={loadError instanceof ApiError && loadError.status === 0 ? t(deviceOnline() ? 'auth.server_unavailable' : 'fill.not_on_device') : loadError.message} onRetry={() => void refetch()} />
         ) : <SkeletonBlock height={200} />}
       </Screen>
     );
