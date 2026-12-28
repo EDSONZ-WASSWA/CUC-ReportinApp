@@ -26,8 +26,8 @@ use Brick\Math\BigDecimal;
  *
  * - Only sent reports count (`submitted`); a subject without one counts in `expected` only.
  * - Each report is trimmed first: its hidden items (`visible_if`) add nothing, and the caller's
- *   section cut applies (D27, D68). Giving sections are never compiled, for anyone (D2); sign-off
- *   sections are left out.
+ *   section cut applies (D27, D68). Giving sections are never compiled, for anyone (D2); sign-off,
+ *   declaration and signature sections and office-use panels are left out (L210.2, L211.6).
  * - Numbers are summed as decimals: fields, items and table rows by key, matrix cells by row and
  *   column, a church table to one row per subject and a total, a repeating table to its totals.
  *   Text, choice, yes/no, date, month, attachment and `auto` values, percentages and ratings print
@@ -165,8 +165,9 @@ final class Compiler
 
     /**
      * The definition as this caller may compile it: label overlays (L11), the section cut (D27, D68:
-     * officers and owner-unit members see every section), never a giving section (D2) and no
-     * sign-off section (a compiled report has no signers).
+     * officers and owner-unit members see every section), never a giving section (D2) and none of
+     * the sections meant for one report's own handling (L210.2, L211.6: no one declared, signed or
+     * handled the compiled sum), inside `blocks` too.
      */
     private static function cut(User $user, Form $form, array $definition): array
     {
@@ -177,16 +178,50 @@ final class Compiler
         $drop = [...GivingAccess::givingSections($definition)];
         $definition['sections'] = array_values(array_filter($definition['sections'] ?? [], fn ($s) => is_array($s)
             && in_array($s['key'] ?? null, $visible, true) && ! in_array($s['key'], $drop, true)
-            && ($s['layout'] ?? null) !== 'sign_off'));
+            && ! self::ownHandling($s)));
         foreach ($definition['sections'] as &$section) {
             if (($section['layout'] ?? null) === 'blocks') {
-                $section['block_sections'] = array_values(array_filter((array) ($section['block_sections'] ?? []),
-                    fn ($s) => is_array($s) && ($s['personal_data'] ?? null) !== 'giving' && ($s['layout'] ?? null) !== 'sign_off'));
+                $section['block_sections'] = array_values(array_map(self::withoutDeclarations(...), array_filter((array) ($section['block_sections'] ?? []),
+                    fn ($s) => is_array($s) && ($s['personal_data'] ?? null) !== 'giving' && ! self::ownHandling($s))));
+            } else {
+                $section = self::withoutDeclarations($section);
             }
         }
         unset($section);
 
         return $definition;
+    }
+
+    /**
+     * A section meant for one report's own handling (L210.2, L211.6): a sign-off, an office-use
+     * review panel (`review_panel`, land_q's "FOR CUC OFFICE USE"), or a declaration and signatures
+     * section: its only answers are a `declaration` tick and names or text beside it, no number.
+     */
+    private static function ownHandling(array $section): bool
+    {
+        $layout = $section['layout'] ?? 'fields';
+        if (in_array($layout, ['sign_off', 'declaration'], true) || ! empty($section['review_panel'])) {
+            return true;
+        }
+        if (in_array($layout, ['blocks', 'matrix', 'church_table', 'repeating_table'], true)) {
+            return false;
+        }
+        $items = self::items($section);
+
+        return collect($items)->contains(fn (array $i) => ($i['type'] ?? null) === 'declaration')
+            && ! collect($items)->contains(fn (array $i) => self::summable($i));
+    }
+
+    /** A section that keeps its numbers loses its `declaration` ticks alone (L211.6). */
+    private static function withoutDeclarations(array $section): array
+    {
+        foreach (['fields', 'items', 'rows'] as $list) {
+            if (is_array($section[$list] ?? null)) {
+                $section[$list] = array_values(array_filter($section[$list], fn ($i) => ! is_array($i) || ($i['type'] ?? null) !== 'declaration'));
+            }
+        }
+
+        return $section;
     }
 
     /**
@@ -225,13 +260,25 @@ final class Compiler
         $columns = array_values(array_filter($section['columns'] ?? [], fn ($c) => is_array($c) && isset($c['key']) && self::summable($c)));
         switch ($section['layout'] ?? 'fields') {
             case 'matrix':
-                foreach (array_filter($section['rows'] ?? [], fn ($r) => is_array($r) && isset($r['key'])) as $row) {
+                $rows = array_filter($section['rows'] ?? [], fn ($r) => is_array($r) && isset($r['key']));
+                foreach ($rows as $row) {
                     foreach ($columns as $c) {
                         $add($row['key'].'.'.$c['key'], $data[$row['key']][$c['key']] ?? null);
                     }
                 }
+                // The stored totals, else (a report without them) the sum of the rows of each column
+                // the form totals, as a church table does.
                 foreach ($columns as $c) {
-                    $add('_totals.'.$c['key'], $data['_totals'][$c['key']] ?? null);
+                    if (is_array($data['_totals'] ?? null) && array_key_exists($c['key'], $data['_totals'])) {
+                        $add('_totals.'.$c['key'], $data['_totals'][$c['key']]);
+
+                        continue;
+                    }
+                    if (($c['total'] ?? null) === 'sum') {
+                        foreach ($rows as $row) {
+                            $add('_totals.'.$c['key'], $data[$row['key']][$c['key']] ?? null);
+                        }
+                    }
                 }
                 break;
             case 'church_table':

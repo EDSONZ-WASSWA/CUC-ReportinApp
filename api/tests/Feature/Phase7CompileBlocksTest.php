@@ -1,8 +1,10 @@
 <?php
 
+use App\Models\AuditLog;
 use App\Models\Department;
 use App\Models\District;
 use App\Models\Form;
+use App\Models\FormAudience;
 use App\Models\FormVersion;
 use App\Models\Period;
 use App\Models\Submission;
@@ -17,7 +19,10 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
  * Phase 7 API review (L211.1): only a report's active blocks count and print. A report sent as
  * whole-district counts only its `_district` block and a per-church one only its church blocks,
  * wherever values were left over from the other mode: in the compiled JSON, the PDF's data, the
- * Excel Districts sheet and one report's own paper.
+ * Excel Districts sheet and one report's own paper. Then the compile's other review fixes: no
+ * declaration, signature, sign-off or office-use section (L210.2, L211.6), a matrix totalled from
+ * its rows, the sums not trimmed again, no giving section for anyone (D2), the section cut (D27,
+ * D68), `422 not_compilable` and the per-user limit on the compiled files (L211.7).
  */
 
 const P7B_KEY = 'p7_blocks';
@@ -47,6 +52,7 @@ function p7bDefinition(): array
             ['key' => 'church', 'title' => $l('CHURCH REPORT'), 'layout' => 'blocks', 'block_sections' => [
                 ['key' => 'head', 'title' => $l('MEMBERSHIP'), 'layout' => 'fields', 'fields' => [
                     ['key' => 'members', 'no' => '1', 'type' => 'integer', 'label' => $l('Block members')],
+                    ['key' => 'extra', 'no' => '2', 'type' => 'integer', 'label' => $l('Small church visits'), 'visible_if' => '$members < 100'],
                 ]],
                 ['key' => 'tithes', 'title' => $l('TITHES'), 'layout' => 'matrix',
                     'columns' => [['key' => 'amount', 'type' => 'integer', 'label' => $l('Amount'), 'total' => 'sum']],
@@ -76,6 +82,10 @@ function p7bDefinition(): array
             ['key' => 'g', 'letter' => 'G', 'title' => $l('FOR CUC OFFICE USE'), 'layout' => 'fields', 'review_panel' => true, 'fields' => [
                 ['key' => 'date_received', 'type' => 'date', 'label' => $l('Date Received')],
                 ['key' => 'reviewed_by', 'type' => 'text', 'label' => $l('Reviewed By')],
+            ]],
+            ['key' => 'gv', 'letter' => 'E', 'title' => $l('MEMBERS GIVING'), 'layout' => 'fields', 'personal_data' => 'giving', 'fields' => [
+                ['key' => 'gv_member', 'type' => 'text', 'label' => $l('Member'), 'member_name' => true],
+                ['key' => 'gv_amount', 'type' => 'currency', 'label' => $l('Top gift')],
             ]],
             ['key' => 'so', 'layout' => 'sign_off', 'entries' => [['role' => 'submitter', 'label' => $l('District leader signs')]]],
         ],
@@ -122,9 +132,9 @@ function p7bReport(District $district, array $answers): Submission
 }
 
 /** One block of the test form. */
-function p7bBlock(string $name, int $members, int $tithe, int $offering): array
+function p7bBlock(string $name, int $members, int $tithe, int $offering, int $extra = 5): array
 {
-    return ['_church_name' => $name, 'head' => ['members' => $members],
+    return ['_church_name' => $name, 'head' => ['members' => $members, 'extra' => $extra],
         'tithes' => ['tithe' => ['amount' => $tithe], 'offering' => ['amount' => $offering]],
         'gift' => ['giver' => 'Secret Block Giver', 'gift_amount' => 654321], 'sign' => ['declaration' => true]];
 }
@@ -135,7 +145,7 @@ function p7bDistrictScope(): array
     return [
         '_meta' => ['scope' => 'district'],
         'church' => [
-            '_district' => p7bBlock('All churches in the district', 120, 11, 5),
+            '_district' => p7bBlock('All churches in the district', 120, 11, 5, extra: 9),
             'church_901' => p7bBlock('Leftover Church A', 731, 731, 731),
             'church_902' => p7bBlock('Leftover Church B', 731, 731, 731),
         ],
@@ -143,6 +153,7 @@ function p7bDistrictScope(): array
         'k' => ['k1' => 4, 'k_confirm' => true],
         'n' => ['n_name' => 'Pastor Certifier', 'n_declaration' => true],
         'g' => ['reviewed_by' => 'Office Reviewer'],
+        'gv' => ['gv_member' => 'Top Secret Giver', 'gv_amount' => 777001],
     ];
 }
 
@@ -159,6 +170,7 @@ function p7bChurchScope(): array
         'm' => ['r1' => ['male' => 5, 'female' => 6], 'r2' => ['male' => 2, 'female' => 2]],
         'k' => ['k1' => 6, 'k_confirm' => true],
         'n' => ['n_name' => 'Pastor Certifier', 'n_declaration' => true],
+        'gv' => ['gv_member' => 'Top Secret Giver', 'gv_amount' => 777001],
     ];
 }
 
@@ -270,4 +282,138 @@ test('one report\'s paper prints its active blocks only, in either mode (L211.1)
 
     // The report's PDF draws the same model.
     $this->get("/api/v1/submissions/{$churchScope->id}/pdf", p7bAs($this->director))->assertOk()->assertHeader('content-type', 'application/pdf');
+});
+
+test('a compiled report leaves out declaration, signature, sign-off and office-use sections; a declaration among numbers goes alone (L210.2, L211.6)', function () {
+    $q = p7bQuarter();
+    p7bReport($this->makerere, p7bDistrictScope());
+    p7bReport($this->second, p7bChurchScope());
+    $url = '/api/v1/forms/'.P7B_KEY."/periods/{$q->id}/compiled?zone={$this->zone->id}";
+
+    $paper = $this->getJson($url, p7bAs($this->director))->assertOk()->json('paper');
+    $sections = collect($paper['blocks'])->pluck('section')->filter()->unique()->values()->all();
+    expect($sections)->toContain('head')->toContain('tithes')->toContain('m')->toContain('k')
+        ->not->toContain('n')->not->toContain('g')->not->toContain('so')->not->toContain('sign')->not->toContain('sign_off')
+        ->and(collect($paper['blocks'])->where('kind', 'sign_off')->all())->toBe([])
+        ->and(collect($paper['blocks'])->contains(fn ($b) => ! empty($b['review_panel'])))->toBeFalse()
+        ->and($paper['blocks'][0])->toMatchArray(['kind' => 'note', 'role' => 'compiled'])
+        ->and($paper['blocks'][0]['text'])->toContain('Compiled from 2 of');
+    // The counts section keeps its numbers (4 + 6) and loses its declaration tick alone.
+    $k = p7bTable($paper, 'k');
+    expect($k['Meetings held'][2])->toBe('10')->and($k)->not->toHaveKey('I confirm these counts');
+
+    $gone = ['I declare that the information above is correct', 'CERTIFICATION', 'FOR CUC OFFICE USE', 'Reviewed By', 'Office Reviewer',
+        'I certify this block is accurate', 'Signatures and Rubber Stamp', 'District leader signs', 'District Leader', 'Pastor Certifier', 'I confirm these counts'];
+    $text = json_encode($paper, JSON_UNESCAPED_UNICODE);
+    $pdf = p7bPdfText($paper);
+    $book = IOFactory::load($this->get('/api/v1/forms/'.P7B_KEY."/periods/{$q->id}/compiled.xlsx?zone={$this->zone->id}", p7bAs($this->director))
+        ->assertOk()->getFile()->getPathname());
+    $sheet = implode("\n", array_map(fn ($r) => implode('|', array_filter($r, fn ($c) => $c !== null)), $book->getSheet(0)->toArray()));
+    foreach ($gone as $words) {
+        expect($text)->not->toContain($words)->and($pdf)->not->toContain($words)->and($sheet)->not->toContain($words);
+    }
+    expect($pdf)->toContain('Compiled from 2 of')->and($sheet)->toContain('Compiled from 2 of');
+});
+
+test('a matrix without stored totals is totalled from its rows, and the compiled sums are not trimmed again', function () {
+    $q = p7bQuarter();
+    p7bReport($this->makerere, p7bDistrictScope());
+    p7bReport($this->second, p7bChurchScope());
+
+    $paper = $this->getJson('/api/v1/forms/'.P7B_KEY."/periods/{$q->id}/compiled?zone={$this->zone->id}", p7bAs($this->director))->assertOk()->json('paper');
+    // No report stored `_totals`: male 2 + 1 + 5 + 2, female 3 + 1 + 6 + 2; inside the blocks 11 + 7 + 8 and 5 + 2 + 3.
+    expect(p7bTable($paper, 'm')['*totals*'])->toBe(['Total', '10', '12'])
+        ->and(p7bTable($paper, 'tithes', '_compiled')['*totals*'])->toBe(['Total', '36']);
+    // Each report was trimmed before the sum: the whole-district block (120 members) hides its 9,
+    // each small church (31, 42) shows its 5. The sum (193 members) is not trimmed again.
+    expect(p7bTable($paper, 'head', '_compiled')['Small church visits'][2])->toBe('10');
+});
+
+test('no giving section reaches the compile, not even for a reader of members\' giving (D2)', function () {
+    $q = p7bQuarter();
+    p7bReport($this->makerere, p7bDistrictScope());
+    p7bReport($this->second, p7bChurchScope());
+    $president = $this->makeUser('president');
+    $audits = fn () => AuditLog::withoutGlobalScope('conference')->where('action', 'giving.view')->count();
+    $before = $audits();
+
+    $json = $this->getJson('/api/v1/forms/'.P7B_KEY."/periods/{$q->id}/compiled", p7bAs($president))->assertOk()->json();
+    $book = IOFactory::load($this->get('/api/v1/forms/'.P7B_KEY."/periods/{$q->id}/compiled.xlsx", p7bAs($president))
+        ->assertOk()->getFile()->getPathname());
+    $sheets = collect($book->getAllSheets())->map(fn ($sheet) => implode("\n", array_map(fn ($r) => implode('|', array_filter($r, fn ($c) => $c !== null)), $sheet->toArray())))->implode("\n");
+    $text = json_encode($json, JSON_UNESCAPED_UNICODE);
+    $pdf = p7bPdfText($json['paper']);
+    foreach (['Secret Block Giver', '654321', 'BLOCK GIVING', 'Top Secret Giver', '777001', 'MEMBERS GIVING', 'Top gift', 'Gift'] as $words) {
+        expect($text)->not->toContain($words)->and($sheets)->not->toContain($words)->and($pdf)->not->toContain($words);
+    }
+    expect(collect($json['paper']['blocks'])->pluck('section')->filter()->unique()->all())->not->toContain('gv')->not->toContain('gift')
+        ->and($audits())->toBe($before);
+});
+
+test('the compile keeps to the caller\'s section cut (D27, D68)', function () {
+    $q = p7bQuarter();
+    p7bReport($this->makerere, p7bDistrictScope());
+    p7bReport($this->second, p7bChurchScope());
+    $form = p7bForm();
+    p7bIn(fn () => FormAudience::query()->create([
+        'form_id' => $form->id, 'department_id' => Department::query()->where('key', 'women_children')->value('id'),
+        'audience' => FormAudience::AUDIENCE_UNIT, 'relation' => FormAudience::RECIPIENT, 'section_key' => 'm',
+    ]));
+    $women = $this->makeUser('departmental_director');
+    $this->postToUnit($women, 'women_children');
+
+    $paper = $this->getJson('/api/v1/forms/'.P7B_KEY."/periods/{$q->id}/compiled?zone={$this->zone->id}", p7bAs($women))->assertOk()->json('paper');
+    expect(collect($paper['blocks'])->pluck('section')->filter()->unique()->values()->all())->toBe(['m'])
+        ->and(p7bTable($paper, 'm')['Adults'])->toBe(['Adults', '7', '9']);
+    $book = IOFactory::load($this->get('/api/v1/forms/'.P7B_KEY."/periods/{$q->id}/compiled.xlsx?zone={$this->zone->id}", p7bAs($women))
+        ->assertOk()->getFile()->getPathname());
+    $header = $book->getSheet(1)->toArray(null, false, false)[0];
+    expect(array_values(array_slice($header, 3)))->toBe(['Adults — Male', 'Adults — Female', 'Youth — Male', 'Youth — Female']);
+
+    // The owner's director keeps every section.
+    $owner = $this->getJson('/api/v1/forms/'.P7B_KEY."/periods/{$q->id}/compiled?zone={$this->zone->id}", p7bAs($this->director))->assertOk()->json('paper');
+    expect(collect($owner['blocks'])->pluck('section')->filter()->unique()->values()->all())->toContain('head')->toContain('m')->toContain('k');
+});
+
+test('a church-level version is not compilable (422 not_compilable)', function () {
+    $form = p7bIn(function () {
+        $definition = ['schema_version' => 2, 'key' => 'p7_church_level', 'title' => ['en' => 'P7 CHURCH LEVEL'], 'cycle' => 'quarterly',
+            'subject_level' => 'church', 'entry_mode' => 'church', 'sections' => [
+                ['key' => 'a', 'title' => ['en' => 'A'], 'layout' => 'fields', 'fields' => [['key' => 'a1', 'type' => 'integer', 'label' => ['en' => 'Count']]]],
+            ]];
+        $form = Form::query()->create([
+            'key' => 'p7_church_level', 'name' => 'P7 Church Level', 'department_id' => Department::query()->where('key', 'youth_chaplaincy_music')->value('id'),
+            'cycle' => 'quarterly', 'subject_level' => 'church', 'status' => 'published', 'filler' => 'pastorate', 'requires_sign_off' => false,
+        ]);
+        $version = FormVersion::query()->create([
+            'form_id' => $form->id, 'version' => 1, 'definition' => $definition, 'checksum' => hash('sha256', json_encode($definition)),
+            'cycle' => 'quarterly', 'subject_level' => 'church', 'state' => 'published', 'published_at' => '2025-06-01 08:00:00',
+        ]);
+        $form->update(['current_version_id' => $version->id]);
+
+        return $form;
+    });
+    $q = p7bQuarter();
+
+    $this->getJson("/api/v1/forms/{$form->key}/periods/{$q->id}/compiled", p7bAs($this->director))
+        ->assertStatus(422)->assertJsonPath('error.code', 'not_compilable')->assertJsonPath('error.message', __('cuc.errors.not_compilable'));
+    $this->get("/api/v1/forms/{$form->key}/periods/{$q->id}/compiled.pdf?zone={$this->zone->id}", p7bAs($this->director))
+        ->assertStatus(422)->assertJsonPath('error.code', 'not_compilable');
+});
+
+test('the compiled PDF and Excel have a per-user limit of 10 a minute (L211.7)', function () {
+    $q = p7bQuarter();
+    p7bReport($this->makerere, p7bDistrictScope());
+    $url = '/api/v1/forms/'.P7B_KEY."/periods/{$q->id}";
+    $headers = p7bAs($this->director);
+    foreach (range(1, 10) as $i) {
+        $this->get($url.($i % 2 ? '/compiled.xlsx' : '/assembled.xlsx').'?zone='.$this->zone->id, $headers)->assertOk();
+    }
+    $this->get("{$url}/compiled.pdf?zone={$this->zone->id}", $headers)->assertStatus(429)
+        ->assertJsonPath('error.code', 'too_many_requests')->assertHeader('Retry-After');
+    // The JSON compile is not a file: not counted. Another user has their own count.
+    $this->getJson("{$url}/compiled?zone={$this->zone->id}", $headers)->assertOk();
+    $other = $this->makeUser('departmental_director');
+    $this->postToUnit($other, 'youth_chaplaincy_music');
+    $this->get("{$url}/compiled.xlsx?zone={$this->zone->id}", p7bAs($other))->assertOk();
 });
