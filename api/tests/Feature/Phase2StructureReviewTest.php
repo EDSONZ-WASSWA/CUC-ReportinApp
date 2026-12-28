@@ -686,7 +686,8 @@ test('the dashboard counts districts in the zone they had on the quarter\'s star
     p2rAdmin('POST', "admin/structure/districts/{$district->id}/move", ['zone_id' => $zoneB->id, 'from_date' => p2rStart()])->assertOk();
     $president = $this->makeUser('president');
 
-    $ids = fn (int $zone) => collect($this->getJson("/api/v1/dashboard?period={$quarter->id}&zone={$zone}", p2rH($president))->assertOk()->json('districts'))->pluck('id')->all();
+    // Phase 8 (L223.2): a zone's bars list its districts on the quarter's start.
+    $ids = fn (int $zone) => collect($this->getJson("/api/v1/dashboard?period={$quarter->id}&range=quarter&zone={$zone}", p2rH($president))->assertOk()->json('membership_by_district'))->pluck('district_id')->all();
     expect($ids($zoneA))->toContain($district->id)->not->toContain($gone->id)
         ->and($ids($zoneB->id))->not->toContain($district->id);
     expect($district->fresh()->zone_id)->toBe($zoneB->id);

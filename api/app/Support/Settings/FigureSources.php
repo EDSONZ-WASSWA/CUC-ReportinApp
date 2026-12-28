@@ -54,6 +54,32 @@ final class FigureSources
         return self::read($source['form_key'], $field, $conferenceId) === MetricFields::SCALAR ? null : self::TOTALS_ROW;
     }
 
+    /**
+     * Whether the figure has rows per church (L223.3): its source field is a church-table column of
+     * the form's governing (else latest) published version, read from its totals row.
+     */
+    public static function perChurch(string $figure, ?int $conferenceId = null): bool
+    {
+        $source = self::source($figure, $conferenceId);
+        $field = $source['field_key'] ?? null;
+        if ($source === null || ! is_string($field) || self::row($figure, $conferenceId) !== self::TOTALS_ROW) {
+            return false;
+        }
+        $settings = Settings::instance();
+        $id = $settings->conferenceId($conferenceId);
+        if ($id === null) {
+            return false;
+        }
+        $formKey = $source['form_key'];
+        $columns = $settings->remember($id, 'church_columns:'.$formKey, function () use ($id, $formKey) {
+            $definition = SettingsService::publishedDefinition($id, $formKey);
+
+            return $definition === null ? [] : MetricFields::churchColumns($definition);
+        });
+
+        return in_array($field, $columns, true);
+    }
+
     /** `scalar`, `total` or null for a field of a form's governing (else latest) published version. */
     private static function read(string $formKey, string $field, ?int $conferenceId): ?string
     {
