@@ -28,6 +28,7 @@ import { NeuButton } from '../../../ui/NeuButton';
 import { Screen } from '../../../ui/Screen';
 import { ToneBadge } from '../../../ui/ToneBadge';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
+import { formName } from '../../../lib/formName';
 
 const WIDE = 900;
 const NONE: MyFormItem[] = [];
@@ -122,7 +123,7 @@ export default function MyFormsScreen() {
             <View style={styles.heroMid}>
               <Text style={[styles.heroLabel, { color: theme.accent }]}>{t('forms.next_to_finish')}</Text>
               <Text style={[styles.heroTitle, { color: theme.text }]} numberOfLines={2}>
-                {hero.form.title} · {hero.period.label}
+                {formName(hero.form)} · {hero.period.label}
               </Text>
               <Text style={[styles.heroGoes, { color: theme.textSoft }]}>
                 {t('forms.goes_to', { who: hero.form.goes_to ?? t('forms.goes_officers') })}
@@ -241,7 +242,7 @@ function FormRow({ item, onOpen, pending, queued }: { item: MyFormItem; onOpen: 
   return (
     <View style={[styles.formRow, { borderTopColor: theme.border }]}>
       <View style={styles.formText}>
-        <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{item.form.title} · {item.period.label}</Text>
+        <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{formName(item.form)} · {item.period.label}</Text>
         <Text style={[styles.goes, { color: theme.textSoft }]}>
           {t('forms.goes_to', { who: item.form.goes_to ?? t('forms.goes_officers') })}
           {!sent && item.completeness_pct > 0 ? ` · ${Math.round(item.completeness_pct)}%` : ''}

@@ -21,6 +21,7 @@ import { useSubmissions } from './api';
 import {
   editState, groupByDepartment, monthParam, stripFromMonths, switchYear, timeLeft, yearChoices, type EditState,
 } from './monthStrip';
+import { formName } from '../../lib/formName';
 
 /**
  * The district's reports (L176): one list under a month strip (January to December) and a year, grouped by
@@ -162,7 +163,7 @@ function ReportRow({ s }: { s: Submission }) {
     <GlassCard style={styles.row}>
       <Pressable accessibilityRole="button" onPress={() => router.push(`/(app)/reports/${s.id}` as never)} style={styles.rowTop}>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={2}>{s.form.title} · {s.period?.label}</Text>
+          <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={2}>{formName(s.form)} · {s.period?.label}</Text>
           <Text style={[styles.rowMeta, { color: theme.textSoft }]}>
             {s.reference_no ?? ''}
             {sentBy ? `${s.reference_no ? ' · ' : ''}${t('fill.sent_by', { name: sentBy, date: cd.dateTime(s.sent?.at) })}` : ''}

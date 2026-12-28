@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts, Radius } from '../constants/theme';
 import { useTheme } from '../lib/theme';
 import { GlassCard } from './GlassCard';
-import { labelStep } from './chartLabels';
+import { labelled, labelStep, lineLabelStep } from './chartLabels';
 
 export type ChartDatum = { label: string; value: number; color?: string };
 export type ChartSeries = { name: string; color?: string; data: number[] };
@@ -171,18 +171,18 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], ho
                     {pointMarkers(s.data, s.color ?? seriesColor(si), si, `pt-${si}`)}
                   </G>
                 ))}
-                {labels.map((label, i) => (
+                {labels.map((label, i) => labelled(i, labels.length, lineLabelStep(labels.length, FW)) ? (
                   <SvgText fontFamily={Fonts.body}
                     key={`${label}-${i}`}
                     x={10 + (i / Math.max(1, labels.length - 1)) * (FW - 20)}
                     y={height - 8}
                     fontSize={10}
                     fill={theme.textSoft}
-                    textAnchor="middle"
+                    textAnchor={i === 0 ? 'start' : i === labels.length - 1 ? 'end' : 'middle'}
                   >
                     {label.length > 8 ? `${label.slice(0, 7)}…` : label}
                   </SvgText>
-                ))}
+                ) : null)}
               </Svg>
               <View style={styles.legendBottom}>
                 {series.map((s, i) => (
@@ -204,18 +204,18 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], ho
             <Polyline points={pts} fill="none" stroke={palette(0)} strokeWidth={8} opacity={0.15} strokeLinecap="round" />
             <Polyline points={pts} fill="none" stroke={palette(0)} strokeWidth={2.5} strokeLinecap="round" />
             {pointMarkers(data.map((d) => d.value), palette(0), 0, 'pt')}
-            {data.map((d, i) => (
+            {data.map((d, i) => labelled(i, data.length, lineLabelStep(data.length, FW)) ? (
               <SvgText fontFamily={Fonts.body}
                 key={`${d.label}-${i}`}
                 x={10 + (i / Math.max(1, data.length - 1)) * (FW - 20)}
                 y={height - 8}
                 fontSize={10}
                 fill={theme.textSoft}
-                textAnchor="middle"
+                textAnchor={i === 0 ? 'start' : i === data.length - 1 ? 'end' : 'middle'}
               >
                 {d.label.length > 8 ? `${d.label.slice(0, 7)}…` : d.label}
               </SvgText>
-            ))}
+            ) : null)}
           </Svg>
         );
       }
@@ -281,6 +281,9 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], ho
           {horizontal ? labels.map((label, i) => (
             <View key={`${label}-${i}`} style={styles.hRow}>
               <Text style={[styles.legendText, { color: theme.text }]} numberOfLines={2}>{label}</Text>
+              <Text style={[styles.hCounts, { color: theme.textSoft }]}>
+                {series.map((s) => `${s.name} ${(s.data[i] ?? 0).toLocaleString()}`).join(' · ')}
+              </Text>
               <View style={[styles.hBar, { width: `${(totals[i] / stackMax) * 100}%` }]}>
                 {series.map((s, si) => <View key={`${s.name}-${si}`} style={{ flex: s.data[i] ?? 0, backgroundColor: s.color ?? seriesColor(si) }} />)}
               </View>
@@ -477,6 +480,7 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: -2, marginBottom: 10 },
   tableBtnText: { fontSize: FontSize.xs, fontFamily: Fonts.bodySemi },
   hRow: { marginBottom: 10, gap: 4 },
+  hCounts: { fontSize: FontSize.xs, fontFamily: Fonts.body },
   hBar: { flexDirection: 'row', height: 16, borderRadius: 3, overflow: 'hidden' },
   donutWrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   legend: { flex: 1, minWidth: 150, marginLeft: 8, gap: 6 },

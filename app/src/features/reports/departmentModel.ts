@@ -3,6 +3,8 @@
  * queries they send, the roster rules, the zone summaries offered and the request preset.
  */
 
+import { formName } from '../../lib/formName';
+
 export type ReportStatusFilter = '' | 'submitted' | 'not_submitted';
 
 /** `span` is '' (the whole year), 'q1' to 'q4' or 'm1' to 'm12'. `department` '' means the caller's own units (`unit=mine`). */
@@ -116,7 +118,7 @@ export function zoneSummaries(zones: readonly RosterZone[], zoneId: number | und
   if (!zone) return [];
   const map = new Map<string, SummaryOffer>();
   for (const e of [...zone.forms, ...zone.districts.flatMap((d) => d.forms)]) {
-    map.set(`${e.form.key}|${e.period.id}`, { formKey: e.form.key, title: e.form.title, periodId: e.period.id, periodLabel: e.period.label });
+    map.set(`${e.form.key}|${e.period.id}`, { formKey: e.form.key, title: formName(e.form), periodId: e.period.id, periodLabel: e.period.label });
   }
   return [...map.values()].sort((a, b) => a.title.localeCompare(b.title) || a.periodId - b.periodId);
 }

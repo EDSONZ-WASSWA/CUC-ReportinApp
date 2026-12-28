@@ -14,6 +14,7 @@ import { NeuButton } from '../../ui/NeuButton';
 import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
+import { formName } from '../../lib/formName';
 
 /**
  * "Waiting for your confirmation" (L175, D3): the district's church treasury reports that wait for the pastor or an
@@ -43,7 +44,7 @@ export default function SignOffScreen() {
             <Pressable accessibilityRole="button" onPress={() => router.push(`/(app)/reports/${s.id}` as never)} style={styles.top}>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>{church}</Text>
-                <Text style={[styles.meta, { color: theme.textSoft }]}>{s.form.title} · {s.period?.label}</Text>
+                <Text style={[styles.meta, { color: theme.textSoft }]}>{formName(s.form)} · {s.period?.label}</Text>
                 {sentBy ? (
                   <Text style={[styles.meta, { color: theme.textSoft }]}>{t('fill.sent_by', { name: sentBy, date: cd.dateTime(sentAt) })}</Text>
                 ) : null}

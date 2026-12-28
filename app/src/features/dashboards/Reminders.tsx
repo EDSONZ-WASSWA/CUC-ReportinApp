@@ -15,6 +15,7 @@ import { queueRow } from '../forms/queueRow';
 import { useQueueStates } from '../forms/useQueueStates';
 import { NotSentRow } from '../forms/NotSentRow';
 import { useNotSent } from '../forms/useNotSent';
+import { formName } from '../../lib/formName';
 
 /**
  * L172: every report of the current and open periods that is not yet sent, soonest due first, coloured by the
@@ -57,13 +58,13 @@ export function RemindersCard({ items, listed, onOpen, onOpenReport, onSeeAll, b
           <Pressable
             key={`${item.form.key}-${item.period.id}`}
             accessibilityRole="button"
-            accessibilityLabel={`${item.form.title} ${item.period.label}: ${queued ? t(queued.labelKey) : dueText(t, item.days_left)}`}
+            accessibilityLabel={`${formName(item.form)} ${item.period.label}: ${queued ? t(queued.labelKey) : dueText(t, item.days_left)}`}
             disabled={busy}
             onPress={() => onOpen(item)}
             style={({ pressed }) => [styles.row, { borderBottomColor: theme.border }, pressed && { backgroundColor: theme.hover }]}
           >
             <View style={styles.rowText}>
-              <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={2}>{item.form.title}</Text>
+              <Text style={[styles.rowTitle, { color: theme.text }]} numberOfLines={2}>{formName(item.form)}</Text>
               <Text style={[styles.rowMeta, { color: theme.textSoft }]} numberOfLines={1}>
                 {item.period.label} · {t('common.due', { date: cd.day(item.period.due_on) })}
               </Text>

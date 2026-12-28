@@ -24,6 +24,7 @@ import { LatestReports } from './LatestReports';
 import { yearChoices } from './monthStrip';
 import { ReportPanel } from './ReportPanel';
 import { RosterTree } from './RosterTree';
+import { formName } from '../../lib/formName';
 
 /**
  * My Reports of a department (L199): the five latest of the own unit, the filters, the roster across the
@@ -75,18 +76,19 @@ export function DepartmentReports() {
         )}
       />
 
-      <LatestReports
+      {/* A failed read with nothing to show hides the card: it never says there are no reports. */}
+      {latest.error && !latest.data ? null : <LatestReports
         selected={open}
         onOpen={openReport}
-        rows={(latest.data?.data ?? []).slice(0, 5).map((s) => ({
+        rows={latest.data?.data.slice(0, 5).map((s) => ({
           id: s.id,
-          title: s.form.display_name ?? s.form.title,
+          title: formName(s.form),
           subject: s.district ?? s.zone ?? null,
           period: s.period?.label ?? null,
           submittedAt: s.submitted_at ?? null,
           status: s.display_status,
         }))}
-      />
+      />}
 
       <GlassCard style={styles.filters}>
         <NeuSelect
@@ -100,7 +102,7 @@ export function DepartmentReports() {
           style={styles.select}
           label={t('reports.filter_form')}
           value={filters.form}
-          options={[{ value: '', label: t('common.all') }, ...(roster.data?.forms ?? []).map((f) => ({ value: f.key, label: f.title }))]}
+          options={[{ value: '', label: t('common.all') }, ...(roster.data?.forms ?? []).map((f) => ({ value: f.key, label: formName(f) }))]}
           onChange={(v) => set({ form: v })}
         />
         <NeuSelect
@@ -149,9 +151,9 @@ export function DepartmentReports() {
       ) : null}
 
       {offline ? <OfflineBanner /> : null}
-      {roster.isLoading ? <SkeletonBlock lines={5} /> : null}
+      {!roster.data && !roster.error ? <SkeletonBlock lines={5} /> : null}
       {roster.error && !offline ? <ErrorState message={roster.error.message} onRetry={() => void roster.refetch()} /> : null}
-      {!roster.isLoading && !roster.error && shownZones.length === 0 ? <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} /> : null}
+      {roster.data && shownZones.length === 0 ? <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} /> : null}
 
       <View style={styles.split}>
         <View style={styles.tree}>

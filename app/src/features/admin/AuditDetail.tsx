@@ -1,5 +1,5 @@
 /** The audit detail drawer (F10): who did what and when, with the before and after of the change in two columns. */
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize } from '../../constants/theme';
@@ -15,9 +15,10 @@ export function AuditDetail({ row, onClose }: { row: AuditLogRow | null; onClose
   const { t, i18n } = useTranslation();
   const { config } = useConfig();
   const { theme } = useTheme();
+  const { height } = useWindowDimensions();
   const d = auditDetail(row?.meta);
   return (
-    <Overlay visible={row !== null} onClose={onClose} variant="sheet" title={row?.action ?? ''} panelStyle={styles.panel}>
+    <Overlay visible={row !== null} onClose={onClose} variant="sheet" title={row?.action ?? ''} panelStyle={{ maxHeight: Math.round(height * 0.9) }}>
       <ScrollView style={styles.scroll}>
         {row ? (
           <View>
@@ -69,8 +70,7 @@ function Table({ title, rows }: { title: string; rows: AuditRow[] }) {
 }
 
 const styles = StyleSheet.create({
-  panel: { maxHeight: '90%' },
-  scroll: { maxHeight: 520, flexGrow: 0 },
+  scroll: { maxHeight: 520, flexGrow: 0, flexShrink: 1 },
   close: { marginTop: 12 },
   meta: { fontSize: FontSize.sm, marginBottom: 8 },
   head: { fontSize: FontSize.sm, fontWeight: '800', marginTop: 8, marginBottom: 4 },

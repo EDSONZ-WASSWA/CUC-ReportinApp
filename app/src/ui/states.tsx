@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -143,11 +143,16 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
+/** True under a shell that already shows the banner: a screen then adds none (L213.4). */
+export const ShellBannerShown = createContext(false);
+
 /** Offline banner (spec 7.9) — shown when a fetch failed with a network error; `server` when the server cannot answer (L205). */
 export function OfflineBanner({ server = false }: { server?: boolean }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const shown = useContext(ShellBannerShown);
   const tone = statusTone('due_soon', theme);
+  if (shown) return null;
   return (
     <View accessibilityRole="alert" style={[styles.banner, { backgroundColor: tone.bg, borderColor: tone.border }]}>
       <Text style={[styles.bannerText, { color: tone.fg }]}>{t(server ? 'states.server_banner' : 'states.offline_banner')}</Text>

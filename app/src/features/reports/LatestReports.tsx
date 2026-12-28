@@ -5,6 +5,7 @@ import { FontSize, Fonts } from '../../constants/theme';
 import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
+import { SkeletonBlock } from '../../ui/states';
 import { StatusBadge } from '../../ui/StatusBadge';
 import type { DisplayStatus } from '../forms/types';
 
@@ -19,15 +20,16 @@ export type LatestRow = {
 };
 
 /** The five latest sent reports of the own unit (L198, L199), on Home and on My Reports. */
-export function LatestReports({ rows, onOpen, selected }: { rows: LatestRow[]; onOpen: (id: number) => void; selected?: number | null }) {
+export function LatestReports({ rows, onOpen, selected }: { /** Undefined while loading (L213.3). */ rows: LatestRow[] | undefined; onOpen: (id: number) => void; selected?: number | null }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const cd = useConfDate();
   return (
     <GlassCard style={styles.card}>
       <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">{t('reports.latest_title')}</Text>
-      {rows.length === 0 ? <Text style={[styles.meta, { color: theme.textSoft }]}>{t('reports.latest_empty')}</Text> : null}
-      {rows.map((r) => (
+      {rows === undefined ? <SkeletonBlock lines={3} /> : null}
+      {rows?.length === 0 ? <Text style={[styles.meta, { color: theme.textSoft }]}>{t('reports.latest_empty')}</Text> : null}
+      {rows?.map((r) => (
         <Pressable
           key={r.id}
           accessibilityRole="button"

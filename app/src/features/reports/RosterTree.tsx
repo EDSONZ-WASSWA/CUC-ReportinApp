@@ -8,6 +8,7 @@ import { useConfDate } from '../../lib/useConfDate';
 import { GlassCard } from '../../ui/GlassCard';
 import { entryPill, sentOf, type RosterEntry, type RosterZone, zoneHeading } from './departmentModel';
 import { useReportsPalette, type ReportsPalette } from './palette';
+import { formName } from '../../lib/formName';
 
 type Props = { zones: RosterZone[]; onOpen: (id: number) => void; selected?: number | null };
 
@@ -74,7 +75,7 @@ function Entry({ e, p, onOpen, selected }: { e: RosterEntry; p: ReportsPalette; 
   const content = (
     <>
       <View style={styles.entryMain}>
-        <Text style={[styles.entryTitle, { color: p.theme.text }]} numberOfLines={2}>{e.form.title}</Text>
+        <Text style={[styles.entryTitle, { color: p.theme.text }]} numberOfLines={2}>{formName(e.form)}</Text>
         <Text style={[styles.meta, { color: p.theme.textSoft }]}>
           {e.period.label}{e.status === 'not_due' ? ` · ${t('common.due', { date: cd.day(e.period.due_on) })}` : ''}
         </Text>
@@ -90,7 +91,7 @@ function Entry({ e, p, onOpen, selected }: { e: RosterEntry; p: ReportsPalette; 
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: selected === id }}
-      accessibilityLabel={`${e.form.title} ${e.period.label}: ${t(pill.key)}`}
+      accessibilityLabel={`${formName(e.form)} ${e.period.label}: ${t(pill.key)}`}
       onPress={() => onOpen(id)}
       style={({ pressed }) => [styles.entry, (pressed || selected === id) && { backgroundColor: p.theme.hover }]}
     >
