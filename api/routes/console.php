@@ -12,6 +12,8 @@ $tz = ConferenceClock::scheduleTimezone();
 // Phase 1: postings end on their date; a form version that applies today takes over the form row.
 Schedule::command('postings:expire')->dailyAt('00:15')->timezone($tz);
 Schedule::command('forms:apply-versions')->dailyAt('00:20')->timezone($tz);
+// Phase 9 (L245.1): approved interventions whose grant has ended are marked expired, audited.
+Schedule::command('interventions:expire')->dailyAt('00:30')->timezone($tz);
 
 // Phase 2: a church or district move whose date has come takes over the current placement columns
 // (L17, L18). Hourly, so each conference's moves apply within the hour after its own midnight (L84).

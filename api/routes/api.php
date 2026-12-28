@@ -130,6 +130,13 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             ->whereNumber('intervention')->middleware('permission:interventions.decide');
         Route::get('interventions/{intervention}/report', [InterventionController::class, 'report'])
             ->whereNumber('intervention')->middleware('permission:interventions.request');
+        // L245: one request, its views, the requester's withdraw and the paper view of a live grant.
+        Route::get('interventions/{intervention}', [InterventionController::class, 'show'])->whereNumber('intervention');
+        Route::get('interventions/{intervention}/views', [InterventionController::class, 'views'])->whereNumber('intervention');
+        Route::post('interventions/{intervention}/withdraw', [InterventionController::class, 'withdraw'])
+            ->whereNumber('intervention')->middleware('permission:interventions.request');
+        Route::get('interventions/{intervention}/paper', [InterventionController::class, 'paper'])
+            ->whereNumber('intervention')->middleware('permission:interventions.request');
 
         Route::middleware('permission:treasurers.approve')->group(function () {
             Route::get('treasurer-registrations', [TreasurerRegistrationController::class, 'index']);
