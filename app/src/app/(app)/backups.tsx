@@ -1,9 +1,11 @@
+import { Redirect } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts } from '../../constants/theme';
 import { downloadExport } from '../../features/reports/download';
+import { useAuth } from '../../lib/auth';
 import { api } from '../../lib/api';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
@@ -20,8 +22,15 @@ type Backup = {
   downloaded_at: string | null;
 };
 
-/** Backups — list, run now, download (perm backups.manage; menu hides it otherwise). */
+/** G8, L228: only for who may use it; anyone else goes to Home. */
 export default function BackupsScreen() {
+  const { can } = useAuth();
+  if (!can('backups.manage')) return <Redirect href="/(app)/dashboard" />;
+  return <BackupList />;
+}
+
+/** Backups — list, run now, download (perm backups.manage; menu hides it otherwise). */
+function BackupList() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const qc = useQueryClient();

@@ -24,8 +24,8 @@ export type TypeLists = { church: TypeMeta[]; district: TypeMeta[] };
 type ChurchList = { data: Church[]; meta?: { types?: Partial<TypeLists> } };
 
 /** `activeOnly` leaves out retired churches: pickers for a new choice never offer them (D29). */
-export function useChurches(districtId?: number, options: { activeOnly?: boolean } = {}) {
-  return useQuery(churchListQuery(districtId, options, (d) => d.data));
+export function useChurches(districtId?: number, options: { activeOnly?: boolean; enabled?: boolean } = {}) {
+  return useQuery({ ...churchListQuery(districtId, options, (d) => d.data), enabled: options.enabled ?? true });
 }
 
 function churchListQuery<T>(districtId: number | undefined, options: { activeOnly?: boolean }, select: (d: ChurchList) => T) {
