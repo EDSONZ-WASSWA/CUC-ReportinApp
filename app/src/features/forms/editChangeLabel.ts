@@ -5,7 +5,7 @@ import { label, type FieldDef, type FormDefinition, type SectionDef } from './ty
 
 type Def = Pick<FormDefinition, 'sections'>;
 
-function findByKey(sections: SectionDef[], key: string): FieldDef | undefined {
+export function findByKey(sections: SectionDef[], key: string): FieldDef | undefined {
   for (const s of sections) {
     const own = [...(s.fields ?? []), ...(s.items ?? []), ...(s.columns ?? []), ...(s.rows ?? [])];
     const hit = own.find((f) => f.key === key);

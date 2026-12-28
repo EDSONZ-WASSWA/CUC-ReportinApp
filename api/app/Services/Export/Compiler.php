@@ -3,6 +3,7 @@
 namespace App\Services\Export;
 
 use App\Exceptions\AppException;
+use App\Forms\Blocks;
 use App\Forms\Visibility;
 use App\Models\District;
 use App\Models\Form;
@@ -191,7 +192,7 @@ final class Compiler
     /**
      * A report's numbers by path: `s.k` (a field, item or table row), `s.row.col` and `s._totals.col`
      * (a matrix), `s.col` (a church table's subject total, a repeating table's column total), and
-     * `s.<inner path>` summed over the blocks of a `blocks` section.
+     * `s.<inner path>` summed over the active blocks of a `blocks` section (L211.1).
      *
      * @return array<string, BigDecimal>
      */
@@ -201,7 +202,7 @@ final class Compiler
         foreach ($definition['sections'] ?? [] as $section) {
             $key = (string) $section['key'];
             $data = is_array($answers[$key] ?? null) ? $answers[$key] : [];
-            foreach (self::sectionValues($section, $data) as $path => $value) {
+            foreach (self::sectionValues($section, $data, $answers) as $path => $value) {
                 $out[$key.'.'.$path] = $value;
             }
         }
@@ -209,8 +210,11 @@ final class Compiler
         return $out;
     }
 
-    /** @return array<string, BigDecimal> one section's numbers, paths relative to the section */
-    private static function sectionValues(array $section, array $data): array
+    /**
+     * @param  array<string, mixed>  $root  the report's whole answers (a `blocks` section reads its scope, `_meta`)
+     * @return array<string, BigDecimal> one section's numbers, paths relative to the section
+     */
+    private static function sectionValues(array $section, array $data, array $root = []): array
     {
         $out = [];
         $add = function (string $path, mixed $value) use (&$out) {
@@ -254,7 +258,11 @@ final class Compiler
                 }
                 break;
             case 'blocks':
-                foreach ($data as $blockKey => $block) {
+                // L211.1: only the active blocks under the stored scope count, the rule of the metrics
+                // and the completeness check: whole district, its `_district` block; per church, the
+                // church blocks. Values left in the other mode's blocks add nothing.
+                foreach (Blocks::activeKeys($section, [...$root, $section['key'] => $data]) as $blockKey) {
+                    $block = $data[$blockKey] ?? null;
                     if (! is_array($block) || str_starts_with((string) $blockKey, '_totals')) {
                         continue;
                     }

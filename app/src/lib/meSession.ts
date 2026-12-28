@@ -8,7 +8,7 @@ import { cacheGet, cachePut } from '../offline/cache';
 import { getOwner, setOwner, userKey } from '../offline/owner';
 import { abandonLegacy, adoptLegacy, clearServerData, dropStoredMe, usersMatching, wipeUser } from '../offline/person';
 import { storage } from '../offline/storage';
-import { emitAccountClosed } from './session';
+import { emitAccountClosed, emitSessionEnded } from './session';
 
 type Me = { id: number; status: string; name?: string };
 
@@ -52,18 +52,27 @@ export async function endSession(tokens: TokenStore): Promise<void> {
 /** L207.1: the codes of a token, or a sign-in, of an account that is deactivated or rejected. */
 export const accountClosed = (code: string | undefined): boolean => code === 'account_deactivated' || code === 'account_rejected';
 
-/** The account is no longer active: everything of its holder leaves the device, the queue included. */
-export async function closeAccount(tokens: TokenStore): Promise<void> {
+/** The account is no longer active: everything of that person leaves the device, the queue included. */
+export async function closeAccount(tokens: TokenStore, userId: number | null = null): Promise<void> {
+  const id = userId ?? (await holder());
   setOwner(null);
-  const id = await holder();
   if (id !== null) await wipeUser(id);
   await endSession(tokens);
 }
 
-/** A `401` to a request that carried the stored token: wipe for a closed account, else only end the session (L205). */
-export async function refuseToken(tokens: TokenStore, code: string | undefined): Promise<void> {
-  if (!accountClosed(code)) return endSession(tokens);
-  await closeAccount(tokens);
+/**
+ * A `401` to a request that carried `sent`, made by `sender`: wipe for a closed account, else only end the
+ * session (L205). Nothing happens once another token is stored (L210.1).
+ */
+export async function refuseToken(tokens: TokenStore, sent: string | null, code: string | undefined, sender: number | null = null): Promise<void> {
+  if (!sent || sent !== (await tokens.getToken())) return;
+  if (!accountClosed(code)) {
+    await endSession(tokens);
+    setOwner(null);
+    emitSessionEnded();
+    return;
+  }
+  await closeAccount(tokens, sender);
   emitAccountClosed();
 }
 
@@ -75,7 +84,7 @@ export async function closeByIdentifier(tokens: TokenStore, identifier: string):
   const ids = await usersMatching(identifier);
   const held = await holder();
   for (const id of ids) {
-    if (id === held) await closeAccount(tokens);
+    if (id === held) await closeAccount(tokens, id);
     else await wipeUser(id);
   }
   return ids.length > 0;
@@ -87,12 +96,18 @@ export async function closeRefusedSignIn(tokens: TokenStore, identifier: string,
   return status === 403 && accountClosed(code) && closeByIdentifier(tokens, identifier);
 }
 
-/** Sign-out: also clears what the server can send again, and keeps the queue (L206). */
-export async function signOutSession(tokens: TokenStore): Promise<void> {
-  const id = getOwner() ?? (await holder());
-  await endSession(tokens);
-  if (id !== null) await clearServerData(id);
-  setOwner(null);
+/**
+ * Sign-out: also clears what the server can send again, and keeps the queue (L206). `who` and `sent` are the
+ * person and token that signed out; a sign-in made meanwhile is left alone (L210.1). False when there was one.
+ */
+export async function signOutSession(tokens: TokenStore, who: number | null = getOwner(), sent?: string | null): Promise<boolean> {
+  const id = who ?? (await holder());
+  const now = await tokens.getToken();
+  const replaced = sent !== undefined && now !== null && now !== sent;
+  if (!replaced) await endSession(tokens);
+  if (id !== null && !(replaced && getOwner() === id)) await clearServerData(id);
+  if (!replaced) setOwner(null);
+  return !replaced;
 }
 
 /** After a sign-in: another person's session goes, and this one is kept. */
@@ -111,32 +126,41 @@ export type Loaded<U> = { user: U | null; stale: boolean; serverDown?: boolean; 
  * `/me` still has to be asked. Null leaves the session as it is.
  */
 export async function loadUser<U extends Me>(deps: TokenStore & { fetchMe: () => Promise<U> }): Promise<Loaded<U> | null> {
-  if (!(await deps.getToken())) {
+  const owner = getOwner();
+  const sent = await deps.getToken();
+  if (!sent) {
     await abandonLegacy();
     setOwner(null);
     return { user: null, stale: false };
   }
   try {
     const user = await deps.fetchMe();
+    // L210.1: an answer to a session that is gone changes nothing.
+    if ((await deps.getToken()) !== sent) return null;
+    // A 200 that carries no user (a captive portal's page) is no answer at all.
+    if (!user || typeof user.id !== 'number') throw Object.assign(new Error('network'), { status: 0 });
     if (closed(user)) {
       // AGENT_PROMPT: a deactivated account's local data is wiped at the next sync.
       await wipeUser(user.id);
       await endSession(deps);
       setOwner(null);
       return { user, stale: false, closed: true };
-    } else {
-      await adoptLegacy(user.id);
-      await keep(user);
     }
+    await adoptLegacy(user.id);
+    await keep(user);
     return { user, stale: false };
   } catch (error) {
     const status = (error as { status?: number }).status ?? -1;
+    const now = await deps.getToken();
     if (status === 401) {
+      if (now !== null && now !== sent) return null;
       const { code } = error as { code?: string };
-      await refuseToken(deps, code);
+      // The API client has usually done this already; the token is then gone.
+      if (now === sent) await refuseToken(deps, sent, code, owner);
       setOwner(null);
       return { user: null, stale: false, ...(accountClosed(code) ? { closed: true } : {}) };
     }
+    if (now !== sent) return null;
     if (status !== 0 && status < 500) return null;
     const stored = await storedUser<U>();
     if (stored) setOwner(stored.id);

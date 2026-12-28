@@ -3,12 +3,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useOnline } from '../offline/net';
-import { getOwner } from '../offline/owner';
+import { getOwner, setOwner } from '../offline/owner';
 import { sendQueued } from '../offline/send';
-import { api, ApiError } from './api';
+import { api, ApiError, assertSignedIn } from './api';
 import { closeRefusedSignIn, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
-import { onAccountClosed, onPasswordChangeRequired } from './session';
+import { onAccountClosed, onPasswordChangeRequired, onSessionEnded } from './session';
 import { clearToken, getToken, setToken } from './storage';
 
 export type User = {
@@ -89,6 +89,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [show],
   );
 
+  // L210.4: a refused token signs the person out on screen at once, not only in storage.
+  useEffect(
+    () =>
+      onSessionEnded(() => {
+        setOwner(null);
+        show(null);
+        setOffline(false);
+        setServerDown(false);
+      }),
+    [show],
+  );
+
   const refresh = useCallback(async () => {
     const answer = await loadUser<User>({
       getToken,
@@ -97,11 +109,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (!answer) return userRef.current;
     if (answer.closed) setClosed(true);
-    show(answer.user);
+    show(answer.closed ? null : answer.user);
     setOffline(answer.stale);
     setServerDown(!!answer.serverDown);
     if (!answer.stale && answer.user?.status === 'approved' && !answer.user.must_change_password) void registerForPush();
-    return answer.user;
+    return answer.closed ? null : answer.user;
   }, [show]);
 
   useEffect(() => {
@@ -113,8 +125,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sender = user && !offline && user.status === 'approved' && !user.must_change_password ? user.id : null;
   const send = useCallback(async (userId: number) => {
     if (getOwner() !== userId) return;
-    const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body }));
-    if (sent.length === 0) return;
+    const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body, anySession: true }));
+    // Signed out or replaced while sending: the new person's screens have nothing to reload.
+    if (sent.length === 0 || getOwner() !== userId) return;
     void qc.invalidateQueries({ queryKey: ['submission'] });
     void qc.invalidateQueries({ queryKey: ['my-forms'] });
   }, [qc]);
@@ -155,6 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         auth: false,
         body: { identifier, password, device_name: 'app' },
       });
+      assertSignedIn(data);
     } catch (error) {
       if (error instanceof ApiError && await closeRefusedSignIn({ getToken, clearToken }, identifier, error)) {
         setClosed(true);
@@ -171,12 +185,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [show]);
 
   const signOut = useCallback(async () => {
+    // Who is signing out, taken before the request (L210.1).
+    const who = getOwner();
+    const sent = await getToken();
     try {
       await api('auth/logout', { method: 'POST' });
     } catch {
       // a dead server must not trap the user in the app
     }
-    await signOutSession({ getToken, clearToken });
+    if (!(await signOutSession({ getToken, clearToken }, who, sent))) return;
     show(null);
     setOffline(false);
     setServerDown(false);

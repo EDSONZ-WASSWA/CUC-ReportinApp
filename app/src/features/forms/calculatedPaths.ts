@@ -33,3 +33,9 @@ export function isCalculatedPath(sections: SectionDef[] | undefined, path: strin
 export function editedPaths(sections: SectionDef[] | undefined, changed: string[]): string[] {
   return [...new Set(changed)].filter((p) => !isCalculatedPath(sections, p));
 }
+
+/** What a person counts as their own changes: the typed paths, or all of them when none is typed. */
+export function typedPaths(sections: SectionDef[] | undefined, changed: string[]): string[] {
+  const typed = editedPaths(sections, changed);
+  return typed.length > 0 ? typed : changed;
+}

@@ -691,7 +691,8 @@
       "announcement_hidden": "Unhide the announcement before publishing it.",
       "invalid_file": "Attach a PDF, JPEG or PNG file.",
       "file_too_large": "The file is larger than 5 MB."
-    }
+    },
+    "unread": "Unread"
   },
   "approvals": {
     "title": "Approvals",
@@ -1220,7 +1221,8 @@
     "unsent_request_note": "Add a note (optional)",
     "unsent_rows_one": "{{count}} row",
     "unsent_rows_other": "{{count}} rows",
-    "unsent_already_there": "The report already holds these changes."
+    "unsent_already_there": "The report already holds these changes.",
+    "unsent_no_access": "You can no longer open this report. These changes on this device were not saved to it."
   },
   "settings": {
     "title": "Settings",

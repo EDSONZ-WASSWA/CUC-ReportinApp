@@ -6,7 +6,7 @@ import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useTerms } from '../../i18n/useTerms';
 import { useConfDate } from '../../lib/useConfDate';
 import { GlassCard } from '../../ui/GlassCard';
-import { entryPill, sentOf, type RosterEntry, type RosterZone } from './departmentModel';
+import { entryPill, sentOf, type RosterEntry, type RosterZone, zoneHeading } from './departmentModel';
 import { useReportsPalette, type ReportsPalette } from './palette';
 
 type Props = { zones: RosterZone[]; onOpen: (id: number) => void; selected?: number | null };
@@ -33,7 +33,7 @@ export function RosterTree({ zones, onOpen, selected }: Props) {
               <Text style={[styles.chevron, { color: p.theme.textSoft }]} aria-hidden>{open ? '▾' : '▸'}</Text>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.zoneName, { color: p.theme.text }]}>
-                  {z.name}{z.type === 'station' ? ` · ${terms.level('station')}` : ''}
+                  {zoneHeading(z.name, z.type, terms.level('station'))}
                 </Text>
                 <Text style={[styles.meta, { color: p.theme.textSoft }]}>
                   {t('reports.zone_progress', { submitted: sentOf(z.counts), expected: z.counts.expected })}

@@ -130,7 +130,7 @@ export function DepartmentReports() {
         />
       </GlassCard>
 
-      {filters.zone && summaries.length > 0 ? (
+      {can('reports.export') && filters.zone && summaries.length > 0 ? (
         <GlassCard style={styles.summaries}>
           <Text style={[styles.title, { color: theme.text }]} accessibilityRole="header">{t('reports.zone_summary')}</Text>
           <View style={styles.buttons}>

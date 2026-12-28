@@ -2,9 +2,10 @@ import { Alert, Platform } from 'react-native';
 
 import i18n from '../../i18n';
 
-import { API_BASE, ApiError } from '../../lib/api';
+import { API_BASE, ApiError, assertSameSession, tokenRefused, transfer } from '../../lib/api';
 import { compressPhoto } from '../../lib/image';
 import { getToken } from '../../lib/storage';
+import { getOwner } from '../../offline/owner';
 
 /**
  * Picks a photo (camera or library on native — the user is asked first, spec
@@ -75,20 +76,26 @@ async function upload(
   fieldKey: string,
   file: File | { uri: string; name: string; type: string },
 ): Promise<{ id: number }> {
+  const sender = getOwner();
   const token = await getToken();
   const body = new FormData();
   body.append('field_key', fieldKey);
   // RN FormData accepts {uri,name,type}; web accepts a real File.
   body.append('file', file as unknown as Blob);
 
-  const res = await fetch(`${API_BASE}/submissions/${submissionId}/attachments`, {
-    method: 'POST',
-    headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body,
+  const { res, json } = await transfer(async (signal) => {
+    const res = await fetch(`${API_BASE}/submissions/${submissionId}/attachments`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body,
+      signal,
+    });
+    return { res, json: await res.json().catch(() => ({})) };
   });
-  const json = await res.json().catch(() => ({}));
+  if (res.status === 401 && token) await tokenRefused(token, json?.error?.code, sender);
   if (!res.ok) {
     throw new ApiError(res.status, json?.error?.code ?? 'upload_failed', json?.error?.message ?? `Upload failed (${res.status})`);
   }
+  await assertSameSession(token, sender);
   return json.attachment;
 }

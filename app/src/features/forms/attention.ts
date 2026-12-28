@@ -4,9 +4,10 @@
  */
 import type { TFunction } from 'i18next';
 
+import { getOwner } from '../../offline/owner';
 import { clearQueue, collapseQueue, getQueue, type QueuedBatch } from '../../offline/queue';
-import { editedPaths } from './calculatedPaths';
-import { changeLine, fieldForPath } from './editChangeLabel';
+import { typedPaths } from './calculatedPaths';
+import { changeLine, fieldForPath, findByKey } from './editChangeLabel';
 import { displayNumber, normType } from './fieldValue';
 import { readPath } from './paths';
 import type { Answers, FieldDef, FormDefinition } from './types';
@@ -24,16 +25,57 @@ export const needsAttention = (status: string | undefined, queued: boolean, edit
 /** L209.3: a sent report has nothing to preview and submit; an edit of it keeps its own button. */
 export const offersFinish = (status: string | undefined, editing: boolean): boolean => status !== 'submitted' || editing;
 
+export type ReportNow = { definition?: FormDefinition | null; answers?: Answers | null; na_flags?: Record<string, unknown> | null };
+
+const blank = (v: unknown): boolean => v === null || v === undefined || v === '';
+
+function sameValue(a: unknown, b: unknown): boolean {
+  if (blank(a) || blank(b)) return blank(a) && blank(b);
+  if (typeof a === 'number' || typeof b === 'number') return Number(a) === Number(b);
+  if (typeof a === 'object' && typeof b === 'object') {
+    const x = a as Record<string, unknown>;
+    const y = b as Record<string, unknown>;
+    return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => sameValue(x[k], y[k]));
+  }
+  return a === b;
+}
+
 /**
- * L209.2: a queued edit that changes nothing (`422 no_changes`, or a dry run with no change) means the report already
- * holds the values, so the queue goes. True when there was one to clear.
+ * L210.5: whether the report really holds every queued typed value. An empty value on both sides counts only for a
+ * field the report's definition shows: a hidden section or a renamed key comes back empty too.
  */
-export async function clearIfNothingChanges(submissionId: number, outcome: unknown): Promise<boolean> {
+export function holdsQueued(report: ReportNow, queue: QueuedBatch[]): boolean {
+  const { paths, values, na_flags } = collapseQueue(queue);
+  return typedPaths(report.definition?.sections, paths).every((path) => {
+    const mark = /^na_flags\.(.+)$/.exec(path)?.[1];
+    if (mark) {
+      const set = !!report.na_flags?.[mark];
+      return set === !!na_flags?.[mark] && (set || !!findByKey(report.definition?.sections ?? [], mark.split('.').pop()!));
+    }
+    const current = readPath(report.answers ?? {}, path).value;
+    const queued = values[path];
+    return sameValue(current, queued) && (!blank(current) || path.startsWith('_meta.') || !!fieldForPath(report.definition, path));
+  });
+}
+
+/**
+ * L209.2, L210.5: a queued edit that changes nothing (`422 no_changes`, or an empty dry run) clears the queue only
+ * when the report holds the queued values; otherwise it stays, to be discarded by hand. Null when the outcome is
+ * another one or nothing is queued.
+ */
+export async function clearIfNothingChanges(
+  submissionId: number,
+  outcome: unknown,
+  report: ReportNow,
+  owner: number | null = getOwner(),
+): Promise<'cleared' | 'differs' | null> {
   const { code, changes } = (outcome ?? {}) as { code?: string; changes?: unknown[] };
-  if (code !== 'no_changes' && changes?.length !== 0) return false;
-  if ((await getQueue(submissionId)).length === 0) return false;
-  await clearQueue(submissionId);
-  return true;
+  if (code !== 'no_changes' && changes?.length !== 0) return null;
+  const queue = await getQueue(submissionId, owner);
+  if (queue.length === 0) return null;
+  if (!holdsQueued(report, queue)) return 'differs';
+  await clearQueue(submissionId, owner);
+  return 'cleared';
 }
 
 export function unsentRows(
@@ -45,8 +87,7 @@ export function unsentRows(
   t: TFunction,
 ): UnsentRow[] {
   const { paths, values, na_flags } = collapseQueue(queue);
-  const typed = editedPaths(definition?.sections, paths);
-  return (typed.length > 0 ? typed : paths).map((path) => {
+  return typedPaths(definition?.sections, paths).map((path) => {
     const mark = /^na_flags\.(.+)$/.exec(path)?.[1];
     const current = mark ? !!naFlags?.[mark] : readPath(answers, path).value;
     const unsent = mark ? !!na_flags?.[mark] : values[path];

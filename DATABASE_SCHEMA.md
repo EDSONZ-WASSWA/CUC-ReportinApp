@@ -70,11 +70,12 @@ Every new migration is described here **before** it is written: date, phase, fil
 
 ## Columns added in phase 7
 
-No new table. Migrations `2026_12_27_700001` to `700005` (change log above).
+Migrations `2026_12_27_700001` to `700005` (change log above); one new table, `revoked_tokens` (`2026_12_28_700006`), under "Tables added in phase 7" below.
 - `announcements`: `attachment_name` varchar(255) null, `attachment_mime` varchar(100) null, `attachment_size` int unsigned null (L200).
 - `form_home_stats`: `denominator_key` varchar(191) null, the denominator of a `ratio` statistic (L198).
 - `app_notifications`: `announcement_id` bigint unsigned null, FK → `announcements` (on delete set null), index `app_notifications_announcement_index` (G5, L200).
 - Data: giving metrics soft-deleted (`700001`, G9); permission `announcements.moderate` granted to `it_admin` (`700004`).
+- No schema change (L211.10): the `AppNotification` model now has the conference global scope (`BelongsToConference`), like every tenant table. Every writer already sets `conference_id`; a row with a NULL `conference_id` is not read by any scoped query.
 
 ## Tables added in phase 7
 

@@ -55,3 +55,17 @@ export function onAccountClosed(listener: Listener): () => void {
 export function emitAccountClosed(): void {
   for (const listener of [...closedListeners]) listener();
 }
+
+const endedListeners = new Set<Listener>();
+
+/** Subscribe to "the server no longer takes this token" (L210.4); returns the unsubscribe. */
+export function onSessionEnded(listener: Listener): () => void {
+  endedListeners.add(listener);
+  return () => {
+    endedListeners.delete(listener);
+  };
+}
+
+export function emitSessionEnded(): void {
+  for (const listener of [...endedListeners]) listener();
+}

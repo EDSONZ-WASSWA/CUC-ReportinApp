@@ -160,7 +160,7 @@ export async function mockP7(page: Page, opts: { emptyHome?: boolean } = {}): Pr
     const one = /^announcements\/(\d+)$/.exec(p);
     if (one) {
       const found = ANNOUNCE.find((a) => a.id === Number(one[1]));
-      return found ? json(found) : json({ message: 'Not found' }, 404);
+      return found ? json({ ...found, state: 'published' }) : json({ message: 'Not found' }, 404);
     }
     if (p === 'announcements') return json({ data: ANNOUNCE, current_page: 1, last_page: 2, total: 27 });
     if (p === 'admin/announcements') return json({ data: [sent(3, 'draft'), sent(1, 'published'), sent(2, 'hidden')], meta: { current_page: 1, last_page: 1, per_page: 25, total: 3 } });

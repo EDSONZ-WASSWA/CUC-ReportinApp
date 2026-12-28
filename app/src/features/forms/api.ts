@@ -2,8 +2,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, API_BASE, ApiError } from '../../lib/api';
+import { askSession, readThrough } from '../../lib/askSession';
 import { getToken } from '../../lib/storage';
-import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
+import { REQUEST_MS, withTimeLimit } from '../../lib/timeLimit';
+import { cacheKeys, cachePut } from '../../offline/cache';
 import { upgradeSubmission } from './upgradeSubmission';
 import type { EditReview } from './editReview';
 import type { FieldChange } from './historyChanges';
@@ -11,19 +13,8 @@ import type { MyFormItem, MyFormsMeta, PreviewResult, Submission } from './types
 
 const myFormsQuery = (includePast: boolean) => ({
   queryKey: ['my-forms', includePast] as const,
-  queryFn: async () => {
-    try {
-      const d = await api<{ data: MyFormItem[]; meta?: MyFormsMeta }>(includePast ? 'my/forms?include_past=1' : 'my/forms');
-      void cachePut(cacheKeys.myForms(), d);
-      return d;
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 0) {
-        const cached = await cacheGet<{ data: MyFormItem[]; meta?: MyFormsMeta }>(cacheKeys.myForms());
-        if (cached) return cached;
-      }
-      throw e;
-    }
-  },
+  queryFn: () => readThrough(getToken, cacheKeys.myForms, () =>
+    api<{ data: MyFormItem[]; meta?: MyFormsMeta }>(includePast ? 'my/forms?include_past=1' : 'my/forms')),
 });
 
 export function useMyForms(enabled = true, includePast = false) {
@@ -42,19 +33,7 @@ export function useSubmission(id: number | null) {
     // Status changes externally (an officer returns a report, a co-editor's
     // merge lands) — never serve a cached copy on mount.
     staleTime: 0,
-    queryFn: async () => {
-      try {
-        const d = await api<{ submission: Submission }>(`submissions/${id}`);
-        void cachePut(cacheKeys.submission(id!), d);
-        return d;
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 0) {
-          const cached = await cacheGet<{ submission: Submission }>(cacheKeys.submission(id!));
-          if (cached) return cached;
-        }
-        throw e;
-      }
-    },
+    queryFn: () => readThrough(getToken, () => cacheKeys.submission(id!), () => api<{ submission: Submission }>(`submissions/${id}`)),
     // The API sends v2; an offline-cached older copy is upgraded here (no-op on v2).
     select: (d) => upgradeSubmission(d.submission),
   });
@@ -68,18 +47,28 @@ export type PollResult =
 
 /** Shared-draft poll — If-None-Match → 304 short-circuit (spec: 15s while open). */
 export async function pollSubmission(id: number, etag: string | null): Promise<PollResult> {
-  const token = await getToken();
-  const res = await fetch(`${API_BASE}/submissions/${id}`, {
-    headers: {
-      Accept: 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(etag ? { 'If-None-Match': etag } : {}),
-    },
-  });
+  const key = cacheKeys.submission(id);
+  const asked = await askSession(getToken);
+  let answer: { res: Response; body: { submission: Submission } | null };
+  try {
+    answer = await withTimeLimit(REQUEST_MS, async (signal) => {
+      const res = await fetch(`${API_BASE}/submissions/${id}`, {
+        headers: {
+          Accept: 'application/json',
+          ...(asked.token ? { Authorization: `Bearer ${asked.token}` } : {}),
+          ...(etag ? { 'If-None-Match': etag } : {}),
+        },
+        signal,
+      });
+      return { res, body: res.ok ? ((await res.json()) as { submission: Submission }) : null };
+    });
+  } catch {
+    throw new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.');
+  }
+  const { res, body } = answer;
   if (res.status === 304) return { notModified: true };
-  if (!res.ok) throw new ApiError(res.status, 'poll_failed', `Poll failed (${res.status})`);
-  const body = (await res.json()) as { submission: Submission };
-  void cachePut(cacheKeys.submission(id), body);
+  if (!body) throw new ApiError(res.status, 'poll_failed', `Poll failed (${res.status})`);
+  if (await asked.unchanged()) void cachePut(key, body);
   return { notModified: false, submission: upgradeSubmission(body.submission), etag: res.headers.get('ETag') };
 }
 
@@ -108,8 +97,11 @@ export function useSave() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: SaveInput) =>
-      api<{ submission: Submission }>(`submissions/${id}`, { method: 'PUT', body }),
-    onSuccess: (d) => qc.setQueryData(['submission', d.submission.id], { submission: d.submission }),
+      api<{ submission: Submission }>(`submissions/${id}`, { method: 'PUT', body, anySession: true }),
+    onMutate: () => askSession(getToken),
+    onSuccess: async (d, _v, asked) => {
+      if (await asked?.unchanged()) qc.setQueryData(['submission', d.submission.id], { submission: d.submission });
+    },
   });
 }
 
@@ -198,8 +190,10 @@ export function useEditSent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: EditBody) =>
-      api<{ submission: Submission }>(`submissions/${id}/edits`, { method: 'POST', body }),
-    onSuccess: (d) => {
+      api<{ submission: Submission }>(`submissions/${id}/edits`, { method: 'POST', body, anySession: true }),
+    onMutate: () => askSession(getToken),
+    onSuccess: async (d, _v, asked) => {
+      if (!(await asked?.unchanged())) return;
       qc.setQueryData(['submission', d.submission.id], { submission: d.submission });
       void qc.invalidateQueries({ queryKey: ['submissions'] });
       void qc.invalidateQueries({ queryKey: ['revisions', d.submission.id] });
