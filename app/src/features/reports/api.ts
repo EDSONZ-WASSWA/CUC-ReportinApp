@@ -229,8 +229,8 @@ export function useCompiled(path: string | null) {
 }
 
 /** L224: the routed cards of the caller's offices. */
-export function useRouted() {
-  return useQuery({ queryKey: ['routed'], queryFn: () => api<Routed>('reports/routed') });
+export function useRouted(enabled = true) {
+  return useQuery({ queryKey: ['routed'], enabled, queryFn: () => api<Routed>('reports/routed') });
 }
 
 /** L225.5 (D64): waive a report not sent, or undo the waiver. The roster, the cards and the Home count it again. */

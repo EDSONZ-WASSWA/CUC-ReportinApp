@@ -6,22 +6,23 @@ import { formName } from '../../lib/formName';
 import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
-import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
+import { EmptyState, SkeletonBlock } from '../../ui/states';
 import { notStored } from '../../lib/loadState';
-import { useRouted } from './api';
+import type { useRouted } from './api';
 import { LatestReports } from './LatestReports';
 import { COUNT_ORDER, routedItems, sectionList } from './routed';
 
-/** L224: one card per form the officer's office receives, with the latest period's counts and reports. */
-export function RoutedCards({ onOpen, selected }: { onOpen: (id: number) => void; selected?: number | null }) {
+/**
+ * L224: one card per form the officer's office receives, with the latest period's counts and reports. The screen
+ * holds the read and speaks for it (one notice per screen, L232.3); a failed one shows nothing here.
+ */
+export function RoutedCards({ routed, onOpen, selected }: { routed: ReturnType<typeof useRouted>; onOpen: (id: number) => void; selected?: number | null }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const cd = useConfDate();
-  const routed = useRouted();
   const items = routedItems(routed.data?.offices ?? []);
   return (
     <View>
-      <LoadNotice of={routed} />
       {!routed.data && !routed.error && !notStored(routed) ? <SkeletonBlock lines={4} /> : null}
       {routed.data && items.length === 0 ? <EmptyState title={t('reports.routed_none')} /> : null}
       <View style={styles.row}>

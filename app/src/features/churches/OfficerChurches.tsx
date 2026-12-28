@@ -31,14 +31,19 @@ export function OfficerChurches() {
   const params = useLocalSearchParams<{ district?: string }>();
   const selected = Number(params.district) || undefined;
   const open = (id: number) => (desktop ? router.setParams({ district: String(id) }) : router.push(`/(app)/churches?district=${id}` as never));
+  const zones = useOrgDirectory();
+  const district = useDistrictPage(selected);
+  const listShown = desktop || !selected;
 
   return (
     <Screen>
       <PageHeader title={t('nav.churches')} description={t('churches_page.officer_description')} />
+      {/* L213.4: one notice for what is on the screen; a failed part hides itself. */}
+      <LoadNotice of={[...(listShown ? [zones] : []), ...(selected ? [district] : [])]} />
       <View style={desktop ? styles.split : undefined}>
-        {desktop || !selected ? (
+        {listShown ? (
           <View style={desktop ? styles.list : undefined}>
-            <ZoneList selected={selected} onOpen={open} />
+            <ZoneList zones={zones} selected={selected} onOpen={open} />
           </View>
         ) : null}
         {selected ? (
@@ -48,9 +53,9 @@ export function OfficerChurches() {
                 <NeuButton title={t('churches_page.all_districts')} variant="secondary" size="sm" onPress={() => router.replace('/(app)/churches' as never)} />
               </View>
             )}
-            <District key={selected} id={selected} />
+            <District key={selected} query={district} />
           </View>
-        ) : desktop ? (
+        ) : desktop && zones.data ? (
           <View style={styles.page}><EmptyState title={t('churches_page.choose_district')} /></View>
         ) : null}
       </View>
@@ -58,15 +63,13 @@ export function OfficerChurches() {
   );
 }
 
-function ZoneList({ selected, onOpen }: { selected?: number; onOpen: (id: number) => void }) {
+function ZoneList({ zones, selected, onOpen }: { zones: ReturnType<typeof useOrgDirectory>; selected?: number; onOpen: (id: number) => void }) {
   const { theme } = useTheme();
   const terms = useTerms();
-  const zones = useOrgDirectory();
   const [toggled, setToggled] = useState<Record<number, boolean>>({});
   const holding = zones.data?.find((z) => z.districts.some((d) => d.id === selected))?.id ?? zones.data?.[0]?.id;
   return (
     <View>
-      <LoadNotice of={zones} />
       {!zones.data && !zones.error && !notStored(zones) ? <SkeletonBlock lines={6} /> : null}
       {(zones.data ?? []).map((z) => {
         const shown = toggled[z.id] ?? z.id === holding;
@@ -98,27 +101,20 @@ function ZoneList({ selected, onOpen }: { selected?: number; onOpen: (id: number
 
 type Editing = { kind: 'districts' | 'churches'; id: number; name: string; type: string };
 
-function District({ id }: { id: number }) {
+function District({ query }: { query: ReturnType<typeof useDistrictPage> }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const terms = useTerms();
-  const query = useDistrictPage(id);
   const [editing, setEditing] = useState<Editing | null>(null);
   const page = query.data;
   if (!page) {
-    return (
-      <View>
-        <LoadNotice of={query} />
-        {!query.error && !notStored(query) ? <SkeletonBlock height={260} /> : null}
-      </View>
-    );
+    return !query.error && !notStored(query) ? <SkeletonBlock height={260} /> : null;
   }
   const { district, zone, heading_pastor: head, churches, can } = page;
   const typeName = (level: 'district' | 'church', key: string | null, name?: string | null) => (key ? terms.typeName(level, key, name ?? undefined) : t('churches_page.no_type'));
   const others = otherPastors(page);
   return (
     <View>
-      <LoadNotice of={query} />
       <GlassCard style={styles.card}>
         <View style={styles.cardHead}>
           <View style={styles.grow}>
