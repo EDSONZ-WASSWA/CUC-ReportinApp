@@ -102,20 +102,16 @@ export type RosterSummary = {
   missing: number;
 };
 
-export type GroupBy = 'zone' | 'department';
-
 /**
- * Report tree: zone → district (default) or department → zone → district
- * (`group=department`, officers only). With a district-level form and a
+ * Report tree: zone → district. With a district-level form and a
  * period the API switches to roster mode: every expected district appears,
  * missing ones included, and zones carry submission counts.
  */
-export function useGroupedSubmissions(filters: ReportFilters, enabled = true, group: GroupBy = 'zone') {
+export function useGroupedSubmissions(filters: ReportFilters, enabled = true) {
   const params = filterParams(filters);
   params.set('grouped', '1');
-  params.set('group', group);
   return useQuery({
-    queryKey: ['submissions-grouped', filters, group],
+    queryKey: ['submissions-grouped', filters],
     enabled,
     placeholderData: keepPreviousData,
     queryFn: () =>

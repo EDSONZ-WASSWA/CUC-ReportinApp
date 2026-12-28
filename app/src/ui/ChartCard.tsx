@@ -422,7 +422,7 @@ export function ChartCard({ title, kind, data = [], series = [], labels = [], ho
   return (
     <GlassCard style={styles.card}>
       <View style={styles.header}>
-        <Text style={[styles.title, { color: theme.text }]} numberOfLines={2}>{title}</Text>
+        <Text style={[styles.title, { color: theme.text }]}>{title}</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${title}: ${t('common.data_table')}`}

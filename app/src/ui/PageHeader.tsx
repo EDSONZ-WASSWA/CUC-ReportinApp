@@ -19,7 +19,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
         <Text accessibilityRole="header" style={[styles.title, size, { color: theme.text }]}>{title}</Text>
         {description ? <Text style={[styles.desc, { color: theme.textSoft }]}>{description}</Text> : null}
       </View>
-      {actions ? <View style={styles.actions}>{actions}</View> : null}
+      {actions ? <View style={[styles.actions, phone && styles.actionsPhone]}>{actions}</View> : null}
     </View>
   );
 }
@@ -31,4 +31,6 @@ const styles = StyleSheet.create({
   title: { fontFamily: Fonts.headingExtra },
   desc: { fontSize: 15, lineHeight: 22, fontFamily: Fonts.body, marginTop: 6, maxWidth: 720 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  // Wrapped rows are already spaced by the buttons' own margins.
+  actionsPhone: { rowGap: 0 },
 });
