@@ -95,6 +95,33 @@ test.describe('p8 screens', () => {
     await expect(page.getByRole('button', { name: 'Add church' })).toHaveCount(0);
   });
 
+  test('a screen whose script cannot be loaded says so with Try again, never a blank page', async ({ page, context }) => {
+    await mockP8(page);
+    await page.goto('/dashboard');
+    await page.waitForLoadState('networkidle');
+    // the preload of the menu's screens has run; Notifications is not in the menu, so it was never loaded
+    await page.waitForTimeout(3000);
+    await context.setOffline(true);
+    await page.getByRole('link', { name: /^Notifications/ }).click();
+    const message = page.getByText('This page is not saved on this device yet. Connect once to open it.');
+    await expect(message).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    // the address and the menu stay: only the screen is replaced
+    await expect(page).toHaveURL(/\/notifications$/);
+    await expect(page.getByRole('link', { name: 'Staff' })).toBeVisible();
+    await page.screenshot({ path: path.join(OUT, 'screen-not-stored-1440-light.png') });
+    // Home leaves the failed screen; back online, opening it again and Try again fetches the script.
+    await page.getByRole('button', { name: 'Home', exact: true }).last().click();
+    await expect(message).toHaveCount(0);
+    await page.getByRole('link', { name: /^Notifications/ }).click();
+    await expect(message).toBeVisible({ timeout: 20_000 });
+    await context.setOffline(false);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page).toHaveURL(/\/notifications$/);
+    await expect(page.getByRole('button', { name: /^Showing all/ })).toBeVisible({ timeout: 30_000 });
+    await expect(message).toHaveCount(0);
+  });
+
   test('an officer typing an admin address lands on Home', async ({ page }) => {
     await mockP8(page);
     for (const route of ['/admin/reference?tab=targets', '/admin/users', '/approvals', '/backups']) {

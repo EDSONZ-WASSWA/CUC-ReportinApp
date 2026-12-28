@@ -53,6 +53,9 @@ const prefetchOnce = screenPrefetcher(prefetchScreen);
 
 /** L235.1: covers every signed-in screen, the admin and builder screens included. */
 export { RouteErrorBoundary as ErrorBoundary };
+// A screen's own failure is caught around that screen, so the menu, the navigator and its address stay. The route
+// export above only covers the shell itself; a screen whose script failed never loaded to export a boundary of its own.
+export const unstable_settings = { screenErrorBoundary: RouteErrorBoundary };
 
 export default function AppLayout() {
   return (
