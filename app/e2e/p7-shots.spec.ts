@@ -16,6 +16,19 @@ const SCHEMES = ['light', 'dark'] as const;
 
 const press = (page: Page, name: string) => page.getByRole('radio', { name, exact: true }).click();
 
+/** The open screen at both widths and schemes, without loading it again (it may be offline). */
+async function shootAll(page: Page, name: string) {
+  for (const { size, width } of SIZES) {
+    for (const colorScheme of SCHEMES) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme });
+      await page.waitForTimeout(800); // the screen's fade-in
+      await page.screenshot({ path: path.join(OUT, `${name}_${size}_${colorScheme}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+}
+
 /** L208: an old report, not in My Forms, sent by someone else while this device held changes to it. */
 const SENT = {
   ...fillSubmission, id: 990, form: { key: 'church_monthly', title: 'Church monthly report' }, period: { id: 2, label: 'June 2025', due_on: '2025-07-05' },
@@ -127,6 +140,39 @@ test.describe('p7 screenshots', () => {
     await context.setOffline(true);
     await row.click();
     await expect(page.getByRole('button', { name: 'Discard these changes' })).toBeVisible({ timeout: 20_000 });
+  });
+  // L219: the drafts due next are stored while online; offline they open, keep what is typed and can be previewed,
+  // and a report that was never stored says so instead of a blank screen.
+  test('L219: a draft never opened fills and previews offline; one not stored says why', async ({ page, context }) => {
+    await mockP6(page, 'pastor');
+    await page.route(`${P6_API}/submissions/913`, (route) => (route.request().method() === 'GET'
+      ? route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: JSON.stringify({ submission: { ...fillSubmission, id: 913 } }) })
+      : route.fallback()));
+    await page.goto('/forms');
+    const stored = () => page.evaluate(() => Object.keys(window.localStorage).filter((k) => /^offline:u1:sub:(907|913|916)$/.test(k)).length);
+    await expect.poll(stored).toBe(3);
+    // L217.2: the screens' scripts are fetched 1.5 seconds after the shell opens.
+    await page.waitForTimeout(3000);
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => window.localStorage.removeItem('offline:u1:sub:916'));
+    await page.route(`${P6_API}/**`, (route) => route.abort('internetdisconnected'));
+    await context.setOffline(true);
+    // "Next to finish" is the youth monthly draft (913), never opened in this tab.
+    await page.getByRole('button', { name: 'Continue' }).first().click();
+    await expect(page.getByRole('button', { name: 'Preview & submit' })).toBeVisible({ timeout: 20_000 });
+    await page.getByRole('textbox', { name: 'Members' }).first().fill('7');
+    await page.keyboard.press('Tab');
+    await expect.poll(() => page.evaluate(() => window.localStorage.getItem('offline:u1:queue:913') ?? '')).toContain('7');
+    await page.getByRole('button', { name: 'Preview & submit' }).click();
+    await expect(page.getByText('Checking and sending need a connection.', { exact: false })).toBeVisible({ timeout: 20_000 });
+    await shootAll(page, 'offline-preview');
+    await page.goBack();
+    await page.goBack();
+    await page.getByRole('button', { name: 'Officers: 2 to send' }).click();
+    await page.getByRole('button', { name: 'Continue' }).last().click();
+    await expect(page.getByText('This report is not saved on this device yet. Connect once to open it.')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await shootAll(page, 'offline-not-stored');
   });
   test('L209: nothing goes onto a sent report by itself; an empty dry run clears the queue only when the report holds the values', async ({ page }) => {
     await mockQueued(page);

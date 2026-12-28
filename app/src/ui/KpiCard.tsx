@@ -69,7 +69,8 @@ export function KpiCard({ label, value, unit, previous, spark, delta, footer, to
   }, [numeric, reduceMotion, countUpMs, decimals]);
 
   const up = numeric != null && previous != null && numeric >= Number(previous);
-  const trendColor = up ? c.fg : theme.danger;
+  // L219.3: a fall is in the warning colour, a rise never, also on a card tinted red because reports are missing.
+  const trendColor = up ? (tone === 'red' ? theme.good : c.fg) : theme.danger;
 
   const sparkPoints = spark && spark.length > 1
     ? spark.map((v, i) => {

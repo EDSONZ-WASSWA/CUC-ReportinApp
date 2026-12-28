@@ -39,7 +39,7 @@ import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
 import { StatusBadge } from '../../../../ui/StatusBadge';
-import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../../ui/states';
+import { ErrorState, SkeletonBlock } from '../../../../ui/states';
 import { useToast } from '../../../../ui/ToastProvider';
 import { retiredErrorKey } from '../../../../features/structure/model';
 import { AttentionPanel } from '../../../../features/forms/AttentionPanel';
@@ -610,9 +610,11 @@ export default function FillScreen() {
   if (error) {
     return (
       <Screen>
-        {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : (
-          <ErrorState message={error.message} onRetry={() => void refetch()} />
-        )}
+        {/* L219.1: the shell has the offline banner; this says why there is nothing here. */}
+        <ErrorState
+          message={error instanceof ApiError && error.status === 0 ? t('fill.not_on_device') : error.message}
+          onRetry={() => void refetch()}
+        />
       </Screen>
     );
   }

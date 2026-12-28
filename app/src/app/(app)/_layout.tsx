@@ -18,6 +18,7 @@ import type { HostInstance } from 'react-native';
 import { NotificationBell } from '../../features/notifications/NotificationBell';
 import { SearchBox } from '../../features/search/SearchBox';
 import { useMyForms } from '../../features/forms/api';
+import { useReadyOffline } from '../../features/forms/useReadyOffline';
 import { attentionOrder, itemsForView } from '../../features/forms/myFormsModel';
 import { usePendingSignOffs } from '../../features/signoff/api';
 import { ViewScopeProvider, useViewScope } from '../../lib/ViewScopeProvider';
@@ -69,7 +70,7 @@ function Shell() {
   const [expandedPref, setExpandedPref] = useState<boolean | null>(null);
   const expanded = expandedPref ?? layout.sidebarExpanded;
   const [moreOpen, setMoreOpen] = useState(false);
-  const { data: myForms } = useMyForms();
+  const { data: myForms, dataUpdatedAt: myFormsAt } = useMyForms();
   const { dual, views, station, scope, setScope } = useViewScope();
   const isPastor = user?.roles.some((r) => r === 'district_pastor' || r === 'associate_pastor') ?? false;
   // L175: the menu entry shows for pastors and associates only while something waits for them.
@@ -77,6 +78,8 @@ function Shell() {
   
   // L217.2: web only, once per page, after /me answered; a little later, so it does not slow the first screen.
   const signedIn = !!user && !offline && !serverDown && homeFor(user) === '/(app)/dashboard';
+  // L219.2: the reports due next are stored for offline.
+  useReadyOffline(myForms, myFormsAt, signedIn && online);
   useEffect(() => {
     const timer = setTimeout(() => prefetchOnce({ platform: Platform.OS, online, signedIn }), 1500);
     return () => clearTimeout(timer);
