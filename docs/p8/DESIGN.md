@@ -234,6 +234,20 @@ Much of phase 8 exists from phases 1–7:
    - The production check stays in `docs/deployment.md`, and the performance pass (L101) looks at the conference read.
 7. **Not proven live: "Not available for one church".** Every seeded figure has church rows. `Phase8OfficerHomeTest` and the app's tests prove it.
 
+**L236. L235 as built (the frontend's report).**
+1. **Accepted: the screen error boundary is `unstable_settings.screenErrorBoundary`** in `(app)/_layout.tsx`.
+   - The layout's own `ErrorBoundary` export took the whole navigator down: the address jumped and another page showed.
+   - expo-router 58.0.35 reads this setting in layout routes (`build/useScreens.js`) and catches around the one screen, so the menu and the address stay.
+   - The name says "unstable", so an SDK upgrade may change it. The e2e case asserts the menu and the address, so an upgrade that breaks it fails a test. The SDK upgrade notes must check it.
+   - The layout's `ErrorBoundary` export stays for a failure of the shell itself.
+2. **Accepted:** offline, the boundary shows the not-saved message with Try again and a Home button. Try again reloads the page once the device is online, because a failed script stays failed until then.
+3. **Accepted: where the Waive control sits.**
+   - **Not-submitted entries:** the control stays under the row, because that is the entry a recipient acts on.
+   - **Not-due entries:** the rarer waiver in advance sits in the area its row opens. There is no report to show at the side.
+4. **Accepted:** the preload is the person's menu plus the report page for anyone with Reports in the menu. Notifications and Profile are not preloaded.
+5. **Accepted:** no arrow or "was" without an earlier figure, on every card (L235.3).
+6. **Accepted: the real-API test after the fixes.** The real-API run passed 13 of 14. The fourteenth (waive) failed for a missing `aria-expanded` on the web and passed alone after that one-attribute fix. A failure of a nested layout's script (for example `admin/_layout`) is not tested; the not-saved state for the admin screens is in the performance pass (L221.5).
+
 ## 5. Tests the acceptance needs
 - **Pest:**
   - the routed cards per office, and the "not ready yet" card;
