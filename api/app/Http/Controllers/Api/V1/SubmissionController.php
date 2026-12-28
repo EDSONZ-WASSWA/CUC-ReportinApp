@@ -882,7 +882,7 @@ class SubmissionController extends Controller
 
     private function canView(Request $request, Submission $submission): void
     {
-        abort_unless(Gate::forUser($request->user())->allows('view', $submission), 403, 'This report is outside your scope.');
+        abort_unless(Gate::forUser($request->user())->allows('view', $submission), 403, __('cuc.errors.report_outside_scope'));
     }
 
     /** "Who receives this report": the owner, the recipient units (Sent to), the officers and the zone leader. */
