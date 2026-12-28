@@ -43,6 +43,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-28 | p7 | `GET /announcements/{id}` | Adds `state`: `draft`, `published` or `hidden`; its audience only ever gets `published`, the author and `announcements.moderate` the real state (L212.4). Additive. | L203, L212 |
 | 2026-12-28 | p7 | `GET /my/forms`, `GET /dashboard`, `GET /submissions/roster` (across forms), `GET /search`, `GET /districts/{id}/quarter`, the structure answers that list reports, `PUT /design/forms/{key}/draft`, `POST /design/forms/{key}/submit-review`, `POST /design/forms/{key}/publish`, `POST /design/forms/{key}/duplicate`, `POST /design/forms/import`, `PUT /admin/announcements/{id}` | After the real-API check (see "Phase 7 after the real-API check"): a form's listing name `display_name` beside every `title` and `form_title` that lists a form (additive); a display name lists one form only (`422 display_name_taken`; a duplicate leaves the copied display name out; an import drops a taken one with a warning, L213.1); the announcement edit answers the full `AdminAnnouncement`, the Sent row's object (L213.6); the Home's server time is kept under a budget, no shape change (L213.5). | D9, L213 |
 | 2026-12-28 | p7 | `GET /form-reviews`, `GET /form-reviews/{versionId}`, every builder answer with a `Summary` or a `Request`, `GET /form-requests`, `GET /design/requests`, `GET /admin/report-index`, `GET /interventions` (and the intervention answers), `GET /interventions/{id}/report`, `GET /admin/edit-requests`, the notification texts | A form object carries `display_name` beside `name` (additive); notification titles and bodies name a form by its display name, falling back to its title; the paper, its PDF and Excel and the QR verification keep the paper title (see "Phase 7 closing the L213 round"). | D9, D30, L214 |
+| 2026-12-28 | p7 | `GET /my/forms` | After the second real-API check (see "Phase 7 after the second real-API check"): each item adds `answers_version`, null with no report (L220.2). Additive. | L219, L220 |
 | 2026-12-28 | p7 | `PUT /design/forms/{key}/draft`, `POST /design/forms/{key}/submit-review`, `POST /design/forms/{key}/publish`, `POST /design/forms/import`, `GET/PUT /admin/settings` (new `reporting.starts_on`), `GET /dashboard`, `GET /submissions/roster` (across forms), `GET /reports/districts`, `GET /districts/{id}/quarter`, `GET /my/forms`, `GET /me/summary`, `GET /admin/overview`, the quarterly send gate, the reminder and overdue runs, `GET /forms/{key}/periods/{period}/compiled`, the backup reminder | After the follow-up API review (see "Phase 7 after the follow-up API review"): `display_name_taken` compares listing names, today's, later and in review, both ways and after NFC (L215.1); a new setting `reporting.starts_on`: a period that ends before it is not expected anywhere a report is owed, counted missing or chased (L215.2); the JSON compile gets its own rate limit, 30 a minute per user (`429`, L218.3); each conference's IT admins get the backup reminder under their own conference (L215.4). No field removed or renamed. | D29, L213, L215 |
 
 ## Phase 7: departmental screens, Union reports and announcements (contract, 2026-12-27)
@@ -335,6 +336,9 @@ A form version with no `applies_from` has always applied. The earlier-period bou
   - The backup reminder (`backup_reminder`, daily) notifies each conference's IT admins under their own conference, once a day per conference (before: every IT admin under the first one's conference, once a day overall).
   - `GET /my/forms`: no change in answers; the first-applies rule is read from the form model (`Form::firstAppliesOn()`).
 
+### Phase 7 after the second real-API check (L219, L220, changed)
+- **`GET /my/forms` items carry `answers_version` (L220.2, additive).** The report's `answers_version` when the item has a report (`submission_id` set), else `null`. The app's offline store (L219.2) skips a copy it already holds at that version. `include_past=1` items carry it too; nothing else changes.
+
 ### Error codes (new in phase 7)
 `422 not_compilable` (a church-level period on the compile), `422 display_name_taken` (L213.1), `422 audience_locked`, `422 already_published` (was a bare `422`), `422 announcement_hidden`, `401 account_deactivated` and `401 account_rejected` (a revoked token, L207.1). `422 report_sent` (a save on a sent report: `PUT /submissions/{id}` or a church row `PATCH`, L209.6). Validation failures of the new query values are `422 validation_failed`.
 
@@ -373,10 +377,11 @@ Each item, new keys marked *new*:
   "department": {"key": "personal_ministry_amr_men", "name": "Personal Ministries…"},
   "subject": {"type": "district", "id": 3},
   "period": {"id": 5, "label": "Q3 2026", "due_on": "2026-10-05", "ends_on": "2026-09-30", "cycle": "quarterly"},
-  "submission_id": 12, "display_status": "overdue", "completeness_pct": 61.5,
+  "submission_id": 12, "answers_version": 7, "display_status": "overdue", "completeness_pct": 61.5,
   "submitted_at": null, "is_late": false,
   "days_left": -41, "send_open": true, "send_opens_on": null, "quarter_end": true }
 ```
+- *new* (L220.2) `answers_version`: the report's `answers_version` (the value `GET /submissions/{id}` and the draft save send) when the item has a report; `null` when `submission_id` is null.
 - *new* `department`: the form's owning department `{key, name}`; `null` for a form owned by an officer's office (or none): the app shows those under "Officers". `goes_to` is unchanged.
 - *new* `subject` (L185): what the report is about, `type` `district`, `church` or `zone`, and that district's, church's or zone's `id`. The app lists the district and church reports in the district view and only the zone-level ones in the zone view.
 - *new* `period.ends_on`, `period.cycle`.

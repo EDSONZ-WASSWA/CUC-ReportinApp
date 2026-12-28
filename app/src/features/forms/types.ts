@@ -226,7 +226,7 @@ export type MyFormItem = {
   period: { id: number; label: string; due_on: string; ends_on?: string };
   submission_id: number | null;
   /** L219.2: the stored copy of this version is not read again. */
-  answers_version?: number;
+  answers_version?: number | null;
   display_status: DisplayStatus;
   completeness_pct: number;
   submitted_at?: string | null;

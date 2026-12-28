@@ -2,6 +2,150 @@
 
 What is done, in progress and open. Every agent updates this at the end of its work. Newest first.
 
+## Branch `p7/departments` (phase 7, in PRs #27–#40 and the final part): departmental screens, Union reports and announcements — ready for review
+
+### Done (Lead decisions L197–L221 in `docs/p7/DESIGN.md` section 9; `API_CONTRACT.md` "Phase 7" and its later sections, as built)
+
+#### One compiling engine (L197, L210.2, L211.1, L211.6)
+- **What it compiles.** The zone summary and the Union report are one compile of a department's own form in its own paper layout. It covers the **sent** district reports of one period, headed "Compiled from N of M district reports".
+  - Numbers, tables, matrices and church tables are summed.
+  - Text prints "—".
+  - Only active blocks count.
+- **What it leaves out:**
+  - giving sections, never compiled (D2);
+  - declaration, signature, sign-off and office-use sections;
+  - hidden items, trimmed.
+- **Routes:** `GET /forms/{key}/periods/{period}/compiled` gives the JSON, with `.pdf` and `.xlsx` for the files.
+  - `?zone=` gives the zone summary.
+  - The Excel has a Districts sheet with zone subtotals and a conference total.
+  - `422 not_compilable` for a church-level form.
+  - Rate limits per user: 30 a minute for the JSON, and 10 a minute for the PDF and Excel together (L211.7, L218.3).
+- **Who:** needs `reports.export` and every covered district visible (ReportScope), else 403.
+
+#### Department Home (L198, L202, L211.3, L213, L214)
+- **What it shows:** only the department's own figures. That is the status of the forms it owns and receives (D68), its D41 cards seeded from the phase 5 proposal, and the five latest reports.
+  - A new `ratio` kind, for example the investiture rate by club.
+  - The empty state when the department neither owns nor receives a form.
+  - "My department" in the scope switch for dual roles.
+- **Display names:** forms are named by display name in lists and charts, and the paper keeps its title (L213.1, L214.3, L216.1).
+  - The builder refuses a name another form lists under: today, in a later version or in review, both ways, after NFC (L215.1, L218.4).
+- **Charts:**
+  - the by-form bars carry their counts;
+  - phone month labels are thinned;
+  - skeletons show while loading;
+  - one offline banner per screen.
+- **Speed (L213.5, L214.1):** the figure cards' read was rewritten, with no index and no migration. Once warm, every Home answers in 0.3–0.6 s of server time on the demo data.
+  - The first read on the development machine is set by XAMPP's 16 MB buffer pool.
+  - `docs/deployment.md` checks the host's pool.
+  - A Pest test times every view's Home against a 2 s budget.
+
+#### My Reports for a department (L199, L202)
+- **Filters:** `unit=mine`, department, year, month or quarter (`quarter=YYYY-Qn`), and status.
+- **The roster across forms**, grouped zone or station › district › forms. At 1440 px a report opens in a side panel.
+- **The zone summary**, and the request button preset to the form.
+- **Drafts:** viewers never see one, on any list, roster, search, Home or district screen. Fillers still do.
+
+#### Reporting start date (L215.2)
+- A setting, Calendar › "Reporting starts on". A period that ends before it is not expected on:
+  - the Home and the roster across forms;
+  - the district screens;
+  - My Forms;
+  - the quarterly send gate;
+  - reminders and overdue notices.
+- It is empty in the demo. The deployment checklist sets it to the go-live date.
+
+#### Announcements (L200, L203.5, L211.5, L211.8, L212.4)
+- **Compose and audience:** the four audiences (everyone, departmentals, pastors, officers), an optional attachment, and Save draft or Publish.
+- **Sent and moderation:**
+  - Sent shows the caller's own announcements; `announcements.moderate` (the IT admin) sees all of them.
+  - Edit, hide, unhide and soft delete.
+  - Another author's announcement answers 404.
+- **Notifications** follow the announcement: withdrawn on hide or delete, restored on unhide, rewritten on edit.
+- **Opening one:** `GET /announcements/{id}` opens one announcement and carries `state`.
+- **The inbox** pages in SQL.
+- **Security fixes:** G1–G5 (drafts and audiences leaked to every sender, publish without an author check, a role check instead of a permission).
+
+#### Offline and the shared phone (L205–L210, L212, L216, L217)
+- **Offline start:** the app opens offline with the last signed-in person.
+- **One store per person:** the offline store is per user id, and another person's unsent changes wait. Sign-out with unsent changes asks first.
+- **Wipe:** a deactivated or rejected account is wiped. `revoked_tokens` gives `401 account_deactivated` or `401 account_rejected` (migration `700006`, pruned after 180 days).
+- **Sending:** the queue sends drafts by itself. A sent report goes through "Review and send" (`POST /submissions/{id}/edits`), and `PUT` on a sent report gives `422 report_sent`.
+- **Status:** "Waiting to send", "Not sent" and "Needs your attention" show in My Forms and on Home. A refused change offers "Ask to edit" or a confirmed Discard.
+- **Answers and sessions:**
+  - An answer acts only for the session that asked.
+  - Time limits are 30 s, and 120 s for files.
+  - On the web, tabs notice another tab's sign-out or sign-in.
+  - Downloads are guarded, and phone copies are deleted after sharing and at sign-out.
+  - A wiped account gets nothing back from a late save.
+- **Web offline:** read-through queries are offline-first. An open web tab fetches the scripts of the fill, preview, report, My Forms, Home and Announcements screens after sign-in, so they open when the connection drops.
+- **Saves and screens offline:** an offline save reaches the send queue (mutations run with `networkMode: 'always'`).
+  - While online, My Forms stores the drafts and returned reports among its ten most urgent items, skipping a copy already held at the same `answers_version` (L219, L220).
+  - No screen is blank offline: where no copy is stored, whether the read failed or the browser holds it, the screen says so and offers "Try again" (L220, L221). The panels and the announcements lists do the same.
+
+#### API review fixes (L211)
+- A save is checked again after the lock (`422 report_sent`).
+- One meaning of "open" (`Form::countsAsOpen`).
+- Church figures with no figure source answer an empty list.
+- `app_notifications` has the conference global scope.
+- `/me` reads the caller's postings once.
+- brick/math is called by its current names (`^0.14`).
+- The backup reminder is sent per conference.
+
+### Tests (D85: what phase 7 changed)
+- **Lead, at `b636d19`:**
+  - Pest on the 12 `Phase7*` files: **77 passed, 0 failed** (2,129 assertions, 823 s), with nothing else using the test database.
+  - App: `tsc` clean; `expo lint` 0 errors (the 2 old warnings in `i18n/index.ts`); Vitest 79 files, 1233 passed.
+  - `python tools/verify_forms.py`: 670 strings checked, 77 excepted, 0 problems.
+- **Lead, at `5257ecd` (the head):** app `tsc` clean; `expo lint` 0 errors (the same 2 warnings); Vitest **81 files, 1241 passed**.
+- **Engineers:**
+  - Pest:
+    - 34 files, 314 passed (L211, L213);
+    - 3 files, 11 passed (L214.3);
+    - 31 files, 255 passed (L215);
+    - the compile files, 13 passed (L218.3);
+    - Phase7L215Test, 11 passed (L220.2).
+  - Pint and `composer audit` are clean.
+  - App at `696bbd3`: tsc clean; lint 0 errors; Vitest 80 files, 1237 passed; the phase 7 shots spec, 46 of 46.
+  - App at `f530085` (L220.1): Vitest 81 files, 1241 passed; the phase 7 shots spec, 47 of 47, with an offline case for a list never stored and a server that cannot be reached.
+- **Independent reviews:**
+  - The first app review (M1 sessions, decided in L210 and L212) and the first API review (M1 doubled totals, M2 the save race, decided in L211): all fixed.
+  - The follow-up API review approved with nits (L215).
+  - The follow-up app review asked for changes: one major finding, decided in L216. All fixed.
+- **Real-API checks** on the scratch database `cuc_v3_p7shots` (222 sent, 67 draft and 8 returned reports):
+  - Round 1 (`app/e2e/p7-real.spec.ts`, shots in `design/p7/final/`): flows 1–7 and 9 passed; flow 8 partly. Its findings became L213.
+  - Round 2 (`c621ab5`, `-r2` shots in `design/p7/final/`):
+    - **Compile:** youth_q zone 2, 2 of 8 reports sent: 28 of 28 cells equal the sum of the sent reports. church_monthly, 7 of 8 sent: 17 of 17 columns equal. No declaration, signature, sign-off or office-use section in the JSON, PDF or Excel.
+    - **Display names:** distinct on the Home, the roster and My Forms; the paper keeps its title.
+    - **Start date:** set to 2026-11-01, youth missing went from 153 to 71 and the pastor's My Forms from 75 items to 14; both returned when it was cleared.
+    - **Announcements:** the full row after an edit, `state`, and 404 for another author's announcement.
+    - **Builder:** it refuses a taken name.
+    - **Two tabs:** sign-out in one tab signs the other out.
+    - **Offline:** failed. A draft never opened showed a blank screen; fixed in L219 and L220.
+  - The mocked shots are in `design/p7/`.
+
+### Open
+- **Owner review** of L197–L221 (D89).
+- **Owner question:** a PDF attachment from a phone waits for the owner's yes on `expo-document-picker` (58.0.5, about 113 KB unpacked, first party, no dependencies, L203.1). Until then a phone attaches photos only.
+- **Luganda:**
+  - The 111 new app keys are English copies in `lg.json` (`docs/luganda-review.md`, "Phase 7 strings").
+  - The API's new messages are in `api/lang/en/cuc.php`. `api/lang/lg/` does not exist yet (D43).
+- **Later security work (L208.5):** encryption of the offline store on a phone, and the app lock.
+- **Performance pass (L101):**
+  - a service worker so the web app opens after an offline reload (L217.3);
+  - the cold-read cost and a covering index (L214.2);
+  - the label overlay that runs twice and the shared query budget (L215.5);
+  - the not-saved state on the admin and builder screens (L221.5).
+- **Phase 11 decides** whether reports with giving by name are left out of the offline store, or whether the store's reads are audited as "stored for offline" (L220.4).
+- **Home timing on the development machine:** the first youth Home after the scratch server started took 22–24 s once; later calls took 0.3–5 s. It was not reproduced, and the built-in server answers one request at a time (L219.4).
+- **Not proven:**
+  - a giving section in the compile (no seeded form has one; the unit tests prove it is cut);
+  - the live 429 of the rate limits, and a fresh notification's display-name text (Pest proves both);
+  - the Draft option for a filler in the browser (no pastor screen has a status filter);
+  - the phone exports folder (no device);
+  - the full e2e suite;
+  - Luganda in use.
+- **P26:** the `church_tithe_q` labels the seeder invented.
+
 ## Branch `p6/district` (phase 6, in PRs #19–#25 and the final part): pastor, associate, zone leader and station director screens — ready for review
 
 ### Done (Lead decisions L168–L196 in `docs/p6/DESIGN.md` section 9; `API_CONTRACT.md` "Phase 6" and "Phase 6 API fixes", as built)

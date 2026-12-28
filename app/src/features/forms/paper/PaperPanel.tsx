@@ -3,6 +3,7 @@ import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { ApiError } from '../../../lib/api';
+import { notStored } from '../../../lib/loadState';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
 import { usePaper } from './api';
@@ -23,7 +24,7 @@ export function PaperPanel({ submissionId, locale, details, actions }: {
   const paper = usePaper(view === 'paper' ? submissionId : null, { locale });
 
   // Offline the paper model is not cached, but the submission is: fall back to the details view.
-  const paperOffline = view === 'paper' && paper.error instanceof ApiError && paper.error.status === 0;
+  const paperOffline = view === 'paper' && (notStored(paper) || (paper.error instanceof ApiError && paper.error.status === 0));
   const shown = paperOffline ? 'details' : view;
 
   return (
@@ -39,9 +40,7 @@ export function PaperPanel({ submissionId, locale, details, actions }: {
       {shown === 'details' ? details : paper.isLoading ? (
         <SkeletonBlock height={320} />
       ) : paper.error ? (
-        paper.error instanceof ApiError && paper.error.status === 0
-          ? <OfflineBanner />
-          : <ErrorState message={paper.error.message} onRetry={() => void paper.refetch()} />
+        <ErrorState message={paper.error.message} onRetry={() => void paper.refetch()} />
       ) : paper.data ? (
         <PaperViewer paper={paper.data} actions={actions} />
       ) : null}

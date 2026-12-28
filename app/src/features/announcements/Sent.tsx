@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { ApiError } from '../../lib/api';
+import { notStored } from '../../lib/loadState';
 import { useAuth } from '../../lib/auth';
 import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
@@ -11,7 +12,7 @@ import { GlassCard } from '../../ui/GlassCard';
 import { InlineMessage } from '../../ui/InlineMessage';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
-import { EmptyState, ErrorState, SkeletonBlock } from '../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
 import { useSent, useSentAction } from './api';
 import { AttachmentLink } from './Attachment';
 import { ComposeForm } from './Compose';
@@ -24,7 +25,8 @@ export function SentList() {
   const { can } = useAuth();
   const cd = useConfDate();
   const [page, setPage] = useState(1);
-  const { data, error, refetch } = useSent(page);
+  const sent = useSent(page);
+  const { data, error } = sent;
   const action = useSentAction();
   const [editing, setEditing] = useState<SentAnnouncement | null>(null);
   const [deleting, setDeleting] = useState<SentAnnouncement | null>(null);
@@ -42,8 +44,8 @@ export function SentList() {
   const rows = data?.data ?? [];
   return (
     <>
-      {!data && !error ? <SkeletonBlock lines={3} /> : null}
-      {error ? <ErrorState message={error.message} onRetry={() => void refetch()} /> : null}
+      {!data && !error && !notStored(sent) ? <SkeletonBlock lines={3} /> : null}
+      <LoadNotice of={sent} />
       {data && rows.length === 0 ? <EmptyState title={t('announcements.sent_empty')} /> : null}
       {failed ? <InlineMessage kind="error">{failed}</InlineMessage> : null}
       {rows.map((a) => {

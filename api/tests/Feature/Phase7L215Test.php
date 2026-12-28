@@ -307,8 +307,16 @@ test('My Forms owes nothing that ended before reporting started; a draft still s
     p7wStart('2026-07-01');
     expect($items())->toBe([$q4->id, $q3->id])->and($due())->toBeLessThan($dueBefore);
     // A report started for an earlier quarter still shows.
-    p7wReport('youth_q', $q1, $makerere, status: 'draft');
+    $draft = p7wReport('youth_q', $q1, $makerere, status: 'draft');
     expect($items())->toEqualCanonicalizing([$q4->id, $q3->id, $q1->id]);
+    // L220.2: each item carries its report's answers_version, null with no report.
+    p7wIn(fn () => Submission::query()->whereKey($draft->id)->update(['answers_version' => 4]));
+    $byPeriod = collect($this->getJson('/api/v1/my/forms', p7wAs($pastor))->assertOk()->json('data'))->where('form.key', 'youth_q')->keyBy('period.id');
+    expect($byPeriod[$q1->id]['submission_id'])->toBe($draft->id)
+        ->and($byPeriod[$q1->id]['answers_version'])->toBe(4)
+        ->and($byPeriod[$q4->id]['submission_id'])->toBeNull()
+        ->and($byPeriod[$q4->id])->toHaveKey('answers_version')
+        ->and($byPeriod[$q4->id]['answers_version'])->toBeNull();
     // The current period is listed whatever the date.
     p7wStart('2027-01-01');
     expect($items())->toEqualCanonicalizing([$q4->id, $q1->id]);

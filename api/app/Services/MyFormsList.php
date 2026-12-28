@@ -347,6 +347,8 @@ final class MyFormsList
                 'cycle' => $period->cycle,
             ],
             'submission_id' => $submission?->id,
+            // L220.2: the offline store skips a copy it already holds at this version.
+            'answers_version' => $submission !== null ? (int) $submission->answers_version : null,
             'display_status' => $status,
             'completeness_pct' => (float) ($submission?->completeness_pct ?? 0),
             'submitted_at' => $submission?->submitted_at?->toIso8601String(),

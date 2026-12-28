@@ -3,13 +3,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { ApiError } from '../../lib/api';
+import { notStored } from '../../lib/loadState';
 import { Colors, FontSize, Fonts } from '../../constants/theme';
 import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
-import { EmptyState, ErrorState, SkeletonBlock } from '../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
 import { useAnnouncement, useInbox, useMarkAnnouncementRead } from './api';
 import { AttachmentLink } from './Attachment';
 import { mayMarkRead, type InboxAnnouncement } from './model';
@@ -19,7 +20,8 @@ import { mayMarkRead, type InboxAnnouncement } from './model';
  * `openId` (from a notification) reads that one announcement and opens it (L203.5).
  */
 export function AnnouncementInbox({ openId, onClose }: { openId?: number; onClose?: () => void }) {
-  const { data, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useInbox();
+  const inbox = useInbox();
+  const { data, error, hasNextPage, isFetchingNextPage, fetchNextPage } = inbox;
   const { t } = useTranslation();
   const markRead = useMarkAnnouncementRead();
   const rows = (data?.pages ?? []).flatMap((p) => p.data);
@@ -36,11 +38,11 @@ export function AnnouncementInbox({ openId, onClose }: { openId?: number; onClos
 
   return (
     <>
-      {!data && !error ? <SkeletonBlock lines={4} /> : null}
-      {error ? <ErrorState message={error.message} onRetry={() => void refetch()} /> : null}
+      {!data && !error && !notStored(inbox) ? <SkeletonBlock lines={4} /> : null}
+      <LoadNotice of={inbox} />
       {data && rows.length === 0 ? <EmptyState title={t('announcements.empty')} /> : null}
       {openId && gone ? <EmptyState title={t('announcements.gone')} /> : null}
-      {openId && one.error && !gone ? <ErrorState message={one.error.message} onRetry={() => void one.refetch()} /> : null}
+      {openId && !gone && !notStored(inbox) ? <LoadNotice of={one} /> : null}
       {rows.map((a) => (
         <GlassCard key={a.id} style={[styles.card, !a.read && styles.unread]}>
           <Pressable onPress={() => !a.read && mutate(a.id)} accessibilityRole="button" accessibilityLabel={a.read ? undefined : `${t('announcements.unread')}. ${a.title}. ${a.body}`}>

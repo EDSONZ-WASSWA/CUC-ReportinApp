@@ -14,7 +14,6 @@ import { dueText } from '../../../features/forms/dueText';
 import { attentionOrder, itemKey, defaultFilter, refusedFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
 import type { MyFormItem } from '../../../features/forms/types';
 import { startFailText } from '../../../features/structure/model';
-import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { isSent, reportTone } from '../../../lib/reportTone';
 import { useTheme } from '../../../lib/theme';
@@ -27,7 +26,7 @@ import { MiniRing } from '../../../ui/MiniRing';
 import { NeuButton } from '../../../ui/NeuButton';
 import { Screen } from '../../../ui/Screen';
 import { ToneBadge } from '../../../ui/ToneBadge';
-import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { formName } from '../../../lib/formName';
 
 const WIDE = 900;
@@ -36,7 +35,8 @@ const NONE: MyFormItem[] = [];
 /** My Forms: the next report to finish, a filter by cycle, one card per department and a reminders panel (L173). */
 export default function MyFormsScreen() {
   const [showPast, setShowPast] = useState(false);
-  const { data, isLoading, error, refetch } = useMyForms(true, showPast);
+  const myForms = useMyForms(true, showPast);
+  const { data, isLoading, error } = myForms;
   const { data: meta } = useMyFormsMeta();
   const { user } = useAuth();
   const draft = useDraft();
@@ -104,11 +104,8 @@ export default function MyFormsScreen() {
         <Text style={[styles.scope, { color: theme.textSoft }]}>{scopeLine} · {t('forms.shared_note')}</Text>
       ) : null}
 
-      {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
+      <LoadNotice of={myForms} />
       {isLoading ? <SkeletonBlock lines={4} /> : null}
-      {error && !(error instanceof ApiError && error.status === 0) ? (
-        <ErrorState message={error.message} onRetry={() => void refetch()} />
-      ) : null}
       {draft.error ? <Text accessibilityRole="alert" style={[styles.startError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
       {!isLoading && !error && items.length === 0 && notSent.length === 0 ? (
         <EmptyState title={t('forms.empty_title')} hint={t('forms.empty_hint')} />

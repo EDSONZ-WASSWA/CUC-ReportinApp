@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts } from '../../constants/theme';
 import { AnnouncementInbox } from '../../features/announcements/Inbox';
 import { notificationHref, useMarkAllRead, useMarkRead, useNotifications, type AppNotification } from '../../features/notifications/api';
-import { ApiError } from '../../lib/api';
 import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
@@ -15,7 +14,8 @@ import { Chip } from '../../ui/Chip';
 import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
 import { SegmentedControl } from '../../ui/SegmentedControl';
-import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
+import { notStored } from '../../lib/loadState';
 
 export default function NotificationsScreen() {
   const { t } = useTranslation();
@@ -23,7 +23,8 @@ export default function NotificationsScreen() {
   const cd = useConfDate();
   const [tab, setTab] = useState('notifications');
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const { data, isLoading, error, refetch } = useNotifications(unreadOnly);
+  const list = useNotifications(unreadOnly);
+  const { data, isLoading, error } = list;
   const markRead = useMarkRead();
   const markAll = useMarkAllRead();
 
@@ -68,12 +69,9 @@ export default function NotificationsScreen() {
         <Chip label={unreadOnly ? t('notifications.filter_unread') : t('notifications.filter_all')} selected={unreadOnly} onPress={() => setUnreadOnly((v) => !v)} />
       </View>
 
-      {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
+      <LoadNotice of={list} />
       {isLoading ? <SkeletonBlock lines={4} /> : null}
-      {error && !(error instanceof ApiError && error.status === 0) ? (
-        <ErrorState message={error.message} onRetry={() => void refetch()} />
-      ) : null}
-      {!isLoading && !error && (data ?? []).length === 0 ? (
+      {!isLoading && !error && !notStored(list) && (data ?? []).length === 0 ? (
         <EmptyState title={t('notifications.empty')} hint={t('notifications.empty_hint')} />
       ) : null}
 

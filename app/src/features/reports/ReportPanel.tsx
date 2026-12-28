@@ -2,10 +2,9 @@ import { router } from 'expo-router';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { ApiError } from '../../lib/api';
 import { GlassCard } from '../../ui/GlassCard';
 import { NeuButton } from '../../ui/NeuButton';
-import { ErrorState, SkeletonBlock } from '../../ui/states';
+import { LoadNotice, SkeletonBlock } from '../../ui/states';
 import { usePaper } from '../forms/paper/api';
 import { PaperViewer } from '../forms/paper/PaperViewer';
 
@@ -20,13 +19,8 @@ export function ReportPanel({ id, onClose }: { id: number; onClose: () => void }
         <NeuButton title={t('common.close')} size="sm" variant="secondary" onPress={onClose} />
       </View>
       {paper.isLoading ? <SkeletonBlock height={320} /> : null}
-      {paper.error ? (
-        // The list beside it shows the one banner (L216.5).
-        <ErrorState
-          message={paper.error instanceof ApiError && paper.error.status === 0 ? t('states.offline_banner') : paper.error.message}
-          onRetry={() => void paper.refetch()}
-        />
-      ) : null}
+      {/* L216.5: beside the list, which shows the one banner; L220.1: with no copy it says so. */}
+      <LoadNotice of={paper} />
       {paper.data ? <PaperViewer key={id} paper={paper.data} /> : null}
     </GlassCard>
   );
