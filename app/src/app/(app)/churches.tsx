@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts, Radius } from '../../constants/theme';
 import { useOrgDirectory } from '../../features/admin/api';
+import { OfficerChurches } from '../../features/churches/OfficerChurches';
 import { useChurches, useSaveChurch, useTypeChoices, type Church } from '../../features/churches/api';
 import { addDistrictId, churchEdit, churchEditBody, type ChurchEdit } from '../../features/churches/rights';
 import { useTerms } from '../../i18n/useTerms';
@@ -22,8 +23,14 @@ import { SegmentedControl } from '../../ui/SegmentedControl';
 import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
 import { notStored } from '../../lib/loadState';
 
-/** Church register — list/add/edit for the user's district (officers pick a district). */
+/** Officers browse zones and districts (L226); pastors and the IT admin keep the register. */
 export default function ChurchesScreen() {
+  const { can } = useAuth();
+  return can('reports.view.all') && !can('structure.manage') ? <OfficerChurches /> : <Register />;
+}
+
+/** Church register — list/add/edit for the user's district. */
+function Register() {
   const { can, user } = useAuth();
   const { t } = useTranslation();
   const { theme } = useTheme();

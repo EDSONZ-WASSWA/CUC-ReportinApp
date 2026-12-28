@@ -4,6 +4,7 @@ import { useTerms } from '../../i18n/useTerms';
 import { api } from '../../lib/api';
 import { useConfig } from '../../lib/ConfigProvider';
 import { typeChoices, todayIn } from '../structure/model';
+import type { DistrictPage } from './district';
 
 export type Church = {
   id: number;
@@ -72,5 +73,20 @@ export function useSaveChurch() {
       void qc.invalidateQueries({ queryKey: ['churches'] });
       void qc.invalidateQueries({ queryKey: ['structure-tree'] });
     },
+  });
+}
+
+/** L226: one district with its heading pastor, pastors and churches. */
+export function useDistrictPage(id: number | undefined) {
+  return useQuery({ queryKey: ['district', id], enabled: id !== undefined, queryFn: () => api<DistrictPage>(`districts/${id}`) });
+}
+
+/** An officer's renames (L226.3): a district's or a church's name and type, and nothing else. */
+export function useRename() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, id, body }: { kind: 'districts' | 'churches'; id: number; body: { name: string; type?: string } }) =>
+      api(`${kind}/${id}`, { method: 'PUT', body }),
+    onSuccess: () => Promise.all(['district', 'churches', 'directory-org', 'structure-tree'].map((key) => qc.invalidateQueries({ queryKey: [key] }))),
   });
 }

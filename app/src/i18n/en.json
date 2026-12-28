@@ -756,7 +756,16 @@
     "count_other": "{{count}} churches",
     "district_label": "District",
     "description": "Add, edit and manage the churches in your district.",
-    "type_label": "Type"
+    "type_label": "Type",
+    "officer_description": "Zones, districts, their pastors and churches.",
+    "all_districts": "All districts",
+    "choose_district": "Choose a district",
+    "no_type": "No type",
+    "heading_pastor": "District pastor",
+    "no_district_pastor": "No district pastor",
+    "other_pastors": "Associate pastors",
+    "edit_district": "Edit district",
+    "district_name": "District name"
   },
   "backups": {
     "title": "Backups",
@@ -1716,7 +1725,11 @@
     "empty_search": "No one matches your search.",
     "empty_search_hint": "Try a different name, email or phone number.",
     "call": "Call",
-    "write": "Email"
+    "write": "Email",
+    "all_roles": "All roles",
+    "load_more": "Load more",
+    "shown": "{{shown}} of {{total}}",
+    "empty_filtered": "No one matches these filters."
   },
   "treasury": {
     "title": "Treasurer screens",
