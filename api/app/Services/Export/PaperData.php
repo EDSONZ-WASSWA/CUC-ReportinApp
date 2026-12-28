@@ -2,6 +2,7 @@
 
 namespace App\Services\Export;
 
+use App\Forms\Blocks;
 use App\Forms\LabelTokens;
 use App\Forms\Rating;
 use App\Forms\Visibility;
@@ -217,6 +218,8 @@ final class PaperData
             : ($submission->answers ?? []);
         ['shown' => $shown, 'send' => $send, 'by' => $submittedBy, 'at' => $submittedAt, 'id' => $submitterId]
             = self::sender($submission, $revision, $sent);
+        // L211.1: the stored scope decides which blocks print; read before the section cut.
+        $blocksMeta = is_array($answers['_meta'] ?? null) ? $answers['_meta'] : [];
 
         // visible_if (L107): hidden items never print; their values stay stored. Decided on the
         // full answers, before the viewer's section cut.
@@ -250,6 +253,7 @@ final class PaperData
             'received_at' => $submission->received_at,
             'conference_id' => $conferenceId,
             'office_use_label' => $letterhead['office_use_label'],
+            'blocks_meta' => $blocksMeta,
             // L190: the "not applicable" marks of the version shown; a marked field prints "N/A".
             'na_flags' => $revision !== null
                 ? (is_array($revision->snapshot['na_flags'] ?? null) ? $revision->snapshot['na_flags'] : [])
@@ -1105,15 +1109,19 @@ final class PaperData
 
     /**
      * blocks: one block per church (or the whole district), each starting on its own sheet as the
-     * paper is one sheet per church; inner sections trimmed per block (visible_if).
+     * paper is one sheet per church; inner sections trimmed per block (visible_if). A report prints
+     * its active blocks only (L211.1, Blocks::activeKeys on its stored scope); a sample prints all.
      *
      * @return list<array<string, mixed>>
      */
     private static function blockSections(array $section, array $data, array $context): array
     {
+        $active = ! empty($context['sample']) ? null : array_flip(array_map('strval',
+            Blocks::activeKeys($section, ['_meta' => $context['blocks_meta'] ?? [], $section['key'] => $data])));
         $out = [];
         foreach ($data as $blockKey => $block) {
-            if (! is_array($block) || str_starts_with((string) $blockKey, '_totals')) {
+            if (! is_array($block) || str_starts_with((string) $blockKey, '_totals')
+                || ($active !== null && ! isset($active[(string) $blockKey]))) {
                 continue;
             }
             if ($out !== []) {
