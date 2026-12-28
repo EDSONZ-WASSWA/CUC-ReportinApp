@@ -81,6 +81,7 @@ export async function mockP9(page: Page, start: P9Start) {
         : json({ token: 'test-token', user: me() });
     }
     if (p === 'auth/second-step') {
+      if (body.code === '999999') return fail(422, 'second_step_code_invalid', { attempts_left: 0, locked_until: later(15) });
       return body.code === '123456' || body.code === CODES[0]
         ? json({ token: 'test-token', user: me() })
         : fail(422, 'second_step_code_invalid', { attempts_left: 4 });

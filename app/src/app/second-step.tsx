@@ -32,6 +32,7 @@ export default function SecondStepScreen() {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [left, setLeft] = useState<number | null>(null);
+  const [locked, setLocked] = useState(false);
   const [emailed, setEmailed] = useState(false);
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -58,6 +59,7 @@ export default function SecondStepScreen() {
       return;
     }
     if (r.attemptsLeft !== undefined) setLeft(r.attemptsLeft);
+    setLocked(!!r.locked);
     setError(say(e));
   };
 
@@ -97,6 +99,7 @@ export default function SecondStepScreen() {
     setMethod(next);
     setCode('');
     setError(null);
+    setLocked(false);
   };
 
   const attempts = left ?? challenge?.attempts_left ?? 0;
@@ -133,7 +136,7 @@ export default function SecondStepScreen() {
         />
         {error ? <InlineMessage kind="error">{error}</InlineMessage> : null}
         <Text style={[styles.meta, { color: theme.textSoft }]}>
-          {t('second_step.attempts_left', { count: attempts })} · {t('second_step.expires_at', { time: formatDateTime(challenge?.expires_at, i18n.language) })}
+          {locked ? null : `${t('second_step.attempts_left', { count: attempts })} · `}{t('second_step.expires_at', { time: formatDateTime(challenge?.expires_at, i18n.language) })}
         </Text>
         <NeuButton title={t('second_step.verify')} onPress={() => void submit()} loading={busy} disabled={!codeReady(method, code)} fullWidth />
 

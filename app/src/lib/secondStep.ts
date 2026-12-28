@@ -66,13 +66,15 @@ export type Refusal = {
   restart?: true;
   attemptsLeft?: number;
   until?: string;
+  /** This failure locked the second step (L258.2): there are no tries left to count. */
+  locked?: true;
 };
 
 const UNAVAILABLE = ['no_email', 'email_recently_changed', 'no_email_code', 'no_recovery_codes'];
 const PLAIN = ['current_password_wrong', 'mail_unavailable', 'too_many_requests', 'second_step_required', 'second_step_no_pending', 'second_step_not_enabled', 'account_deactivated', 'account_rejected'];
 
 /** A second-step refusal in the app's own words. */
-export function refusal(error: unknown): Refusal {
+export function refusal(error: unknown, now = Date.now()): Refusal {
   const { status, code, details } = (error ?? {}) as { status?: number; code?: string; details?: unknown };
   const minutes = Number(detail(details, 'minutes') ?? 0);
   const until = detail(details, 'until');
@@ -80,6 +82,11 @@ export function refusal(error: unknown): Refusal {
   if (status === 0) return { key: 'no_connection', params: {} };
   if (code === 'second_step_challenge_expired') return { key: 'challenge_expired', params: {}, restart: true };
   if (code === 'second_step_code_invalid') {
+    const lockedUntil = detail(details, 'locked_until');
+    if (typeof lockedUntil === 'string') {
+      const wait = Math.ceil((Date.parse(lockedUntil) - now) / 60_000);
+      return { key: 'locked', params: { count: wait > 0 ? wait : 1 }, locked: true };
+    }
     const left = detail(details, 'attempts_left');
     return left === undefined ? { key: 'code_invalid', params: {} } : { key: 'code_invalid_left', params: { count: Number(left) }, attemptsLeft: Number(left) };
   }
@@ -87,7 +94,7 @@ export function refusal(error: unknown): Refusal {
     const reason = String(detail(details, 'reason'));
     return { key: UNAVAILABLE.includes(reason) ? reason : 'method_unavailable', params: {}, ...at };
   }
-  if (code === 'second_step_locked') return { key: 'locked', params: { count: minutes } };
+  if (code === 'second_step_locked') return { key: 'locked', params: { count: minutes }, locked: true };
   if (code === 'too_many_attempts') return { key: 'too_many_attempts', params: { count: minutes } };
   if (code === 'account_suspended') return { key: 'account_suspended', params: {}, ...at };
   return { key: code && PLAIN.includes(code) ? code : null, params: {} };
