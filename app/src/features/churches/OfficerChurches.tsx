@@ -59,7 +59,6 @@ export function OfficerChurches() {
 }
 
 function ZoneList({ selected, onOpen }: { selected?: number; onOpen: (id: number) => void }) {
-  const { t } = useTranslation();
   const { theme } = useTheme();
   const terms = useTerms();
   const zones = useOrgDirectory();
