@@ -116,7 +116,8 @@ export default function StaffScreen() {
             rows={members ?? []}
             rowKey={(m) => m.id}
             loading={isLoading}
-            defaultSortKey="name"
+            // L232.9: the server orders by name; sorting the loaded rows alone would mislead.
+            sortable={false}
             emptyTitle={t(search ? 'staff.empty_search' : filtered ? 'staff.empty_filtered' : 'staff.empty')}
             emptyHint={search ? t('staff.empty_search_hint') : undefined}
           />
