@@ -2,10 +2,13 @@
 
 namespace App\Forms;
 
+use Illuminate\Validation\ValidationException;
+
 /**
  * "Not applicable" marks (L190, docs/form-definition-v2.md: a field marked N/A counts as filled).
- * A mark is keyed by the field's key, or, inside a `blocks` section, by its block path
- * `<section>.<block>.<field>` (that block only). Only a field whose definition has `na: true` may
+ * A mark is keyed by the field's key for a field outside blocks, and inside a `blocks` section only
+ * by its block path `<section>.<block>.<field>` (that block only, L196: a bare key of a field inside
+ * blocks is ignored and never marks every block). Only a field whose definition has `na: true` may
  * carry one; only `true` marks are kept.
  */
 final class NaFlags
@@ -38,8 +41,8 @@ final class NaFlags
     }
 
     /**
-     * The marks one block is measured and printed with: the field-key marks plus that block's own
-     * block-path marks, by field key.
+     * The marks one block is measured and printed with: that block's own block-path marks, by field
+     * key (L196: a bare field key never applies inside a block).
      *
      * @param  array<string, mixed>  $flags
      * @return array<string, mixed>
@@ -50,14 +53,37 @@ final class NaFlags
         $out = [];
         foreach ($flags as $key => $value) {
             $key = (string) $key;
-            if (! str_contains($key, '.')) {
-                $out[$key] = $value;
-            } elseif (str_starts_with($key, $prefix)) {
+            if (str_starts_with($key, $prefix) && ! str_contains(substr($key, strlen($prefix)), '.')) {
                 $out[substr($key, strlen($prefix))] = $value;
             }
         }
 
         return $out;
+    }
+
+    /** May this definition carry a mark under $key (a field key outside blocks, or a block path)? */
+    public static function allows(Definition $definition, string $key): bool
+    {
+        return self::sanitise($definition, [$key => true]) !== [];
+    }
+
+    /**
+     * L196: every value of a request's `na_flags` is true or false; anything else ("yes", 1, null)
+     * answers 422 `validation_failed` naming `na_flags.<key>`. Keys may hold dots (block paths), which
+     * a `na_flags.*` rule cannot address, so the values are checked here.
+     *
+     * @throws ValidationException
+     */
+    public static function assertValues(mixed $flags): void
+    {
+        if (! is_array($flags)) {
+            return; // absent or null; a value that is not an object fails the `array` rule
+        }
+        foreach ($flags as $key => $value) {
+            if (! is_bool($value)) {
+                throw ValidationException::withMessages(['na_flags.'.$key => 'A not applicable mark must be true or false.']);
+            }
+        }
     }
 
     /**
@@ -155,7 +181,7 @@ final class NaFlags
 
     /**
      * L193: a field marked not applicable has no value. The answers with the value of every marked
-     * field removed (a field-key mark inside blocks clears that field in every block).
+     * field removed (inside blocks, only in the block the mark names, L196).
      *
      * @param  array<string, mixed>  $answers
      * @param  array<string, mixed>  $flags
@@ -184,8 +210,8 @@ final class NaFlags
     }
 
     /**
-     * The answer paths the marks in $flags cover: `<section>.<field>`, or inside a block
-     * `<section>.<block>.<inner section>.<field>` (every active block for a field-key mark).
+     * The answer paths the marks in $flags cover: `<section>.<field>` for a field-key mark, or inside
+     * a block `<section>.<block>.<inner section>.<field>` for that block's block-path mark (L196).
      *
      * @param  array<string, mixed>  $answers
      * @param  array<string, mixed>  $flags
@@ -210,7 +236,7 @@ final class NaFlags
                     continue;
                 }
                 foreach ($inner as $field) {
-                    if (! empty($field['na']) && ($marked($field['key']) || $marked($section['key'].'.'.$blockKey.'.'.$field['key']))) {
+                    if (! empty($field['na']) && $marked($section['key'].'.'.$blockKey.'.'.$field['key'])) {
                         $out[] = $section['key'].'.'.$blockKey.'.'.$field['section_key'].'.'.$field['key'];
                     }
                 }
@@ -234,9 +260,9 @@ final class NaFlags
             if (($section['layout'] ?? null) !== 'blocks') {
                 continue;
             }
+            // L196: a field inside blocks is marked only by its block path.
             foreach ($definition->blockDefinition($section)->fields() as $field) {
                 if (! empty($field['na'])) {
-                    $fieldKeys[$field['key']] = true;
                     $blockFields[$section['key']][$field['key']] = true;
                 }
             }

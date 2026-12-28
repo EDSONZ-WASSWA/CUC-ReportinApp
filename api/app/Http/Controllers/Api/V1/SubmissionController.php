@@ -80,6 +80,8 @@ class SubmissionController extends Controller
             // D45: the version number the client filled against (an offline save after a move).
             'form_version' => ['nullable', 'integer', 'min:1'],
         ]);
+        // L196: a mark is true or false (keys may hold dots, so they are checked here).
+        NaFlags::assertValues($request->input('na_flags'));
         $submission = SubmissionService::saveDraft(
             $submission,
             $input['answers'],
@@ -215,7 +217,9 @@ class SubmissionController extends Controller
             // L190, L193: the marks named by `na_flags.<key>` paths (true sets, false lifts).
             'na_flags' => ['nullable', 'array'],
         ]);
-        // L191, L193: notes per acknowledged warning, kept with the edit as at a send.
+        // L196: a mark is true or false. L191, L193: notes per acknowledged warning, kept with the
+        // edit as at a send.
+        NaFlags::assertValues($request->input('na_flags'));
         $notes = WarningNotes::from($request->input('warning_notes'));
         $base = isset($input['base_version']) ? (int) $input['base_version'] : null;
         if ($request->boolean('dry_run')) {

@@ -210,7 +210,7 @@ test('an edit keeps the notes on the warnings it acknowledges, as a send does (L
         ->and($snapshot['warning_notes'])->toBe(['na-few' => 'Two families moved away.']);
 });
 
-test('marks inside blocks are kept by block path and count for that block only (L190)', function () {
+test('marks inside blocks are kept by block path only and count for that block only (L190, L196)', function () {
     $definition = new Definition([
         'schema_version' => 2, 'key' => 'na_blocks_test', 'cycle' => 'quarterly', 'subject_level' => 'district', 'entry_mode' => 'both',
         'sections' => [
@@ -229,7 +229,7 @@ test('marks inside blocks are kept by block path and count for that block only (
     expect(NaFlags::sanitise($definition, [
         'a' => true, 'b' => true, 'c' => '1', 'church.church_12.c' => true, 'church.church_12.a' => true,
         'main.x.c' => true, 'church.bad-key.c' => true, 'zzz' => true, 'church.church_13.c' => false,
-    ]))->toBe(['a' => true, 'c' => true, 'church.church_12.c' => true])
+    ]))->toBe(['a' => true, 'church.church_12.c' => true]) // L196: a bare key of a field inside blocks is no mark
         ->and(NaFlags::sectionOf($definition, 'a'))->toBe('main')
         ->and(NaFlags::sectionOf($definition, 'c'))->toBe('church')
         ->and(NaFlags::sectionOf($definition, 'church.church_12.c'))->toBe('church')
@@ -241,6 +241,11 @@ test('marks inside blocks are kept by block path and count for that block only (
 
     $answers = ['church' => ['church_12' => ['head' => ['c' => null]], 'church_13' => ['head' => ['c' => null]]]];
     expect(Completeness::measure($definition, $answers, ['church.church_12.c' => true])['missing'])->toBe(['church.church_13.c'])
-        // A mark by the field's key alone covers every block.
-        ->and(Completeness::measure($definition, $answers, ['c' => true])['missing'])->toBe([]);
+        // L196: a mark by the field's key alone covers no block.
+        ->and(Completeness::measure($definition, $answers, ['c' => true])['missing'])->toBe(['church.church_12.c', 'church.church_13.c'])
+        ->and(NaFlags::answerPaths($definition, $answers, ['c' => true]))->toBe([])
+        ->and(NaFlags::answerPaths($definition, $answers, ['church.church_12.c' => true]))->toBe(['church.church_12.head.c'])
+        ->and(NaFlags::allows($definition, 'c'))->toBeFalse()
+        ->and(NaFlags::allows($definition, 'a'))->toBeTrue()
+        ->and(NaFlags::allows($definition, 'church.church_12.c'))->toBeTrue();
 });

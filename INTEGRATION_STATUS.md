@@ -2,6 +2,79 @@
 
 What is done, in progress and open. Every agent updates this at the end of its work. Newest first.
 
+## Branch `p6/district` (phase 6, in PRs #19–#25 and the final part): pastor, associate, zone leader and station director screens — ready for review
+
+### Done (Lead decisions L168–L196 in `docs/p6/DESIGN.md` section 9; `API_CONTRACT.md` "Phase 6" and "Phase 6 API fixes", as built)
+- **Security fix F1.** `GET /districts/{id}/quarter` now checks that the caller may see that district. Every `districts/{id}/…` and `churches/{id}/…` route was swept for the same gap (F3: `GET /churches?district=` is scoped). The `district=` filter of the reports list and its Excel export takes one id or a comma list and answers 403 outside the caller's view. Every 403 uses the `{error: {code: "forbidden"}}` envelope.
+- **Pastor's Home:**
+  - reminders replace "Due now" (L172);
+  - KPI cards with a month, quarter or year-so-far range, default year so far (L169);
+  - the line chart by quarter with 4 or 8 quarters or a year (L170);
+  - the donut by department, "missing" only once past the due date in the conference timezone (L171, L194);
+  - three extra statistics: membership growth with gains and losses, tithe per member by church, tithe sent against target (L168);
+  - a chosen past period anchors every card (L188).
+  - Figures are worked out on the server from 16 figure sources (migration `600001`).
+- **My Forms:**
+  - Monthly, Quarterly and Biannual at every width, department cards, the colour rule, the quarter-end marker (L173);
+  - every period of the last 12 months still owed, not only those with a draft (L194);
+  - the list follows the district or zone view (L185).
+- **Filling:**
+  - the form-level "Whole district / Church by church" switch from `entry_mode`;
+  - the church list with one status rule shared with completeness (L174, L186, L193);
+  - "Filled by … · Sent by … on …" (D24, L189);
+  - Preview opens on the paper view, with one tick and one note per warning, naming the churches it fires on (L196).
+- **"Not applicable" marks** are stored with the report (migration `600002`), set or lifted by path, empty the field, count as filled at save, send, edit and version move, and print "N/A" (L190, L193).
+- **Edits:**
+  - a dry run first, with the changes, the derived totals marked, and the warnings to confirm (L182, L194);
+  - `409 edit_conflict` on a stale version, then the app checks again (L193);
+  - warning notes checked (L193);
+  - Ask to edit, with a granted edit shown until the grant ends (L184);
+  - History opens each edit to its field changes, matched by version (L194, L195).
+- **Sign-off:** the pastor's "Waiting for you" list, paper view, Confirm or Return (L175).
+- **Reports:** one list by department with a month strip and a year, only sent and returned reports, Edit with the time left, "Fix and resend" for a returned report (L176, L183).
+- **Zone leader and station director:**
+  - the "My district | My zone" switch on Home and Reports;
+  - a zone Home with figures by district and what each district has sent (L177);
+  - zone filling only through a zone of type zone, on open zone-level forms (D65);
+  - the station director sees the station only, fills nothing (D38).
+  - A zone leader who pastors a district holds both roles; roles follow postings both ways (L194, L195).
+- **Members' giving (D2):** answers to saves and other actions that carry giving are audited (autosaves at most once per user and report every 30 minutes); the dry run and History show giving only to the D2 roles and audit it.
+- **Demo data:** `pastor@cuc.org` for Kireka, a church treasurer for each Kireka church (`church.treasurer@cuc.org` first), consistent growth figures and tithe targets (L194). Treasurer reports for the demo wait for the church treasury forms of phase 11 (L195).
+
+### Tests (D85: what phase 6 changed)
+- **Lead:**
+  - Pest at `172d291`, 16 files (the `Phase6*` files, DemoDataSeeder, QueryBudget, DistrictReports, Export, SectionVisibility, WorkflowScope): **112 passed, 0 failed**, 1666 assertions, 1003 s, with nothing else using the test database.
+  - Pest at `5634f9a`: Phase6ApiFixes, Phase6NaFlags and Phase6EditDryRun, **42 passed**, 533 assertions.
+  - App at `7512ea0`: `tsc` clean; `expo lint` 0 errors (the 2 old warnings in `i18n/index.ts`); Vitest 67 files, 1030 tests passed. The final run at `7cac87c` gave 68 files and 1033 tests.
+  - `python tools/verify_forms.py`: 670 strings checked, 77 excepted, 0 problems.
+- **Engineers:**
+  - Pest 31 files, 312 passed (L192–L194); 18 files, 188 passed (L196);
+  - Pint, `php -l` and `composer audit` clean.
+- **Independent reviews**, all findings decided and fixed:
+  - the app review (decided in L182–L189);
+  - the API review (L193);
+  - the review of the fixes (L196).
+  - The last review found the D2, tenancy, N/A, edit conflict, warning notes and 403 rules correct.
+- **Playwright against the real API** (`app/e2e/p6-real.spec.ts`, `P6_E2E=1`) on the scratch database `cuc_v3_p6final`:
+  - 10 of 10 flows pass: pastor Home, My Forms, filling church by church with a warning on two churches, Reports, an edit with a second session's conflict, Ask to edit with a grant, sign-off, a dual-hat zone leader and a zone-only leader, the station director, the phone at 390 px.
+  - Shots at 1440 and 390 px, light and dark, are in `design/p6/final/`. The mocked shots are in `design/p6/`.
+  - The pass fixed 10 app bugs on the way (0613825, 752f8ac, 7cac87c).
+
+### Open
+- Owner review of L168–L196 (D89).
+- **Luganda:** the 190 new keys are English copies in `lg.json` (`docs/luganda-review.md`, "Phase 6 strings").
+- **Carried into phase 7:**
+  - the Home reminders list is capped with "See all", because 72 owed reports pushed the figures off a phone;
+  - a form version with no `applies_from` counts as always applied, so My Forms lists earlier periods owed on the demo data too.
+- **Stays as decided:** list rows name only the latest sender, and "First sent by" is on the report page (L194.3).
+- **P26:** the `church_tithe_q` labels the seeder invented.
+- **`needs_correction`:** kept, but nothing sets it yet (L195.3).
+- **Not proven:**
+  - the Ask to edit and sign-off flows were not re-run after the last fixes (they change data, so they run once per scratch database);
+  - Luganda was not exercised;
+  - the real phone project was not run (the 390 px checks set their own viewport);
+  - sign-off ran on converted district reports, because the church treasury forms come in phase 11 (L195.2).
+
 ## Branch `p5/finish` (phase 5 after #13, in PRs #14–#17 and part 5): form builder for the IT admin — ready for review
 
 ### Done (Lead decisions L141–L167 in `docs/p5/DESIGN.md`; `API_CONTRACT.md` "Phase 5", as built)

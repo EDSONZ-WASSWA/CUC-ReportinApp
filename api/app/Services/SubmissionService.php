@@ -510,31 +510,24 @@ final class SubmissionService
             }
             $conflicts = [];
             $mergedWith = collect();
+            $definition = new Definition($submission->formVersion->definition);
+            if ($changedPaths !== null) {
+                // L196: a mark path the definition does not allow (a bare key of a field inside
+                // blocks, an unknown field) changes nothing and is never recorded as an edit.
+                $changedPaths = array_values(array_filter(array_map('strval', $changedPaths),
+                    fn (string $p) => ! NaFlags::isPath($p) || NaFlags::allows($definition, NaFlags::keyOf($p))));
+            }
 
             if ($changedPaths !== null && $editor && $baseVersion !== null) {
                 $theirs = DraftFieldEdit::query()->with('user:id,name')
                     ->where('submission_id', $submission->id)->where('user_id', '!=', $editor->id)
                     ->where('answers_version', '>', $baseVersion)->orderBy('id')->get();
                 $mergedWith = $theirs->pluck('user')->filter()->unique('id');
-                $definition = new Definition($submission->formVersion->definition);
                 $mine = self::sanitise($definition, $clientAnswers, $submission);
-                foreach ($changedPaths as $path) {
-                    $clash = $theirs->last(fn (DraftFieldEdit $e) => self::pathsOverlap($e->field_path, (string) $path));
-                    if ($clash) {
-                        // L193: a mark's path clashes like an answer's; its values are the marks.
-                        $isMark = NaFlags::isPath((string) $path);
-                        $conflicts[] = [
-                            'path' => (string) $path,
-                            'theirs' => $isMark ? (($submission->na_flags ?? [])[NaFlags::keyOf((string) $path)] ?? false) === true
-                                : self::readPath($submission->answers ?? [], (string) $path)[1],
-                            'mine' => $isMark ? in_array(($naFlags ?? [])[NaFlags::keyOf((string) $path)] ?? false, [true, 1, '1', 'true'], true)
-                                : self::readPath($mine, (string) $path)[1],
-                            'by' => ['id' => $clash->user_id, 'name' => $clash->user?->name],
-                            'at' => $clash->edited_at->toIso8601String(),
-                        ];
-                    }
-                }
-                $changedPaths = array_values(array_diff($changedPaths, array_column($conflicts, 'path')));
+                [$conflicts, $excluded] = self::draftConflicts($definition, $submission, $theirs, $changedPaths, $mine, $naFlags ?? []);
+                $changedPaths = array_values(array_diff($changedPaths, $excluded));
+                // L196 (D2): members' giving in a conflict is shown only to D2, and that is a read.
+                $conflicts = self::guardConflictGiving($submission, $editor, $conflicts);
             }
 
             $sanitised = self::applyPaths($submission, $clientAnswers, $changedPaths);
@@ -551,7 +544,6 @@ final class SubmissionService
                 }
             }
 
-            $definition = new Definition($submission->formVersion->definition);
             // L190, L193: a mark changes only where `changed_paths` names `na_flags.<key>`; a save
             // without paths (an older client's whole document) keeps the stored marks. A marked field
             // has no value, so it is cleared before the recalculation.
@@ -589,6 +581,115 @@ final class SubmissionService
         }
 
         return $saved;
+    }
+
+    /**
+     * D66, L193, L196: the paths of this save that another person changed after the editor's
+     * base version, and the paths of this save they hold back. A path clashes with theirs when the
+     * two overlap; a mark `na_flags.<key>` also clashes with a typed value of the field it marks,
+     * in either direction (a mark this save sets against their typed value; their mark, while it
+     * stands, against a value this save types), and that entry carries `value_path` (the field's answer path) and
+     * `value` (the typed value, from whichever side typed it). `theirs` and `mine` are the values
+     * (for a mark, the mark) on each side.
+     *
+     * @param  Collection<int, DraftFieldEdit>  $theirs
+     * @param  list<string>  $paths
+     * @param  array<string, mixed>  $mine  the editor's sanitised answers
+     * @param  array<mixed>  $sentFlags  the request's `na_flags`
+     * @return array{0: list<array<string, mixed>>, 1: list<string>}
+     */
+    private static function draftConflicts(Definition $definition, Submission $submission, Collection $theirs, array $paths, array $mine, array $sentFlags): array
+    {
+        $stored = $submission->answers ?? [];
+        $storedMark = fn (string $markPath) => (($submission->na_flags ?? [])[NaFlags::keyOf($markPath)] ?? false) === true;
+        $sentMark = fn (string $markPath) => in_array($sentFlags[NaFlags::keyOf($markPath)] ?? false, [true, 1, '1', 'true'], true);
+        $covers = fn (string $markPath) => NaFlags::answerPaths($definition, array_replace_recursive($stored, $mine), [NaFlags::keyOf($markPath) => true]);
+        $who = fn (DraftFieldEdit $e) => ['by' => ['id' => $e->user_id, 'name' => $e->user?->name], 'at' => $e->edited_at->toIso8601String()];
+        $conflicts = [];
+        $excluded = [];
+        foreach ($paths as $path) {
+            $isMark = NaFlags::isPath($path);
+            $clash = $theirs->last(fn (DraftFieldEdit $e) => self::pathsOverlap($e->field_path, $path));
+            if ($clash) {
+                // The same path (or one inside the other): a mark's values are the marks.
+                $conflicts[] = [
+                    'path' => $path,
+                    'theirs' => $isMark ? $storedMark($path) : self::readPath($stored, $path)[1],
+                    'mine' => $isMark ? $sentMark($path) : self::readPath($mine, $path)[1],
+                ] + $who($clash);
+                $excluded[] = $path;
+
+                continue;
+            }
+            if ($isMark) {
+                // My mark set against their typed value of the field it marks (lifting a mark clears nothing).
+                foreach ($sentMark($path) ? $covers($path) : [] as $valuePath) {
+                    $typed = $theirs->last(fn (DraftFieldEdit $e) => ! NaFlags::isPath($e->field_path) && self::pathsOverlap($e->field_path, $valuePath));
+                    if ($typed) {
+                        $conflicts[] = ['path' => $path, 'theirs' => $storedMark($path), 'mine' => $sentMark($path),
+                            'value_path' => $valuePath, 'value' => self::readPath($stored, $valuePath)[1]] + $who($typed);
+                        $excluded[] = $path;
+
+                        continue 2;
+                    }
+                }
+
+                continue;
+            }
+            // My typed value against their mark of that field, while it stands.
+            foreach ($theirs->filter(fn (DraftFieldEdit $e) => NaFlags::isPath($e->field_path) && $storedMark($e->field_path))->reverse()->unique('field_path') as $mark) {
+                foreach ($covers($mark->field_path) as $valuePath) {
+                    if (self::pathsOverlap($path, $valuePath)) {
+                        $conflicts[] = ['path' => $mark->field_path, 'theirs' => $storedMark($mark->field_path), 'mine' => $sentMark($mark->field_path),
+                            'value_path' => $valuePath, 'value' => self::readPath($mine, $valuePath)[1]] + $who($mark);
+                        $excluded[] = $path;
+
+                        continue 3;
+                    }
+                }
+            }
+        }
+
+        return [$conflicts, $excluded];
+    }
+
+    /**
+     * L196, D2: a conflict whose values are members' giving (an answer path, or a mark's typed
+     * value, in a giving section) is a read of giving. For a caller in D2 it is shown and audited
+     * once (`giving.view`, context `draft_conflict`); for anyone else its values are masked. A
+     * mark's own true/false is never masked.
+     *
+     * @param  list<array<string, mixed>>  $conflicts
+     * @return list<array<string, mixed>>
+     */
+    private static function guardConflictGiving(Submission $submission, User $editor, array $conflicts): array
+    {
+        $giving = GivingAccess::givingSections($submission->formVersion->definition);
+        if ($giving === [] || $conflicts === []) {
+            return $conflicts;
+        }
+        $showsGiving = fn (array $c) => array_key_exists('value_path', $c)
+            ? in_array(explode('.', (string) $c['value_path'])[0], $giving, true)
+            : ! NaFlags::isPath((string) $c['path']) && in_array(explode('.', (string) $c['path'])[0], $giving, true);
+        $count = count(array_filter($conflicts, $showsGiving));
+        if ($count === 0) {
+            return $conflicts;
+        }
+        if (GivingAccess::canViewSubmission($editor, $submission)) {
+            GivingAccess::record($editor, $submission, 'draft_conflict', $count);
+
+            return $conflicts;
+        }
+
+        return array_map(function (array $c) use ($showsGiving) {
+            if (! $showsGiving($c)) {
+                return $c;
+            }
+
+            return array_key_exists('value_path', $c)
+                ? array_replace($c, ['value' => GivingAccess::MASK])
+                : array_replace($c, ['theirs' => GivingAccess::MASK, 'mine' => GivingAccess::MASK]);
+        }, $conflicts);
     }
 
     /**
@@ -658,7 +759,7 @@ final class SubmissionService
     public static function preview(Submission $submission): array
     {
         $result = self::evaluate($submission);
-        unset($result['definition']);
+        unset($result['definition'], $result['flags']);
 
         return $result;
     }
@@ -666,22 +767,26 @@ final class SubmissionService
     /**
      * Recalculate the stored answers against the current definition and run every check.
      *
-     * @return array{definition: Definition, answers: array, completeness: array, violations: list<array>}
+     * @return array{definition: Definition, answers: array, completeness: array, violations: list<array>, flags: array<string, true>}
      */
     private static function evaluate(Submission $submission): array
     {
         $definition = new Definition($submission->formVersion->definition);
         [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras] = self::contextData($submission);
 
-        $answers = Calculator::recalculate($definition, $submission->answers ?? [], $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
-        $completeness = Completeness::measure($definition, $answers, $submission->na_flags ?? []);
+        // L193, L196: the marks the definition allows, and a marked field has no value at the send
+        // either (as at a save and an edit), whatever the stored answers still hold.
+        $flags = NaFlags::sanitise($definition, $submission->na_flags ?? []);
+        $answers = Calculator::recalculate($definition, NaFlags::clearMarked($definition, $submission->answers ?? [], $flags),
+            $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
+        $completeness = Completeness::measure($definition, $answers, $flags);
         $violations = array_values(array_merge(
             Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras),
             Checks::incompleteRepeatingRows($definition, $answers),
             Checks::emptyChurchTables($definition, $answers),
         ));
 
-        return ['definition' => $definition, 'answers' => $answers, 'completeness' => $completeness, 'violations' => $violations];
+        return ['definition' => $definition, 'answers' => $answers, 'completeness' => $completeness, 'violations' => $violations, 'flags' => $flags];
     }
 
     /**
@@ -734,7 +839,7 @@ final class SubmissionService
     {
         $isResubmit = $submission->status === 'returned';
 
-        ['definition' => $definition, 'answers' => $answers, 'completeness' => $completeness, 'violations' => $violations] = self::evaluate($submission);
+        ['definition' => $definition, 'answers' => $answers, 'completeness' => $completeness, 'violations' => $violations, 'flags' => $flags] = self::evaluate($submission);
 
         if ($completeness['missing'] !== []) {
             $fields = implode(', ', array_slice($completeness['missing'], 0, 8)).(count($completeness['missing']) > 8 ? '…' : '');
@@ -764,7 +869,7 @@ final class SubmissionService
             throw AppException::warningsUnacknowledged(array_values($unacknowledged));
         }
 
-        return DB::transaction(function () use ($submission, $user, $definition, $answers, $completeness, $isResubmit, $warnings, $warningNotes) {
+        return DB::transaction(function () use ($submission, $user, $definition, $answers, $completeness, $isResubmit, $warnings, $warningNotes, $flags) {
             $returners = [];
             if ($isResubmit) {
                 $openCorrections = Correction::query()
@@ -779,6 +884,8 @@ final class SubmissionService
             }
 
             $submission->answers = $answers;
+            // The marks the send counted (L196: only those the definition allows).
+            $submission->na_flags = $flags === [] ? null : $flags;
             $submission->status = 'submitted';
             $submission->submitted_by = $user->id;
             $submission->submitted_at = now();

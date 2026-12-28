@@ -291,8 +291,10 @@ final class ReportScope
             ->with(['form.department', 'form.audiences', 'period', 'district.zone', 'zone', 'church', 'lastEditor:id,name', 'submitter:id,name'])
             ->when(! empty($filters['form']), fn (Builder $q) => $q->whereHas('form', fn (Builder $f) => $f->where('key', $filters['form'])))
             ->when(! empty($filters['period']), fn (Builder $q) => $q->where('period_id', (int) $filters['period']))
-            // L193: with `month`, the month (by the day the period ends) decides, as `meta.months` counts.
-            ->when(! empty($filters['year']) && empty($filters['month']), fn (Builder $q) => $q->whereHas('period', fn (Builder $p) => $p->where('year', (int) $filters['year'])))
+            // L193, L196: `year` is the year the period ends, as `meta.months` counts; with `month`,
+            // the month (by the day the period ends) decides.
+            ->when(! empty($filters['year']) && empty($filters['month']), fn (Builder $q) => $q->whereHas('period',
+                fn (Builder $p) => $p->whereBetween('ends_on', [((int) $filters['year']).'-01-01', ((int) $filters['year']).'-12-31'])))
             ->when(! empty($filters['zone']), fn (Builder $q) => $q->where(fn (Builder $z) => $z
                 ->where('zone_id', (int) $filters['zone'])
                 ->orWhereHas('district', fn (Builder $d) => $d->where('zone_id', (int) $filters['zone']))))

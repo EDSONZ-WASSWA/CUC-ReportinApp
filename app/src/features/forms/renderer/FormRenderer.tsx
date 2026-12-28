@@ -14,6 +14,7 @@ import { NeuButton } from '../../../ui/NeuButton';
 import { groupDigits } from '../numberFormat';
 import { senderPreview, withAutoValue, type AutoValues } from '../autoValues';
 import { fillLayout } from '../fillLayout';
+import { markKey } from '../markConflicts';
 import { shownStatus, summaryOf, type ChurchRowStatus, type ChurchStatus } from '../churchStatus';
 import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
@@ -198,8 +199,8 @@ function SectionBody({
               locked={isLocked(props, prefix, f.key)}
               errors={props.errors}
               missing={props.missing}
-              na={props.naFlags?.[f.key]}
-              onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, f.key) : undefined}
+              na={props.naFlags?.[markKey(prefix, f.key)]}
+              onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, markKey(prefix, f.key)) : undefined}
               hint={hintFor(f, `${prefix}.${f.key}`)}
               isNew={isNewPath(props.newFields, `${prefix}.${f.key}`)}
             />
@@ -226,8 +227,8 @@ function SectionBody({
                   locked={isLocked(props, prefix, f.key)}
                   errors={props.errors}
                   missing={props.missing}
-                  na={props.naFlags?.[f.key]}
-                  onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, f.key) : undefined}
+                  na={props.naFlags?.[markKey(prefix, f.key)]}
+                  onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, markKey(prefix, f.key)) : undefined}
                   hint={hintFor(f, `${prefix}.${f.key}`)}
               isNew={isNewPath(props.newFields, `${prefix}.${f.key}`)}
                 />
@@ -321,8 +322,8 @@ function TableRow({ row, data, set, prefix, section, ...props }: { row: RowDef; 
           value={withAutoValue(data?.[row.key], props.autoValues, `${prefix}.${row.key}`)}
           onChange={(v) => set(row.key, v)}
           readOnly={props.readOnly}
-          na={props.naFlags?.[row.key]}
-          onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${row.key}`, row.key) : undefined}
+          na={props.naFlags?.[markKey(prefix, row.key)]}
+          onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${row.key}`, markKey(prefix, row.key)) : undefined}
           locked={isLocked(props, prefix, row.key)}
           error={props.errors?.[`${prefix}.${row.key}`] ?? (props.missing?.has(`${prefix}.${row.key}`) ? t('common.required') : undefined)}
           hint={senderHint(row, `${prefix}.${row.key}`, props, t)}
@@ -667,10 +668,11 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
 function StatusPill({ status }: { status: ChurchStatus }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const tint = status === 'filled' ? theme.report.pillGood : status === 'started' ? theme.report.pillWarn : { bg: theme.hover, fg: theme.textSoft };
+  const tint = status === 'filled' ? theme.report.pillGood : status === 'started' ? theme.report.pillWarn : status === 'needs_correction' ? theme.report.pillBad : { bg: theme.hover, fg: theme.textSoft };
   return (
     <View style={[styles.statusPill, { backgroundColor: tint.bg }]}>
       {status === 'filled' ? <Icon name="check" size={13} color={tint.fg} /> : null}
+      {status === 'needs_correction' ? <Icon name="alert" size={13} color={tint.fg} /> : null}
       <Text style={[styles.statusPillText, { color: tint.fg }]}>{t(`forms.church_status_${status}`)}</Text>
     </View>
   );

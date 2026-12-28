@@ -27,6 +27,13 @@ export function groupWarnings(warnings: Finding[] | null | undefined, names: Rec
   return Array.from(byId.values());
 }
 
+/** " (Kireka, Matugga)" for named findings, " (×N)" for the ones with no church; both when an id has both (L196.10). */
+export function placesText(w: { places: string[]; count: number }): string {
+  const parts = [...w.places];
+  if (w.count > 1 || (w.count === 1 && w.places.length > 0)) parts.push(`×${w.count}`);
+  return parts.length > 0 ? ` (${parts.join(', ')})` : '';
+}
+
 /**
  * The body of a send or an edit for the ticked warnings (L196): the plain warning ids, and the notes keyed by plain id.
  * The server matches both by id, and a note key with a colon or a dot (`id:row`) is refused, so no row ever goes in a key.

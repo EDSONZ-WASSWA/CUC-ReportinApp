@@ -14,7 +14,7 @@ import { expect, test } from './fixtures';
  */
 const ENABLED = !!process.env.P6_E2E;
 const API = process.env.E2E_API_BASE_URL ?? 'http://127.0.0.1:8131/api/v1';
-const OUT = process.env.P6_REAL_DIR ?? path.resolve(__dirname, '../../design/p6/real');
+const OUT = process.env.P6_REAL_DIR ?? path.resolve(__dirname, '../../design/p6/final');
 const PASSWORD = 'demo123';
 
 // The district pastor of Kampala A (district 2), who has a returned report and several unsent ones.
@@ -61,15 +61,28 @@ async function openAs(page: Page, request: APIRequestContext, identifier: string
 const shot = (page: Page, name: string, w: number, scheme: string, full = false) =>
   page.screenshot({ path: path.join(OUT, `${name}_${w}_${scheme}.png`), fullPage: full });
 
+/** Types into a number field: a figure shows with thousand separators until the field has the focus, so focus first, then replace. */
+async function typeInto(field: import('@playwright/test').Locator, value: string) {
+  await field.focus();
+  await field.page().waitForTimeout(200);
+  await field.fill(value);
+  await field.blur();
+}
+
 /** No horizontal scroll: the page is not wider than the window (phone check). */
 async function expectNoHScroll(page: Page, what: string) {
-  const over = await page.evaluate(() => {
-    const els = [document.documentElement, document.body, ...Array.from(document.querySelectorAll('*')).filter((e) => {
+  // The page itself must not scroll sideways. A report's paper sits in its own scroll box, sized by scaling a fixed page width, so
+  // it may overrun its box by a rounding pixel or two (it is 358 px in a 356 px box on a phone): allowed there, not on the page.
+  const found = await page.evaluate(() => {
+    const pageOver = Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, document.body.scrollWidth - document.body.clientWidth);
+    const boxes = Array.from(document.querySelectorAll('*')).filter((e) => {
       const s = getComputedStyle(e); return (s.overflowY === 'auto' || s.overflowY === 'scroll') && e.clientWidth > 0;
-    })];
-    return Math.max(...els.map((e) => e.scrollWidth - e.clientWidth));
+    });
+    const box = boxes.map((e) => ({ over: e.scrollWidth - e.clientWidth, what: `${e.tagName} sw=${e.scrollWidth} cw=${e.clientWidth} ${(e.textContent ?? '').slice(0, 30)}` })).sort((a, b) => b.over - a.over)[0];
+    return { pageOver, box };
   });
-  expect(over, `${what}: horizontal overflow in px`).toBeLessThanOrEqual(1);
+  expect(found.pageOver, `${what}: the page scrolls sideways by this many px`).toBeLessThanOrEqual(1);
+  if (found.box) expect(found.box.over, `${what}: a scroll box overflows (${found.box.what})`).toBeLessThanOrEqual(3);
 }
 
 /** The dashboard requests a page makes, newest last, as URL objects. */
@@ -89,6 +102,48 @@ const REQUIRED_COLS = ['memberships', 'ss_membership', 'tithe_ytd', 'offering_yt
 
 // Sensible figures: returners and groups never exceed the membership (the form's own checks).
 const COL_VALUES = ['500', '300', '1200000', '900000', '50000', '100000', '80000', '200', '180', '12', '4'];
+
+/**
+ * Fills the church rows of a church_monthly draft through the API (the UI work of test 3 is the first church). `warnRows` churches
+ * get a Sabbath School membership above the church membership, so the form's warning cm-ss-above-members fires on that many rows
+ * (L196: one tick and one note for the id). The declaration is ticked.
+ */
+async function fillChurchRows(request: APIRequestContext, token: string, id: number, warnRows: number): Promise<Json> {
+  const cur = (await get(request, token, `/submissions/${id}`)).submission;
+  const answers: Json = JSON.parse(JSON.stringify(cur.answers));
+  const changed: string[] = [];
+  let warn = 0;
+  for (const row of cur.church_rows as Json[]) {
+    if (row.status === 'filled') continue;
+    REQUIRED_COLS.forEach((c, i) => {
+      answers.stats[`church_${row.church_id}`][c] = c === 'ss_membership' && warn < warnRows ? '600' : COL_VALUES[i];
+      changed.push(`stats.church_${row.church_id}.${c}`);
+    });
+    warn += 1;
+  }
+  answers.decl = { declaration: true };
+  changed.push('decl.declaration');
+  const put = await request.put(`${API}/submissions/${id}`, { headers: auth(token), data: { answers, changed_paths: changed, base_version: cur.answers_version } });
+  expect(put.status(), await put.text()).toBe(200);
+  return (await put.json()).submission;
+}
+
+/** A church_monthly draft of the open quarter with every church filled and two warnings (the pastor ekz: nothing sent yet). */
+async function readyChurchDraft(request: APIRequestContext, who: string): Promise<number> {
+  const token = await tokenFor(request, who);
+  const items = (await get(request, token, '/my/forms')).data as Json[];
+  const item = items.find((i) => i.form.key === 'church_monthly' && i.period.label === 'Q4 2026')!;
+  expect(item, `${who} has a Q4 church_monthly item`).toBeTruthy();
+  let id = item.submission_id as number | null;
+  if (!id) {
+    const res = await request.post(`${API}/forms/church_monthly/periods/${item.period.id}/draft`, { headers: auth(token), data: {} });
+    expect([200, 201], await res.text()).toContain(res.status());
+    id = (await res.json()).submission.id as number;
+  }
+  const sub = (await get(request, token, `/submissions/${id}`)).submission;
+  if (sub.status === 'draft' && (sub.church_rows as Json[]).some((r) => r.status !== 'filled')) await fillChurchRows(request, token, id, 2);
+  return id;
+}
 
 const tone = {
   sent: 'rgb(14, 111, 100)', // theme.report.pillGood.fg (light)
@@ -123,17 +178,13 @@ test.describe('p6 real API', () => {
   test.beforeAll(() => fs.mkdirSync(OUT, { recursive: true }));
 
   test('2. My Forms: due report, days left and colour, earlier unsent report, department cards, send opens', async ({ page, request }) => {
-    // Setup (scratch DB, through the API): an earlier unsent report. Nothing is listed for an earlier period with no report
-    // (the form did not exist then), so the November district report is started as a draft.
+    // No setup: the list carries every earlier period of the last twelve months with no sent report (L196), draft or not.
     const token = await tokenFor(request, PASTOR);
-    const all = await get(request, token, '/my/forms?include_past=1');
-    const nov = (all.data as Json[]).find((i) => i.form.key === 'district_monthly' && i.period.label === 'November 2026');
-    expect(nov, 'a November district_monthly item').toBeTruthy();
-    if (!nov!.submission_id) {
-      const res = await request.post(`${API}/forms/district_monthly/periods/${nov!.period.id}/draft`, { headers: auth(token), data: {} });
-      expect([200, 201]).toContain(res.status());
-    }
     const list = (await get(request, token, '/my/forms')).data as Json[];
+    const unsentEarlier = list.filter((i) => i.days_left < 0 && !i.submission_id);
+    expect(unsentEarlier.length, 'earlier periods with no draft at all are listed').toBeGreaterThan(5);
+    expect(new Set(unsentEarlier.map((i) => i.period.label)).size, 'several earlier periods, not one').toBeGreaterThan(2);
+    for (const i of list) expect(i.display_status === 'submitted' || i.days_left !== undefined).toBe(true);
     const dueDec = list.find((i) => i.form.key === 'district_monthly' && i.period.label === 'December 2026')!;
     const earlier = list.find((i) => i.form.key === 'district_monthly' && i.period.label === 'November 2026')!;
     expect(earlier, 'the default list carries the earlier unsent report').toBeTruthy();
@@ -158,6 +209,12 @@ test.describe('p6 real API', () => {
     await expect(page.getByText(overdue, { exact: true }).first()).toBeVisible();
     expect(await colourOf(page, overdue)).toBe(tone.urgent);
     await expect(page.getByText('November 2026', { exact: false }).first()).toBeVisible();
+    // and the month before it, still inside the twelve months, also red
+    const octItem = list.find((i) => i.form.key === 'district_monthly' && i.period.label === 'October 2026')!;
+    expect(octItem, 'October is listed too').toBeTruthy();
+    const octText = `${Math.abs(octItem.days_left)} days overdue`;
+    await expect(page.getByText(octText, { exact: true }).first()).toBeVisible();
+    expect(await colourOf(page, octText)).toBe(tone.urgent);
     await shot(page, '02-my-forms-monthly', 1440, 'light', true);
 
     // Bi-annual: the report that cannot be sent yet says when it can
@@ -234,21 +291,9 @@ test.describe('p6 real API', () => {
     await shot(page, '03-fill-church-list-after', 1440, 'light', true);
 
     // the other seven churches and the declaration: through the API (the UI work above is what the test proves)
-    const cur = (await get(request, token, `/submissions/${state.fillId}`)).submission;
-    const answers: Json = JSON.parse(JSON.stringify(cur.answers));
-    const cols = REQUIRED_COLS;
-    const changed: string[] = [];
-    for (const row of cur.church_rows as Json[]) {
-      if (row.status === 'filled') continue;
-      cols.forEach((c, i) => { answers.stats[`church_${row.church_id}`][c] = COL_VALUES[i]; changed.push(`stats.church_${row.church_id}.${c}`); });
-    }
-    answers.decl = { declaration: true };
-    changed.push('decl.declaration');
-    const put = await request.put(`${API}/submissions/${state.fillId}`, { headers: auth(token), data: { answers, changed_paths: changed, base_version: cur.answers_version } });
-    expect(put.status(), await put.text()).toBe(200);
-    const after = (await put.json()).submission;
+    // Two of them get a Sabbath School membership above the church membership: the same warning fires on two church rows.
+    const after = await fillChurchRows(request, token, state.fillId!, 2);
     expect((after.church_rows as Json[]).every((r) => r.status === 'filled')).toBe(true);
-
     // Preview & submit opens on the paper
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Preview & submit' }).click({ timeout: 90_000 });
@@ -259,12 +304,25 @@ test.describe('p6 real API', () => {
     // the paper first, with the sender line, and no error
     await expect(page.getByText('CENTRAL UGANDA CONFERENCE').first()).toBeVisible({ timeout: 60_000 });
     await expect(page.getByText('Errors — must fix before submitting')).toHaveCount(0);
+    // the warning fires on two churches: one block, one tick, one note, the churches named (L196)
+    const ticks = page.getByRole('checkbox', { name: 'I have checked this' });
+    await expect(ticks, 'one tick for a warning that fires on two churches').toHaveCount(1);
+    await expect(page.getByText('Sabbath school membership exceeds church membership.')).toHaveCount(1);
+    await expect(page.getByText(/Sabbath school membership exceeds church membership\.[^\n]*\([A-Z][^)]*, [A-Z][^)]*\)/).first()).toBeVisible();
+    await ticks.click();
+    await expect(page.getByPlaceholder('Optional note'), 'one note for the one warning').toHaveCount(1);
+    await page.getByPlaceholder('Optional note').fill('Two churches count their members in the Sabbath School.');
+    await shot(page, '03-preview-warnings', 1440, 'light', true);
     // send: the checks pass, the report goes
     await page.getByRole('checkbox', { name: 'I confirm these figures are correct.' }).click();
     const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/submissions\/\d+\/submit$/.test(new URL(r.url()).pathname), { timeout: 120_000 });
     await page.getByRole('button', { name: 'Submit report' }).click();
     const sentRes = await sent;
     expect(sentRes.status(), await sentRes.text()).toBe(200);
+    // the body carries the plain warning id and one note keyed by it: no row in any key
+    const body = JSON.parse(sentRes.request().postData() ?? '{}') as Json;
+    expect(body.acknowledged_warnings).toEqual(['cm-ss-above-members']);
+    expect(Object.keys(body.warning_notes ?? {})).toEqual(['cm-ss-above-members']);
     await expect(page.getByText('Reference number')).toBeVisible({ timeout: 60_000 });
     await shot(page, '03-submitted', 1440, 'light');
     const final = (await get(request, token, `/submissions/${state.fillId}`)).submission;
@@ -298,20 +356,22 @@ test.describe('p6 real API', () => {
     const dec = await get(request, mary, '/submissions?year=2026&status=submitted,returned&month=2026-12');
     await expect(page.getByText('Fix and resend')).toHaveCount((dec.data as Json[]).filter((r) => r.status === 'returned').length, { timeout: 60_000 });
     for (const r of dec.data as Json[]) await expect(page.getByText(r.reference_no, { exact: false }).first()).toBeVisible();
-    const resent = (dec.data as Json[]).find((r) => r.form_key === 'church_monthly')!;
+    const resent = (dec.data as Json[]).find((r) => r.id === 2) ?? (dec.data as Json[]).find((r) => r.form_key === 'church_monthly')!;
     expect(resent.sent.by.name).toBe('Pr. David Kigozi');
     await expect(page.getByText(`Sent by ${resent.sent.by.name} on`, { exact: false })).toBeVisible();
-    await expect(page.getByText('Returned for correction').first()).toBeVisible();
     await expect(page.getByText('Draft', { exact: true })).toHaveCount(0);
     await shot(page, '04-reports-december', 1440, 'light', true);
     const listCall = reqs.find((u) => u.searchParams.get('month') === '2026-12');
     expect(listCall?.searchParams.get('status'), 'the list asks for sent and returned reports only').toBe('submitted,returned');
 
     // a month with no report (a draft sits in November; drafts are not listed)
-    const nov = await get(request, mary, '/submissions?year=2026&status=draft&month=2026-11');
-    console.log('drafts the API holds for November (not shown):', (nov.data as Json[]).length);
-    await page.getByRole('tab', { name: /^November 2026/ }).click();
-    await expect(page.getByText('No report has been submitted for November 2026 yet.')).toBeVisible();
+    const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const emptyNo = Number(Object.keys(months).find((m) => (months[m] ?? 0) === 0) ?? 1);
+    const emptyName = MONTHS[emptyNo - 1];
+    const drafts = await get(request, mary, `/submissions?year=2026&status=draft&month=2026-${String(emptyNo).padStart(2, '0')}`);
+    console.log(`drafts the API holds for ${emptyName} (not shown):`, (drafts.data as Json[]).length);
+    await page.getByRole('tab', { name: new RegExp(`^${emptyName} 2026`) }).click();
+    await expect(page.getByText(`No report has been submitted for ${emptyName} 2026 yet.`)).toBeVisible();
     await expect(page.getByText('Draft', { exact: true })).toHaveCount(0);
     await shot(page, '04-reports-empty-month', 1440, 'light');
 
@@ -322,32 +382,39 @@ test.describe('p6 real API', () => {
       await expect(page.getByText(/^CUC-2026-/).first()).toBeVisible();
     }
 
-    // "Fix and resend" opens the normal fill screen, not the edit mode
-    await page.getByRole('tab', { name: /^December 2026/ }).click();
+    // "Fix and resend" opens the normal fill screen, not the edit mode. The seeded returned report of Matugga (Alice, land_q Q4) is the one.
+    const returned = (await get(request, await tokenFor(request, HOME_PASTOR), '/submissions?year=2026&status=returned&month=2026-12')).data as Json[];
+    expect(returned.length, 'Matugga has a returned report in December').toBeGreaterThan(0);
+    await openAs(page, request, HOME_PASTOR, '/reports');
+    await page.getByRole('tab', { name: /^December 2026/ }).click({ timeout: 120_000 });
+    await expect(page.getByText('Returned for correction').first()).toBeVisible({ timeout: 90_000 });
+    await shot(page, '04-reports-returned', 1440, 'light', true);
     await page.getByRole('button', { name: 'Fix and resend' }).first().click();
     await page.waitForURL(/\/forms\/\d+$/, { timeout: 60_000 });
     expect(page.url()).not.toContain('edit=1');
     await expect(page.getByText('You are editing a sent report')).toHaveCount(0);
-    await expect(page.getByText('Returned for correction').first()).toBeVisible({ timeout: 60_000 }).catch(() => undefined);
 
     // the full report names the first sender as well
-    await page.goto(`/reports/${resent.id}`, { waitUntil: 'domcontentloaded' });
+    await openAs(page, request, PASTOR, `/reports/${resent.id}`);
     await expect(page.getByText(/First sent by Pr\. Mary Lutwama/).first()).toBeVisible({ timeout: 90_000 });
     await expect(page.getByText(/Sent by Pr\. David Kigozi/).first()).toBeVisible();
   });
 
 
-  test('5. edit inside the window: the sheet shows the change and the warning, saves, and the history shows it', async ({ page, request }) => {
+  test('5. edit inside the window: churches named, derived totals, a warning on two churches, the edit conflict re-check, History field changes', async ({ page, request }) => {
     const mary = await tokenFor(request, PASTOR);
+    const david = await tokenFor(request, 'david.kigozi@cuc.org');
     const reports = await get(request, mary, '/submissions?year=2026&status=submitted&month=2026-12');
-    const target = (reports.data as Json[]).find((r) => r.form_key === 'church_monthly' && r.can?.edit);
+    const target = (reports.data as Json[]).find((r) => r.id === 2 && r.can?.edit) ?? (reports.data as Json[]).find((r) => r.form_key === 'church_monthly' && r.can?.edit);
     expect(target, 'the December church report is inside its edit window').toBeTruthy();
     state.editId = target!.id;
     const full = (await get(request, mary, `/submissions/${state.editId}`)).submission;
-    const firstRow = Object.entries(full.answers.stats as Json)[0];
-    const [rowKey, row] = firstRow as [string, Json];
-    const oldSs = row.ss_membership;
-    const warningsBefore = Number((await get(request, mary, `/submissions/${state.editId}/changes`)).data.length);
+    const keys = Object.keys(full.answers.stats as Json).filter((k) => k.startsWith('church_'));
+    const [k1, k2, k3] = keys;
+    const rows = full.answers.stats as Json;
+    const names = [rows[k1]._church_name as string, rows[k2]._church_name as string];
+    const oldSs = [rows[k1].ss_membership, rows[k2].ss_membership];
+    const changesBefore = Number((await get(request, mary, `/submissions/${state.editId}/changes`)).data.length);
 
     await openAs(page, request, PASTOR, '/reports');
     await page.getByRole('tab', { name: /^December 2026/ }).click({ timeout: 120_000 });
@@ -358,54 +425,100 @@ test.describe('p6 real API', () => {
     // a sent report carries no "days left"
     await expect(page.getByText(/days left$/)).toHaveCount(0);
 
-    // a Sabbath School membership above the church membership: the form's own warning
-    const ss = page.getByLabel('Total sabbath school membership').first();
-    await ss.fill('400');
-    await ss.blur();
+    // a Sabbath School membership above the church membership in two churches: the form's own warning fires on two rows
+    const NEWV = String(80000 + (Date.now() % 9000));
+    const dryBodies: Json[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && /\/submissions\/\d+\/edits$/.test(new URL(r.url()).pathname)) dryBodies.push(JSON.parse(r.postData() ?? '{}')); });
+    const ssFields = page.getByLabel('Total sabbath school membership');
+    for (const i of [0, 1]) {
+      await typeInto(ssFields.nth(i), NEWV);
+    }
     await page.getByRole('button', { name: 'Review changes' }).first().click();
     const sheet = page.getByRole('dialog');
     await expect(sheet.getByText('Check your changes')).toBeVisible({ timeout: 60_000 });
-    // the change, with the church name, old to new
-    await expect(sheet.getByText(`${row._church_name} · Total sabbath school membership`)).toBeVisible();
-    await expect(sheet.getByText(String(oldSs), { exact: true }).first()).toBeVisible();
-    await expect(sheet.getByText('400', { exact: true }).first()).toBeVisible();
-    // the warning, with "I have checked this" and the optional note; Save waits for it
-    await expect(sheet.getByText('Sabbath school membership exceeds church membership.').first()).toBeVisible();
+    // each change names its church, old to new
+    for (const n of names) await expect(sheet.getByText(`${n} · Total sabbath school membership`)).toBeVisible();
+    await expect(sheet.getByText(`${oldSs[0]} → ${NEWV}`, { exact: true }).first()).toBeVisible();
+    console.log('FIRST dry-run changed_paths:', JSON.stringify(dryBodies.map((b) => b.changed_paths)));
+    // the totals the server works out are listed apart, as totals
+    await expect(sheet.getByText('Worked out from your changes')).toBeVisible();
+    await expect(sheet.getByText(/\(total\)$/).first()).toBeVisible();
+    // one warning block for two churches: both named, one tick, one note
+    const warn = sheet.getByText(/Sabbath school membership exceeds church membership\./);
+    await expect(warn).toHaveCount(1);
+    for (const n of names) await expect(warn).toContainText(n);
     const ticks = sheet.getByRole('checkbox', { name: 'I have checked this' });
     await expect(ticks, 'one block for the warning, however many rows it fires on').toHaveCount(1);
     await expect(sheet.getByRole('button', { name: 'Save changes' })).toBeDisabled();
     await shot(page, '05-edit-sheet', 1440, 'light');
     // the dry run saved nothing
-    expect(Number((await get(request, mary, `/submissions/${state.editId}/changes`)).data.length), 'the dry run writes no change').toBe(warningsBefore);
-    for (let i = 0; i < await ticks.count(); i += 1) await ticks.nth(i).click();
+    expect(Number((await get(request, mary, `/submissions/${state.editId}/changes`)).data.length), 'the dry run writes no change').toBe(changesBefore);
+    await ticks.first().click();
+    await sheet.getByPlaceholder('Optional note').first().fill('Checked with the church treasurer.');
+
+    // a second session: the associate saves an edit while this sheet is open
+    const cur = (await get(request, david, `/submissions/${state.editId}`)).submission;
+    const theirs: Json = JSON.parse(JSON.stringify(cur.answers));
+    theirs.stats[k3].tithe_ytd = Number(theirs.stats[k3].tithe_ytd) + 1;
+    const theirPaths = [`stats.${k3}.tithe_ytd`];
+    const dry = await request.post(`${API}/submissions/${state.editId}/edits`, { headers: auth(david), data: { answers: theirs, changed_paths: theirPaths, base_version: cur.answers_version, dry_run: true } });
+    expect(dry.status(), await dry.text()).toBe(200);
+    const ids = [...new Set(((await dry.json()).warnings as Json[]).map((w) => w.id as string))];
+    const theirSave = await request.post(`${API}/submissions/${state.editId}/edits`, { headers: auth(david), data: { answers: theirs, changed_paths: theirPaths, base_version: cur.answers_version, acknowledged_warnings: ids } });
+    expect(theirSave.status(), await theirSave.text()).toBe(200);
+
+    // Save on the stale sheet: told so, shown the new figures, ticks cleared; nothing was saved on stale figures
+    const stale = page.waitForResponse((r) => r.request().method() === 'POST' && /\/submissions\/\d+\/edits$/.test(new URL(r.url()).pathname) && !String(r.request().postData()).includes('dry_run'), { timeout: 60_000 });
+    const rerun = page.waitForResponse((r) => r.request().method() === 'POST' && /\/submissions\/\d+\/edits$/.test(new URL(r.url()).pathname) && String(r.request().postData()).includes('dry_run') && r.status() === 200, { timeout: 60_000 });
+    await sheet.getByRole('button', { name: 'Save changes' }).click();
+    expect((await stale).status(), 'the server refuses an edit made on an old version').toBe(409);
+    await rerun; // the sheet checks the changes again on the new version
+    await page.waitForTimeout(1000);
+    await expect(page.getByText(/Pr\. David Kigozi changed this report while you were editing|changed this report while you were editing/).first()).toBeVisible({ timeout: 60_000 });
+    await expect(sheet.getByText('Check your changes')).toBeVisible({ timeout: 60_000 });
+    await shot(page, '05-edit-conflict', 1440, 'light');
+    console.log('dry-run bodies changed_paths:', JSON.stringify(dryBodies.map((b) => ({ dry: !!b.dry_run, paths: b.changed_paths }))));
+    expect((await get(request, mary, `/submissions/${state.editId}`)).submission.answers.stats[k1].ss_membership, 'nothing saved on the old version').toBe(rows[k1].ss_membership);
+
+    // tick again and save
+    await sheet.getByRole('checkbox', { name: 'I have checked this' }).first().click();
     await sheet.getByPlaceholder('Optional note').first().fill('Checked with the church treasurer.');
     const saved = page.waitForResponse((r) => r.request().method() === 'POST' && /\/submissions\/\d+\/edits$/.test(new URL(r.url()).pathname) && !String(r.request().postData()).includes('dry_run'), { timeout: 60_000 });
     await sheet.getByRole('button', { name: 'Save changes' }).click();
     const res = await saved;
     expect(res.status(), await res.text()).toBe(200);
+    const sentBody = JSON.parse(res.request().postData() ?? '{}') as Json;
+    expect(sentBody.acknowledged_warnings, 'plain ids').toContain('cm-ss-above-members');
+    expect(Object.keys(sentBody.warning_notes ?? {}).every((k) => !/[:.]/.test(k)), 'no row in a note key').toBe(true);
 
-    // the server kept the edit: status, change row, revision
+    // the server kept both edits: this one and the other session's
     const after = (await get(request, mary, `/submissions/${state.editId}`)).submission;
     expect(after.status).toBe('submitted');
-    expect(after.answers.stats[rowKey].ss_membership).toBe(400);
+    expect(Number(after.answers.stats[k1].ss_membership)).toBe(Number(NEWV));
+    expect(Number(after.answers.stats[k2].ss_membership)).toBe(Number(NEWV));
+    expect(Number(after.answers.stats[k3].tithe_ytd), 'the other session kept').toBe(Number(rows[k3].tithe_ytd) + 1);
     const changes = (await get(request, mary, `/submissions/${state.editId}/changes`)).data as Json[];
-    const ch = changes.find((c) => c.field_path === `stats.${rowKey}.ss_membership`);
+    const ch = changes.find((c) => c.field_path === `stats.${k1}.ss_membership` && Number(c.new_value) === Number(NEWV));
     expect(ch, 'a change row for the cell').toBeTruthy();
-    expect(Number(ch!.old_value)).toBe(Number(oldSs));
-    expect(Number(ch!.new_value)).toBe(400);
+    expect(Number(ch!.old_value)).toBe(Number(oldSs[0]));
+    expect(Number(ch!.new_value)).toBe(Number(NEWV));
 
-    // the report's history lists the edit
+    // the report's history opens an edit to its field changes
     await page.goto(`/reports/${state.editId}`, { waitUntil: 'domcontentloaded' });
     await expect(page.getByText('History', { exact: true })).toBeVisible({ timeout: 90_000 });
-    await expect(page.getByText('edit', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText(/Edited/).first()).toBeVisible();
+    const editRows = page.getByRole('button', { name: /^edit\b/ });
+    await expect(editRows.first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(`${names[0]} · Total sabbath school membership`)).toHaveCount(0);
+    for (let i = 0; i < await editRows.count(); i += 1) await editRows.nth(i).click();
+    await expect(page.getByText(`${names[0]} · Total sabbath school membership`).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(`${names[1]} · Total sabbath school membership`).first()).toBeVisible();
     await shot(page, '05-history-after-edit', 1440, 'light', true);
   });
 
 
   test('6. after the window: Ask to edit, the IT admin grants it, the pastor sees Edit with time left', async ({ page, request }) => {
     // Setup on the scratch DB by hand (the window is closed by moving its end into the past):
-    //   UPDATE submissions SET edit_window_ends_at = UTC_TIMESTAMP() - INTERVAL 2 HOUR WHERE id = 118;
+    //   UPDATE submissions SET edit_window_ends_at = UTC_TIMESTAMP() - INTERVAL 2 HOUR WHERE id = 138;
     const mary = await tokenFor(request, PASTOR);
     const stats = (await get(request, mary, '/submissions?year=2026&status=submitted&month=2026-12')).data.find((r: Json) => r.form_key === 'secretary_stats_q') as Json;
     expect(stats, 'the Q4 statistics report').toBeTruthy();
@@ -570,10 +683,12 @@ test.describe('p6 real API', () => {
 
 
   test('8. zone leader who is also a pastor: My district and My zone', async ({ page, request }) => {
-    // Setup on the scratch DB (tinker): the demo seed gives the zone leaders a district posting but not the pastor role, so they cannot fill
-    // their district. ekz@cuc.org is given the district_pastor role too (what the IT admin does for a dual-hat leader); zl.only@cuc.org
-    // is a new zone leader of the South Kampala Zone with a zone posting only.
+    // No tinker: the demo seed gives a dual-hat zone leader both roles (zone_leader and district_pastor). zl.only@cuc.org is a zone leader
+    // of the South Kampala Zone with a zone posting only, created on the scratch DB (the seed has none).
     const token = await tokenFor(request, ZONE_LEADER);
+    const mine = (await get(request, token, '/my/forms')).data as Json[];
+    expect(mine.some((i) => i.subject.type === 'district'), 'the dual-hat leader fills the district reports').toBe(true);
+    expect(mine.some((i) => i.subject.type === 'zone'), 'and the zone report').toBe(true);
     const me = (await get(request, token, '/me')).user as Json;
     const district = me.postings[0].district.id as number;
     const own = (await get(request, token, `/submissions?year=2026&status=submitted,returned&district=${district}`)).meta.total as number;
@@ -591,7 +706,10 @@ test.describe('p6 real API', () => {
     await expect.poll(() => calls.some((u) => u.searchParams.get('district') === String(district) && u.searchParams.get('status') === 'submitted,returned'), { timeout: 60_000 }).toBe(true);
     expect(calls.filter((u) => u.searchParams.get('status') === 'submitted,returned').every((u) => u.searchParams.get('district') === String(district)), 'only the own district is asked for').toBe(true);
     await expect.poll(async () => (await page.getByRole('tab', { name: /^[A-Za-z]+ 2026(, \d+ reports?)?$/ }).evaluateAll((els) => els.map((e) => Number(/, (\d+) report/.exec(e.getAttribute('aria-label') ?? '')?.[1] ?? 0)))).reduce((a, b) => a + b, 0), { timeout: 60_000 }).toBe(own);
-    await expect(page.getByText(/KIREKATOWN/)).toHaveCount(0);
+    // no report of another district of the zone is listed
+    const others = ((await get(request, token, '/submissions?year=2026&status=submitted,returned&per_page=100')).data as Json[]).filter((r) => r.district_id && r.district_id !== district).slice(0, 5);
+    expect(others.length, 'the zone has reports of other districts').toBeGreaterThan(0);
+    for (const r of others) await expect(page.getByText(r.reference_no, { exact: false })).toHaveCount(0);
     await shot(page, '08-zone-leader-my-district-reports', 1440, 'light', true);
 
     // My zone: per-district figures and each district's forms, and nothing to fill
@@ -602,6 +720,7 @@ test.describe('p6 real API', () => {
     await expect(page.getByText(/Membership share by district/)).toBeVisible();
     for (const d of ['Bweyogere', 'Gayaza', 'Kireka Town']) await expect(page.getByText(d, { exact: true }).first()).toBeVisible();
     await expect(page.getByText(/Not due yet|Sent|On time/).first()).toBeVisible();
+    await expect(page.getByText(/Missing · due 5 Jan 2027/)).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^(Start report|Continue)$/ })).toHaveCount(0);
     await expect(page.getByText('Reminders')).toHaveCount(0);
     await shot(page, '08-zone-leader-my-zone-home', 1440, 'light', true);
@@ -610,6 +729,9 @@ test.describe('p6 real API', () => {
     await page.getByRole('link', { name: 'Reports' }).click();
     await expect(page.getByText('East Kampala Zone').first()).toBeVisible({ timeout: 90_000 });
     await expect(page.getByText('Kireka Town').first()).toBeVisible({ timeout: 90_000 });
+    // a report that is not due yet is not "Missing" (L171)
+    await expect(page.getByText('Not due yet').first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText(/Missing · due 5 Jan 2027/)).toHaveCount(0);
     await shot(page, '08-zone-leader-my-zone-reports', 1440, 'light', true);
 
     // My Forms in the zone view lists only the zone-level report (the Women's Ministries zone report, D65), none of the district's
@@ -704,8 +826,7 @@ test.describe('p6 real API', () => {
     await page.getByRole('button', { name: /: (Not started|Started|Filled)$/ }).first().click({ timeout: 60_000 });
     const ss = page.getByLabel('Total sabbath school membership').first();
     await expect(ss).toBeVisible({ timeout: 60_000 });
-    await ss.fill('450');
-    await ss.blur();
+    await typeInto(ss, '450');
     await page.getByRole('button', { name: /^Next: DECLARATION/ }).click();
     await page.getByRole('button', { name: /Review changes/ }).first().click();
     const sheet = page.getByRole('dialog');
@@ -723,28 +844,46 @@ test.describe('p6 real API', () => {
       test.setTimeout(900_000);
       const mary = await tokenFor(request, PASTOR);
       const rep = (await get(request, mary, '/submissions?year=2026&status=submitted&month=2026-12')).data.find((r: Json) => r.form_key === 'church_monthly' && r.can?.edit) as Json;
+      // The pastor of Kireka (ekz) has a church report with every church filled and the warning on two churches, not yet sent.
+      const draftId = await readyChurchDraft(request, ZONE_LEADER);
       const screens: { name: string; who: string; route: string; ready: RegExp | string; act?: (p: Page, size: { w: number }) => Promise<void> }[] = [
         { name: 's01-home', who: HOME_PASTOR, route: '/dashboard', ready: 'Tithe sent on and target' },
         { name: 's02-my-forms', who: PASTOR, route: '/forms', ready: 'Reminders and countdown' },
-        { name: 's03-fill-returned', who: PASTOR, route: '/forms/50', ready: /Returned|Monthly Financial/ },
-        { name: 's04-preview', who: PASTOR, route: '/forms/50/preview', ready: 'Preview and submit', act: (p) => p.waitForTimeout(5000) },
-        { name: 's05-reports', who: PASTOR, route: '/reports', ready: /Fix and resend/ },
+        { name: 's03-fill-church-switch', who: ZONE_LEADER, route: `/forms/${draftId}`, ready: 'Church by church', act: async (p) => {
+          await p.getByRole('radio', { name: 'Church by church' }).click();
+          await expect(p.getByText(/\d+ of \d+ churches filled/)).toBeVisible({ timeout: 60_000 });
+        } },
+        { name: 's04-preview-warnings', who: ZONE_LEADER, route: `/forms/${draftId}/preview`, ready: 'Preview and submit', act: async (p) => {
+          await p.waitForTimeout(5000);
+          const w = p.getByText('Sabbath school membership exceeds church membership.').first();
+          await expect(w).toBeVisible({ timeout: 60_000 });
+          await w.scrollIntoViewIfNeeded();
+        } },
+        { name: 's05-reports', who: PASTOR, route: '/reports', ready: /Edit window/ },
         { name: 's06-edit-sheet', who: PASTOR, route: `/forms/${rep.id}?edit=1`, ready: 'You are editing a sent report', act: async (p, size) => {
           if (size.w === 390) await p.getByRole('button', { name: /: (Not started|Started|Filled)$/ }).first().click();
           const ss = p.getByLabel('Total sabbath school membership').first();
-          await ss.fill('450'); await ss.blur();
+          await typeInto(ss, '450');
           if (size.w === 390) await p.getByRole('button', { name: /^Next: DECLARATION/ }).click();
           await p.getByRole('button', { name: /Review changes/ }).first().click();
           await expect(p.getByRole('dialog').getByText('Check your changes')).toBeVisible({ timeout: 60_000 });
         } },
-        { name: 's07-sign-off-list', who: HOME_PASTOR, route: '/sign-off', ready: 'Waiting for your confirmation' },
-        { name: 's08-zone-home', who: ZONE_LEADER, route: '/dashboard', ready: 'My zone', act: async (p) => {
+        { name: 's07-history-field-changes', who: PASTOR, route: `/reports/${rep.id}`, ready: 'History', act: async (p) => {
+          const rows = p.getByRole('button', { name: /^edit\b/ });
+          await expect(rows.first()).toBeVisible({ timeout: 60_000 });
+          for (let i = 0; i < await rows.count(); i += 1) await rows.nth(i).click();
+          const c = p.getByText(/ · Total sabbath school membership/).first();
+          await expect(c).toBeVisible({ timeout: 60_000 });
+          await c.scrollIntoViewIfNeeded();
+        } },
+        { name: 's08-sign-off-list', who: HOME_PASTOR, route: '/sign-off', ready: 'Waiting for your confirmation' },
+        { name: 's09-zone-home', who: ZONE_LEADER, route: '/dashboard', ready: 'My zone', act: async (p) => {
           await p.getByRole('radio', { name: 'My zone' }).click();
           await expect(p.getByText('Reports by district')).toBeVisible({ timeout: 120_000 });
           await p.waitForTimeout(1500);
         } },
-        { name: 's09-station-home', who: STATION, route: '/dashboard', ready: /^Station · /, act: (p) => p.waitForTimeout(4000) },
-        { name: 's10-zone-only-forms', who: ZONE_ONLY, route: '/forms', ready: /Women/ },
+        { name: 's10-station-home', who: STATION, route: '/dashboard', ready: /^Station · /, act: (p) => p.waitForTimeout(4000) },
+        { name: 's11-zone-only-forms', who: ZONE_ONLY, route: '/forms', ready: /Women/ },
       ];
       for (const size of [{ w: 1440, h: 1000 }, { w: 390, h: 844 }]) {
         for (const sc of screens) {
@@ -753,7 +892,7 @@ test.describe('p6 real API', () => {
           await page.waitForTimeout(1500);
           if (sc.act) await sc.act(page, { w: size.w });
           await shot(page, sc.name, size.w, scheme);
-          if (size.w === 390 && sc.name !== 's06-edit-sheet' && sc.name !== 's04-preview') await expectNoHScroll(page, sc.name);
+          if (size.w === 390 && sc.name !== 's06-edit-sheet' && sc.name !== 's04-preview-warnings') await expectNoHScroll(page, sc.name);
         }
       }
     });

@@ -52,8 +52,9 @@ export default function ReportDetailScreen() {
   const [exportLocale, setExportLocale] = useState<string>('en');
 
   const confirmSignOff = useConfirmSignOff();
-  const { data: changes } = useChanges(numId, !!submission);
   const [openRev, setOpenRev] = useState<Record<number, boolean>>({});
+  // L196.10: the changes are read only when an edit row is opened, so a viewer is audited for what they open.
+  const { data: changes } = useChanges(numId, !!submission && Object.values(openRev).some(Boolean));
   const grouped = useMemo(() => changesByRevision(revisions ?? [], changes ?? []), [revisions, changes]);
   const doReturn = action('return');
   const doReceived = action('received');
@@ -199,17 +200,18 @@ export default function ReportDetailScreen() {
           {revisions!.map((r, i) => {
             const own = grouped.byRevision[i] ?? [];
             const open = openRev[i] === true;
+            const canOpen = own.length > 0 || r.action === 'edit';
             return (
               <View key={i} style={[styles.revRow, { borderBottomColor: theme.glassBorder }]}>
                 <Pressable
-                  accessibilityRole={own.length > 0 ? 'button' : 'text'}
-                  accessibilityState={own.length > 0 ? { expanded: open } : undefined}
-                  disabled={own.length === 0}
+                  accessibilityRole={canOpen ? 'button' : 'text'}
+                  accessibilityState={canOpen ? { expanded: open } : undefined}
+                  disabled={!canOpen}
                   onPress={() => setOpenRev((s0) => ({ ...s0, [i]: !open }))}
-                  style={{ minHeight: own.length > 0 ? 44 : undefined, justifyContent: 'center' }}
+                  style={{ minHeight: canOpen ? 44 : undefined, justifyContent: 'center' }}
                 >
                   <Text style={[styles.revAction, { color: theme.accent }]}>
-                    {r.action}{own.length > 0 ? ` · ${t('reports.n_field_changes', { count: own.length })} ${open ? '▾' : '▸'}` : ''}
+                    {r.action}{own.length > 0 ? ` · ${t('reports.n_field_changes', { count: own.length })}` : ''}{canOpen ? ` ${open ? '▾' : '▸'}` : ''}
                   </Text>
                   <Text style={[styles.revMeta, { color: theme.textSoft }]}>
                     {r.actor?.name ?? t('admin.system_actor')} · {formatDateTime(r.created_at, i18n.language, config.signed_in?.calendar.timezone)}{r.note ? ` — ${r.note}` : ''}
@@ -272,7 +274,8 @@ const styles = StyleSheet.create({
   pastorLine: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 4 },
   actions: { flexDirection: 'row', gap: 10, marginBottom: 12, flexWrap: 'wrap' },
   actionsTitle: { fontFamily: Fonts.heading, marginBottom: 8, fontSize: FontSize.base },
-  revRow: { flexDirection: 'row', gap: 10, paddingVertical: 6, borderBottomWidth: 1 },
+  // A column: the revision line first, its field changes underneath (side by side they ran off a phone's width).
+  revRow: { paddingVertical: 6, borderBottomWidth: 1 },
   revAction: { width: 90, fontFamily: Fonts.bodySemi, fontSize: FontSize.xs, textTransform: 'uppercase' },
   revMeta: { flex: 1, fontSize: FontSize.xs, fontFamily: Fonts.body },
   noteInput: {

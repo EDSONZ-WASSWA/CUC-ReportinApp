@@ -9,18 +9,11 @@ import { NeuButton } from '../../ui/NeuButton';
 import { fieldLabelForPath } from './fieldLabel';
 import { NOTE_MAX } from './noteErrors';
 import { changeLine } from './editChangeLabel';
-import { groupWarnings, rowName } from './groupWarnings';
+import { groupWarnings, placesText, rowName } from './groupWarnings';
+import { canSaveEdit, hiddenCount, type EditReview } from './editReview';
 import type { FormDefinition } from './types';
 
-/** The answer of `POST /submissions/{id}/edits` with `dry_run: true` (L182). */
-export type EditReview = {
-  missing: string[];
-  /** The Preview violation shape (L194.4); `row` names the church a finding fires on. */
-  errors: { id: string; message: string; severity?: string; code?: string; path?: string | null; row?: string | null }[];
-  warnings: { id: string; message: string; severity?: string; code?: string; path?: string | null; row?: string | null }[];
-  /** `derived` marks a figure the server worked out from the typed ones, such as a total (L194.5). */
-  changes: { path: string; old: unknown; new: unknown; derived?: boolean }[];
-};
+export type { EditReview };
 
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
@@ -66,8 +59,8 @@ export function EditReviewSheet({ review, definition, names = {}, noteProblems =
   };
   const warnings = groupWarnings(review?.warnings, names);
   const blocking = (review?.errors.length ?? 0) + (review?.missing.length ?? 0);
-  const allChecked = warnings.every((w) => ack[w.id]);
-  const canSave = !!review && blocking === 0 && allChecked && !saving;
+  const hidden = hiddenCount(review);
+  const canSave = canSaveEdit(review, (id) => !!ack[id], saving);
 
   return (
     <Modal visible={review !== null} title={t('reports.edit_review_title')} onClose={onClose}>
@@ -92,9 +85,15 @@ export function EditReviewSheet({ review, definition, names = {}, noteProblems =
           </View>
         ) : null}
 
+        {hidden > 0 ? (
+          <View style={[styles.block, { borderColor: theme.danger }]} accessibilityRole="alert">
+            <Text style={[styles.blockTitle, { color: theme.danger }]}>{t('reports.edit_hidden_blocked', { count: hidden })}</Text>
+          </View>
+        ) : null}
+
         {warnings.map((w) => (
           <View key={w.id} style={[styles.block, { borderColor: theme.warnBorder }]}>
-            <Text style={[styles.blockTitle, { color: theme.warnText }]}>⚠ {w.message}{w.places.length > 0 ? ` (${w.places.join(', ')})` : w.count > 1 ? ` (×${w.count})` : ''}</Text>
+            <Text style={[styles.blockTitle, { color: theme.warnText }]}>⚠ {w.message}{placesText(w)}</Text>
             <Pressable
               accessibilityRole="checkbox"
               accessibilityState={{ checked: !!ack[w.id] }}

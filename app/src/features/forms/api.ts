@@ -5,7 +5,7 @@ import { api, API_BASE, ApiError } from '../../lib/api';
 import { getToken } from '../../lib/storage';
 import { cacheGet, cacheKeys, cachePut } from '../../offline/cache';
 import { upgradeSubmission } from './upgradeSubmission';
-import type { EditReview } from './EditReviewSheet';
+import type { EditReview } from './editReview';
 import type { FieldChange } from './historyChanges';
 import type { MyFormItem, MyFormsMeta, PreviewResult, Submission } from './types';
 

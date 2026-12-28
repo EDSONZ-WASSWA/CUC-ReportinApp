@@ -6,6 +6,7 @@ import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useTheme } from '../../lib/theme';
 import { Modal } from '../../ui/Modal';
 import { fieldLabelForPath } from './fieldLabel';
+import { isMarkConflict, markConflictSides, valueSide, type Side } from './markConflicts';
 import type { FormDefinition } from './types';
 import { NeuButton } from '../../ui/NeuButton';
 
@@ -16,6 +17,9 @@ export type DraftConflict = {
   mine: unknown;
   by: { id: number; name: string | null } | null;
   at: string;
+  /** A mark against a typed value (L196.5): `path` is `na_flags.<key>`, `theirs` and `mine` are the mark on each side. */
+  value_path?: string;
+  value?: unknown;
 };
 
 export type ConflictChoice = 'theirs' | 'mine';
@@ -26,11 +30,14 @@ const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' 
 export function ConflictModal({
   conflicts,
   definition,
+  myValueOf,
   onResolve,
   onClose,
 }: {
   conflicts: DraftConflict[] | null;
   definition?: Pick<FormDefinition, 'sections'> | null;
+  /** Your current value at an answer path, for a mark conflict. */
+  myValueOf?: (path: string) => unknown;
   onResolve: (choices: Record<string, ConflictChoice>) => void;
   onClose: () => void;
 }) {
@@ -44,28 +51,43 @@ export function ConflictModal({
   return (
     <Modal visible={conflicts !== null} title={t('fill.conflict_title')} onClose={onClose}>
       <Text style={[styles.hint, { color: theme.textSoft }]}>{t('fill.conflict_hint')}</Text>
-      {list.map((c) => (
-        <View key={c.path} style={[styles.row, { borderColor: theme.glassBorder }]}>
-          <Text style={[styles.path, { color: theme.text }]}>{fieldLabelForPath(definition, c.path)}</Text>
-          {(['theirs', 'mine'] as const).map((k) => {
-            const on = choices[c.path] === k;
-            return (
-              <Pressable
-                key={k}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: on }}
-                onPress={() => choose(c.path, k)}
-                style={[styles.option, { borderColor: on ? theme.accent : theme.glassBorder, backgroundColor: theme.inputBg }]}
-              >
-                <Text style={[styles.optLabel, { color: theme.textSoft }]}>
-                  {k === 'theirs' ? t('fill.conflict_theirs', { name: c.by?.name ?? t('fill.conflict_someone') }) : t('fill.conflict_mine')}
-                </Text>
-                <Text style={[styles.optValue, { color: theme.text }]}>{show(k === 'theirs' ? c.theirs : c.mine)}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ))}
+      {list.map((c) => {
+        const mark = isMarkConflict(c);
+        const sides = mark ? markConflictSides(c, myValueOf?.(c.value_path as string)) : null;
+        const name = c.by?.name ?? t('fill.conflict_someone');
+        const sideText = (k: 'theirs' | 'mine', side: Side) => (side.kind === 'na'
+          ? t(k === 'theirs' ? 'fill.conflict_marked_na' : 'fill.conflict_mine_na', { name })
+          : side.kind === 'masked' ? t('fill.conflict_masked')
+          : t(k === 'theirs' ? 'fill.conflict_typed' : 'fill.conflict_mine_typed', { name, value: show(side.value) }));
+        return (
+          <View key={c.path} style={[styles.row, { borderColor: theme.glassBorder }]}>
+            <Text style={[styles.path, { color: theme.text }]}>{fieldLabelForPath(definition, mark ? (c.value_path as string) : c.path)}</Text>
+            {(['theirs', 'mine'] as const).map((k) => {
+              const on = choices[c.path] === k;
+              return (
+                <Pressable
+                  key={k}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                  onPress={() => choose(c.path, k)}
+                  style={[styles.option, { borderColor: on ? theme.accent : theme.glassBorder, backgroundColor: theme.inputBg }]}
+                >
+                  {sides ? (
+                    <Text style={[styles.optValue, { color: theme.text }]}>{sideText(k, sides[k])}</Text>
+                  ) : (
+                    <>
+                      <Text style={[styles.optLabel, { color: theme.textSoft }]}>
+                        {k === 'theirs' ? t('fill.conflict_theirs', { name }) : t('fill.conflict_mine')}
+                      </Text>
+                      <Text style={[styles.optValue, { color: theme.text }]}>{(() => { const s = valueSide(k === 'theirs' ? c.theirs : c.mine); return s.kind === 'masked' ? t('fill.conflict_masked') : show(k === 'theirs' ? c.theirs : c.mine); })()}</Text>
+                    </>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        );
+      })}
       <NeuButton title={t('fill.conflict_apply')} disabled={!complete} onPress={() => { onResolve(choices); setChoices({}); }} />
     </Modal>
   );
