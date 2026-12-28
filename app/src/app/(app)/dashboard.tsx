@@ -96,7 +96,8 @@ export default function Dashboard() {
     retry: false,
   });
   const isPastor = user?.postings?.some((p) => p.position === 'district_pastor' || p.position === 'associate_pastor');
-  const { data: churches } = useChurches();
+  // Only a pastor's banner reads the churches: an officer's list would be the whole conference (G9).
+  const { data: churches } = useChurches(undefined, { enabled: !!isPastor && !can('reports.view.all') });
   // Only when the query has answered — undefined means still loading, not "no churches".
   const noChurches = isPastor && churches !== undefined && churches.length === 0;
 

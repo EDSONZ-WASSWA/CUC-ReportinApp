@@ -10,7 +10,8 @@ import { useAuth } from '../../lib/auth';
 import { useTheme } from '../../lib/theme';
 import { FIELD_INPUT_PROPS, FIELD_PROPS } from '../../ui/field';
 import { DataTable, type DataColumn } from '../../ui/DataTable';
-import { ErrorState } from '../../ui/states';
+import { LoadNotice } from '../../ui/states';
+import { loadState } from '../../lib/loadState';
 import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
 
@@ -26,7 +27,9 @@ export default function StaffScreen() {
     const id = setTimeout(() => setSearch(text), 300);
     return () => clearTimeout(id);
   }, [text]);
-  const { data, isLoading, error, refetch } = useStaff(search, can('staff.view'));
+  const list = useStaff(search, can('staff.view'));
+  const { data, isLoading } = list;
+  const state = loadState(list);
 
   if (!can('staff.view')) return <Redirect href="/(app)/dashboard" />;
 
@@ -69,9 +72,9 @@ export default function StaffScreen() {
           style={[styles.input, { color: theme.text }]}
         />
       </View>
-      {error ? (
-        <ErrorState message={t('staff.load_failed')} onRetry={() => void refetch()} />
-      ) : (
+      {/* G10, L220: with no stored copy offline the page says so, never "no staff". */}
+      <LoadNotice of={list} message={t('staff.load_failed')} />
+      {state === 'not_stored' || state === 'error' ? null : (
         <DataTable
           columns={columns}
           rows={data ?? []}
