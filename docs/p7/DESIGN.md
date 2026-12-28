@@ -288,3 +288,19 @@ The work is mostly:
 4. **A plain `401` signs the person out on screen at once,** not only in storage. The guard in item 1 applies.
 5. **"The report already holds these changes"** is said only when the report's values really equal the queued ones. An empty dry run alone is not enough, because sections the person may not see and keys renamed by a newer form version also come back empty.
 6. **A refused queue on a report the person can no longer open** (403 or 404) still shows its panel from the cached copy, with Discard.
+
+**L211. Decided after the phase 7 API review.**
+1. **Only a report's active blocks count, and only they print.**
+   - The compile uses the same rule as the metrics and the completeness check (`Blocks::activeKeys`). A report sent as whole-district counts only its district block, and a per-church report only its church blocks, wherever values were left over from the other mode.
+   - A single report's paper prints its active blocks only.
+   - Reason: otherwise leftover values from the other mode double the compiled totals and contradict the Home.
+2. **A save is checked again after the report is locked.** A save that finds the report already sent then answers `422 report_sent` and writes nothing. This applies to the `PUT`, the church row `PATCH` and the queue.
+3. **A department Home is `empty` only when the department neither owns nor receives any form** (L198, L202).
+4. **"Open" has one meaning:** the L201 rule (`firstApplies`), shared by the roster and the Home.
+5. **The admin announcement routes answer `404`** to a sender for another author's announcement, as for an id that does not exist (like L203.5).
+6. **A compiled report leaves out every section meant for one report's own handling.** That covers the declaration and signatures (L210.2), sign-off, and office-use review panels such as land_q's "FOR CUC OFFICE USE".
+7. **Rate limits on the heavy routes.** The compiled PDF and Excel and announcement uploads have a per-user rate limit. Reason: shared hosting has little CPU.
+8. **Attachments in any state.** An author, or a holder of `announcements.moderate`, may download the attachment of an announcement in any state (as with `GET /announcements/{id}`).
+9. **No figure sources means no figures, not a refusal.** With no figure sources configured, `GET` church figures answers an empty list to those who may see figures, not `403`.
+10. **`app_notifications` gets the conference global scope,** like every tenant table (core rule). Scheduled jobs that run outside a conference set the conference explicitly.
+11. **No deprecated library calls.** The brick/math calls use their current names, and the constraint narrows to `^0.14`. This adds no new library.
