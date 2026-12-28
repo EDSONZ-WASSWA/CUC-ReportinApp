@@ -7,7 +7,7 @@
 
 export type SettingType =
   | 'string' | 'text' | 'email' | 'url' | 'timezone' | 'enum' | 'integer' | 'list'
-  | 'currencies' | 'fund_columns' | 'figures' | 'date' | 'read_only';
+  | 'currencies' | 'fund_columns' | 'figures' | 'date' | 'roles' | 'localized_text' | 'read_only';
 
 export type SettingItem = {
   key: string;
@@ -25,7 +25,7 @@ export type SettingGroup = { key: string; items: SettingItem[] };
 /** Which control renders an item. Unknown types fall back to a read-only display. */
 export type Control =
   | 'text' | 'multiline' | 'email' | 'url' | 'timezone' | 'select' | 'number'
-  | 'multi' | 'denominations' | 'fund_columns' | 'figures' | 'date' | 'readonly';
+  | 'multi' | 'roles' | 'localized' | 'denominations' | 'fund_columns' | 'figures' | 'date' | 'readonly';
 
 export function controlFor(item: Pick<SettingItem, 'type'>): Control {
   switch (item.type) {
@@ -41,8 +41,28 @@ export function controlFor(item: Pick<SettingItem, 'type'>): Control {
     case 'fund_columns': return 'fund_columns';
     case 'figures': return 'figures';
     case 'date': return 'date';
+    case 'roles': return 'roles';
+    case 'localized_text': return 'localized';
     default: return 'readonly';
   }
+}
+
+/** A `localized_text` value `{en, lg?}` (the privacy notice): what each box shows, and what travels. */
+export function localizedOf(value: unknown): { en: string; lg: string } {
+  const v = (value && typeof value === 'object' && !Array.isArray(value) ? value : {}) as { en?: unknown; lg?: unknown };
+  return { en: typeof v.en === 'string' ? v.en : '', lg: typeof v.lg === 'string' ? v.lg : '' };
+}
+
+export const localizedValue = (en: string, lg: string): { en: string; lg?: string } => (lg === '' ? { en } : { en, lg });
+
+/** One entry of `GET /admin/settings/history`. */
+export type SettingChange = { key: string; at: string; by: { id: number; name: string } | null; old: unknown; new: unknown; applies_from: string | null };
+
+/** An old or new value on one line; long text is cut. */
+export function historyText(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const text = Array.isArray(value) ? value.join(', ') || '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
 }
 
 /** A date setting is `YYYY-MM-DD` or null (L215.2): what its box shows. */

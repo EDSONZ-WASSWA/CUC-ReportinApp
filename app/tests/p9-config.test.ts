@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { currencyBody, currencyErrorKey, currencyReady, EMPTY_CURRENCY } from '../src/features/admin/currency';
 import { changeLines, departmentActions, inUseOf } from '../src/features/admin/departments';
+import { controlFor, historyText, localizedOf, localizedValue } from '../src/features/settings/model';
 import { approvalBody, approvalReady, draftOf, inForce, pendingRows, policyBody, valueOf, type Policies, type PolicyRow } from '../src/features/reporting/model';
 
 const row = (patch: Partial<PolicyRow>): PolicyRow => ({ id: 1, scope: 'cycle', cycle: 'monthly', form: null, key: 'due_rule', value: { type: 'days_after_end', days: 5 }, effective_from: '2026-01-01', note: null, ...patch });
@@ -97,5 +98,26 @@ describe('currencies (L248.4)', () => {
   it('words the refusal to drop the only default', () => {
     expect(currencyErrorKey({ code: 'default_currency_required' })).toBe('currencies.default_required');
     expect(currencyErrorKey(new Error('x'))).toBeNull();
+  });
+});
+
+describe('settings (L248.3, L254.1, L257.6)', () => {
+  it('renders the phase 9 types', () => {
+    expect(controlFor({ type: 'roles' })).toBe('roles');
+    expect(controlFor({ type: 'localized_text' })).toBe('localized');
+  });
+
+  it('sends Luganda only when there is some, and never invents it', () => {
+    expect(localizedOf({})).toEqual({ en: '', lg: '' });
+    expect(localizedOf({ en: 'Notice' })).toEqual({ en: 'Notice', lg: '' });
+    expect(localizedValue('Notice', '')).toEqual({ en: 'Notice' });
+    expect(localizedValue('Notice', 'Ekirango')).toEqual({ en: 'Notice', lg: 'Ekirango' });
+  });
+
+  it('shows an old and a new value on one line', () => {
+    expect(historyText(null)).toBe('—');
+    expect(historyText([])).toBe('—');
+    expect(historyText(['zone_leader', 'delegated_user'])).toBe('zone_leader, delegated_user');
+    expect(historyText('x'.repeat(200))).toHaveLength(161);
   });
 });

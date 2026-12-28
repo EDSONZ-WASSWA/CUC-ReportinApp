@@ -6,14 +6,17 @@ import { FontSize, Fonts, Spacing } from '../../constants/theme';
 import { isIsoDate } from '../../lib/calendar';
 import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
+import { useTerms } from '../../i18n/useTerms';
 import { DatePicker } from '../../ui/DatePicker';
+import { NeuCheckbox } from '../../ui/NeuCheckbox';
 import { NeuInput } from '../../ui/NeuInput';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { labelStyle, helperStyle } from '../../ui/field';
+import { HistoryButton } from './history';
 import { DenominationsEditor, FiguresEditor, FundColumnsView } from './editors';
 import { Banner, ToggleChip } from './parts';
 import { TimezonePicker } from './TimezonePicker';
-import { choicesOf, controlFor, dateText, dateValue, type FigureSource, type SettingItem } from './model';
+import { choicesOf, controlFor, dateText, dateValue, localizedOf, localizedValue, type FigureSource, type SettingItem } from './model';
 
 export const itemId = (key: string) => key.replace(/\./g, '_');
 
@@ -54,6 +57,7 @@ export function ItemField({ item, value, onChange, errors }: {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const cd = useConfDate();
+  const terms = useTerms();
   const id = itemId(item.key);
   const label = t(`settings.items.${id}.label`, { defaultValue: item.key });
   const help = t(`settings.items.${id}.help`, { defaultValue: '' });
@@ -135,6 +139,35 @@ export function ItemField({ item, value, onChange, errors }: {
       );
       break;
     }
+    case 'roles': {
+      const selected = Array.isArray(value) ? (value as unknown[]).map(String) : [];
+      const choices = choicesOf(item.options).map((c) => c.value);
+      body = (
+        <View accessibilityRole="group" accessibilityLabel={label}>
+          <Text style={labelStyle(theme)}>{label}</Text>
+          {choices.map((role) => (
+            <NeuCheckbox
+              key={role}
+              label={terms.role(role)}
+              value={selected.includes(role)}
+              onChange={(on) => onChange(choices.filter((r) => (r === role ? on : selected.includes(r))))}
+            />
+          ))}
+          {err ? <Text accessibilityRole="alert" style={[helperStyle(theme), { color: theme.danger }]}>{err}</Text> : helper ? <Text style={helperStyle(theme)}>{helper}</Text> : null}
+        </View>
+      );
+      break;
+    }
+    case 'localized': {
+      const text = localizedOf(value);
+      body = (
+        <View>
+          <NeuInput label={t('settings.in_english', { label })} value={text.en} onChangeText={(en) => onChange(localizedValue(en, text.lg))} variant="multiline" maxLength={20000} error={err ?? errors.sub.en} helper={helper || undefined} />
+          <NeuInput label={t('settings.in_luganda', { label })} value={text.lg} onChangeText={(lg) => onChange(localizedValue(text.en, lg))} variant="multiline" maxLength={20000} error={errors.sub.lg} />
+        </View>
+      );
+      break;
+    }
     case 'multi': {
       const selected = Array.isArray(value) ? (value as unknown[]).map(String) : [];
       let choices = choicesOf(item.options);
@@ -208,6 +241,7 @@ export function ItemField({ item, value, onChange, errors }: {
     <View style={styles.item}>
       {body}
       {pending}
+      <HistoryButton settingKey={item.key} label={label} />
     </View>
   );
 }

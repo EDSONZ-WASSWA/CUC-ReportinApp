@@ -1263,7 +1263,9 @@
       "dashboard": "Dashboard figures",
       "session": "Session",
       "backups": "Backups",
-      "reminders": "Deadlines and reminders"
+      "reminders": "Deadlines and reminders",
+      "security": "Security",
+      "privacy": "Privacy"
     },
     "intro": {
       "organisation": "The name, app name and letterhead shown in the app and printed on every report. Changes show in the app at once.",
@@ -1346,21 +1348,55 @@
       "dashboard_figures": {
         "label": "Figure sources"
       },
-      "session_idle_timeout_minutes": {
-        "label": "Idle timeout (minutes)",
-        "help": "Between 5 and 1440."
-      },
       "backups_file_prefix": {
         "label": "Backup file name prefix",
         "help": "Lowercase letters, numbers and dashes."
       },
-      "backups_retention": {
-        "label": "Backups to keep",
-        "help": "Between 1 and 100."
-      },
       "reporting_starts_on": {
         "label": "Reporting starts on",
         "help": "Periods that end before this date are not counted as missing or owed. Set it to the day the conference starts using the app."
+      },
+      "session_web_idle_minutes_privileged": {
+        "label": "Sign out after minutes idle: officers and administrators (web)",
+        "help": "From 5 to 240."
+      },
+      "session_web_idle_minutes_other": {
+        "label": "Sign out after minutes idle: everyone else (web)",
+        "help": "From 5 to 240."
+      },
+      "session_web_max_hours": {
+        "label": "Longest web sign-in (hours)",
+        "help": "From 1 to 72."
+      },
+      "session_native_days": {
+        "label": "Phone app stays signed in (days)",
+        "help": "From 1 to 90."
+      },
+      "security_second_step_extra_roles": {
+        "label": "Also ask these roles for the second sign-in step",
+        "help": "The roles the system requires are always asked."
+      },
+      "backups_keep_daily": {
+        "label": "Daily backups kept",
+        "help": "From 1 to 60."
+      },
+      "backups_keep_monthly": {
+        "label": "Monthly backups kept",
+        "help": "From 0 to 36."
+      },
+      "privacy_policy": {
+        "label": "Privacy notice",
+        "help": "Put the approved text here. It is public."
+      },
+      "help_contact_name": {
+        "label": "Help contact name",
+        "help": "Shown on the sign-in screen and in Profile."
+      },
+      "help_contact_phone": {
+        "label": "Help contact phone"
+      },
+      "help_contact_email": {
+        "label": "Help contact email"
       }
     },
     "opt": {
@@ -1421,7 +1457,14 @@
     "add_currency": "Add {{code}}",
     "fund_columns_note": "Fund columns are set up with the treasurer work (phase 11) and cannot be changed here yet.",
     "fund_columns_none": "No fund columns yet.",
-    "date_set": "Chosen date: {{date}}."
+    "date_set": "Chosen date: {{date}}.",
+    "history": "History",
+    "history_of": "History: {{label}}",
+    "no_history": "No changes recorded.",
+    "history_change": "Changed from {{old}} to {{new}}",
+    "history_applies": "Applies from {{date}}",
+    "in_english": "{{label}} (English)",
+    "in_luganda": "{{label}} (Luganda)"
   },
   "translations": {
     "title": "Translations",
