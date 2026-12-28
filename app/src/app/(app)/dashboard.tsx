@@ -25,11 +25,12 @@ import { useChurches } from '../../features/churches/api';
 import { useDraft, useMyForms } from '../../features/forms/api';
 import { startFailText } from '../../features/structure/model';
 import type { MyFormItem } from '../../features/forms/types';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useTerms } from '../../i18n/useTerms';
 import { useAuth } from '../../lib/auth';
 import { currencyKey } from '../../lib/config';
 import { useConfig } from '../../lib/ConfigProvider';
+import { notStored } from '../../lib/loadState';
 import { MILLION, toMillions } from '../../lib/money';
 import { useTheme } from '../../lib/theme';
 import { ChartCard } from '../../ui/ChartCard';
@@ -41,7 +42,7 @@ import { MiniRing } from '../../ui/MiniRing';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { Screen } from '../../ui/Screen';
-import { DashboardSkeleton, EmptyState, ErrorState, OfflineBanner } from '../../ui/states';
+import { DashboardSkeleton, EmptyState, LoadNotice } from '../../ui/states';
 import { FilterChip } from '../../ui/FilterChip';
 import { PageHeader } from '../../ui/PageHeader';
 
@@ -81,7 +82,8 @@ export default function Dashboard() {
   // L188: the anchor month is sent only when no period is chosen.
   const month = periodId ? undefined : monthParam(nowYear, nowMonth);
   const base = { period: periodId, zone: zoneId, scope: dual ? scope : undefined };
-  const { data, isLoading, error, refetch } = useDashboard({ ...base, trendRange, ranges, month, range: statusRange });
+  const dashboard = useDashboard({ ...base, trendRange, ranges, month, range: statusRange });
+  const { data, isLoading, error } = dashboard;
   const canBackup = can('backups.manage');
   const { data: backup } = useQuery({
     queryKey: ['backups'],
@@ -438,6 +440,9 @@ export default function Dashboard() {
     </>
   );
 
+  // L220.1: a district's stored forms are still something to show.
+  const read = view === 'district' && myForms ? { ...dashboard, data: data ?? myForms } : dashboard;
+
   return (
     <Screen>
       {view === 'district' && posting ? (
@@ -468,11 +473,8 @@ export default function Dashboard() {
         </View>
       ) : null}
 
-      {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
+      <LoadNotice of={read} />
       {isLoading ? <DashboardSkeleton /> : null}
-      {error && !(error instanceof ApiError && error.status === 0) ? (
-        <ErrorState message={error.message} onRetry={() => void refetch()} />
-      ) : null}
 
       {banners}
       {homeNeedsNotSentCard(view, isLoading) ? <HomeNotSent /> : null}
@@ -485,7 +487,7 @@ export default function Dashboard() {
           title={t('dashboard.no_forms_department')}
           action={can('forms.request') ? { label: t('reports.request_form'), onPress: () => router.push(requestHref(null) as never) } : undefined}
         />
-      ) : wide ? wideBody : view === 'district' ? districtBody : legacyBody}
+      ) : notStored(read) ? null : wide ? wideBody : view === 'district' ? districtBody : legacyBody}
 
       <Modal visible={picker === 'period'} title={t('dashboard.pick_period')} onClose={() => setPicker(null)}>
         {(ctx?.periods ?? []).map((p, i) => (

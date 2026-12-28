@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { Colors, FontSize, Fonts, Radius } from '../../constants/theme';
 import { useOrgDirectory } from '../../features/admin/api';
 import { useChurches, useSaveChurch, useTypeChoices, type Church } from '../../features/churches/api';
-import { ApiError } from '../../lib/api';
 import { useTerms } from '../../i18n/useTerms';
 import { useAuth } from '../../lib/auth';
 import { useConfig } from '../../lib/ConfigProvider';
@@ -19,7 +18,8 @@ import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { SegmentedControl } from '../../ui/SegmentedControl';
-import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
+import { notStored } from '../../lib/loadState';
 
 /** Church register — list/add/edit for the user's district (officers pick a district). */
 export default function ChurchesScreen() {
@@ -35,7 +35,8 @@ export default function ChurchesScreen() {
   const canPickDistrict = can('structure.manage') || can('reports.view.all');
   const canMove = can('structure.manage');
   const [districtId, setDistrictId] = useState<number | undefined>(undefined);
-  const { data, isLoading, error, refetch } = useChurches(districtId);
+  const list = useChurches(districtId);
+  const { data, isLoading, error } = list;
   const save = useSaveChurch();
 
   const [editing, setEditing] = useState<Church | 'new' | null>(null);
@@ -95,11 +96,8 @@ export default function ChurchesScreen() {
         <Text style={[styles.hint, { color: theme.textSoft }]}>{user?.postings?.[0]?.district.name ?? ''}</Text>
       )}
 
-      {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
+      <LoadNotice of={list} />
       {isLoading ? <SkeletonBlock lines={4} /> : null}
-      {error && !(error instanceof ApiError && error.status === 0) ? (
-        <ErrorState message={error.message} onRetry={() => void refetch()} />
-      ) : null}
       {districtId || !canPickDistrict ? (
         <TextInput
           value={query}
@@ -114,7 +112,7 @@ export default function ChurchesScreen() {
         <Text style={[styles.hint, { color: theme.textSoft }]}>{t('churches_page.count', { count: filtered.length })}</Text>
       ) : null}
 
-      {!isLoading && !error && filtered.length === 0 ? (
+      {!isLoading && !error && !notStored(list) && filtered.length === 0 ? (
         <EmptyState title={t('churches_page.empty')} hint={t('churches_page.empty_hint')} />
       ) : null}
 

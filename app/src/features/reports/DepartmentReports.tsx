@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts } from '../../constants/theme';
 import { useTerms } from '../../i18n/useTerms';
-import { ApiError } from '../../lib/api';
+import { notStored } from '../../lib/loadState';
 import { useAuth } from '../../lib/auth';
 import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
@@ -14,7 +14,7 @@ import { NeuButton } from '../../ui/NeuButton';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { PageHeader } from '../../ui/PageHeader';
 import { useBreakpoint } from '../../ui/Screen';
-import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
 import { useOrgDirectory } from '../admin/api';
 import { usePublishedForms, useRoster, useSubmissions } from './api';
 import {
@@ -48,7 +48,6 @@ export function DepartmentReports() {
   const roster = useRoster(rosterPath(filters));
   const shownZones = forForm(roster.data?.zones ?? [], filters.form);
   const summaries = zoneSummaries(shownZones, filters.zone);
-  const offline = roster.error instanceof ApiError && roster.error.status === 0;
 
   const openReport = (id: number) => (desktop ? setOpen(id) : router.push(`/(app)/reports/${id}` as never));
 
@@ -77,7 +76,7 @@ export function DepartmentReports() {
       />
 
       {/* A failed read with nothing to show hides the card: it never says there are no reports. */}
-      {latest.error && !latest.data ? null : <LatestReports
+      {(latest.error && !latest.data) || notStored(latest) ? null : <LatestReports
         selected={open}
         onOpen={openReport}
         rows={latest.data?.data.slice(0, 5).map((s) => ({
@@ -150,9 +149,8 @@ export function DepartmentReports() {
         </GlassCard>
       ) : null}
 
-      {offline ? <OfflineBanner /> : null}
-      {!roster.data && !roster.error ? <SkeletonBlock lines={5} /> : null}
-      {roster.error && !offline ? <ErrorState message={roster.error.message} onRetry={() => void roster.refetch()} /> : null}
+      <LoadNotice of={roster} />
+      {!roster.data && !roster.error && !notStored(roster) ? <SkeletonBlock lines={5} /> : null}
       {roster.data && shownZones.length === 0 ? <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} /> : null}
 
       <View style={styles.split}>

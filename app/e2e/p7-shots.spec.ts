@@ -174,6 +174,24 @@ test.describe('p7 screenshots', () => {
     await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     await shootAll(page, 'offline-not-stored');
   });
+  // L220.1: a list with no stored copy says so, whether the server is unreachable or the browser is offline.
+  test('L220: a list page with no stored copy says so offline', async ({ page, context }) => {
+    await mockP6(page, 'pastor');
+    const message = page.getByText('This page is not saved on this device yet. Connect once to open it.');
+    await page.goto('/notifications');
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    await context.setOffline(true);
+    // The unread list was never read: TanStack holds it, with no error to show.
+    await page.getByRole('button', { name: /^Showing all/ }).click();
+    await expect(message).toBeVisible({ timeout: 20_000 });
+    await shootAll(page, 'offline-list-not-stored');
+    await context.setOffline(false);
+    await page.route(`${P6_API}/churches**`, (route) => route.abort('internetdisconnected'));
+    await page.goto('/churches');
+    await expect(message).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  });
   test('L209: nothing goes onto a sent report by itself; an empty dry run clears the queue only when the report holds the values', async ({ page }) => {
     await mockQueued(page);
     const posts: { dry_run?: boolean }[] = [];

@@ -23,8 +23,8 @@ import { DistrictReports } from '../../../features/reports/DistrictReports';
 import { useViewScope } from '../../../lib/ViewScopeProvider';
 import { ReportChip } from '../../../features/reports/ReportChip';
 import type { Submission } from '../../../features/forms/types';
-import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
+import { screenState, type Loadable } from '../../../lib/loadState';
 import { mayFill } from '../../../features/reports/departmentModel';
 import { useTheme } from '../../../lib/theme';
 import { DataTable, type DataColumn } from '../../../ui/DataTable';
@@ -36,7 +36,7 @@ import { NeuSelect } from '../../../ui/NeuSelect';
 import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
 import { StatusBadge } from '../../../ui/StatusBadge';
-import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
+import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { formName } from '../../../lib/formName';
 
 type ReportView = 'zone' | 'department' | 'list';
@@ -137,7 +137,10 @@ function GroupedReportsInbox() {
   const list = useSubmissions(queryFilters, page, ready && (!canGroup || view === 'list'));
   const isGrouped = view !== 'list';
   const active = isGrouped ? grouped : list;
-  const isLoading = !ready || active.isLoading;
+  // L220.1: before the choices are ready, their own reads are what is missing.
+  const reads: (Loadable & { refetch: () => unknown })[] = ready ? [active] : [forms, periods];
+  const blank = screenState(reads).state === 'not_stored';
+  const isLoading = (!ready && !blank) || active.isLoading;
   const error = active.error;
 
   const set = (patch: ReportFilters) => {
@@ -281,12 +284,9 @@ function GroupedReportsInbox() {
         ) : null}
         {roster ? <RosterStatCards roster={roster} /> : null}
 
-        {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
+        <LoadNotice of={reads} />
         {isLoading ? <SkeletonBlock lines={5} /> : null}
-        {error && !(error instanceof ApiError && error.status === 0) ? (
-          <ErrorState message={error.message} onRetry={() => void active.refetch()} />
-        ) : null}
-        {!isLoading && !error && isEmpty ? <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} /> : null}
+        {!isLoading && !error && !blank && isEmpty ? <EmptyState title={t('reports.empty')} hint={t('reports.empty_hint')} /> : null}
 
         {!isLoading && !error && isGrouped && groups.length > 0 ? (
           <GroupedReports key={view} groups={groups} periodId={rosterMode ? filters.period : undefined} onPathChange={onPathChange} />

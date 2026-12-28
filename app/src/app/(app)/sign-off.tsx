@@ -5,7 +5,6 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts } from '../../constants/theme';
 import { provenance } from '../../features/forms/provenance';
 import { usePendingSignOffs } from '../../features/signoff/api';
-import { ApiError } from '../../lib/api';
 import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
@@ -13,7 +12,8 @@ import { Icon } from '../../ui/Icon';
 import { NeuButton } from '../../ui/NeuButton';
 import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
-import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
+import { notStored } from '../../lib/loadState';
 import { formName } from '../../lib/formName';
 
 /**
@@ -24,16 +24,16 @@ export default function SignOffScreen() {
   const { t } = useTranslation();
   const cd = useConfDate();
   const { theme } = useTheme();
-  const { data, isLoading, error, refetch } = usePendingSignOffs(true);
+  const list = usePendingSignOffs(true);
+  const { data, isLoading, error } = list;
   const rows = data ?? [];
 
   return (
     <Screen>
       <PageHeader title={t('signoff.title')} description={t('signoff.subtitle')} />
-      {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
+      <LoadNotice of={list} />
       {isLoading ? <SkeletonBlock lines={4} /> : null}
-      {error && !(error instanceof ApiError && error.status === 0) ? <ErrorState message={error.message} onRetry={() => void refetch()} /> : null}
-      {!isLoading && !error && rows.length === 0 ? <EmptyState title={t('signoff.empty_title')} hint={t('signoff.empty_hint')} /> : null}
+      {!isLoading && !error && !notStored(list) && rows.length === 0 ? <EmptyState title={t('signoff.empty_title')} hint={t('signoff.empty_hint')} /> : null}
       {rows.map((s) => {
         const p = provenance(s);
         const church = s.subject?.church?.name ?? s.church ?? s.district ?? '';

@@ -9,13 +9,14 @@ import { useRequestEdit } from '../forms/api';
 import { editErrorText } from '../forms/editErrors';
 import type { Submission } from '../forms/types';
 import { useConfDate } from '../../lib/useConfDate';
+import { notStored } from '../../lib/loadState';
 import { useAuth } from '../../lib/auth';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { StatusBadge } from '../../ui/StatusBadge';
-import { EmptyState, ErrorState, SkeletonBlock } from '../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
 import { RangeMenu } from '../dashboards/RangeMenu';
 import { useSubmissions } from './api';
 import {
@@ -119,8 +120,8 @@ export function DistrictReports() {
         })}
       </ScrollView>
 
-      {monthList.isPending ? <SkeletonBlock lines={4} /> : null}
-      {monthList.error ? <ErrorState message={monthList.error.message} onRetry={() => void monthList.refetch()} /> : null}
+      {monthList.isPending && !notStored(monthList) ? <SkeletonBlock lines={4} /> : null}
+      <LoadNotice of={monthList} />
       {!monthList.isPending && !monthList.error && rows.length === 0 ? (
         <EmptyState title={t('reports.month_empty', { month: `${monthName(sel.month, sel.year, true)} ${sel.year}` })} />
       ) : null}

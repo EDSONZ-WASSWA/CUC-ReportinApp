@@ -13,16 +13,16 @@ import { TypesPanel } from '../../../features/structure/TypesPanel';
 import { Banner, ToggleChip } from '../../../features/settings/parts';
 import { useTerms } from '../../../i18n/useTerms';
 import { useAuth } from '../../../lib/auth';
+import { notStored } from '../../../lib/loadState';
 import { useConfig } from '../../../lib/ConfigProvider';
 import { useTheme } from '../../../lib/theme';
-import { ApiError } from '../../../lib/api';
 import { GlassCard } from '../../../ui/GlassCard';
 import { NeuButton } from '../../../ui/NeuButton';
 import { NeuInput } from '../../../ui/NeuInput';
 import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
 import { useToast } from '../../../ui/ToastProvider';
-import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
+import { LoadNotice, SkeletonBlock } from '../../../ui/states';
 
 const WIDE = 900;
 
@@ -68,7 +68,6 @@ export default function AdminStructure() {
 
   if (!can('structure.manage')) return <Redirect href="/(app)/admin" />;
 
-  const offline = tree.error instanceof ApiError && tree.error.status === 0;
   const flash = (m: string) => toast.success(m, { duration: 8000 });
   const counts = data?.counts;
 
@@ -92,7 +91,6 @@ export default function AdminStructure() {
         </Text>
       ) : null}
       {tree.isLoading ? <SkeletonBlock lines={6} /> : null}
-      {tree.error && !offline ? <ErrorState message={tree.error.message} onRetry={() => void tree.refetch()} /> : null}
       {data ? (
         wide ? (
           <WideTree
@@ -133,11 +131,11 @@ export default function AdminStructure() {
           ))}
         </View>
 
-        {offline ? <OfflineBanner /> : null}
+        {tab === 'tree' ? <LoadNotice of={tree} /> : null}
 
         {tab === 'types' ? (
           <TypesPanel onNotice={flash} />
-        ) : (
+        ) : notStored(tree) ? null : (
           <>
             {data?.warnings?.includes('multiple_stations') ? <Banner tone="info">{t('structure.warning.multiple_stations')}</Banner> : null}
             {filters}

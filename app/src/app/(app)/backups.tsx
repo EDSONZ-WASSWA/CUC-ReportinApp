@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts } from '../../constants/theme';
 import { downloadExport } from '../../features/reports/download';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
 import { NeuButton } from '../../ui/NeuButton';
 import { Screen } from '../../ui/Screen';
-import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
+import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../ui/states';
+import { notStored } from '../../lib/loadState';
 
 type Backup = {
   id: number;
@@ -24,7 +25,7 @@ export default function BackupsScreen() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const qc = useQueryClient();
-  const { data, isLoading, error, refetch } = useQuery({
+  const list = useQuery({
     queryKey: ['backups'],
     queryFn: () => api<{ data: Backup[] }>('backups'),
     select: (d) => ({
@@ -33,6 +34,7 @@ export default function BackupsScreen() {
         (d.data[0].created_at != null && Date.now() - new Date(d.data[0].created_at).getTime() > 7 * 86_400_000),
     }),
   });
+  const { data, isLoading } = list;
   const run = useMutation({
     mutationFn: () => api<{ backup: Backup }>('backups', { method: 'POST', body: {} }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['backups'] }),
@@ -58,12 +60,9 @@ export default function BackupsScreen() {
       </View>
       {run.isError ? <ErrorState message={run.error.message} /> : null}
 
-      {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
+      <LoadNotice of={list} />
       {isLoading ? <SkeletonBlock lines={5} /> : null}
-      {error && !(error instanceof ApiError && error.status === 0) ? (
-        <ErrorState message={error.message} onRetry={() => void refetch()} />
-      ) : null}
-      {!isLoading && !error && backups.length === 0 ? (
+      {!isLoading && !list.error && !notStored(list) && backups.length === 0 ? (
         <EmptyState title={t('backups.empty')} hint={t('backups.empty_hint')} />
       ) : null}
 

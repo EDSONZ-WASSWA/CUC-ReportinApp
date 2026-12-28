@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { loadState, screenState, type Loadable } from '../lib/loadState';
 
 import { FontSize, Fonts, Radius, statusTone } from '../constants/theme';
 import { useMotion } from '../hooks/use-motion';
@@ -141,6 +142,22 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
       {onRetry ? <NeuButton title={t('states.try_again')} variant="secondary" onPress={onRetry} /> : null}
     </View>
   );
+}
+
+type NoticeQuery = Loadable & { refetch: () => unknown };
+
+/**
+ * L220.1: what a screen shows about its read or reads. No copy offline: the not-stored message with Try again. A stored
+ * copy: the offline banner (silent under the shell's). Any other failure: its message with Try again.
+ */
+export function LoadNotice({ of, message }: { of: NoticeQuery | NoticeQuery[]; message?: string }) {
+  const { t } = useTranslation();
+  const queries = Array.isArray(of) ? of : [of];
+  const { state, query } = screenState(queries);
+  if (state === 'stored_offline') return <OfflineBanner />;
+  if (!query) return null;
+  const retry = () => queries.filter((q) => loadState(q) === state).forEach((q) => void q.refetch());
+  return <ErrorState message={state === 'not_stored' ? t('states.page_not_stored') : message ?? (query.error as Error).message} onRetry={retry} />;
 }
 
 /** True under a shell that already shows the banner: a screen then adds none (L213.4). */

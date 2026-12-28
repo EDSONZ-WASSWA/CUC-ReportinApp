@@ -23,7 +23,7 @@ import { NeuSelect } from '../../ui/NeuSelect';
 import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
 import { SegmentedControl } from '../../ui/SegmentedControl';
-import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../ui/states';
 import { formName } from '../../lib/formName';
 
 /**
@@ -60,7 +60,6 @@ export default function UnionReportsScreen() {
   const compiled = useCompiled(target ? compiledPath(target) : null);
   const data = compiled.data;
   const error = compiled.error instanceof ApiError ? compiled.error : null;
-  const offline = error?.status === 0;
   // These answers are final: no retry.
   const final = error?.code === 'not_compilable' ? t('reports.not_compilable') : error?.status === 403 ? t('reports.compiled_forbidden') : null;
   const zoneRow = zones.data?.find((z) => z.id === zone);
@@ -111,11 +110,10 @@ export default function UnionReportsScreen() {
         ) : null}
       </GlassCard>
 
-      {!forms.isPending && choices.length === 0 ? <EmptyState title={t('reports.no_forms_department')} /> : null}
-      {offline ? <OfflineBanner /> : null}
+      {!forms.isPending && !forms.error && choices.length === 0 ? <EmptyState title={t('reports.no_forms_department')} /> : null}
+      <LoadNotice of={final ? [forms, periods] : [forms, periods, compiled]} />
       {compiled.isLoading ? <SkeletonBlock height={320} /> : null}
       {final ? <EmptyState title={final} /> : null}
-      {error && !offline && !final ? <ErrorState message={error.message} onRetry={() => void compiled.refetch()} /> : null}
       {downloadError ? <InlineMessage kind="error">{downloadError}</InlineMessage> : null}
 
       {data ? (

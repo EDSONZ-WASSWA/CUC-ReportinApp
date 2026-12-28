@@ -10,7 +10,6 @@ import { copyText } from '../../../lib/copy';
 import { useTerms } from '../../../i18n/useTerms';
 import { formatDateTime } from '../../../lib/format';
 import { isValidPassword, passwordErrorText, passwordRuleText } from '../../../lib/passwordRule';
-import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
@@ -20,7 +19,8 @@ import { NeuInput } from '../../../ui/NeuInput';
 import { NeuSelect } from '../../../ui/NeuSelect';
 import { Screen } from '../../../ui/Screen';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
-import { EmptyState, ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
+import { EmptyState, LoadNotice, SkeletonBlock } from '../../../ui/states';
+import { notStored } from '../../../lib/loadState';
 import { errorField, retiredErrorKey } from '../../../features/structure/model';
 
 // Roles an account can be created with. The API refuses it_admin and system_owner (D19),
@@ -41,7 +41,8 @@ export default function AdminUsers() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [role, setRole] = useState('');
-  const { data, isLoading, error, refetch } = useAdminUsers({ search, status: status || undefined, role: role || undefined });
+  const list = useAdminUsers({ search, status: status || undefined, role: role || undefined });
+  const { data, isLoading, error } = list;
   const [selected, setSelected] = useState<number | null>(null);
   const params = useLocalSearchParams<{ new?: string }>();
   const [creating, setCreating] = useState(params.new === '1');
@@ -81,10 +82,9 @@ export default function AdminUsers() {
       />
       <View style={{ height: 10 }} />
 
-      {error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : null}
+      <LoadNotice of={list} />
       {isLoading ? <SkeletonBlock lines={5} /> : null}
-      {error && !(error instanceof ApiError && error.status === 0) ? <ErrorState message={error.message} onRetry={() => void refetch()} /> : null}
-      {!isLoading && !error && (data?.data ?? []).length === 0 ? <EmptyState title={t('admin.no_users_match')} /> : null}
+      {!isLoading && !error && !notStored(list) && (data?.data ?? []).length === 0 ? <EmptyState title={t('admin.no_users_match')} /> : null}
       {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
       {(data?.data ?? []).map((u) => (
