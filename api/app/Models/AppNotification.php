@@ -2,13 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToConference;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
+/** In-app notifications. A tenant table: the conference global scope applies (L211.10). */
 class AppNotification extends Model
 {
-    use SoftDeletes;
+    use BelongsToConference, SoftDeletes;
 
     protected $table = 'app_notifications';
 

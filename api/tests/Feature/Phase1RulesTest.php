@@ -212,7 +212,7 @@ test('a refused edit request leaves the report closed, and an expired grant stop
     $this->postJson("/api/v1/submissions/{$submission->id}/edits", $edit, p1rh($pastor))->assertStatus(422)
         ->assertJsonPath('error.code', 'edit_window_closed');
     expect(p1rWithin(fn () => SubmissionChange::query()->where('submission_id', $submission->id)->count()))->toBe(0);
-    expect(AppNotification::query()->where('user_id', $pastor->id)->where('type', 'edit_request_decided')->count())->toBe(2);
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $pastor->id)->where('type', 'edit_request_decided')->count())->toBe(2);
 });
 
 // ---------------------------------------------------------------- tenancy of the new tables

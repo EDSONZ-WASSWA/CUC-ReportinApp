@@ -76,7 +76,7 @@ function p6oSend(User $treasurer, Form $form, Period $period): Submission
 /** How many "waiting for your confirmation" notices the user has. */
 function p6oTold(User $user): int
 {
-    return AppNotification::query()->where('type', 'sign_off_waiting')->where('user_id', $user->id)->count();
+    return AppNotification::withoutGlobalScope('conference')->where('type', 'sign_off_waiting')->where('user_id', $user->id)->count();
 }
 
 test('a sent treasury report waits for the district pastors until one of them confirms it (L175)', function () {
@@ -98,9 +98,9 @@ test('a sent treasury report waits for the district pastors until one of them co
     expect($sent->status)->toBe('submitted')->and($sent->subject_type)->toBe('church')->and($sent->church_id)->toBe($church->id);
 
     // Told: the district's pastor and associate; not the treasurer who sent it, nor another district.
-    expect(AppNotification::query()->where('type', 'sign_off_waiting')->pluck('user_id')->sort()->values()->all())
+    expect(AppNotification::withoutGlobalScope('conference')->where('type', 'sign_off_waiting')->pluck('user_id')->sort()->values()->all())
         ->toBe(collect([$pastor->id, $associate->id])->sort()->values()->all());
-    $note = AppNotification::query()->where('type', 'sign_off_waiting')->where('user_id', $pastor->id)->firstOrFail();
+    $note = AppNotification::withoutGlobalScope('conference')->where('type', 'sign_off_waiting')->where('user_id', $pastor->id)->firstOrFail();
     expect($note->data)->toBe(['submission_id' => $sent->id])
         ->and($note->title)->toBe($form->name.' waiting for your confirmation')
         ->and($note->body)->toContain($treasurer->name)->toContain((string) $sent->reference_no)->toContain('Sign-off Church');
@@ -147,6 +147,6 @@ test('a district report needs no confirmation and tells nobody to confirm it', f
     $q4 = Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')->where('year', 2026)->where('number', 4)->firstOrFail();
 
     p6oSend($pastor, $form, $q4);
-    expect(AppNotification::query()->where('type', 'sign_off_waiting')->count())->toBe(0)
+    expect(AppNotification::withoutGlobalScope('conference')->where('type', 'sign_off_waiting')->count())->toBe(0)
         ->and($this->getJson('/api/v1/sign-offs/pending', p6oH($associate))->assertOk()->json('data'))->toBe([]);
 });

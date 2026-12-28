@@ -103,14 +103,15 @@ class AuthController extends Controller
         $user->unsetRelation('roles')->unsetRelation('permissions');
         // Tenant scope is unset on the unauthenticated login request, so wrap the
         // query in the user's own conference or postings come back empty there.
+        // The user's current postings are read once for all three (the posting memo).
         [$postings, $recipientForms, $views] = app(CurrentConference::class)->within(
             $user->conference_id,
-            fn () => [
-                $user->postings()->current()->with(['district.zone', 'church', 'zone', 'unit'])->get(),
+            fn () => $user->withPostingMemo(fn () => [
+                $user->currentPostingList()->load(['district.zone', 'church', 'zone', 'unit']),
                 RecipientResolver::recipientFormKeys($user),
-                // L204: the dashboard's own rule (context.views), its postings read once.
-                $user->withPostingMemo(fn () => DashboardService::viewsFor($user)),
-            ],
+                // L204: the dashboard's own rule (context.views).
+                DashboardService::viewsFor($user),
+            ]),
         );
         $leaderships = $postings->where('post_type', Posting::TYPE_ZONE)->filter(fn ($p) => $p->zone !== null);
 

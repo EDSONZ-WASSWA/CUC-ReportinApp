@@ -85,8 +85,8 @@ it('reminds admins when the latest backup is stale, once per day', function () {
     $old->save();
 
     $this->artisan('backup:remind')->assertSuccessful();
-    expect(AppNotification::query()->where('user_id', $admin->id)->where('type', 'backup_reminder')->count())->toBeGreaterThan(0);
-    $count = AppNotification::query()->where('type', 'backup_reminder')->count();
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $admin->id)->where('type', 'backup_reminder')->count())->toBeGreaterThan(0);
+    $count = AppNotification::withoutGlobalScope('conference')->where('type', 'backup_reminder')->count();
     $this->artisan('backup:remind')->assertSuccessful(); // second run same day — deduped
-    expect(AppNotification::query()->where('type', 'backup_reminder')->count())->toBe($count);
+    expect(AppNotification::withoutGlobalScope('conference')->where('type', 'backup_reminder')->count())->toBe($count);
 });

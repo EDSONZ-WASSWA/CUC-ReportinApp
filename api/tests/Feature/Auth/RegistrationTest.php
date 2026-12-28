@@ -47,7 +47,7 @@ it('notifies every approver of a new registration', function () {
     $secretary = $this->makeUser(Access::IT_ADMIN);
     $this->postJson('/api/v1/auth/register', registration())->assertCreated();
 
-    expect(AppNotification::query()->where('user_id', $secretary->id)->value('type'))->toBe('registration_pending');
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $secretary->id)->value('type'))->toBe('registration_pending');
 });
 
 it('flags a District Pastor claim on a district that already has one', function () {
@@ -56,7 +56,7 @@ it('flags a District Pastor claim on a district that already has one', function 
 
     $this->postJson('/api/v1/auth/register', registration())->assertCreated();
 
-    expect(AppNotification::query()->where('user_id', $secretary->id)->value('type'))->toBe('posting_conflict');
+    expect(AppNotification::withoutGlobalScope('conference')->where('user_id', $secretary->id)->value('type'))->toBe('posting_conflict');
 });
 
 it('refuses a district from another zone', function () {

@@ -720,10 +720,10 @@ test('reminders, the overdue sweep and POST /admin/reminders follow the period\'
 
     $this->artisan('reports:notify-reminders')->assertSuccessful();
     $this->artisan('reports:notify-overdue')->assertSuccessful();
-    $notes = fn (User $u, string $type, Period $p) => AppNotification::query()->where('user_id', $u->id)->where('type', $type)
+    $notes = fn (User $u, string $type, Period $p) => AppNotification::withoutGlobalScope('conference')->where('user_id', $u->id)->where('type', $type)
         ->where('data->form', 'district_monthly')->where('data->period_id', $p->id)->count();
     $overdueKey = "overdue:district_monthly:{$overdue->id}:district:{$district->id}";
-    $chased = fn (User $u) => AppNotification::query()->where('user_id', $u->id)->where('type', 'report_overdue')->where('data->key', $overdueKey)->count();
+    $chased = fn (User $u) => AppNotification::withoutGlobalScope('conference')->where('user_id', $u->id)->where('type', 'report_overdue')->where('data->key', $overdueKey)->count();
     expect($notes($pastor, 'report_reminder', $soon))->toBe(1)
         ->and($notes($gonePastor, 'report_reminder', $soon))->toBe(0)
         ->and($notes($gonePastor, 'report_overdue', $overdue))->toBe(0)
@@ -733,7 +733,7 @@ test('reminders, the overdue sweep and POST /admin/reminders follow the period\'
 
     $secretary = $this->makeUser('executive_secretary');
     $this->postJson('/api/v1/admin/reminders', ['form_key' => 'district_monthly', 'period_id' => $soon->id], p2rH($secretary))->assertOk();
-    $manual = fn (User $u) => AppNotification::query()->where('user_id', $u->id)->where('type', 'report_reminder')
+    $manual = fn (User $u) => AppNotification::withoutGlobalScope('conference')->where('user_id', $u->id)->where('type', 'report_reminder')
         ->where('data->key', 'like', "reminder:district_monthly:{$soon->id}:%")->count();
     expect($manual($pastor))->toBe(1)->and($manual($gonePastor))->toBe(0);
 });

@@ -10,6 +10,7 @@ use App\Models\Metric;
 use App\Models\Period;
 use App\Models\Submission;
 use App\Services\Reports\ChurchFigures;
+use App\Services\ReportScope;
 use App\Services\Structure\StructureTimeline;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -34,6 +35,12 @@ class ChurchFiguresController extends Controller
         // G10: each figure needs the caller to see the form it comes from; a column they may not see
         // is null and named in `hidden`. Seeing none of them is a refusal.
         $columns = array_keys(ChurchFigures::FIGURES);
+        if ($figures->sources() === []) {
+            // L211.9: no figure source configured: no figures, not a refusal, for whoever sees the district.
+            abort_unless(ReportScope::seesDistricts($request->user(), [(int) $district->id]), 403, 'This district is outside your scope.');
+
+            return response()->json(['data' => [], 'totals' => array_fill_keys($columns, null), 'hidden' => []]);
+        }
         $hidden = array_values(array_filter($columns, fn (string $c) => ! $figures->sees($c, $district->id)));
         abort_if(count($hidden) === count($columns), 403, 'This district is outside your scope.');
         $sources = collect($figures->sources())->except($hidden);

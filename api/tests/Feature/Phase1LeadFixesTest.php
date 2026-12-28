@@ -265,10 +265,10 @@ test('granting a delegation tells the officer who asked, and the audit records i
         'scope_id' => $district->id, 'expires_on' => now()->addDays(10)->toDateString(),
     ], lfh($admin))->assertCreated()->json('delegation.id');
 
-    $note = AppNotification::query()->where('user_id', $president->id)->where('type', 'delegation_granted')->sole();
+    $note = AppNotification::withoutGlobalScope('conference')->where('user_id', $president->id)->where('type', 'delegation_granted')->sole();
     expect($note->data['delegation_id'])->toBe($id)
         ->and($note->body)->toContain($delegate->name)->toContain($district->name)
-        ->and(AppNotification::query()->where('user_id', $delegate->id)->where('type', 'delegation_granted')->exists())->toBeFalse();
+        ->and(AppNotification::withoutGlobalScope('conference')->where('user_id', $delegate->id)->where('type', 'delegation_granted')->exists())->toBeFalse();
     $audit = AuditLog::withoutGlobalScope('conference')->where('action', 'delegation.create')->sole();
     expect($audit->meta['notified'])->toBe([$president->id])->and($audit->meta['requested_by'])->toBe($president->id);
 });
