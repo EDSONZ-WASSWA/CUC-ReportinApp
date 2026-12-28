@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-import { endSession } from './meSession';
+import { refuseToken } from './meSession';
 import { emitPasswordChangeRequired, isPasswordChangeRequired } from './session';
 import { clearToken, getToken } from './storage';
 
@@ -82,11 +82,15 @@ type Options = {
   auth?: boolean;
 };
 
+/** For the requests made with `fetch` directly (uploads): the same handling of a refused token. */
+export const tokenRefused = (code: string | undefined): Promise<void> => refuseToken({ getToken, clearToken }, code);
+
 export async function api<T = unknown>(path: string, options: Options = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  let token: string | null = null;
   if (options.auth !== false) {
-    const token = await getToken();
+    token = await getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
   }
 
@@ -112,8 +116,9 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
   const err = (payload.error ?? {}) as { code?: string; message?: string; details?: unknown };
 
   if (response.status === 401) {
-    // L205: a refused token takes the stored user with it; a refused sign-in attempt says nothing about it.
-    if (options.auth !== false) await endSession({ getToken, clearToken });
+    // L205, L207: a refused token ends the session (a closed account's data goes too); a refused sign-in
+    // attempt says nothing about the stored one.
+    if (token) await refuseToken({ getToken, clearToken }, err.code);
     throw new ApiError(401, String(err.code ?? 'unauthenticated'), String(err.message ?? 'Please sign in again.'));
   }
   if (response.status === 422) {

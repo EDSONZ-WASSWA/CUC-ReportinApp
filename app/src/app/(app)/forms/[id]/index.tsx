@@ -34,7 +34,7 @@ import type { ChurchRowStatus } from '../../../../features/forms/churchStatus';
 import { useTerms } from '../../../../i18n/useTerms';
 import { ApiError } from '../../../../lib/api';
 import { mergeRemoteAnswers } from '../../../../offline/merge';
-import { clearQueue, collapseQueue, enqueue, getQueue } from '../../../../offline/queue';
+import { clearQueue, collapseQueue, enqueue, getQueue, isRefusal, markRefused } from '../../../../offline/queue';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
@@ -214,6 +214,8 @@ export default function FillScreen() {
           }
         },
         onError: (e) => {
+          // L207.3: what was queued and is now refused says so in My Forms and on Home.
+          if (e instanceof ApiError && isRefusal(e.status) && id) void markRefused(id);
           if (e instanceof ApiError && e.status === 0 && id) {
             // Offline — persist the pending paths so they replay on reconnect.
             const values: Record<string, unknown> = {};
@@ -350,6 +352,8 @@ export default function FillScreen() {
     resolvedRef.current = resolved;
     setConflicts(null);
     setSync('idle');
+    // Every choice was "theirs" and nothing is left to send: nothing is waiting either.
+    if (paths.length === 0 && id) void clearQueue(id);
     flush();
   };
 

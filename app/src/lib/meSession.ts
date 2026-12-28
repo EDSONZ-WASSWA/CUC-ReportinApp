@@ -1,64 +1,149 @@
 /**
- * L205: the app opens offline with the last signed-in user. The last `/me` user is kept in the offline cache;
- * a 401, signing out, an account that is not approved or another person's sign-in clears it. The stored user's
- * permissions only decide what the app shows: the server checks every request. Free of React and Expo imports,
- * so Vitest runs it in node.
+ * L205, L206: the app opens offline with the last signed-in user, and everything personal it stores is that
+ * person's. The last `/me` answer is kept under their id; a 401, signing out, a deactivated or rejected account
+ * or another person's sign-in ends the session. The stored user's permissions only decide what the app shows:
+ * the server checks every request. Free of React and Expo imports, so Vitest runs it in node.
  */
-import { cacheGet, cacheKeys, cachePut, cacheRemove } from '../offline/cache';
+import { cacheGet, cachePut } from '../offline/cache';
+import { getOwner, setOwner, userKey } from '../offline/owner';
+import { abandonLegacy, adoptLegacy, clearServerData, dropStoredMe, usersMatching, wipeUser } from '../offline/person';
+import { storage } from '../offline/storage';
+import { emitAccountClosed } from './session';
 
-type Me = { id: number; status: string };
+type Me = { id: number; status: string; name?: string };
 
 export type TokenStore = { getToken: () => Promise<string | null>; clearToken: () => Promise<void> };
 
-export const storedUser = <U extends Me>(): Promise<U | null> => cacheGet<U>(cacheKeys.me);
+/** Whose token this device holds. */
+const HOLDER_KEY = 'offline:owner';
 
-export const forgetUser = (): Promise<void> => cacheRemove(cacheKeys.me);
+/** A pending account keeps its session (L205): the server grants it nothing anyway. */
+const closed = (user: Me): boolean => user.status === 'deactivated' || user.status === 'rejected';
 
-/** Ends the session on this device: the token and the stored user. */
+const holder = async (): Promise<number | null> => storage.get<number>(HOLDER_KEY);
+
+export async function storedUser<U extends Me>(): Promise<U | null> {
+  const id = await holder();
+  return id === null ? null : cacheGet<U>(userKey(id, 'me'));
+}
+
+async function keep(user: Me): Promise<void> {
+  setOwner(user.id);
+  await cachePut(userKey(user.id, 'me'), user);
+  await cachePut(HOLDER_KEY, user.id);
+}
+
+async function forgetHolder(): Promise<void> {
+  const id = await holder();
+  await storage.remove(HOLDER_KEY);
+  if (id !== null) await dropStoredMe(id);
+}
+
+/** The session ends: the token and the stored user go. Unsent changes stay under their owner. */
 export async function endSession(tokens: TokenStore): Promise<void> {
   try {
     await tokens.clearToken();
   } finally {
-    await forgetUser();
+    await forgetHolder();
+    await abandonLegacy();
   }
 }
 
-/** After a sign-in: another person's stored user goes, and this one is kept when approved. */
-export async function rememberSignIn(user: Me): Promise<void> {
-  if ((await storedUser())?.id !== user.id) await forgetUser();
-  if (user.status === 'approved') await cachePut(cacheKeys.me, user);
+/** L207.1: the codes of a token, or a sign-in, of an account that is deactivated or rejected. */
+export const accountClosed = (code: string | undefined): boolean => code === 'account_deactivated' || code === 'account_rejected';
+
+/** The account is no longer active: everything of its holder leaves the device, the queue included. */
+export async function closeAccount(tokens: TokenStore): Promise<void> {
+  setOwner(null);
+  const id = await holder();
+  if (id !== null) await wipeUser(id);
+  await endSession(tokens);
+}
+
+/** A `401` to a request that carried the stored token: wipe for a closed account, else only end the session (L205). */
+export async function refuseToken(tokens: TokenStore, code: string | undefined): Promise<void> {
+  if (!accountClosed(code)) return endSession(tokens);
+  await closeAccount(tokens);
+  emitAccountClosed();
 }
 
 /**
- * Who is signed in, from `GET /me` or, with no connection, from the stored user. `stale` means `/me` still has
- * to be asked. Null leaves the session as it is (a server error says nothing about who is signed in).
+ * A sign-in answered `403 account_deactivated`: the data of the person that email or phone belongs to is wiped
+ * (the path of a device offline longer than the server remembers the token). False when nobody stored matches.
  */
-export async function loadUser<U extends Me>(
-  deps: TokenStore & { fetchMe: () => Promise<U> },
-): Promise<{ user: U | null; stale: boolean } | null> {
-  if (!(await deps.getToken())) return { user: null, stale: false };
+export async function closeByIdentifier(tokens: TokenStore, identifier: string): Promise<boolean> {
+  const ids = await usersMatching(identifier);
+  const held = await holder();
+  for (const id of ids) {
+    if (id === held) await closeAccount(tokens);
+    else await wipeUser(id);
+  }
+  return ids.length > 0;
+}
+
+/** Sign-out: also clears what the server can send again, and keeps the queue (L206). */
+export async function signOutSession(tokens: TokenStore): Promise<void> {
+  const id = getOwner() ?? (await holder());
+  await endSession(tokens);
+  if (id !== null) await clearServerData(id);
+  setOwner(null);
+}
+
+/** After a sign-in: another person's session goes, and this one is kept. */
+export async function rememberSignIn(user: Me): Promise<void> {
+  if ((await holder()) !== user.id) await forgetHolder();
+  await abandonLegacy();
+  if (closed(user)) await wipeUser(user.id);
+  else await keep(user);
+  setOwner(user.id);
+}
+
+export type Loaded<U> = { user: U | null; stale: boolean; serverDown?: boolean; closed?: boolean };
+
+/**
+ * Who is signed in, from `GET /me` or, with no connection or no server, from the stored user. `stale` means
+ * `/me` still has to be asked. Null leaves the session as it is.
+ */
+export async function loadUser<U extends Me>(deps: TokenStore & { fetchMe: () => Promise<U> }): Promise<Loaded<U> | null> {
+  if (!(await deps.getToken())) {
+    await abandonLegacy();
+    setOwner(null);
+    return { user: null, stale: false };
+  }
   try {
     const user = await deps.fetchMe();
-    // A pending, rejected or deactivated account is shown where it belongs, and nothing of it is kept.
-    if (user.status === 'approved') await cachePut(cacheKeys.me, user);
-    else await endSession(deps);
+    if (closed(user)) {
+      // AGENT_PROMPT: a deactivated account's local data is wiped at the next sync.
+      await wipeUser(user.id);
+      await endSession(deps);
+      setOwner(null);
+      return { user, stale: false, closed: true };
+    } else {
+      await adoptLegacy(user.id);
+      await keep(user);
+    }
     return { user, stale: false };
   } catch (error) {
-    const status = (error as { status?: number }).status;
+    const status = (error as { status?: number }).status ?? -1;
     if (status === 401) {
-      await endSession(deps);
-      return { user: null, stale: false };
+      const { code } = error as { code?: string };
+      await refuseToken(deps, code);
+      setOwner(null);
+      return { user: null, stale: false, ...(accountClosed(code) ? { closed: true } : {}) };
     }
-    return status === 0 ? { user: await storedUser<U>(), stale: true } : null;
+    if (status !== 0 && status < 500) return null;
+    const stored = await storedUser<U>();
+    if (stored) setOwner(stored.id);
+    return { user: stored, stale: true, serverDown: status >= 500 };
   }
 }
 
-/** Says when the connection has come back while `/me` is still to be asked. */
-export function reconnectWatcher(): (stale: boolean, online: boolean) => boolean {
+/** Says when the connection has come back while something waits for it. */
+export function reconnectWatcher(): (waiting: boolean, online: boolean) => boolean {
   let wasOnline = true;
-  return (stale, online) => {
+  return (waiting, online) => {
     const returned = online && !wasOnline;
     wasOnline = online;
-    return stale && returned;
+    return waiting && returned;
   };
 }

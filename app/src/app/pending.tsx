@@ -5,12 +5,15 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts } from '../constants/theme';
 import { useAuth } from '../lib/auth';
 import { useTheme } from '../lib/theme';
+import { useConfirmedSignOut } from '../lib/useConfirmedSignOut';
+import { OfflineBanner } from '../ui/states';
 import { GlassCard } from '../ui/GlassCard';
 import { NeuButton } from '../ui/NeuButton';
 import { Screen } from '../ui/Screen';
 
 export default function Pending() {
-  const { signOut, refresh } = useAuth();
+  const { refresh, offline, serverDown } = useAuth();
+  const { ask, dialog } = useConfirmedSignOut(() => router.replace('/login'));
   const { t } = useTranslation();
   const { theme } = useTheme();
   const { fresh } = useLocalSearchParams<{ fresh?: string }>();
@@ -27,7 +30,6 @@ export default function Pending() {
           title={t('states.try_again')}
           variant="secondary"
           onPress={async () => {
-            // A pending account's session is not kept (L205), so a second look signs in again.
             const user = await refresh();
             if (!user) router.replace('/login');
             else if (user.status === 'approved') router.replace('/(app)/dashboard');
@@ -36,11 +38,10 @@ export default function Pending() {
         <NeuButton
           title={t('common.sign_out')}
           variant="secondary"
-          onPress={async () => {
-            await signOut();
-            router.replace('/login');
-          }}
+          onPress={ask}
         />
+        {offline ? <OfflineBanner server={serverDown} /> : null}
+        {dialog}
       </GlassCard>
     </Screen>
   );

@@ -179,7 +179,7 @@ test('GET /i18n/en has every term, other languages only saved values, with an ET
 test('the settings screen lists the registry and saves values all or nothing, auditing old and new', function () {
     p2Fresh();
     $groups = collect($this->getJson('/api/v1/admin/settings', $this->tokenHeaders($this->admin))->assertOk()->json('groups'));
-    expect($groups->pluck('key')->all())->toBe(['organisation', 'calendar', 'money', 'languages', 'dashboard', 'exports', 'session', 'backups']);
+    expect($groups->pluck('key')->all())->toBe(['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'backups']);
     $items = $groups->pluck('items')->flatten(1)->keyBy('key');
     expect($items['org.short_name']['value'])->toBe('CUC')
         ->and($items['org.short_name']['default'])->toBe('')

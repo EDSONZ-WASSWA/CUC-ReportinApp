@@ -437,15 +437,22 @@ final class DashboardService
         return 'delegated';
     }
 
+    /** @return list<string> the caller's views (viewsFor) */
+    private function views(): array
+    {
+        return self::viewsFor($this->user);
+    }
+
     /**
-     * The views this caller may switch between (`context.views`, L198), in order: district, zone,
-     * department; officers have the conference view, a delegate with none of these the delegated one.
+     * The views a user may switch between, in order: district, zone, department; officers have the
+     * conference view, a delegate with none of these the delegated one. The one rule behind the
+     * dashboard's `context.views` (L198) and `/me`'s `views` (L204). Reads only the user's
+     * permissions and current postings (inside withPostingMemo(), the postings are one query).
      *
      * @return list<string>
      */
-    private function views(): array
+    public static function viewsFor(User $user): array
     {
-        $user = $this->user;
         if ($user->hasPermissionTo('reports.view.all')) {
             return ['conference'];
         }

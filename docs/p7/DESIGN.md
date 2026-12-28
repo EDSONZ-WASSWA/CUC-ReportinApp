@@ -235,3 +235,33 @@ The work is mostly:
   - **A deactivated or rejected account's local data is wiped,** queue included, at the next `/me` that says so (AGENT_PROMPT: "a deactivated account's local data is wiped at the next sync").
   - **Upgrade:** items stored before this change belong to the user of the stored token. They are moved under that user at the first `/me` after the upgrade. With no stored token they are kept untouched and never sent. The app is not in use yet, so this case exists only on test devices.
 - Reason: unsent work is never discarded silently (D66 and the offline rules), and one person's reports and edits must never appear as another's (D2, D24, audit).
+
+**L207. Follow-ups to L206.**
+1. **A deactivated account's data really leaves the device.** The server deletes a deactivated account's tokens (`UserAdminController::deactivate`), so the app only ever saw a plain `401` and kept the data. The fix comes in two parts.
+   - **Server:**
+     - Deactivating or rejecting an account still deletes its tokens. It also keeps a record of each deleted token's hash (the hash Sanctum already stores) with the user, the conference, the reason and the time, in a new `revoked_tokens` table.
+     - A request bearing such a token answers `401` with code `account_deactivated` or `account_rejected`, instead of the plain `401`.
+     - The daily schedule prunes records older than 180 days.
+     - Nothing else changes: a password reset or a sign-out still gives the plain `401`, and the data stays (L205).
+   - **App:** the app wipes that person's local data, the queue included, ends the session and says "This account is no longer active" when either of these happens:
+     - a request with a stored token answers `account_deactivated` or `account_rejected`;
+     - a sign-in answers `403 account_deactivated` for the email or phone of a person stored on the device.
+   - Reason: AGENT_PROMPT says "a deactivated account's local data is wiped at the next sync". The second path covers a device that was offline for longer than the 180 days.
+2. **The send queue goes out by itself,** at sign-in, at start and on reconnect, for the signed-in person only (`app/src/offline/send.ts`). Accepted as built.
+3. **Unsent and refused changes show outside the report.** In My Forms and in the Home reminders card, a report with queued changes shows "Waiting to send". One whose changes the server refused (a conflict, a closed edit window, a validation error) shows "Needs your attention" and opens the report.
+   - Reason: offline first asks for a clear "waiting to send" and "sent" state. A refused change must not stay hidden until someone happens to open that report.
+4. **The app's memory cache is cleared when the person changes.** Accepted as built.
+
+**L208. Follow-ups to L207, and the end of the offline work in phase 7.**
+1. **A refused change that can no longer be sent can be resolved by the person.** This covers a report that has been sent or whose edit window has closed. The report's "Needs your attention" panel lists the unsent values beside the report's current values, read-only. It offers two actions:
+   - **"Ask to edit"** (the L176 request), where the person may ask. The request lists the changed fields. Once the request is granted, the queued values are sent as usual.
+   - **"Discard these changes"**, after a confirmation naming how many changes go. It is the only way queued work is ever thrown away by hand.
+   - Reason: unsent work is never lost silently. A change that can never be sent must not leave "Needs your attention" up for ever either, so the person chooses with their values in view.
+2. **Waiting and refused reports come from the device's queue**, not only from `GET /my/forms`. A queued report missing from the server's list (an old period, for example) still shows in My Forms, at the top under "Not sent", and in the Home reminders card. Its title and period come from its cached copy.
+3. **Rejected at sign-in wipes too.** A sign-in answering `403 account_rejected` for a stored person's email or phone wipes their data, like `account_deactivated` (L207.1).
+4. **Accepted as built:**
+   - My Forms opens on the tab that holds a refused report.
+   - Home lists refused reports first, then sent reports with queued changes.
+   - A signed-out person's stored record keeps name, email and phone, for as long as any of their data is on the device.
+   - Choosing "theirs" for every conflict clears the queue.
+5. **Phase 7 closes the offline-per-person work here.** Encryption of the local store and the app lock with fingerprint, face or PIN (AGENT_PROMPT, phones) stay with the security work of a later phase. `INTEGRATION_STATUS.md` lists them.

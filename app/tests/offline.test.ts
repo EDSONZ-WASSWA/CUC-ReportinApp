@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { mergeRemoteAnswers } from '../src/offline/merge';
+import { setOwner } from '../src/offline/owner';
 import { collapseQueue, enqueue, getQueue, queueLength, clearQueue } from '../src/offline/queue';
 import { storage } from '../src/offline/storage';
 
 // Node test env → Platform.OS is 'web' path? storage backend picks localStorage;
 // provide a shim so the adapter works under vitest.
 beforeEach(() => {
+  setOwner(1); // L206: the queue belongs to the signed-in person
   const mem = new Map<string, string>();
   (globalThis as { localStorage?: Storage }).localStorage = {
     getItem: (k: string) => mem.get(k) ?? null,

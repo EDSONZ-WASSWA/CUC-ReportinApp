@@ -14,11 +14,11 @@ const myFormsQuery = (includePast: boolean) => ({
   queryFn: async () => {
     try {
       const d = await api<{ data: MyFormItem[]; meta?: MyFormsMeta }>(includePast ? 'my/forms?include_past=1' : 'my/forms');
-      void cachePut(cacheKeys.myForms, d);
+      void cachePut(cacheKeys.myForms(), d);
       return d;
     } catch (e) {
       if (e instanceof ApiError && e.status === 0) {
-        const cached = await cacheGet<{ data: MyFormItem[]; meta?: MyFormsMeta }>(cacheKeys.myForms);
+        const cached = await cacheGet<{ data: MyFormItem[]; meta?: MyFormsMeta }>(cacheKeys.myForms());
         if (cached) return cached;
       }
       throw e;

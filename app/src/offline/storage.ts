@@ -8,9 +8,18 @@ type Backend = {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
   removeItem(key: string): Promise<void>;
+  getAllKeys(): Promise<readonly string[]>;
 };
 
 const webBackend: Backend = {
+  async getAllKeys() {
+    try {
+      const s = globalThis.localStorage;
+      return s ? Array.from({ length: s.length }, (_, i) => s.key(i)).filter((k): k is string => k !== null) : [];
+    } catch {
+      return [];
+    }
+  },
   async getItem(key) {
     try {
       return globalThis.localStorage?.getItem(key) ?? null;
@@ -48,6 +57,9 @@ const backend = (): Backend =>
   (typeof globalThis.localStorage !== 'undefined' && globalThis.localStorage !== null ? webBackend : native());
 
 export const storage = {
+  async keys(): Promise<string[]> {
+    return [...(await backend().getAllKeys())];
+  },
   async get<T>(key: string): Promise<T | null> {
     const raw = await backend().getItem(key);
     if (raw == null) return null;

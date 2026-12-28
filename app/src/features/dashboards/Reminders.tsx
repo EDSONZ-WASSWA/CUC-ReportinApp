@@ -10,7 +10,9 @@ import { ToneBadge } from '../../ui/ToneBadge';
 import { dueText } from '../forms/dueText';
 import { useConfDate } from '../../lib/useConfDate';
 import type { MyFormItem } from '../forms/types';
-import { topReminders } from '../forms/myFormsModel';
+import { HOME_REMINDERS, topReminders } from '../forms/myFormsModel';
+import { queueRow } from '../forms/queueRow';
+import { useQueueStates } from '../forms/useQueueStates';
 
 /**
  * L172: every report of the current and open periods that is not yet sent, soonest due first, coloured by the
@@ -20,7 +22,8 @@ export function RemindersCard({ items, onOpen, onSeeAll, busy }: { items: MyForm
   const { t } = useTranslation();
   const cd = useConfDate();
   const { theme } = useTheme();
-  const { shown, total, more } = topReminders(items);
+  const states = useQueueStates();
+  const { shown, total, more } = topReminders(items, HOME_REMINDERS, states);
   return (
     <GlassCard style={styles.card}>
       <View style={styles.head}>
@@ -34,11 +37,12 @@ export function RemindersCard({ items, onOpen, onSeeAll, busy }: { items: MyForm
       ) : null}
       {shown.map((item) => {
         const tone = reportTone({ sent: isSent(item.display_status), daysLeft: item.days_left });
+        const queued = queueRow(item, states);
         return (
           <Pressable
             key={`${item.form.key}-${item.period.id}`}
             accessibilityRole="button"
-            accessibilityLabel={`${item.form.title} ${item.period.label}: ${dueText(t, item.days_left)}`}
+            accessibilityLabel={`${item.form.title} ${item.period.label}: ${queued ? t(queued.labelKey) : dueText(t, item.days_left)}`}
             disabled={busy}
             onPress={() => onOpen(item)}
             style={({ pressed }) => [styles.row, { borderBottomColor: theme.border }, pressed && { backgroundColor: theme.hover }]}
@@ -49,7 +53,10 @@ export function RemindersCard({ items, onOpen, onSeeAll, busy }: { items: MyForm
                 {item.period.label} · {t('common.due', { date: cd.day(item.period.due_on) })}
               </Text>
             </View>
-            <ToneBadge tone={tone} label={dueText(t, item.days_left)} />
+            <View style={styles.badges}>
+              {queued ? <ToneBadge tone={queued.tone} label={t(queued.labelKey)} /> : null}
+              {isSent(item.display_status) ? null : <ToneBadge tone={tone} label={dueText(t, item.days_left)} />}
+            </View>
           </Pressable>
         );
       })}
@@ -68,5 +75,6 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, minWidth: 0 },
   rowTitle: { fontSize: FontSize.base, fontFamily: Fonts.bodySemi },
   rowMeta: { fontSize: FontSize.xs, fontFamily: Fonts.body, marginTop: 2 },
+  badges: { alignItems: 'flex-end', gap: 4 },
   all: { marginTop: 10, alignSelf: 'flex-start' },
 });

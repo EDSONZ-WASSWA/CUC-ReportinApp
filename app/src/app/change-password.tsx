@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts } from '../constants/theme';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useConfirmedSignOut } from '../lib/useConfirmedSignOut';
 import { useConfig } from '../lib/ConfigProvider';
 import { formatDateTime } from '../lib/format';
 import { homeFor } from '../lib/session';
@@ -28,7 +29,8 @@ const KNOWN_ERRORS = ['current_password_wrong', 'password_unchanged', 'too_many_
  * password or signing out.
  */
 export default function ChangePasswordScreen() {
-  const { user, loading, refresh, signOut } = useAuth();
+  const { user, loading, refresh } = useAuth();
+  const { ask: leave, dialog } = useConfirmedSignOut(() => router.replace('/login'));
   const { t, i18n } = useTranslation();
   const { appName } = useConfig();
   const { theme } = useTheme();
@@ -66,11 +68,6 @@ export default function ChangePasswordScreen() {
     } finally {
       setBusy(false);
     }
-  };
-
-  const leave = async () => {
-    await signOut();
-    router.replace('/login');
   };
 
   const expires = user.password_temporary_until ? formatDateTime(user.password_temporary_until, i18n.language) : '';
@@ -130,6 +127,7 @@ export default function ChangePasswordScreen() {
         <View style={styles.gap} />
         <NeuButton title={t('common.sign_out')} variant="secondary" onPress={() => void leave()} disabled={busy} />
       </GlassCard>
+      {dialog}
     </Screen>
   );
 }

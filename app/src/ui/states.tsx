@@ -143,14 +143,14 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-/** Offline banner (spec 7.9) — shown when a fetch failed with a network error. */
-export function OfflineBanner() {
+/** Offline banner (spec 7.9) — shown when a fetch failed with a network error; `server` when the server cannot answer (L205). */
+export function OfflineBanner({ server = false }: { server?: boolean }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const tone = statusTone('due_soon', theme);
   return (
     <View accessibilityRole="alert" style={[styles.banner, { backgroundColor: tone.bg, borderColor: tone.border }]}>
-      <Text style={[styles.bannerText, { color: tone.fg }]}>{t('states.offline_banner')}</Text>
+      <Text style={[styles.bannerText, { color: tone.fg }]}>{t(server ? 'states.server_banner' : 'states.offline_banner')}</Text>
     </View>
   );
 }

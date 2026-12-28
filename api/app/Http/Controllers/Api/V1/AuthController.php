@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Posting;
 use App\Models\User;
+use App\Services\DashboardService;
 use App\Services\LoginService;
 use App\Services\PasswordChangeService;
 use App\Services\RecipientResolver;
@@ -102,11 +103,13 @@ class AuthController extends Controller
         $user->unsetRelation('roles')->unsetRelation('permissions');
         // Tenant scope is unset on the unauthenticated login request, so wrap the
         // query in the user's own conference or postings come back empty there.
-        [$postings, $recipientForms] = app(CurrentConference::class)->within(
+        [$postings, $recipientForms, $views] = app(CurrentConference::class)->within(
             $user->conference_id,
             fn () => [
                 $user->postings()->current()->with(['district.zone', 'church', 'zone', 'unit'])->get(),
                 RecipientResolver::recipientFormKeys($user),
+                // L204: the dashboard's own rule (context.views), its postings read once.
+                $user->withPostingMemo(fn () => DashboardService::viewsFor($user)),
             ],
         );
         $leaderships = $postings->where('post_type', Posting::TYPE_ZONE)->filter(fn ($p) => $p->zone !== null);
@@ -157,6 +160,8 @@ class AuthController extends Controller
                 'type' => $l->zone->type,
             ])->values(),
             'recipient_forms' => $recipientForms,
+            // L204: the views the user may switch between, as the dashboard's context.views.
+            'views' => $views,
         ];
     }
 
@@ -186,6 +191,7 @@ class AuthController extends Controller
             'all_postings' => [],
             'zone_leaderships' => [],
             'recipient_forms' => [],
+            'views' => [],
         ];
     }
 

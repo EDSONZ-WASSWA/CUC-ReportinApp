@@ -41,3 +41,17 @@ export function onPasswordChangeRequired(listener: Listener): () => void {
 export function emitPasswordChangeRequired(): void {
   for (const listener of [...listeners]) listener();
 }
+
+const closedListeners = new Set<Listener>();
+
+/** Subscribe to "this account is no longer active" (L207.1); returns the unsubscribe. */
+export function onAccountClosed(listener: Listener): () => void {
+  closedListeners.add(listener);
+  return () => {
+    closedListeners.delete(listener);
+  };
+}
+
+export function emitAccountClosed(): void {
+  for (const listener of [...closedListeners]) listener();
+}

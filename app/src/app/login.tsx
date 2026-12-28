@@ -1,5 +1,5 @@
 import { Link, Redirect, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -9,6 +9,7 @@ import { useAuth } from '../lib/auth';
 import { useConfig } from '../lib/ConfigProvider';
 import { takeReturnTo } from '../lib/return-to';
 import { homeFor } from '../lib/session';
+import { waitingNames } from '../offline/person';
 import { useTheme } from '../lib/theme';
 import { BrandLogo } from '../ui/BrandLogo';
 import { GlassCard } from '../ui/GlassCard';
@@ -19,9 +20,14 @@ import { Screen } from '../ui/Screen';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
 export default function Login() {
-  const { signIn, user: signedIn, offline } = useAuth();
+  const { signIn, user: signedIn, offline, serverDown, closed } = useAuth();
   // L205: opened with no connection and no stored user; if `/me` answers later, the app opens by itself.
   const [openedOffline] = useState(offline);
+  // L206: whose unsent changes are waiting on this device.
+  const [waiting, setWaiting] = useState<string[]>([]);
+  useEffect(() => {
+    void waitingNames().then(setWaiting);
+  }, [closed]);
   const { reset } = useLocalSearchParams<{ reset?: string }>();
   const { t } = useTranslation();
   const { appName, config } = useConfig();
@@ -65,8 +71,10 @@ export default function Login() {
       <GlassCard style={styles.card}>
         <Text style={[styles.heading, { color: theme.text }]}>{t('auth.login_title', { app: appName })}</Text>
         {reset === '1' && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.reset_success')}</Text> : null}
-        {offline && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.no_connection')}</Text> : null}
-        {error ? <Text style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{error}</Text> : null}
+        {offline && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t(serverDown ? 'auth.server_unavailable' : 'auth.no_connection')}</Text> : null}
+        {waiting.map((name) => <Text key={name} style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.unsent_waiting', { name })}</Text>)}
+        {closed ? <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{t('auth.account_closed')}</Text> : null}
+        {error && !closed ? <Text style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{error}</Text> : null}
         <NeuInput
           label={t('auth.identifier_label')}
           placeholder={t('auth.identifier_placeholder')}
