@@ -15,21 +15,29 @@ export type AppNotification = {
  * who may fill them. Officers have no delegation screen of their own.
  */
 export function notificationHref(n: Pick<AppNotification, 'type' | 'data'>): string | null {
+  // A push carries `data` alone; it names the type there (phase 9). Older ones do not.
+  const type = n.type || (typeof n.data?.type === 'string' ? n.data.type : '');
+  // G9, before `submission_id`: notices written earlier still carry one. A request opens the decision
+  // (the recipients' Access requests), a decision opens the requester's own request.
+  const iid = n.data?.intervention_id;
+  if (Number.isInteger(iid)) {
+    const decided = type === 'intervention_decided' || (!type && n.data?.decision !== undefined);
+    return decided ? `/(app)/admin/interventions?id=${iid}` : `/(app)/access-requests?id=${iid}`;
+  }
   const sid = n.data?.submission_id;
   if (Number.isInteger(sid)) return `/(app)/reports/${sid}`;
   const aid = n.data?.announcement_id;
   if (Number.isInteger(aid)) return `/(app)/announcements?id=${aid}`;
-  if (n.type === 'delegation_granted') return '/(app)/reports';
-  // Phase 9. A push carries `data` alone, so `session_id` and `change` are read too.
+  if (type === 'delegation_granted') return '/(app)/reports';
+  const security = '/(app)/profile?tab=security';
+  if (type === 'security_new_device' || type === 'security_second_step_changed') return security;
+  // Phase 9's account changes: by type, else by `change` or `session_id` alone (a push without a type).
   const change = n.data?.change;
-  if (typeof change === 'string') {
-    return `/(app)/profile?tab=${change === 'posting_changed' ? 'overview' : 'security'}`;
-  }
-  if (n.type === 'security_new_device' || Number.isInteger(n.data?.session_id)) return '/(app)/profile?tab=security';
-  return null;
+  if (typeof change === 'string') return change === 'posting_changed' ? '/(app)/profile?tab=overview' : security;
+  return Number.isInteger(n.data?.session_id) ? security : null;
 }
 
-/** Where a tapped push notification opens (L203.4): the push carries the in-app notification's `data` only. */
+/** Where a tapped push notification opens (L203.4): the push carries the in-app notification's `data`. */
 export function pushHref(data: unknown): string | null {
   if (!data || typeof data !== 'object') return null;
   return notificationHref({ type: '', data: data as AppNotification['data'] });

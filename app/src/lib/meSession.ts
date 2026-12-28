@@ -8,7 +8,7 @@ import { cacheGet, cachePut } from '../offline/cache';
 import { getOwner, setOwner, userKey } from '../offline/owner';
 import { abandonLegacy, adoptLegacy, clearServerData, dropStoredMe, usersMatching, unwipe, wipeUser } from '../offline/person';
 import { storage } from '../offline/storage';
-import { emitAccountClosed, emitSessionEnded, runLeaveDevice } from './session';
+import { emitAccountClosed, emitSessionEnded, noteIdleEnd, runLeaveDevice } from './session';
 
 type Me = { id: number; status: string; name?: string };
 
@@ -70,6 +70,7 @@ export async function refuseToken(tokens: TokenStore, sent: string | null, code:
   if (!accountClosed(code)) {
     await endSession(tokens);
     setOwner(null);
+    if (code === 'session_expired') noteIdleEnd(true);
     emitSessionEnded();
     return;
   }
