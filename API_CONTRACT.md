@@ -6,6 +6,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 
 | Date | Phase | Endpoint | Change | D-numbers |
 |---|---|---|---|---|
+| 2026-12-28 | p9 | `POST /auth/login`, `POST /auth/second-step`, `POST /auth/second-step/email`, `GET /me`, `/me/second-step/*`, `/me/sessions*`, `POST /auth/logout`, every other signed-in route, push payloads | Phase 9 part 2, the security core, built (see "Phase 9", "Sign-in"). Settled with the Lead while building: `resend_after` is whole seconds; the second step's errors keep the usual envelope with `attempts_left` and `locked_until` in `details` (exact shapes in "Error shapes of the second step"); a pending account is never asked to enrol; every push payload's `data` names its notification `type`. | D46, L238, L239, L240 |
 | 2026-12-21 | p0 | (none) | Baseline: the endpoints below, moved from `docs/api.md` | |
 | 2026-12-21 | p1 | `GET /submissions/{id}/pdf`, `GET /submissions/{id}/xlsx`, `GET /submissions/export.xlsx`, `GET /forms/womens_ministries_q/periods/{period}/assembled.(pdf\|xlsx)` | No late or on-time mark on paper: the PDF `(LATE)` mark, the single-report Excel `LATE` cell and the list Excel "Late" column are removed. The list Excel "Status" column is neutral: `draft`, `submitted`, `returned` or `received` (submitted and stamped received). The `late` query filter still filters rows. In-app `display_status` / `is_late` on JSON endpoints are unchanged. | D53 |
 | 2026-12-21 | p1 | `POST /auth/register` | `position` accepts `district_pastor` or `associate_pastor`; the legacy `associate` is still accepted and stored as `associate_pastor`. Any other value is 422. | D25, D61 |
@@ -91,13 +92,13 @@ Unchanged: the officers keep `targets.manage` (L249); `users.manage`, `users.app
 ```
 - No `token` and no `user`: no bearer token exists before the second step (L238.3).
 - `challenge`: 64 random characters, valid 10 minutes, 5 tries over all methods, stored hashed.
-- `methods`: `totp` and `recovery` always; `email` only when the account has an email and the fallback is not blocked (L238.7). `email_hint` masks the address; `null` without one.
+- `methods`: `totp` and `recovery` always; `email` only when the account has an email and the fallback is not blocked (L238.7). `email_hint` masks the address; `null` without one, and `null` while `email` is not offered. (`users.email` is required, so "without one" means a blanked address.)
 - A temporary password still counts: it is checked before the challenge, and after the second step the token is in the D76 state (L238.5). So an IT admin who sets a temporary password cannot pass the user's authenticator.
 
 **Audit (L240.1).**
-- `auth.login {method: password|totp|recovery|email, client, temporary_password?, new_device}` when a token is issued (answer A, or after the second step). A challenge alone writes nothing.
+- `auth.login {method: password|totp|recovery|email, client, temporary_password?, new_device, session_id}` when a token is issued (answer A, or after the second step). A challenge alone writes nothing. *(as built: `session_id` added, the token's id, so the entry matches `auth.logout` and `auth.session_revoked`.)*
 - `auth.login_failed {reason, identifier_hash?}` on every failure. `reason` is `invalid_credentials`, `account_rejected`, `account_deactivated`, `account_suspended` or `temporary_password_expired`. The entry names the user when the account is known; otherwise `identifier_hash` is the sha256 of what was typed, trimmed and lower-cased.
-- `auth.lockout {level, minutes, identifier_hash?}` on every lock.
+- `auth.lockout {scope: identifier|ip, level, minutes, identifier_hash?}` on every lock. *(as built: `scope` added; an IP lock is always level 1, 15 minutes, as the address budget does not grow.)*
 
 #### `POST /auth/second-step` (new, public)
 `{challenge, method: totp|recovery|email, code, device_name?}`.
@@ -109,19 +110,36 @@ Unchanged: the officers keep `targets.manage` (L249); `users.manage`, `users.app
 - `429 second_step_locked {minutes}` with `Retry-After`: 10 failed codes in 15 minutes lock the account's second step; locks grow as sign-in lockouts do.
 - `429 too_many_attempts {minutes}`: the IP budget, shared with sign-in.
 - `403 account_suspended {until}`, `403 account_deactivated` or `403 account_rejected` when the status changed during the challenge.
-- Audit: `auth.second_step.success {method}`, `auth.second_step.failed {method, attempts_left}`, `auth.second_step.locked {minutes}`, `auth.recovery_code.used {remaining}`, and the token's `auth.login`.
+- Audit: `auth.second_step.success {method}`, `auth.second_step.failed {method, attempts_left}`, `auth.second_step.locked {level, minutes}`, `auth.recovery_code.used {remaining}`, and the token's `auth.login`.
 
 #### `POST /auth/second-step/email` (new, public)
-`{challenge}` → `202 {sent: true, expires_at, resend_after}`.
+`{challenge}` → `202 {sent: true, expires_at, resend_after}`, `no-store`.
+- `resend_after`: a whole number of seconds before another code may be asked for (`60` just after a send). **Settled by the Lead (2026-12-28).**
 - A 6-digit code valid 10 minutes goes to the account's email. It is sent at once, not queued: the queue drains only once a minute. **Lead to confirm.**
 - A new code replaces the previous one, and the challenge's `expires_at` moves to the code's expiry. Tries are the challenge's 5.
 - At most one email a minute and 5 an hour per account: `429 too_many_requests` with `Retry-After`.
 - `401 second_step_challenge_expired`; `422 second_step_method_unavailable {reason: no_email|email_recently_changed, until?}`; `503 mail_unavailable` when the mail transport fails.
-- **The 72-hour block (L238.7).** After anyone other than the user changes the account's email (`PUT /admin/users/{id}`, `users:privileged`), the email fallback is off for 72 hours and the old address is told.
+- **The 72-hour block (L238.7).** After anyone other than the user changes the account's email (`PUT /admin/users/{id}`, `users:privileged`), the email fallback is off for 72 hours and the old address is told. Audit `auth.email_fallback_blocked {until, old_address_told}` (as built), by the person who changed it.
 - Audit `auth.email_code.sent`.
+- The IP budget of sign-in applies here too (`429 too_many_attempts {minutes}`).
+
+#### Error shapes of the second step (settled by the Lead, 2026-12-28)
+The usual envelope `{error: {code, message, details}}`; the extra data are named fields of `details`, as every `422` names its `field` there.
+```json
+{ "error": { "code": "second_step_code_invalid", "message": "The code is not correct.",
+    "details": { "field": "code", "attempts_left": 4 } } }
+```
+- `second_step_code_invalid` (`422`): `details {field: "code", attempts_left?, locked_until?}`.
+  - `attempts_left`: the challenge's tries left (sign-in), or the pending secret's (`POST /me/second-step/totp/confirm`). Absent where no count applies (`/me/second-step/totp`, `recovery-codes`, `DELETE /me/second-step`).
+  - `locked_until` (ISO 8601): only on the failure that has just locked the account's second step; the next code answers `429 second_step_locked`.
+- `second_step_method_unavailable` (`422`): `details {field: "method", reason, until?}`; `until` (ISO 8601) only with `email_recently_changed`.
+- `second_step_locked` (`429`, `Retry-After` in seconds): `details {minutes, locked_until}`.
+- `too_many_attempts` (`429`, `Retry-After`): `details {minutes}` (as built; the message names the minutes too).
+- `too_many_requests` (`429`, `Retry-After`): `details null`, as for every route throttle.
 
 #### The restricted session: enrolment required (L238.4)
-- **Who:** an account whose `second_step.required` is true and that has no confirmed authenticator. This includes a signed-in user who becomes required later (a new role, or the extra-roles setting).
+- **Who:** an **approved** account whose `second_step.required` is true and that has no confirmed authenticator. This includes a signed-in user who becomes required later (a new role, or the extra-roles setting).
+- **A pending account is never asked to enrol** (settled by the Lead, 2026-12-28). It gets the pending answer as today (`GET /me` with `status: "pending"`, every app route `403 forbidden` from `approved`); `second_step.enrolment_required` is `false` for it, and `403 second_step_enrolment_required` never applies. Enrolment starts at the first request after approval.
 - **Open routes:** `GET /me` (minimal profile), `POST /auth/logout`, `POST /auth/password`, `GET /me/second-step`, `POST /me/second-step/totp` and `POST /me/second-step/totp/confirm`. Public routes stay public; `GET /config` adds `signed_in` as it does under D76.
 - **Every other signed-in route** answers `403 second_step_enrolment_required` before any model is looked up, like D76's `password_change_required`.
 - **With a temporary password too:** `403 password_change_required` comes first, also on the three `me/second-step` routes. A new account changes its password, then enrols (L238.5).
@@ -129,7 +147,7 @@ Unchanged: the officers keep `targets.manage` (L249); `users.manage`, `users.app
 
 #### `GET /me` and the sign-in `user` (changed, additive)
 - *new* `second_step: {required: bool, enabled: bool, enrolment_required: bool}`.
-- *new* `session: {id, client, class: privileged|other|native, idle_minutes: int|null, expires_at}`: the current token.
+- *new* `session: {id, client, class: privileged|other|native, idle_minutes: int|null, expires_at}`: the current token. A token made before phase 9 (no class) reads as `client: "web"`, `class: "privileged"` (the strictest limits), its `expires_at` its creation plus `session.web_max_hours`.
 - The minimal profile (D76, or enrolment required) carries both blocks too; its lists stay empty.
 
 #### Who must use the second step (L238.2, L238.6)
@@ -141,7 +159,7 @@ Unchanged: the officers keep `targets.manage` (L249); `users.manage`, `users.app
 Everyone else may turn it on. There is no grace period.
 
 #### `/me/second-step` (new; signed in, `password.changed`)
-- **`GET /me/second-step`** → `{required, enabled, method: "totp"|null, confirmed_at, recovery_codes_left, email_fallback: {available, blocked_until}, pending: {expires_at}|null}`.
+- **`GET /me/second-step`** → `{required, enabled, method: "totp"|null, confirmed_at, recovery_codes_left, email_fallback: {available, blocked_until}, pending: {expires_at}|null}`. `recovery_codes_left` is `0` when not enabled.
 - **`POST /me/second-step/totp {current_password, code?}`** starts an authenticator, or replaces one. Answer `200 {secret, otpauth_uri, qr_svg, expires_at}`, `no-store`:
   - `secret`: base32 (RFC 4648, no padding, 32 characters), for typing by hand.
   - `otpauth_uri`: `otpauth://totp/{issuer}:{account}?secret=…&issuer=…&algorithm=SHA1&digits=6&period=30`. `issuer` is the setting `org.app_name`; `account` is the email, else the phone.
@@ -654,6 +672,8 @@ The form's warning ("Do not copy report figures or members' names here.") is the
 ### Notifications (new and changed types)
 In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); the push carries `data`. "Email" means the user also gets an email when they have one.
 
+**Push payloads name their type (changed, every type; settled by the Lead, 2026-12-28).** Every push, Expo and Web Push alike, carries `data: {type, …the row's data}`: `type` is the notification type, as the in-app row's `type` (for example `{type: "security_new_device", session_id: 41}`, `{type: "security_second_step_changed", change: "enrolled"}`). The in-app row's `data` is unchanged. One shared place (`NotificationService`), so it applies to the types of earlier phases too.
+
 | Type | To | Params | `data` | Email |
 |---|---|---|---|---|
 | *new* `security_new_device` | the account | `client`, `label`, `at` | `{session_id}` (opens Profile › Devices) | yes |
@@ -674,7 +694,7 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 | `backup:remind` | daily 08:00; when no success in 26 hours (was 7 days) |
 | *new* `users:lift-suspensions` | hourly |
 | *new* `interventions:expire` | daily 00:30 conference time |
-| *new* `model:prune` of sign-in challenges | daily, beside the revoked-token prune |
+| *new* `model:prune` of sign-in challenges (a day after they end) and sign-in locks (a week after they end) | daily, beside the revoked-token prune |
 | *new* `users:privileged` | by hand (system owners) |
 | *new* `backup:keypair`, `backup:decrypt` | by hand (system owners, offline) |
 
@@ -689,11 +709,11 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
   - `backup_running`, `backup_not_encrypted`;
   - `department_in_use {members, forms}`, `target_exists {id}`.
 - **`422`:**
-  - `second_step_code_invalid {attempts_left}`, `second_step_method_unavailable {reason, until?}`;
+  - `second_step_code_invalid {attempts_left?, locked_until?}`, `second_step_method_unavailable {reason, until?}` (shapes: "Error shapes of the second step");
   - `self_action`, `office_not_retirable`, `default_currency_required`;
   - `target_field_unknown`, `target_scope_mismatch`, `target_scope_unknown`, `currency_unknown`;
   - `export_too_large {total, max}`, `resolution_required`, `no_email`.
-- **`429`:** `second_step_locked {minutes}`.
+- **`429`:** `second_step_locked {minutes, locked_until}`.
 - **`500`:** `backup_failed {backup_id, error_code}`.
 - **`503`:** `backup_key_missing`, `encryption_unavailable`, `mail_unavailable`, `mail_failed`.
 - Codes already in use that phase 9 also uses: `current_password_wrong`, `district_not_in_zone`, `church_not_in_district`, `item_retired`, `intervention_not_live`, `too_many_attempts`, `too_many_requests`.

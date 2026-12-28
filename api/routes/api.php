@@ -26,6 +26,8 @@ use App\Http\Controllers\Api\V1\PasswordResetController;
 use App\Http\Controllers\Api\V1\RegistrationController;
 use App\Http\Controllers\Api\V1\RoutedReportsController;
 use App\Http\Controllers\Api\V1\SearchController;
+use App\Http\Controllers\Api\V1\SecondStepController;
+use App\Http\Controllers\Api\V1\SessionController;
 use App\Http\Controllers\Api\V1\StaffController;
 use App\Http\Controllers\Api\V1\SubmissionController;
 use App\Http\Controllers\Api\V1\TreasurerRegistrationController;
@@ -39,19 +41,40 @@ Route::get('config', [ConfigController::class, 'config'])->middleware('throttle:
 Route::get('i18n/{locale}', [ConfigController::class, 'i18n'])->where('locale', '[a-z]{2}')->middleware('throttle:config');
 Route::post('auth/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
 Route::post('auth/login', [AuthController::class, 'login']);
+// Phase 9 (L238.3): the second step answers a sign-in challenge; LoginService keeps the budgets.
+Route::post('auth/second-step', [AuthController::class, 'secondStep']);
+Route::post('auth/second-step/email', [AuthController::class, 'secondStepEmail']);
 Route::post('auth/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:password-reset');
 Route::post('auth/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset');
 
 Route::middleware(['auth:sanctum', 'conference'])->group(function () {
     // D76: only me (minimal), logout and the password change are open while a temporary password
     // is in force; every other signed-in route carries `password.changed` (a test checks this).
+    // L238.4: while a required second step is not set up, these and the three enrolment routes
+    // below are open; every other signed-in route carries `second.step` too (a test checks this).
     Route::get('me', [AuthController::class, 'me']);
-    Route::get('me/summary', [MeSummaryController::class, 'show'])->middleware('password.changed');
-    Route::patch('me/preferences', [AuthController::class, 'updatePreferences'])->middleware('password.changed');
     Route::post('auth/logout', [AuthController::class, 'logout']);
     Route::post('auth/password', [AuthController::class, 'changePassword'])->middleware('throttle:password-change');
 
-    Route::middleware(['password.changed', 'approved'])->group(function () {
+    Route::middleware('password.changed')->group(function () {
+        // Phase 9 (L238.4): setting up the authenticator, open in the enrolment state.
+        Route::get('me/second-step', [SecondStepController::class, 'show']);
+        Route::post('me/second-step/totp', [SecondStepController::class, 'startTotp'])->middleware('throttle:password-change');
+        Route::post('me/second-step/totp/confirm', [SecondStepController::class, 'confirmTotp']);
+
+        Route::middleware('second.step')->group(function () {
+            Route::get('me/summary', [MeSummaryController::class, 'show']);
+            Route::patch('me/preferences', [AuthController::class, 'updatePreferences']);
+            Route::post('me/second-step/recovery-codes', [SecondStepController::class, 'regenerateRecoveryCodes'])->middleware('throttle:password-change');
+            Route::delete('me/second-step', [SecondStepController::class, 'disable'])->middleware('throttle:password-change');
+            // Phase 9 (L239.3): the devices signed in.
+            Route::get('me/sessions', [SessionController::class, 'index']);
+            Route::delete('me/sessions/{session}', [SessionController::class, 'destroy'])->whereNumber('session');
+            Route::post('me/sessions/sign-out-others', [SessionController::class, 'signOutOthers']);
+        });
+    });
+
+    Route::middleware(['password.changed', 'second.step', 'approved'])->group(function () {
         Route::middleware('permission:users.approve')->group(function () {
             Route::get('registrations', [RegistrationController::class, 'index']);
             Route::post('registrations/{user}/approve', [RegistrationController::class, 'approve'])->whereNumber('user');
