@@ -174,6 +174,22 @@ Much of phase 8 exists from phases 1–7:
    - the zone level's district tithe chart title is cut off;
    - My Reports' header buttons stack with large gaps.
 
+**L232. After the independent app review (APPROVE WITH NITS: no access, D2 or D53 problem).** Every point is fixed:
+1. **The export note goes:** since `form=` (L231.8), the file holds only the chosen form.
+2. **The officer Home asks for its first year without `year`.** The fiscal start month comes from the config, which can arrive after the first render, so the app cannot know the right year on its first request.
+   - The first request sends `range=year` alone. The server then uses the fiscal year holding the current month, and the app takes `context.year` from the answer.
+   - Reason: with a July start, a first request worked out with January would ask for a year that has not started, and the Home would stay on it.
+3. **One not-saved notice per screen (L213.4).** On a screen with several reads, the routed cards and the Churches page at 1440 px, a read that fails hides its own part, and one notice covers the screen.
+4. **Code nobody can reach goes (D55):**
+   - the conference branches left in the old Home;
+   - the officer test in the register;
+   - the guard table used only by tests. Approvals and Backups now call the same `mayOpen` check as `/admin`.
+5. **Shared helpers:** the quarter label, the truncation and the zone rings move to one place in `features/dashboards/`.
+6. **"On time", not "Submitted",** on the cards, as the donut says. The cards show on time and late apart, and that is on screen only (D53).
+7. **The zone row says "3 districts"** with the plural string, so a screen reader reads a count, not a bare number.
+8. **The IT admin's "Add church"** shows disabled until a district is chosen, with the hint "Choose a district first", instead of disappearing.
+9. **Staff is ordered by name by the server**, and its columns are not sorted on the device. Sorting 50 loaded rows would mislead.
+
 ## 5. Tests the acceptance needs
 - **Pest:**
   - the routed cards per office, and the "not ready yet" card;
