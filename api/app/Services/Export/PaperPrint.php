@@ -203,7 +203,7 @@ final class PaperPrint
 
         $submitted = self::dateTime($meta['submitted_at'] ?? null, $conferenceId);
         $second = [];
-        if (($paper['submission']['status'] ?? null) !== 'assembled') {
+        if (! in_array($paper['submission']['status'] ?? null, ['assembled', 'compiled'], true)) {
             $second[] = ['label' => __('cuc.print.submitted', [], $locale),
                 'value' => $submitted === null ? (($paper['submission']['status'] ?? null) === 'draft' ? __('cuc.print.draft', [], $locale) : '—')
                     : $submitted.(! empty($meta['submitted_by']) ? ' '.__('cuc.print.by', ['name' => $meta['submitted_by']], $locale) : '')];

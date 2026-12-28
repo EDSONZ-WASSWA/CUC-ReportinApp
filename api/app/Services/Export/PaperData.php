@@ -10,6 +10,7 @@ use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\SubmissionRevision;
 use App\Models\User;
+use App\Models\Zone;
 use App\Services\Export\Qr\QrRenderer;
 use App\Services\GivingAccess;
 use App\Services\SectionVisibility;
@@ -96,6 +97,23 @@ final class PaperData
         $locale = $ctx['locale'] ?? 'en';
 
         return self::inLocale($locale, fn () => self::sampleModel($definition, $answers, $ctx, $locale));
+    }
+
+    /**
+     * The paper model of a compiled report (L197, Compiler): the form's own blocks filled with the
+     * compiled answers, headed by the Compiler's notes ("Compiled from N of M district reports").
+     * Status `compiled`, no report, sender, reference, verify code or QR code; never a late mark
+     * (D53). The answers are already trimmed per report (visible_if), so nothing is trimmed here;
+     * an item the Compiler does not sum prints "—".
+     *
+     * @param  array{form_key: string, conference_id: int, version: int, locale?: string, period: Period, zone: ?Zone, notes: list<array<string, mixed>>, compiled: array<string, mixed>}  $ctx
+     * @return array<string, mixed>
+     */
+    public static function compiled(array $definition, array $answers, array $ctx): array
+    {
+        $locale = $ctx['locale'] ?? 'en';
+
+        return self::inLocale($locale, fn () => self::sampleModel($definition, $answers, $ctx, $locale, true));
     }
 
     /** A label in the print's language, falling back to English. */
@@ -316,21 +334,23 @@ final class PaperData
      *
      * @return array<string, mixed>
      */
-    private static function sampleModel(array $definition, array $answers, array $ctx, string $locale): array
+    private static function sampleModel(array $definition, array $answers, array $ctx, string $locale, bool $compiled = false): array
     {
         $conferenceId = (int) $ctx['conference_id'];
         $formKey = (string) $ctx['form_key'];
         $period = $ctx['period'] ?? null;
         $level = in_array($definition['subject_level'] ?? null, ['district', 'zone', 'church'], true) ? $definition['subject_level'] : 'district';
 
-        $definition = Visibility::trim($definition, $answers);
+        if (! $compiled) {
+            $definition = Visibility::trim($definition, $answers);
+        }
         $definition = FormLabels::overlay($definition, $formKey, $conferenceId);
         $definition = LabelTokens::apply($definition, $period);
         $letterhead = Letterhead::for($conferenceId, $locale);
         $page = self::page($definition);
 
         $submission = (new Submission)->forceFill(['conference_id' => $conferenceId, 'status' => 'draft', 'subject_type' => $level]);
-        foreach (['period' => $period, 'district' => null, 'zone' => null, 'church' => null, 'submitter' => null] as $relation => $value) {
+        foreach (['period' => $period, 'district' => null, 'zone' => $compiled ? ($ctx['zone'] ?? null) : null, 'church' => null, 'submitter' => null] as $relation => $value) {
             $submission->setRelation($relation, $value);
         }
         $context = [
@@ -344,13 +364,14 @@ final class PaperData
             'conference_id' => $conferenceId,
             'office_use_label' => $letterhead['office_use_label'],
             'sample' => true,
+            'compiled' => $compiled,
         ];
 
         $previousPage = self::$page;
         self::$page = $page;
         try {
-            $blocks = [...self::formNote($definition, ['instructions', 'instruction'], 'instructions'), ...self::blocks($definition, $answers, $context),
-                ...self::formNote($definition, ['notes'], 'footnote')];
+            $blocks = [...($compiled ? $ctx['notes'] : []), ...self::formNote($definition, ['instructions', 'instruction'], 'instructions'),
+                ...self::blocks($definition, $answers, $context), ...self::formNote($definition, ['notes'], 'footnote')];
         } finally {
             self::$page = $previousPage;
         }
@@ -368,6 +389,41 @@ final class PaperData
             'title_block' => count($titleBlock),
             'meta_lines' => 2,
         ], $locale);
+
+        if ($compiled) {
+            $scope = $ctx['compiled']['scope'];
+
+            return [
+                'model' => self::MODEL,
+                'locale' => $locale,
+                'form' => ['key' => $formKey, 'version' => (int) $ctx['version'], 'entry_mode' => $definition['entry_mode'] ?? 'district'],
+                'submission' => ['id' => null, 'status' => 'compiled', 'revision' => null, 'latest_revision' => null],
+                'compiled' => $ctx['compiled'],
+                'page' => $page,
+                'letterhead' => [
+                    'conference' => $letterhead['conference'],
+                    'lines' => $letterhead['letterhead'],
+                    'logo_url' => SettingsService::logoUrl(Settings::instance()->conference($conferenceId)?->logo_path),
+                    'office_use_label' => $letterhead['office_use_label'],
+                ],
+                'title' => $title,
+                'subtitle' => $subtitle,
+                'title_block' => $titleBlock,
+                'meta' => [
+                    'period' => $period?->label ?? '',
+                    'subject' => $scope['name'],
+                    'subject_level' => $scope['type'] === 'conference' ? 'conference' : 'zone',
+                    'submitted_by' => null,
+                    'submitted_at' => null,
+                    'received_at' => null,
+                ],
+                'blocks' => $blocks,
+                'footer' => ['reference_no' => null, 'version' => null, 'verify' => null, 'edited' => null,
+                    'text' => self::nullable($letterhead['footer_text'])],
+                'qr' => null,
+                'warnings' => [],
+            ];
+        }
 
         return [
             'model' => self::MODEL,
@@ -557,6 +613,9 @@ final class PaperData
         if (is_string($source) && ($value = self::source($source, $context)) !== null) {
             return $value;
         }
+        if (! empty($context['compiled'])) {
+            return Compiler::DASH; // L197: a compiled report has no district, sender or date of its own
+        }
         $key = $item['key'] ?? null;
         $stored = is_string($key) ? ($answers['_header'][$key] ?? $answers[$key] ?? null) : null;
 
@@ -669,7 +728,7 @@ final class PaperData
             'two_column_items' => self::twoColumns($section, $data, $meta, $context),
             'table' => [self::tableLayout($section, $data, $meta, $context)],
             'matrix', 'church_table' => [self::grid($section, $data, $meta)],
-            'repeating_table' => [self::repeating($section, $data, $meta)],
+            'repeating_table' => [self::repeating($section, $data, $meta, ! empty($context['compiled']))],
             'blocks' => self::blockSections($section, $data, $context),
             'sign_off' => [self::signOff($section, $meta, $context)],
             default => [],
@@ -984,8 +1043,13 @@ final class PaperData
     }
 
     /** repeating_table: the numbered filled rows, then dotted rows up to `printed_rows`. */
-    private static function repeating(array $section, array $data, array $meta): array
+    private static function repeating(array $section, array $data, array $meta, bool $compiled = false): array
     {
+        // L197: a compiled report prints a repeating table's totals only (the rows are the district reports').
+        $compiledSums = $compiled ? (is_array($data['_totals'] ?? null) ? $data['_totals'] : []) : null;
+        if ($compiled) {
+            $data = [];
+        }
         $typed = array_values(array_filter($section['columns'] ?? [], fn ($c) => is_array($c) && isset($c['key'])));
         $numbered = ($section['row_numbers'] ?? true) !== false;
         $columns = $numbered ? [self::column('_no', __('cuc.print.no', [], self::$locale), self::noWidth($typed), 'center')] : [];
@@ -1012,7 +1076,8 @@ final class PaperData
             }
             $rows[] = ['kind' => 'data', 'cells' => $cells];
         }
-        $printed = is_numeric($section['printed_rows'] ?? null) ? (int) $section['printed_rows'] : 0;
+        $printed = $compiled ? 0 : (is_numeric($section['printed_rows'] ?? null) ? (int) $section['printed_rows'] : 0);
+        $sums = $compiledSums ?? $sums;
         for (++$n; $n <= $printed; $n++) {
             $row = self::dottedRow(count($columns));
             if ($numbered) {
@@ -1310,6 +1375,9 @@ final class PaperData
         $source = $field['source'] ?? null;
         if (($field['type'] ?? null) === 'auto' && is_string($source) && ($value = self::source($source, $context)) !== null) {
             return ['text' => $value];
+        }
+        if (! empty($context['compiled']) && ! Compiler::summable($field)) {
+            return ['text' => Compiler::DASH]; // L197: text, choice and date answers are in the district reports
         }
         if (! empty($field['na']) && isset($field['key']) && self::markedNa((string) $field['key'], $context)) {
             // L190: the sender marked the field not applicable; the mark is what the report says.

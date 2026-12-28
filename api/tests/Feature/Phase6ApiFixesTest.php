@@ -725,9 +725,10 @@ test('My Forms owes the unsent periods of the last 12 months, from the posting\'
     p6xIn(fn () => $posting->forceFill(['starts_on' => '2027-06-15'])->save());
     expect($labels())->toContain('March 2027', 'June 2027')->not->toContain('May 2027', 'April 2027', 'December 2026');
 
-    // A form whose first version applies from 21 August 2027 owes nothing that ended before.
+    // A form whose first version applies from 21 August 2027 owes nothing that ended before. L201: the
+    // bound is the version's applies_from; a version without one has always applied.
     p6xIn(fn () => $posting->forceFill(['starts_on' => '2025-06-01'])->save());
-    p6xIn(fn () => FormVersion::query()->where('form_id', $form->id)->whereNotNull('published_at')->update(['published_at' => '2027-08-20 08:00:00']));
+    p6xIn(fn () => FormVersion::query()->where('form_id', $form->id)->whereNotNull('published_at')->update(['published_at' => '2027-08-20 08:00:00', 'applies_from' => '2027-08-21']));
     expect($labels())->toContain('March 2027', 'August 2027')->not->toContain('July 2027', 'December 2026');
 });
 

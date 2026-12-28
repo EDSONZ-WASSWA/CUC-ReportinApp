@@ -7,15 +7,13 @@ use App\Models\Period;
 use App\Models\Submission;
 use App\Models\User;
 use App\Models\Zone;
-use App\Services\Export\AssembledWomens;
-use App\Services\Export\PaperPrint;
-use App\Services\ReportingRules;
+use App\Services\Export\Compiler;
 use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionService;
 use App\Support\CurrentConference;
-use App\Support\Settings\Settings;
 use Illuminate\Support\Facades\Auth;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use Spatie\Permission\PermissionRegistrar;
 
 /*
  * L118, D36, D65: the Women's Ministries report is filled per district from the first quarter after
@@ -121,59 +119,81 @@ test('the period decides the version: zone quarters stay zone reports, the next 
         ->and($stored($districtDraft)->form_version_id)->toBe($districtVersion->id);
 });
 
-test('an old zone quarter assembles as before; a district quarter adds up each zone\'s districts', function () {
+/** A compiled figure (L197): the value printed under a column or beside a line of that label. */
+function wdCompiled(array $paper, string $label): ?string
+{
+    foreach ($paper['blocks'] as $block) {
+        if ($block['kind'] === 'table') {
+            $index = array_search($label, array_column($block['columns'], 'label'), true);
+            if ($index !== false && isset($block['rows'][0])) {
+                return $block['rows'][0]['cells'][$index]['text'] ?? null;
+            }
+        }
+        if ($block['kind'] === 'lines') {
+            foreach ($block['items'] as $item) {
+                if ($item['label'] === $label) {
+                    return $item['value'];
+                }
+            }
+        }
+    }
+
+    return null;
+}
+
+test('an old zone quarter compiles its zone reports; a district quarter adds up the districts, and a zone summary its own (L197)', function () {
     $makerere = $this->district('Makerere');
     $ckz = wdIn(fn () => Zone::query()->findOrFail($makerere->zone_id));
     $ekz = wdIn(fn () => Zone::query()->where('code', 'EKZ')->firstOrFail());
     $q4 = wdQuarter(2026, 4);
     $q1 = wdQuarter(2027, 1);
+    $president = $this->makeUser('president');
 
     wdReport(wdZoneLeader($ckz->id), $q4, 9, 2);
     wdReport(wdPastor('Makerere'), $q1, 3, 1);
     wdReport(wdPastor('Wakiso'), $q1, 4, 0);
     wdReport(wdPastor('Kireka'), $q1, 5, 6);
 
-    $zoneSheet = wdIn(fn () => AssembledWomens::build(wdForm(), $q4));
-    $rows = wdRows($zoneSheet);
-    $levels = wdIn(fn () => PaperPrint::extras($zoneSheet)['level_names']);
-    expect(paperTableColumns($zoneSheet)[0])->toBe($levels['zone'].'/'.$levels['station'])
-        ->and(wdCell($zoneSheet, $rows[$ckz->name], 'Retreats/Congress/Conference'))->toBe('9')
-        ->and($rows)->toHaveKey($ekz->name.' (not submitted)');
+    // The zone quarter: one subject per zone, the zone reports summed.
+    // Called outside a request: the president's permissions are read in the conference's team.
+    app(PermissionRegistrar::class)->setPermissionsTeamId($this->cuc()->id);
+    $zoneSheet = wdIn(fn () => Compiler::build($president, wdForm(), $q4));
+    $subjects = collect($zoneSheet['districts'])->keyBy('zone.name');
+    expect($zoneSheet['subject_level'])->toBe('zone')
+        ->and($zoneSheet['sent'])->toBe(1)
+        ->and(wdCompiled($zoneSheet['paper'], 'Retreats/Congress/Conference'))->toBe('9')
+        ->and($subjects[$ckz->name]['status'])->toBe('sent')
+        ->and($subjects[$ckz->name]['district'])->toBeNull()
+        ->and($subjects[$ekz->name]['status'])->not->toBe('sent');
 
+    // The district quarter over the conference, then the director's zone summary (D36).
     $on = $q1->starts_on->toDateString();
-    $ckzDistricts = wdIn(fn () => count(StructureTimeline::districtIds($ckz->id, $on)));
-    $ekzDistricts = wdIn(fn () => count(StructureTimeline::districtIds($ekz->id, $on)));
-    $sheet = wdIn(fn () => AssembledWomens::build(wdForm(), $q1));
-    $rows = wdRows($sheet);
-    $ckzRow = $rows["{$ckz->name} (2 of {$ckzDistricts} districts)"];
-    $ekzRow = $rows["{$ekz->name} (1 of {$ekzDistricts} districts)"];
-    expect(wdCell($sheet, $ckzRow, 'Retreats/Congress/Conference'))->toBe('7')
-        ->and(wdCell($sheet, $ckzRow, 'Baptisms'))->toBe('1')
-        ->and(wdCell($sheet, $ekzRow, 'Retreats/Congress/Conference'))->toBe('5')
-        ->and(wdCell($sheet, $rows['*totals*Total'], 'Retreats/Congress/Conference'))->toBe('12')
-        ->and(collect(array_keys($rows))->filter(fn ($k) => str_ends_with($k, '(not submitted)')))->not->toBeEmpty();
+    $sheet = wdIn(fn () => Compiler::build($president, wdForm(), $q1));
+    expect($sheet['subject_level'])->toBe('district')
+        ->and($sheet['sent'])->toBe(3)
+        ->and($sheet['expected'])->toBe(count(wdIn(fn () => StructureTimeline::listedDistrictIds($on))))
+        ->and(wdCompiled($sheet['paper'], 'Retreats/Congress/Conference'))->toBe('12')
+        ->and(wdCompiled($sheet['paper'], 'Baptisms'))->toBe('7');
+    $summary = wdIn(fn () => Compiler::build($president, wdForm(), $q1, $ckz));
+    $names = collect($summary['districts'])->pluck('status', 'district.name');
+    expect($summary['paper']['meta']['subject'])->toBe($ckz->name)
+        ->and(wdCompiled($summary['paper'], 'Retreats/Congress/Conference'))->toBe('7')
+        ->and(wdCompiled($summary['paper'], 'Baptisms'))->toBe('1')
+        ->and($names['Makerere'])->toBe('sent')->and($names['Wakiso'])->toBe('sent')
+        ->and($names)->toHaveCount(count(wdIn(fn () => StructureTimeline::districtIds($ckz->id, $on))))
+        ->and($names)->not->toHaveKey('Kireka');
 
-    // The director's zone summary (D36): one row per district of the zone, and its total.
-    $summary = wdIn(fn () => AssembledWomens::build(wdForm(), $q1, 'en', $ckz));
-    $rows = wdRows($summary);
-    expect(paperTableColumns($summary)[0])->toBe($levels['district'])
-        ->and($summary['meta']['subject'])->toBe($ckz->name)
-        ->and(wdCell($summary, $rows['Makerere'], 'Retreats/Congress/Conference'))->toBe('3')
-        ->and(wdCell($summary, $rows['Wakiso'], 'Retreats/Congress/Conference'))->toBe('4')
-        ->and(wdCell($summary, $rows['*totals*Total'], 'Retreats/Congress/Conference'))->toBe('7')
-        ->and($rows)->toHaveCount($ckzDistricts + 1)
-        ->and($rows)->not->toHaveKey('Kireka');
-
-    // The same through the export route, for the Women's director (Seen by, D27).
+    // The same through the export route, for the Women's director (Seen by, D27): the paper and the Districts sheet.
     $director = $this->makeUser('departmental_director');
     $this->postToUnit($director, 'women_children');
     $response = $this->get('/api/v1/forms/'.WD_KEY."/periods/{$q1->id}/assembled.xlsx?zone={$ckz->id}", wdHeaders($director));
     $response->assertOk();
+    $book = IOFactory::load($response->getFile()->getPathname());
     $text = '';
-    foreach (IOFactory::load($response->getFile()->getPathname())->getActiveSheet()->toArray() as $row) {
+    foreach ($book->getSheet(1)->toArray() as $row) {
         $text .= implode('|', array_map('strval', array_filter($row, fn ($c) => $c !== null)))."\n";
     }
-    expect($text)->toContain('Makerere')->and($text)->toContain('(not submitted)')->and($text)->not->toContain('Kireka');
+    expect($text)->toContain('Makerere')->and($text)->toContain('not submitted')->and($text)->not->toContain('Kireka');
     $this->get('/api/v1/forms/'.WD_KEY."/periods/{$q1->id}/assembled.pdf?zone={$ckz->id}", wdHeaders($director))->assertOk();
     $this->get('/api/v1/forms/'.WD_KEY."/periods/{$q1->id}/assembled.pdf?zone=99999999", wdHeaders($director))->assertNotFound();
     $this->get('/api/v1/forms/'.WD_KEY."/periods/{$q1->id}/assembled.pdf?zone=abc", wdHeaders($director))->assertUnprocessable();
@@ -209,16 +229,6 @@ test('after the switch, lists and dashboards read each quarter\'s own subject', 
     $districts = count(StructureTimeline::listedDistrictIds($q1->starts_on->toDateString(), $this->cuc()->id));
     expect($status($q4)['expected'])->toBe($zones)
         ->and($status($q1)['expected'])->toBe($districts);
-
-    // The assembled export stays a valid setting after the form row turned district (D81).
-    Settings::instance()->forget();
-    app()->forgetInstance(ReportingRules::class);
-    $admin = $this->makeUser('it_admin');
-    $this->putJson('/api/v1/admin/settings', ['values' => ['exports.assembled_forms' => [WD_KEY]]], wdHeaders($admin))->assertOk();
-    Settings::instance()->forget();
-    $options = collect($this->getJson('/api/v1/admin/settings', wdHeaders($admin))->assertOk()->json('groups'))
-        ->flatMap(fn ($g) => $g['items'] ?? [])->firstWhere('key', 'exports.assembled_forms')['options']['forms'] ?? [];
-    expect(collect($options)->pluck('form_key'))->toContain(WD_KEY);
 });
 
 test('the manual reminder for a district quarter goes to district pastors, for a zone quarter to zone leaders', function () {

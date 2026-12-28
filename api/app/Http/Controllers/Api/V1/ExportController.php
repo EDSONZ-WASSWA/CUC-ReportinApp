@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Exports\PaperSheetExport;
+use App\Exports\CompiledWorkbookExport;
 use App\Exports\SubmissionsListExport;
 use App\Exports\SubmissionXlsxExport;
 use App\Http\Controllers\Controller;
@@ -10,13 +10,12 @@ use App\Models\Form;
 use App\Models\Period;
 use App\Models\Submission;
 use App\Models\Zone;
-use App\Services\Export\AssembledWomens;
+use App\Services\Export\Compiler;
 use App\Services\Export\PaperData;
-use App\Services\RecipientResolver;
 use App\Services\ReportScope;
-use App\Support\Settings\Settings;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DomPdf;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -60,46 +59,61 @@ class ExportController extends Controller
             'district' => ['nullable', 'string', 'max:500', 'regex:/^\d+(,\d+)*$/'],
             'status' => ['nullable', 'string'],
             'late' => ['nullable'],
+            // As on the list (L176, L199).
+            'month' => ['nullable', 'string', 'regex:/^\d{4}-(0[1-9]|1[0-2])$/'],
+            'department' => ['nullable', 'string', 'max:64', 'regex:/^[a-z0-9_]+$/'],
+            ...SubmissionController::UNIT_QUARTER_RULES,
         ]);
+        SubmissionController::rejectMonthWithQuarter($request);
         // As on the list (F3, L191): a district outside the caller's view is refused.
         abort_unless(ReportScope::seesDistricts($request->user(), ReportScope::districtList($request->query('district'))),
             403, 'This district is outside your scope.');
 
         $query = ReportScope::filteredSubmissionsQuery(
             $request->user(),
-            $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late']),
+            $request->only(['form', 'period', 'year', 'zone', 'district', 'status', 'late', 'month', 'department', 'unit', 'quarter']),
         );
 
         return Excel::download(new SubmissionsListExport($query), 'submissions-export.xlsx');
     }
 
-    /** Department-assembled print/export of a zone form listed in exports.assembled_forms (spec 10.6, D81). */
-    public function assembled(Request $request, Form $form, Period $period, string $format)
+    /**
+     * GET forms/{key}/periods/{period}/compiled (L197): the zone summary (`?zone=`) or the Union
+     * report (the whole conference), the form's own paper layout with the sums of the sent reports,
+     * and who is in. `reports.export` plus the scope rule (Compiler).
+     */
+    public function compiled(Request $request, Form $form, Period $period): JsonResponse
     {
-        $user = $request->user();
-        Gate::forUser($user)->authorize('reports.export');
-        abort_unless(in_array($form->key, (array) Settings::instance()->get('exports.assembled_forms'), true), 404);
-        // D27: the same Seen-by narrowing as GET /submissions — officers, or a unit that owns,
-        // receives or is ticked to see the form.
-        abort_unless($user->hasPermissionTo('reports.view.all')
-            || ($user->hasPermissionTo('reports.view.seen_by')
-                && RecipientResolver::viewerUnitIds($form)->intersect($user->currentUnitIds())->isNotEmpty()), 403);
+        Gate::forUser($request->user())->authorize('reports.export');
+        $compiled = Compiler::build($request->user(), $form, $period, $this->zone($request), $this->locale($request));
 
-        // ?zone=: the zone summary (D36): the zone's districts, one row each, once the form is
-        // filled per district; a zone-level quarter shows that zone's own row.
-        $zoneId = $request->validate(['zone' => ['nullable', 'integer']])['zone'] ?? null;
-        $zone = $zoneId === null ? null : Zone::query()->findOrFail((int) $zoneId);
-        $data = AssembledWomens::build($form, $period, $this->locale($request), $zone);
+        return response()->json(array_diff_key($compiled, ['sheet' => 1]));
+    }
+
+    /** The compiled report as PDF or Excel; `assembled.{format}` is its alias (L197). */
+    public function compiledFile(Request $request, Form $form, Period $period, string $format)
+    {
+        Gate::forUser($request->user())->authorize('reports.export');
+        $zone = $this->zone($request);
+        $compiled = Compiler::build($request->user(), $form, $period, $zone, $this->locale($request));
         $name = $form->key.'-'.$period->label.($zone ? '-'.$zone->code : '');
 
         if ($format === 'pdf') {
-            return self::pdfOf($data)->download($name.'.pdf');
+            return self::pdfOf($compiled['paper'])->download($name.'.pdf');
         }
 
         return Excel::download(
-            new PaperSheetExport($data, SubmissionXlsxExport::currency((int) $form->conference_id), (int) $form->conference_id),
+            new CompiledWorkbookExport($compiled, SubmissionXlsxExport::currency((int) $form->conference_id), (int) $form->conference_id),
             $name.'.xlsx',
         );
+    }
+
+    /** `?zone=`: a zone or station of the conference (422 when not an id, 404 when unknown). */
+    private function zone(Request $request): ?Zone
+    {
+        $zoneId = $request->validate(['zone' => ['nullable', 'integer']])['zone'] ?? null;
+
+        return $zoneId === null ? null : Zone::query()->findOrFail((int) $zoneId);
     }
 
     /** The PDF of a paper model (L109): A4 (print.paper) in the form's orientation. */

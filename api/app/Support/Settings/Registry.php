@@ -87,7 +87,7 @@ final class Registry
             'languages.default' => self::entry('languages', 'enum', null, public: true, column: 'default_language', rules: ['required', 'string'], options: self::LANGUAGES),
 
             'dashboard.figures' => self::entry('dashboard', 'figures', [], rules: ['present', 'array']),
-            'exports.assembled_forms' => self::entry('exports', 'form_keys', [], rules: ['present', 'array', 'max:20']),
+            // L197: `exports.assembled_forms` left the registry (every form compiles); stored values stay unread.
 
             'session.idle_timeout_minutes' => self::entry('session', 'integer', 120, rules: ['required', 'integer', 'min:5', 'max:1440']),
 

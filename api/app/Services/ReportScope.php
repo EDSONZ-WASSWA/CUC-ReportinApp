@@ -30,17 +30,73 @@ final class ReportScope
      */
     public static function submissionsQuery(User $user): Builder
     {
-        $query = Submission::query();
-        if ($user->hasPermissionTo('reports.view.all')) {
-            return $query;
-        }
+        // L199: viewers never see drafts. A draft is the filler's working copy: it is visible only
+        // through fill rights on its subject; every viewing branch shows sent and returned reports.
+        return Submission::query()->where(fn (Builder $q) => $q
+            ->where(fn (Builder $v) => $v->where('submissions.status', '!=', 'draft')->where(fn (Builder $s) => self::viewScope($s, $user)))
+            ->orWhere(fn (Builder $f) => $f->where('submissions.status', 'draft')->where(fn (Builder $s) => self::fillScope($s, $user))));
+    }
 
-        return $query->where(function (Builder $q) use ($user) {
+    /**
+     * The drafts this user fills (canFillSubmission as SQL): their pastorate districts' district and
+     * non-treasury church reports, their zones' zone reports (type `zone`, L177), their churches'
+     * treasury reports, and what a live delegation covers.
+     */
+    private static function fillScope(Builder $q, User $user): void
+    {
+        $hasAny = false;
+        $treasuryForms = Form::query()->select('id')->where('filler', 'treasury');
+        $districtIds = $user->currentDistrictIds();
+        if ($user->hasPermissionTo('reports.fill.district') && $districtIds->isNotEmpty()) {
+            $hasAny = true;
+            $q->orWhere(fn (Builder $d) => $d->where('submissions.subject_type', 'district')->whereIn('submissions.district_id', $districtIds));
+        }
+        if ($user->hasPermissionTo('reports.fill.zone') && ($zoneIds = $user->currentFillZoneIds())->isNotEmpty()) {
+            $hasAny = true;
+            $q->orWhere(fn (Builder $z) => $z->where('submissions.subject_type', 'zone')->whereIn('submissions.zone_id', $zoneIds));
+        }
+        if ($user->hasPermissionTo('reports.fill.church')) {
+            if (($churchIds = $user->currentChurchIds())->isNotEmpty()) {
+                $hasAny = true;
+                $q->orWhere(fn (Builder $c) => $c->where('submissions.subject_type', 'church')
+                    ->whereIn('submissions.church_id', $churchIds)->whereIn('submissions.form_id', $treasuryForms));
+            }
+            if ($districtIds->isNotEmpty()) {
+                $hasAny = true;
+                $q->orWhere(fn (Builder $c) => $c->where('submissions.subject_type', 'church')
+                    ->whereIn('submissions.district_id', $districtIds)->whereNotIn('submissions.form_id', $treasuryForms));
+            }
+        }
+        foreach (self::activeDelegations($user) as $delegation) {
+            $match = fn (Builder $d) => $delegation->form_id ? $d->where('submissions.form_id', $delegation->form_id) : $d;
+            $scoped = match ($delegation->scope_type) {
+                'conference' => fn (Builder $d) => $d->whereIn('submissions.subject_type', ['district', 'zone']),
+                'district' => fn (Builder $d) => $d->where('submissions.subject_type', 'district')->where('submissions.district_id', $delegation->scope_id),
+                'zone' => fn (Builder $d) => $d->where('submissions.subject_type', 'zone')->where('submissions.zone_id', $delegation->scope_id),
+                default => null,
+            };
+            if ($scoped !== null) {
+                $hasAny = true;
+                $q->orWhere(fn (Builder $d) => $scoped($match($d)));
+            }
+        }
+        if (! $hasAny) {
+            $q->whereRaw('1 = 0');
+        }
+    }
+
+    /** The viewing branches (build prompt section 11.2): what this user may read once it is sent. */
+    private static function viewScope(Builder $q, User $user): void
+    {
+        if ($user->hasPermissionTo('reports.view.all')) {
+            return;
+        }
+        $q->where(function (Builder $q) use ($user) {
             $hasAny = false;
 
             if ($user->hasPermissionTo('reports.view.seen_by') && ($forms = RecipientResolver::visibleFormIdsQuery($user))) {
                 $hasAny = true;
-                $q->orWhereIn('form_id', $forms);
+                $q->orWhereIn('submissions.form_id', $forms);
             }
 
             if ($user->hasPermissionTo('reports.view.zone')) {
@@ -49,7 +105,7 @@ final class ReportScope
                     $hasAny = true;
                     $districtIds = District::query()->whereIn('zone_id', $zoneIds)->select('id');
                     $q->orWhere(function (Builder $z) use ($zoneIds, $districtIds) {
-                        $z->whereIn('zone_id', $zoneIds)->orWhereIn('district_id', $districtIds);
+                        $z->whereIn('submissions.zone_id', $zoneIds)->orWhereIn('submissions.district_id', $districtIds);
                     });
                 }
             }
@@ -58,7 +114,7 @@ final class ReportScope
                 $districtIds = $user->currentDistrictIds();
                 if ($districtIds->isNotEmpty()) {
                     $hasAny = true;
-                    $q->orWhereIn('district_id', $districtIds);
+                    $q->orWhereIn('submissions.district_id', $districtIds);
                 }
             }
 
@@ -66,7 +122,7 @@ final class ReportScope
                 $churchIds = $user->currentChurchIds();
                 if ($churchIds->isNotEmpty()) {
                     $hasAny = true;
-                    $q->orWhereIn('church_id', $churchIds);
+                    $q->orWhereIn('submissions.church_id', $churchIds);
                 }
             }
 
@@ -74,14 +130,14 @@ final class ReportScope
                 $hasAny = true;
                 $q->orWhere(function (Builder $d) use ($delegation) {
                     if ($delegation->form_id) {
-                        $d->where('form_id', $delegation->form_id);
+                        $d->where('submissions.form_id', $delegation->form_id);
                     }
                     match ($delegation->scope_type) {
                         'conference' => null,
-                        'district' => $d->where('district_id', $delegation->scope_id),
+                        'district' => $d->where('submissions.district_id', $delegation->scope_id),
                         'zone' => $d->where(function (Builder $z) use ($delegation) {
-                            $z->where('zone_id', $delegation->scope_id)
-                                ->orWhereIn('district_id', District::query()->where('zone_id', $delegation->scope_id)->select('id'));
+                            $z->where('submissions.zone_id', $delegation->scope_id)
+                                ->orWhereIn('submissions.district_id', District::query()->where('zone_id', $delegation->scope_id)->select('id'));
                         }),
                         default => $d->whereRaw('1 = 0'),
                     };
@@ -151,6 +207,75 @@ final class ReportScope
         return $base->where(fn (Builder $q) => $q
             ->whereIn('id', $inZones)
             ->orWhereIn('id', $districtIds->unique()->values()));
+    }
+
+    /**
+     * rosterDistrictsQuery's districts as ids, read through the memoised structure timeline (no
+     * query per form): the roster across forms (L199) and the compile (L197) ask it for many forms.
+     *
+     * @return list<int>
+     */
+    public static function rosterDistrictIds(User $user, Form $form, string $on): array
+    {
+        $conferenceId = (int) $user->conference_id;
+        $listed = StructureTimeline::listedDistrictIds($on, $conferenceId);
+        [$whole, $zoneIds, $districtIds] = self::rosterReach($user, $form);
+        if ($whole) {
+            return array_values(array_map('intval', $listed));
+        }
+        $reach = array_flip(array_map('intval', [...StructureTimeline::districtIdsOf($zoneIds, $on, $conferenceId), ...$districtIds]));
+
+        return array_values(array_filter(array_map('intval', $listed), fn (int $id) => isset($reach[$id])));
+    }
+
+    /**
+     * The zones (and stations) whose own zone-level reports of the form this user may see, listed
+     * on $on: every zone for officers, the form's units and conference delegations; the zones they
+     * lead (`reports.view.zone`) or are delegated. A pastor reads no zone report.
+     *
+     * @return list<int>
+     */
+    public static function rosterZoneIds(User $user, Form $form, string $on): array
+    {
+        $listed = array_map('intval', StructureTimeline::listedZoneIds($on, (int) $user->conference_id));
+        [$whole, $zoneIds] = self::rosterReach($user, $form);
+        if ($whole) {
+            return $listed;
+        }
+        $reach = array_flip(array_map('intval', $zoneIds));
+
+        return array_values(array_filter($listed, fn (int $id) => isset($reach[$id])));
+    }
+
+    /**
+     * What a user's view reaches for one form, the branches of submissionsQuery: the whole
+     * conference, or these zones and these districts.
+     *
+     * @return array{0: bool, 1: list<int>, 2: list<int>}
+     */
+    private static function rosterReach(User $user, Form $form): array
+    {
+        if ($user->hasPermissionTo('reports.view.all')
+            || ($user->hasPermissionTo('reports.view.seen_by') && RecipientResolver::viewerUnitIds($form)->intersect($user->currentUnitIds())->isNotEmpty())) {
+            return [true, [], []];
+        }
+        $zoneIds = $user->hasPermissionTo('reports.view.zone') ? $user->currentZoneIds()->all() : [];
+        $districtIds = $user->hasPermissionTo('reports.view.district') ? $user->currentDistrictIds()->all() : [];
+        foreach (self::activeDelegations($user) as $delegation) {
+            if ($delegation->form_id && (int) $delegation->form_id !== (int) $form->id) {
+                continue;
+            }
+            if ($delegation->scope_type === 'conference') {
+                return [true, [], []];
+            }
+            match ($delegation->scope_type) {
+                'zone' => $zoneIds[] = (int) $delegation->scope_id,
+                'district' => $districtIds[] = (int) $delegation->scope_id,
+                default => null,
+            };
+        }
+
+        return [false, array_values(array_unique(array_map('intval', $zoneIds))), array_values(array_unique(array_map('intval', $districtIds)))];
     }
 
     /**
@@ -293,7 +418,7 @@ final class ReportScope
             ->when(! empty($filters['period']), fn (Builder $q) => $q->where('period_id', (int) $filters['period']))
             // L193, L196: `year` is the year the period ends, as `meta.months` counts; with `month`,
             // the month (by the day the period ends) decides.
-            ->when(! empty($filters['year']) && empty($filters['month']), fn (Builder $q) => $q->whereHas('period',
+            ->when(! empty($filters['year']) && empty($filters['month']) && empty($filters['quarter']), fn (Builder $q) => $q->whereHas('period',
                 fn (Builder $p) => $p->whereBetween('ends_on', [((int) $filters['year']).'-01-01', ((int) $filters['year']).'-12-31'])))
             ->when(! empty($filters['zone']), fn (Builder $q) => $q->where(fn (Builder $z) => $z
                 ->where('zone_id', (int) $filters['zone'])
@@ -308,6 +433,14 @@ final class ReportScope
                 $first = CarbonImmutable::createFromFormat('!Y-m', (string) $filters['month']);
                 $q->whereHas('period', fn (Builder $p) => $p->whereBetween('ends_on', [$first->toDateString(), $first->endOfMonth()->toDateString()]));
             })
+            // L199: `quarter=YYYY-Qn`, the calendar quarter the period ends in (the rule of `month`).
+            ->when(! empty($filters['quarter']), function (Builder $q) use ($filters) {
+                [$from, $to] = self::quarterSpan((string) $filters['quarter']);
+                $q->whereHas('period', fn (Builder $p) => $p->whereBetween('ends_on', [$from, $to]));
+            })
+            // L199: `unit=mine`, the forms the caller's own units own, receive or are ticked on.
+            ->when(($filters['unit'] ?? null) === 'mine', fn (Builder $q) => ($forms = RecipientResolver::visibleFormIdsQuery($user)) === null
+                ? $q->whereRaw('1 = 0') : $q->whereIn('submissions.form_id', $forms))
             ->when(! empty($filters['department']), fn (Builder $q) => $q->whereHas('form', fn (Builder $f) => $filters['department'] === 'officers'
                 // Officers' forms: owned by an office, or by no unit.
                 ? $f->where(fn (Builder $o) => $o->whereNull('department_id')->orWhereHas('department', fn (Builder $d) => $d->where('kind', 'office')))
@@ -315,6 +448,19 @@ final class ReportScope
             ->when(array_key_exists('late', $filters) && $filters['late'] !== null, fn (Builder $q) => $q->where('is_late', filter_var($filters['late'], FILTER_VALIDATE_BOOLEAN)))
             ->when(($filters['sort'] ?? null) === 'recent', fn (Builder $q) => $q->orderByDesc('submitted_at')->orderByDesc('id'))
             ->when(($filters['sort'] ?? null) !== 'recent', fn (Builder $q) => $q->orderByDesc('period_id')->orderBy('district_id'));
+    }
+
+    /**
+     * The first and last day of a calendar quarter `YYYY-Qn` (L199; Q1 = January to March).
+     *
+     * @return array{0: string, 1: string}
+     */
+    public static function quarterSpan(string $quarter): array
+    {
+        [$year, $n] = [(int) substr($quarter, 0, 4), (int) substr($quarter, -1)];
+        $first = CarbonImmutable::create($year, ($n - 1) * 3 + 1, 1);
+
+        return [$first->toDateString(), $first->addMonths(2)->endOfMonth()->toDateString()];
     }
 
     /**

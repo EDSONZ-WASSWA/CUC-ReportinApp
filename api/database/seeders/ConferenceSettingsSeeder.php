@@ -60,7 +60,6 @@ class ConferenceSettingsSeeder extends Seeder
             'languages.enabled' => ['en', 'lg'],
             'money.denominations' => ['UGX' => self::UGX_DENOMINATIONS],
             'dashboard.figures' => self::FIGURES,
-            'exports.assembled_forms' => ['womens_ministries_q'],
             'backups.file_prefix' => 'cuc-backup-',
             'session.idle_timeout_minutes' => 120,
         ];

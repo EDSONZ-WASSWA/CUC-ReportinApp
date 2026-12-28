@@ -12,6 +12,11 @@ return [
         'unauthenticated' => 'Please sign in to continue.',
         'session_expired' => 'You were signed out after a period of inactivity. Please sign in again.',
         'validation_failed' => 'Some details are not valid.',
+        // Phase 7 (L197, L200).
+        'not_compilable' => 'Reports filled per church are not compiled.',
+        'audience_locked' => 'The audience of a published announcement cannot change. Delete it and send a new one.',
+        'already_published' => 'This announcement is already published.',
+        'announcement_hidden' => 'This announcement is hidden. Unhide it before publishing.',
         'invalid_credentials' => 'The email, phone number or password is not correct.',
         'too_many_attempts' => 'Too many failed attempts. Please wait :minutes minute(s) and try again.',
         'account_rejected' => 'Your registration was not approved. Please contact the Conference office.',
@@ -245,6 +250,17 @@ return [
         'all_forms' => 'all forms',
     ],
 
+    // L197: the compiled zone summary and Union report (never late or on time, D53).
+    'compile' => [
+        'heading' => 'Compiled from :sent of :expected :level reports — :scope — :period',
+        'text_note' => 'Text answers are in the :level reports.',
+        'districts_sheet' => 'Districts',
+        'status' => 'Status',
+        'status_sent' => 'sent',
+        'status_not_submitted' => 'not submitted',
+        'zone_total' => ':zone total',
+        'conference_total' => ':conference total',
+    ],
     'print' => [
         // The subject line of an assembled export: every unit of a level, e.g. "All zones".
         'all_of' => 'All :levels',
