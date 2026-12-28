@@ -16,6 +16,13 @@ function findByKey(sections: SectionDef[], key: string): FieldDef | undefined {
   return undefined;
 }
 
+/** The definition of the field an answer path names, looked for inside the path's own section. */
+export function fieldForPath(definition: Def | null | undefined, path: string): FieldDef | undefined {
+  const parts = path.split('.').filter((p) => !/^\d+$/.test(p));
+  const section = definition?.sections.find((s) => s.key === parts[0]);
+  return section ? findByKey([section], parts[parts.length - 1]) : undefined;
+}
+
 /** The church names by row key (`church_<id>`), from the payload's `church_rows` (L186). */
 export function churchNames(rows: { church_id: number; name: string }[] | undefined): Record<string, string> {
   return Object.fromEntries((rows ?? []).map((r) => [`church_${r.church_id}`, r.name]));

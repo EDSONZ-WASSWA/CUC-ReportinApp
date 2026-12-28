@@ -11,6 +11,8 @@ import { RangeMenu } from '../../features/dashboards/RangeMenu';
 import { itemsForView } from '../../features/forms/myFormsModel';
 import { latestRows, trendFigures } from '../../features/dashboards/departmentHome';
 import { RemindersCard } from '../../features/dashboards/Reminders';
+import { HomeNotSent } from '../../features/forms/HomeNotSent';
+import { homeNeedsNotSentCard } from '../../features/forms/notSent';
 import { LatestReports } from '../../features/reports/LatestReports';
 import { requestHref } from '../../features/reports/departmentModel';
 import { StatusDonut } from '../../features/dashboards/StatusDonut';
@@ -367,7 +369,7 @@ export default function Dashboard() {
 
   const districtBody = (
     <>
-      <RemindersCard items={itemsForView(myForms ?? [], { station, scope })} listed={myForms ?? (myFormsFailed ? NO_FORMS : undefined)} onOpen={openDueNow} onOpenReport={(id) => router.push(`/(app)/forms/${id}` as never)} busy={draft.isPending} onSeeAll={() => router.push('/(app)/forms' as never)} />
+      <RemindersCard items={itemsForView(myForms ?? [], { station, scope })} listed={myForms ? itemsForView(myForms, { station, scope }) : myFormsFailed ? NO_FORMS : undefined} onOpen={openDueNow} onOpenReport={(id) => router.push(`/(app)/forms/${id}` as never)} busy={draft.isPending} onSeeAll={() => router.push('/(app)/forms' as never)} />
       {draft.error ? <Text accessibilityRole="alert" style={[styles.dueError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
 
       {kpiRow}
@@ -473,6 +475,7 @@ export default function Dashboard() {
       ) : null}
 
       {banners}
+      {homeNeedsNotSentCard(view, isLoading) ? <HomeNotSent /> : null}
       {!isLoading && !error && data && !hasContent ? (
         <EmptyState title={t('dashboard.empty_title')} hint={t('dashboard.empty_hint')} />
       ) : null}

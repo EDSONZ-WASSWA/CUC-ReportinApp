@@ -1219,7 +1219,8 @@
     "unsent_request_reason": "Changes not yet sent: {{fields}}.",
     "unsent_request_note": "Add a note (optional)",
     "unsent_rows_one": "{{count}} row",
-    "unsent_rows_other": "{{count}} rows"
+    "unsent_rows_other": "{{count}} rows",
+    "unsent_already_there": "The report already holds these changes."
   },
   "settings": {
     "title": "Settings",

@@ -1,15 +1,15 @@
 import type { TFunction } from 'i18next';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { needsAttention, requestReason, showValue, unsentRows } from '../src/features/forms/attention';
-import { notSentReports } from '../src/features/forms/notSent';
-import type { FormDefinition, MyFormItem } from '../src/features/forms/types';
+import { clearIfNothingChanges, needsAttention, offersFinish, requestReason, showValue, unsentRows } from '../src/features/forms/attention';
+import { homeNeedsNotSentCard, notSentReports } from '../src/features/forms/notSent';
+import type { FieldDef, FormDefinition, MyFormItem } from '../src/features/forms/types';
 import en from '../src/i18n/en.json';
 import { closeRefusedSignIn, rememberSignIn, signOutSession, type TokenStore } from '../src/lib/meSession';
 import { cacheKeys, cachePut } from '../src/offline/cache';
 import { setOwner } from '../src/offline/owner';
 import { clearQueue, enqueue, getQueue, markRefused, queueStates } from '../src/offline/queue';
-import { sendQueued, type QueuedPut } from '../src/offline/send';
+import { sendQueued } from '../src/offline/send';
 import { storage } from '../src/offline/storage';
 
 // The app's i18n pulls in expo-localization; this reads the same English strings.
@@ -71,32 +71,44 @@ describe('a batch that cannot be resent (L208.1)', () => {
     expect(requestReason(await rows(), 'x'.repeat(3000), t)).toHaveLength(2000);
   });
 
-  describe('sending once the report is open again', () => {
-    const put = () => refuse(422);
-    const get = (can: boolean, status = 'submitted') => async () => ({ submission: { status: status as never, can: { edit: can } } });
-
-    it('a sent report that is open takes the queue as an edit, with the queued base_version', async () => {
-      const edits: [number, Omit<QueuedPut, 'form_version'>][] = [];
-      expect(await sendQueued(7, put, { get: get(true), edit: async (id, body) => void edits.push([id, body]) })).toEqual([3]);
-      expect(edits).toEqual([[3, expect.objectContaining({ changed_paths: ['stats.a', 'stats.b'], base_version: 3, answers: { stats: { a: 4, b: 2 } } })]]);
+  describe('L209.1: nothing is sent onto a sent report by itself', () => {
+    it('only the draft save is tried, and its refusal leaves the queue for Review and send', async () => {
+      const puts: number[] = [];
+      expect(await sendQueued(7, async (id) => { puts.push(id); return refuse(422); })).toEqual([]);
+      expect([puts, await queueStates(), (await getQueue(3)).length]).toEqual([[3], { 3: 'refused' }, 1]);
+    });
+    it('a draft still goes by itself', async () => {
+      expect(await sendQueued(7, async () => undefined)).toEqual([3]);
       expect(await queueStates()).toEqual({});
     });
-    it('while it is closed nothing is edited and the queue stays refused', async () => {
-      let edited = 0;
-      expect(await sendQueued(7, put, { get: get(false), edit: async () => void edited++ })).toEqual([]);
-      expect([edited, await queueStates()]).toEqual([0, { 3: 'refused' }]);
+  });
+
+  describe('L209.2: a queued edit that changes nothing', () => {
+    it.each([['422 no_changes', { status: 422, code: 'no_changes' }], ['a dry run with no change', { changes: [] }]])('%s clears that report’s queue and attention', async (_name, outcome) => {
+      await enqueue(4, batch(['stats.a'], { 'stats.a': 9 }));
+      await markRefused(3);
+      expect(await clearIfNothingChanges(3, outcome)).toBe(true);
+      expect(await queueStates()).toEqual({ 4: 'waiting' });
+      expect(needsAttention('submitted', (await getQueue(3)).length > 0, false)).toBe(false);
     });
-    it('a refused edit (changed by someone else) keeps the queue for review', async () => {
-      expect(await sendQueued(7, put, { get: get(true), edit: () => refuse(409) })).toEqual([]);
-      expect(await queueStates()).toEqual({ 3: 'refused' });
-    });
-    it('a lost connection on the way leaves it waiting', async () => {
-      expect(await sendQueued(7, put, { get: () => refuse(0), edit: async () => undefined })).toEqual([]);
+    it.each([{ changes: [{ path: 'stats.a' }] }, { code: 'edit_conflict' }, undefined])('%j keeps it', async (outcome) => {
+      expect(await clearIfNothingChanges(3, outcome)).toBe(false);
       expect(await queueStates()).toEqual({ 3: 'waiting' });
     });
-    it('a returned report takes the ordinary save', async () => {
-      expect(await sendQueued(7, async () => undefined, { get: get(false, 'returned'), edit: () => refuse(500) })).toEqual([3]);
-    });
+  });
+
+  it('L209.3: a sent report offers no Preview & submit; a draft, a returned one and an edit do', () => {
+    expect([offersFinish('submitted', false), offersFinish('draft', false), offersFinish('returned', false), offersFinish('submitted', true)]).toEqual([false, true, true, true]);
+  });
+
+  it('L209.4: unsent numbers use the grid’s format', () => {
+    const field = (type: string, decimals?: number) => ({ key: 'x', label: 'X', type, decimals }) as FieldDef;
+    expect(showValue(9800000, t, field('currency'))).toBe('9,800,000');
+    expect(showValue(12345, t, field('integer'))).toBe('12,345');
+    expect(showValue(1234.5678, t, field('decimal', 3))).toBe('1,234.568');
+    expect(showValue('2026', t, field('text'))).toBe('2026');
+    const def = { sections: [{ key: 'c', columns: [field('currency')] }] } as unknown as FormDefinition;
+    expect(unsentRows(def, {}, null, [{ ...batch(['c.church_1.x'], { 'c.church_1.x': 5000 }), queued_at: '' }], {}, t)[0].field?.type).toBe('currency');
   });
 });
 
@@ -117,6 +129,16 @@ describe('queued reports the server does not list (L208.2)', () => {
   it('are only the signed-in person’s', async () => {
     setOwner(8);
     expect(await notSentReports([])).toEqual([]);
+  });
+});
+
+describe('the Home "Not sent" card (L209.5)', () => {
+  it('shows on every Home view but the district one, which lists them in its reminders', () => {
+    for (const view of ['zone', 'department', 'conference', undefined]) expect(homeNeedsNotSentCard(view, false)).toBe(true);
+    expect([homeNeedsNotSentCard('district', false), homeNeedsNotSentCard(undefined, true)]).toEqual([false, false]);
+  });
+  it('lists every queued report of the person there', async () => {
+    expect((await notSentReports([])).map((r) => r.id)).toEqual([3]);
   });
 });
 

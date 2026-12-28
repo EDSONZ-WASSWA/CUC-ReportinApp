@@ -9,7 +9,7 @@ import { Combobox } from '../../../ui/Combobox';
 import { fieldBox } from '../../../ui/field';
 import { NeuCheckbox } from '../../../ui/NeuCheckbox';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
-import { choiceMode, fieldIssue, maskMonth, normType, orderedSelection, printNumber, ratingMode, roundHalfAway, ratingScale, toggleOption } from '../fieldValue';
+import { choiceMode, displayNumber, fieldIssue, maskMonth, normType, orderedSelection, ratingMode, ratingScale, toggleOption } from '../fieldValue';
 import { fillLayout } from '../fillLayout';
 import { groupDigits } from '../numberFormat';
 import { label, type FieldDef } from '../types';
@@ -173,7 +173,7 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
       <View style={styles.wrap}>
         <View style={[fieldBox(theme, {}), styles.input, styles.readonly, { backgroundColor: theme.hover, borderColor: theme.border }, compact && styles.compact]}>
           <Text style={[styles.readonlyText, { color: theme.text }]}>
-            {showValue === '' ? '—' : formatDisplay(field, type, showValue, i18n.language)}
+            {showValue === '' ? '—' : displayNumber(field, type, showValue, i18n.language)}
           </Text>
         </View>
         {hint ? <Text style={[styles.lockHint, { color: theme.textSoft }]}>{hint}</Text> : null}
@@ -234,19 +234,6 @@ function numericValue(type: string, text: string): unknown {
   if (trimmed === '' || trimmed === '-' || trimmed === '.') return trimmed === '' ? null : trimmed;
   const n = Number(trimmed);
   return Number.isNaN(n) ? trimmed : n;
-}
-
-/** A read-only number as the paper prints it: a percent and a calculated figure rounded as the server does (L128). */
-function formatDisplay(field: FieldDef, type: string, value: string, lang?: string): string {
-  if (type === 'currency') {
-    const n = Number(value);
-    if (!Number.isNaN(n)) return groupDigits(String(roundHalfAway(n, 0) || 0), lang);
-  }
-  if (type === 'percent' || type === 'decimal' || type === 'calculated' || type === 'integer' || field.calc) {
-    const printed = printNumber(field, type, value);
-    return printed === null ? value : groupDigits(printed, lang);
-  }
-  return value;
 }
 
 const styles = StyleSheet.create({

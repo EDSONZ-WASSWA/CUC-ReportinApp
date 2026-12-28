@@ -8,6 +8,9 @@ import { label, type MyFormItem, type Submission } from './types';
 
 export type NotSentReport = { id: number; state: QueueState; title: string | null; period: string | null; due_on: string | null };
 
+/** L209.5: the district Home has them inside its reminders card; every other Home view shows the card itself. */
+export const homeNeedsNotSentCard = (view: string | undefined, loading: boolean): boolean => !loading && view !== 'district';
+
 export async function notSentReports(listed: Pick<MyFormItem, 'submission_id'>[]): Promise<NotSentReport[]> {
   const known = new Set(listed.map((i) => i.submission_id));
   const missing = Object.entries(await queueStates()).filter(([id]) => !known.has(Number(id)));

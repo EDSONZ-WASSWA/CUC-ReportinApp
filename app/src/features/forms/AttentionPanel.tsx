@@ -24,7 +24,7 @@ export function AttentionPanel({ submission, queue, names, onReview }: {
   names: Record<string, string>;
   onReview: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const cd = useConfDate();
   const ask = useRequestEdit();
@@ -44,8 +44,8 @@ export function AttentionPanel({ submission, queue, names, onReview }: {
           <Text style={[styles.field, { color: theme.text }]}>{r.title}</Text>
           {r.values ? (
             <View style={styles.values}>
-              <Text style={[...soft, styles.value]}>{t('fill.unsent_current', { value: showValue(r.current, t) })}</Text>
-              <Text style={[styles.text, styles.value, { color: theme.text }]}>{t('fill.unsent_mine', { value: showValue(r.unsent, t) })}</Text>
+              <Text style={[...soft, styles.value]}>{t('fill.unsent_current', { value: showValue(r.current, t, r.field, i18n.language) })}</Text>
+              <Text style={[styles.text, styles.value, { color: theme.text }]}>{t('fill.unsent_mine', { value: showValue(r.unsent, t, r.field, i18n.language) })}</Text>
             </View>
           ) : null}
         </View>

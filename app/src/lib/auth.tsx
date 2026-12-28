@@ -113,10 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sender = user && !offline && user.status === 'approved' && !user.must_change_password ? user.id : null;
   const send = useCallback(async (userId: number) => {
     if (getOwner() !== userId) return;
-    const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body }), {
-      get: (id) => api(`submissions/${id}`),
-      edit: (id, body) => api(`submissions/${id}/edits`, { method: 'POST', body }),
-    });
+    const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body }));
     if (sent.length === 0) return;
     void qc.invalidateQueries({ queryKey: ['submission'] });
     void qc.invalidateQueries({ queryKey: ['my-forms'] });

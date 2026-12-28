@@ -24,8 +24,8 @@ const SENT = {
 };
 
 /** L207.3: a pastor with one report waiting to send and one the server refused (the PUTs never get through). */
-async function mockQueued(page: Page) {
-  await mockP6(page, 'pastor');
+async function mockQueued(page: Page, who: 'pastor' | 'station' = 'pastor') {
+  await mockP6(page, who);
   await page.context().addInitScript(() => {
     const batch = JSON.stringify([{ paths: ['a.a1'], values: { 'a.a1': 5 }, base_version: 1, queued_at: '2026-12-27T09:00:00Z' }]);
     window.localStorage.setItem('offline:u1:queue:916', batch);
@@ -53,7 +53,7 @@ const signOut = async (page: Page) => {
   await page.getByRole('button', { name: 'Sign out' }).last().click();
 };
 
-const SHOTS: { name: string; route: string; queued?: boolean; emptyHome?: boolean; act?: (page: Page, width: number) => Promise<void> }[] = [
+const SHOTS: { name: string; route: string; queued?: boolean; who?: 'station'; emptyHome?: boolean; act?: (page: Page, width: number) => Promise<void> }[] = [
   { name: 'department-home', route: '/dashboard' },
   { name: 'department-home-empty', route: '/dashboard', emptyHome: true },
   { name: 'request-preset', route: '/requests/forms/new?kind=change&form=youth_q' },
@@ -67,6 +67,7 @@ const SHOTS: { name: string; route: string; queued?: boolean; emptyHome?: boolea
   { name: 'announcements-compose', route: '/announcements?tab=new', act: async (page) => { await press(page, 'Pastors'); } },
   { name: 'announcements-sent', route: '/announcements?tab=sent' },
   { name: 'waiting-home', route: '/dashboard', queued: true },
+  { name: 'waiting-home-zone', route: '/dashboard', queued: true, who: 'station' },
   { name: 'waiting-my-forms', route: '/forms', queued: true },
   { name: 'attention', route: '/forms/990', queued: true },
   { name: 'attention-ask', route: '/forms/990', queued: true, act: async (page) => { await button(page, 'Ask to edit').click(); } },
@@ -107,11 +108,33 @@ test.describe('p7 screenshots', () => {
     const queues = await page.evaluate(() => Object.keys(window.localStorage).filter((k) => k.startsWith('offline:u1:queue:')).sort());
     expect(queues).toEqual(['offline:u1:queue:913', 'offline:u1:queue:916']);
   });
+  test('L209: nothing goes onto a sent report by itself; Review and send clears a queue that changes nothing', async ({ page }) => {
+    await mockQueued(page);
+    const posts: { dry_run?: boolean }[] = [];
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    await page.route(`${P6_API}/submissions/990`, (route) => (route.request().method() === 'GET'
+      ? route.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ submission: { ...SENT, can: { edit: true, request_edit: false } } }) })
+      : route.fallback()));
+    await page.route(`${P6_API}/submissions/990/edits`, (route) => {
+      if (route.request().method() !== 'POST') return route.fulfill({ status: 204, headers: cors });
+      posts.push(route.request().postDataJSON() as { dry_run?: boolean });
+      return route.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ missing: [], errors: [], warnings: [], changes: [] }) });
+    });
+    await page.goto('/forms/990');
+    await expect(button(page, 'Review and send')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Preview & submit' })).toHaveCount(0);
+    await page.waitForTimeout(2000);
+    expect(posts).toEqual([]);
+    await button(page, 'Review and send').click();
+    await button(page, 'Review changes').click();
+    await expect.poll(() => page.evaluate(() => window.localStorage.getItem('offline:u1:queue:990'))).toBeNull();
+    expect(posts.map((p) => p.dry_run)).toEqual([true]);
+  });
   for (const scheme of SCHEMES) {
     for (const s of SHOTS) {
       test(`${s.name} ${scheme}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme });
-        if (s.queued) await mockQueued(page);
+        if (s.queued) await mockQueued(page, s.who);
         else await mockP7(page, { emptyHome: s.emptyHome });
         for (const v of SIZES) {
           if (s.name === 'my-reports-panel' && v.width < 1200) continue;

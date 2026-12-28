@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
 import { queueRow, type QueueRow } from '../../../features/forms/queueRow';
 import { useQueueStates } from '../../../features/forms/useQueueStates';
-import { NotSentRow } from '../../../features/forms/NotSentRow';
+import { NotSentCard } from '../../../features/forms/NotSentCard';
 import { useNotSent } from '../../../features/forms/useNotSent';
 import type { QueueStates } from '../../../offline/queue';
 import { useDraft, useMyForms, useMyFormsMeta } from '../../../features/forms/api';
@@ -113,14 +113,7 @@ export default function MyFormsScreen() {
         <EmptyState title={t('forms.empty_title')} hint={t('forms.empty_hint')} />
       ) : null}
 
-      {notSent.length > 0 ? (
-        <GlassCard style={styles.notSent}>
-          <Text accessibilityRole="header" style={[styles.deptName, { color: theme.text }]}>{t('forms.not_sent')}</Text>
-          {notSent.map((r) => (
-            <NotSentRow key={r.id} report={r} onOpen={(id) => router.push(`/(app)/forms/${id}` as never)} />
-          ))}
-        </GlassCard>
-      ) : null}
+      <NotSentCard reports={notSent} onOpen={(id) => router.push(`/(app)/forms/${id}` as never)} />
 
       {hero ? (
         <GlassCard style={styles.hero}>
@@ -338,7 +331,6 @@ const styles = StyleSheet.create({
   heroBtn: { marginTop: 4 },
   columns: { flexDirection: 'row', gap: 16, alignItems: 'flex-start' },
   sideCol: { width: 300 },
-  notSent: { padding: 16, marginBottom: 12 },
   deptCard: { padding: 0, marginBottom: 12, overflow: 'hidden' },
   deptHead: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 10 },
   deptName: { fontSize: FontSize.base, fontFamily: Fonts.headingSemi },

@@ -43,7 +43,7 @@ import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../../ui/states'
 import { useToast } from '../../../../ui/ToastProvider';
 import { retiredErrorKey } from '../../../../features/structure/model';
 import { AttentionPanel } from '../../../../features/forms/AttentionPanel';
-import { needsAttention } from '../../../../features/forms/attention';
+import { clearIfNothingChanges, needsAttention, offersFinish } from '../../../../features/forms/attention';
 import { useQueuedBatches } from '../../../../features/forms/useQueuedBatches';
 
 type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
@@ -486,13 +486,21 @@ export default function FillScreen() {
     // Only the marks the user changed are sent (L193.1); the path `na_flags.<key>` is in changed_paths.
     na_flags: Object.keys(naTouchedRef.current).length > 0 ? { ...naTouchedRef.current } : undefined,
   });
+  // L209.2: what was queued is already in the report, so there is nothing to send and nothing to attend to.
+  const dropIfUnchanged = async (outcome: unknown): Promise<boolean> => {
+    if (!id || !(await clearIfNothingChanges(id, outcome))) return false;
+    toast.info(t('fill.unsent_already_there'));
+    router.replace(`/(app)/reports/${id}` as never);
+    return true;
+  };
   const saveEdit = () => {
     if (!id || !answersRef.current) return;
-    if (editedPaths(definition?.sections, changedRef.current).length === 0 && Object.keys(naTouchedRef.current).length === 0) { router.replace(`/(app)/reports/${id}` as never); return; }
+    if (editedPaths(definition?.sections, changedRef.current).length === 0 && Object.keys(naTouchedRef.current).length === 0) { void clearIfNothingChanges(id, { code: 'no_changes' }); router.replace(`/(app)/reports/${id}` as never); return; }
     setEditError(null);
     dryRun.mutate(editBody(), {
-      onSuccess: (r) => setReview(toReview(r)),
-      onError: (e) => {
+      onSuccess: (r) => void dropIfUnchanged(r).then((dropped) => { if (!dropped) setReview(toReview(r)); }),
+      onError: async (e) => {
+        if (await dropIfUnchanged(e)) return;
         // L196.2: someone changed the report since the edit began; take the new version, or every tap gives the same 409.
         if (classifyEditFailure(e).kind === 'conflict') { void recheckAfterConflict(e as ApiError); return; }
         setEditError(editErrorText(e, t));
@@ -529,7 +537,8 @@ export default function FillScreen() {
       { ...editBody(), acknowledged_warnings: acknowledged, warning_notes: Object.keys(notes).length ? notes : undefined },
       {
         onSuccess: () => { void clearQueue(id); setReview(null); toast.success(t('reports.edit_saved')); router.replace(`/(app)/reports/${id}` as never); },
-        onError: (e) => {
+        onError: async (e) => {
+          if (await dropIfUnchanged(e)) return;
           if (classifyEditFailure(e).kind === 'conflict') { void recheckAfterConflict(e as ApiError); return; }
           // A warning raised since the dry run comes back with the error: show it in the same sheet.
           const w = e instanceof ApiError && e.code === 'warnings_unacknowledged'
@@ -724,6 +733,7 @@ export default function FillScreen() {
         suggest={suggestButton}
         banner={<>{attentionPanel}{editBanner}{movedBanner}{returnBanner}</>}
         finishLabel={editMode ? (dryRun.isPending ? t('forms.saving') : t('reports.review_changes')) : undefined}
+        noFinish={!offersFinish(submission.status, editMode && !!editable)}
         onFinish={() => { if (editMode) { saveEdit(); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
       />
     </>
