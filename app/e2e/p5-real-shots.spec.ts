@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { apiToken } from './second-step';
 
 /**
  * Phase 5 screenshots against a real API and scratch database (no mocks), at 1440 and 390 px, light and dark.
@@ -20,11 +21,7 @@ const SCHEMES = ['light', 'dark'] as const;
 const FORM = 'personal_ministries_q'; // a one-page form with a table, for the builder screens
 const REVIEWED = 'youth_q'; // gets a change sent for review, for the review screens
 
-async function tokenFor(request: APIRequestContext, identifier: string): Promise<string> {
-  const res = await request.post(`${API}/auth/login`, { data: { identifier, password: PASSWORD, device_name: 'p5-shots' }, headers: { Accept: 'application/json' } });
-  expect(res.status()).toBe(200);
-  return (await res.json()).token as string;
-}
+const tokenFor = (request: APIRequestContext, identifier: string): Promise<string> => apiToken(request, API, identifier, PASSWORD, 'p5-shots');
 
 async function openAs(page: Page, request: APIRequestContext, identifier: string, route: string, scheme: 'light' | 'dark', width: number, height: number) {
   const token = await tokenFor(request, identifier);

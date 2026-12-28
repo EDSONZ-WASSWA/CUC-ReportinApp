@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 
 import { expect, test } from './fixtures';
+import { apiToken } from './second-step';
 import { pdfRowsPerPage } from './pdf-rows';
 
 /**
@@ -27,9 +28,8 @@ test.describe('p4 paper rows per page equal the PDF', () => {
   // Sent reports only: a draft has no PDF.
   for (const r of LIST.reports.filter((x) => !x.path && (!ONLY || ONLY.includes(x.form)))) {
     test(`${r.form} #${r.id}`, async ({ page, request }) => {
-      const login = await request.post(`${API}/auth/login`, { data: { ...(r.as ?? LIST.viewer), device_name: 'p4-rows' }, headers: { Accept: 'application/json' } });
-      expect(login.status(), 'sign-in').toBe(200);
-      const token = (await login.json()).token as string;
+      const who = r.as ?? LIST.viewer;
+      const token = await apiToken(request, API, who.identifier, who.password, 'p4-rows');
       const res = await request.get(`${API}/submissions/${r.id}/pdf`, { headers: { Authorization: `Bearer ${token}` } });
       expect(res.status(), 'pdf').toBe(200);
       const pdf = pdfRowsPerPage(await res.body());

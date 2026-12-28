@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { apiToken } from './second-step';
 
 /**
  * Phase 5 end to end against a real API and database (never production; the scratch DB is migrated and
@@ -42,11 +43,7 @@ function fresh(): State {
 const saveState = (s: State) => fs.writeFileSync(STATE_FILE, JSON.stringify(s));
 let S: State = fresh();
 
-async function tokenFor(request: APIRequestContext, identifier: string): Promise<string> {
-  const res = await request.post(`${API}/auth/login`, { data: { identifier, password: PASSWORD, device_name: 'p5-e2e' }, headers: { Accept: 'application/json' } });
-  expect(res.status(), `sign-in as ${identifier}`).toBe(200);
-  return (await res.json()).token as string;
-}
+const tokenFor = (request: APIRequestContext, identifier: string): Promise<string> => apiToken(request, API, identifier, PASSWORD, 'p5-e2e');
 
 /** Signs a role in by putting its token where the app reads it, then opens the route. */
 async function openAs(page: Page, request: APIRequestContext, who: keyof typeof WHO, route: string) {

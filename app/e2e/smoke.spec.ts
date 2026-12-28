@@ -1,5 +1,6 @@
 import type { Page, APIRequestContext } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { uiSignIn } from './second-step';
 
 /**
  * Real-browser smoke: every route, every role, two viewports.
@@ -30,32 +31,48 @@ const COMMON_ROUTES = [
   '/churches',
   '/backups',
   '/profile',
+  '/union-reports',
+  // Anyone but the IT admin is sent Home from these.
+  '/admin',
+  '/admin/users',
+  '/admin/forms',
+];
+
+/** The IT admin's menu (L250.3): the console as Home, then Churches, Staff and Announcements. No report pages. */
+const ADMIN_ROUTES = [
+  '/dashboard',
+  '/churches',
+  '/staff',
+  '/announcements',
+  '/notifications',
+  '/profile',
   '/admin',
   '/admin/approvals',
   '/admin/deletion-requests',
+  '/admin/users',
   '/admin/postings',
   '/admin/edit-requests',
-  '/admin/reporting',
-  '/admin/backups',
-  '/admin/audit',
-  '/admin/security',
-  '/admin/status',
-  '/admin/support',
-  '/admin/users',
   '/admin/teams',
-  '/admin/reference',
+  '/admin/structure',
   '/admin/settings',
+  '/admin/reporting',
+  '/admin/reference',
   '/admin/translations',
   '/admin/terminology',
-  '/union-reports',
-  '/admin/system',
   '/admin/forms',
   '/admin/forms/district_monthly',
+  '/admin/security',
+  '/admin/audit',
+  '/admin/backups',
+  '/admin/status',
+  '/admin/system?tab=import',
+  '/admin/support',
+  '/admin/interventions',
 ];
 
 const ROLE_ROUTES: Record<Role, string[]> = {
   pastor: COMMON_ROUTES,
-  admin: COMMON_ROUTES,
+  admin: ADMIN_ROUTES,
   officer: COMMON_ROUTES,
   departmental: COMMON_ROUTES,
   zone_leader: COMMON_ROUTES,
@@ -89,29 +106,7 @@ async function settle(page: Page, ms = 900): Promise<void> {
 }
 
 async function login(page: Page, role: Role): Promise<void> {
-  const { id, pw } = USERS[role];
-  const oldToken = await page
-    .evaluate(() => window.localStorage.getItem('auth.token'))
-    .catch(() => null);
-  await page.goto('/login');
-  await settle(page, 1500);
-  const idBox = page.locator('input').first();
-  // Metro can take >30s to serve a cold web bundle; wait before clicking.
-  await idBox.waitFor({ state: 'visible', timeout: 90_000 });
-  await idBox.click();
-  await idBox.pressSequentially(id, { delay: 15 });
-  const pwBox = page.locator('input[type="password"]');
-  await pwBox.click();
-  await pwBox.pressSequentially(pw, { delay: 15 });
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.waitForFunction(
-    (prev) => {
-      const t = window.localStorage.getItem('auth.token');
-      return t && t !== prev;
-    },
-    oldToken,
-    { timeout: 45_000 }, // single-threaded dev API queues login behind other requests
-  );
+  await uiSignIn(page, USERS[role].id, USERS[role].pw);
   await settle(page);
 }
 
@@ -218,17 +213,23 @@ for (const role of Object.keys(USERS) as Role[]) {
 
       const routes = [...ROLE_ROUTES[role]];
 
-      // Dynamic routes: a fillable submission and a viewable report.
-      const myFormsRes = await apiGet(request, token, 'my/forms');
-      const fillable = (myFormsRes as { data?: { submission_id?: number }[] } | null)?.data?.find(
-        (i) => i.submission_id,
-      );
-      if (fillable?.submission_id) {
-        routes.push(`/(app)/forms/${fillable.submission_id}`, `/(app)/forms/${fillable.submission_id}/preview`);
+      if (role === 'admin') {
+        // L241 to L244: the IT admin is given no report.
+        const listed = (await apiGet(request, token, 'submissions?per_page=5')) as { data?: unknown[] } | null;
+        expect(listed?.data ?? [], 'the IT admin is listed no report').toEqual([]);
+      } else {
+        // Dynamic routes: a fillable submission and a viewable report.
+        const myFormsRes = await apiGet(request, token, 'my/forms');
+        const fillable = (myFormsRes as { data?: { submission_id?: number }[] } | null)?.data?.find(
+          (i) => i.submission_id,
+        );
+        if (fillable?.submission_id) {
+          routes.push(`/(app)/forms/${fillable.submission_id}`, `/(app)/forms/${fillable.submission_id}/preview`);
+        }
+        const reports = await apiGet(request, token, 'submissions?per_page=5');
+        const report = (reports as { data?: { id: number }[] } | null)?.data?.[0];
+        if (report?.id) routes.push(`/(app)/reports/${report.id}`);
       }
-      const reports = await apiGet(request, token, 'submissions?per_page=5');
-      const report = (reports as { data?: { id: number }[] } | null)?.data?.[0];
-      if (report?.id) routes.push(`/(app)/reports/${report.id}`);
 
       const failures = await visitRoutes(page, routes);
       expect(failures, `route failures for ${role}`).toEqual([]);
@@ -248,7 +249,7 @@ test.describe('public routes', () => {
 });
 
 test.describe('core flow', () => {
-  test('pastor fills → autosaves → previews → submits; admin returns; pastor sees note', async ({
+  test('pastor fills → autosaves → previews → submits; the secretary returns; pastor sees note', async ({
     page,
     request,
   }, testInfo) => {
@@ -263,12 +264,14 @@ test.describe('core flow', () => {
     } | null)?.data;
     expect(myForms?.length, 'pastor has at least one fillable form').toBeGreaterThan(0);
 
+    // Only forms the Executive Secretary receives, so that the report can be returned by them.
+    const received = (i: { form: { key: string } }) => ['district_monthly', 'secretary_stats_q'].includes(i.form.key);
     // Prefer a not-started item (creates a fresh draft); else a returned/draft one.
     // Pick a draft whose form actually has fillable scalar/matrix fields.
     const candidates = [
       ...myForms!.filter((i) => i.submission_id && i.display_status !== 'submitted' && i.display_status !== 'approved'),
       ...myForms!.filter((i) => !i.submission_id),
-    ];
+    ].filter(received);
     let subId = 0;
     for (const cand of candidates) {
       if (!cand.submission_id) {
@@ -339,10 +342,10 @@ test.describe('core flow', () => {
     // submit() re-runs the full form evaluation server-side (~20s on a dev box).
     await expect(page.getByText(/^Submitted$/i).first()).toBeVisible({ timeout: 90_000 });
 
-    // --- Admin: send it back with a note ---
-    await login(page, 'admin');
-    const adminToken = await tokenOf(page);
-    const subRes = (await apiGet(request, adminToken, `submissions/${subId}`)) as {
+    // --- The Executive Secretary sends it back with a note ---
+    await login(page, 'officer');
+    const officerToken = await tokenOf(page);
+    const subRes = (await apiGet(request, officerToken, `submissions/${subId}`)) as {
       submission?: { status?: string };
     } | null;
     if (subRes?.submission?.status === 'submitted') {
@@ -359,6 +362,16 @@ test.describe('core flow', () => {
     } else {
       throw new Error(`submission not submitted (status: ${subRes?.submission?.status})`);
     }
+
+    // --- The IT admin reaches no report content (L241 to L244) ---
+    await login(page, 'admin');
+    const adminToken = await tokenOf(page);
+    const refused = await request.get(`${API}/submissions/${subId}`, { headers: { Authorization: `Bearer ${adminToken}`, Accept: 'application/json' } });
+    expect([403, 404], 'the IT admin opens no report').toContain(refused.status());
+    await page.goto(`/(app)/reports/${subId}`);
+    await settle(page, 2000);
+    await expect(page.getByText(/double-check the totals/i)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Send back/i })).toHaveCount(0);
 
     // --- Pastor: sees the note ---
     await login(page, 'pastor');

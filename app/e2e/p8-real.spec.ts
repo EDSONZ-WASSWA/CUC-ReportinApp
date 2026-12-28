@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect as baseExpect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
 
+import { apiToken } from './second-step';
+
 /**
  * Phase 8 officer screens against a real API and a scratch database (no mocks). Skipped unless P8_E2E=1.
  *   P8_E2E=1 E2E_BASE_URL=http://127.0.0.1:8082 E2E_API_BASE_URL=http://127.0.0.1:8004/api/v1 \
@@ -45,16 +47,7 @@ function fact(key: string, value: unknown) {
   console.log(`FACT ${key} ${JSON.stringify(value)}`);
 }
 
-const tokens = new Map<string, string>();
-async function tokenFor(request: APIRequestContext, who: string): Promise<string> {
-  const known = tokens.get(who);
-  if (known) return known;
-  const res = await request.post(`${API}/auth/login`, { data: { identifier: `${who}@cuc.org`, password: PASSWORD, device_name: 'p8-real' }, headers: { Accept: 'application/json' }, timeout: SLOW });
-  expect(res.status(), `sign-in ${who}`).toBe(200);
-  const token = (await res.json()).token as string;
-  tokens.set(who, token);
-  return token;
-}
+const tokenFor = (request: APIRequestContext, who: string): Promise<string> => apiToken(request, API, `${who}@cuc.org`, PASSWORD, 'p8-real', SLOW);
 
 async function call(request: APIRequestContext, who: string, method: 'GET' | 'POST' | 'DELETE', url: string, data?: unknown, headers: Record<string, string> = {}) {
   const res = await request.fetch(`${API}/${url}`, {

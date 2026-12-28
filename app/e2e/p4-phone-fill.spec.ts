@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import type { APIRequestContext } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { apiToken } from './second-step';
 
 /**
  * Phone fill screen (390 px) on a district_monthly draft: every table section is a card per row, so no input is cut off by the
@@ -18,11 +19,7 @@ const FILL: Fill | undefined = ENABLED && process.env.ACCEPT_LIST
   ? (JSON.parse(fs.readFileSync(process.env.ACCEPT_LIST, 'utf8')).fills as Fill[]).find((f) => f.form === 'district_monthly')
   : undefined;
 
-async function signIn(request: APIRequestContext, who: Fill): Promise<string> {
-  const res = await request.post(`${API}/auth/login`, { data: { identifier: who.identifier, password: who.password, device_name: 'p4-phone-fill' }, headers: { Accept: 'application/json' } });
-  expect(res.status(), 'sign-in').toBe(200);
-  return (await res.json()).token as string;
-}
+const signIn = (request: APIRequestContext, who: Fill): Promise<string> => apiToken(request, API, who.identifier, who.password, 'p4-phone-fill');
 
 test.describe('phone fill screen, table sections', () => {
   test.skip(!ENABLED || !FILL, 'set P4_PHONE_FILL=1 and ACCEPT_LIST with a district_monthly fill');
