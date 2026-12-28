@@ -23,7 +23,7 @@ export function AccountChanges() {
       {list.isLoading ? <SkeletonList rows={4} /> : null}
       {list.data && rows.length === 0 ? <EmptyState title={t('account_changes.none')} /> : null}
       {rows.map((c) => {
-        const target = typeof c.posting?.target === 'string' ? c.posting.target : c.posting?.target?.name;
+        const target = c.posting?.target.name;
         return (
           <GlassCard key={c.id} style={styles.card}>
             <Heading>{c.account.name}</Heading>

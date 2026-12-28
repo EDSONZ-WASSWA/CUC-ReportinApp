@@ -88,8 +88,16 @@ test.describe('p9 accounts and postings', () => {
       await pick(page, 'Role', 'District Pastor');
       await pick(page, 'Zone', 'Central Kampala Zone');
       await pick(page, 'District', 'Makerere');
-      await expect(page.getByText('District Pastor is already held by Pr. John Ssali.')).toBeVisible();
-      await shot(page, size, scheme, 'user-new-held');
+      // 409 posting_warnings: nothing is saved until confirmed (D31)
+      await button(page, 'Create').click();
+      await expect(page.getByText('This post already has the usual number of holders.')).toBeVisible();
+      await shot(page, size, scheme, 'user-new-warning');
+      await button(page, 'Confirm and save').click();
+      await expect(page.getByText('Kampala-4821-qzr')).toBeVisible();
+      expect(sent(requests, 'admin/users')[1]).toMatchObject({ role: 'district_pastor', district_id: 7, acknowledge_warnings: true });
+      await page.goto('/admin/users/new');
+      await page.getByRole('textbox', { name: 'Full name' }).fill('Grace Auma');
+      await page.getByRole('textbox', { name: 'Email' }).fill('grace@example.test');
       await pick(page, 'Role', 'Church Treasurer');
       await expect(button(page, 'Create')).toBeDisabled();
       await pick(page, 'Zone', 'Central Kampala Zone');
@@ -98,7 +106,7 @@ test.describe('p9 accounts and postings', () => {
       await shot(page, size, scheme, 'user-new-treasurer');
       await button(page, 'Create').click();
       await expect(page.getByText('Kampala-4821-qzr')).toBeVisible();
-      expect(sent(requests, 'admin/users')[0]).toMatchObject({ role: 'church_treasurer', position: 'church_treasurer', zone_id: 1, district_id: 7, church_id: 90 });
+      expect(sent(requests, 'admin/users')[2]).toMatchObject({ role: 'church_treasurer', position: 'church_treasurer', zone_id: 1, district_id: 7, church_id: 90 });
       await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
       await expect(page).toHaveURL(/\/admin\/users\/31$/);
     });

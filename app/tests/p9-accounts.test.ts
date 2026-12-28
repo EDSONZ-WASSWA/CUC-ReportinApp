@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  actionsFor, editHours, EMPTY_PICK, holderQueries, pageOf, pickBody, pickDistrict, pickReady, pickRole, pickZone,
+  actionsFor, editHours, EMPTY_PICK, pageOf, pickBody, pickDistrict, pickReady, pickRole, pickZone,
   secondStepState, suspendLimits, suspendReady, userQuery, warningsOf, type AccountState, type RoleOption,
 } from '../src/features/accounts/model';
 import { notificationHref } from '../src/features/notifications/href';
@@ -43,12 +43,6 @@ describe('cascade (D25)', () => {
     expect(pickReady(director, EMPTY_PICK)).toBe(false);
   });
 
-  it('looks for a holder of the posts the choice would fill', () => {
-    const pick = { ...pickRole(ROLES, 'district_pastor'), zone_id: 1, district_id: 7, zone_leader: true };
-    expect(holderQueries(pick)).toEqual([{ position: 'district_pastor', district: 7 }, { position: 'zone_leader', zone: 1 }]);
-    expect(holderQueries({ ...pickRole(ROLES, 'church_treasurer'), church_id: 40, position: 'assistant_treasurer' })).toEqual([]);
-    expect(holderQueries(EMPTY_PICK)).toEqual([]);
-  });
 });
 
 const account = (over: Partial<AccountState> = {}): AccountState => ({ id: 5, status: 'approved', roles: ['district_pastor'], second_step: { required: false, enabled: true }, can: { manage: true }, ...over });

@@ -3003,8 +3003,6 @@
       "member": "Member",
       "holder": "Office holder"
     },
-    "held_by": "{{position}} is already held by {{name}}.",
-    "associate_without_church": "This associate has no church yet.",
     "no_connection": "No connection. Try again when you are online.",
     "error": {
       "privileged_account": "Only the system owners can do this to this account.",

@@ -12,8 +12,6 @@ import { InlineMessage } from '../../ui/InlineMessage';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { retiredErrorKey } from '../structure/model';
-import { useHolders } from './api';
-import { holderQueries, type Choice } from './model';
 
 export function Line({ children, soft = true }: { children: React.ReactNode; soft?: boolean }) {
   const { theme } = useTheme();
@@ -91,25 +89,6 @@ export function Warnings({ codes }: { codes: string[] }) {
   return (
     <View style={[styles.warn, { borderColor: theme.warnText }]} accessibilityRole="alert">
       {codes.map((c) => <Text key={c} style={[styles.line, { color: theme.warnText }]}>{warningText(t, c)}</Text>)}
-    </View>
-  );
-}
-
-/** Who already holds the posts the choice would fill, shown before saving (D31). */
-export function HolderWarnings({ pick, enabled, exceptUserId }: { pick: Choice; enabled: boolean; exceptUserId?: number }) {
-  const { t } = useTranslation();
-  const { theme } = useTheme();
-  const holders = useHolders(holderQueries(pick), enabled).filter((p) => p.user?.id !== exceptUserId);
-  const loose = pick.role === 'associate_pastor' && pick.district_id !== null && pick.church_id === null;
-  if (holders.length === 0 && !loose) return null;
-  return (
-    <View style={[styles.warn, { borderColor: theme.warnText }]} accessibilityRole="alert">
-      {holders.map((p) => (
-        <Text key={p.id} style={[styles.line, { color: theme.warnText }]}>
-          {t('accounts.held_by', { position: t(`accounts.position.${p.position}`, p.position), name: p.user?.name ?? '' })}
-        </Text>
-      ))}
-      {loose ? <Text style={[styles.line, { color: theme.warnText }]}>{t('accounts.associate_without_church')}</Text> : null}
     </View>
   );
 }

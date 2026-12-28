@@ -71,8 +71,8 @@ const request = (id: number, status: string, extra: Record<string, unknown> = {}
 
 const CHANGES = [
   { id: 1, at: at(-1), change: 'password_reset', account: { id: 31, name: 'Pr. John Ssali', roles: ['district_pastor'] }, by: named(1, 'Ivy Admin'), posting: null },
-  { id: 2, at: at(-5), change: 'posting_changed', account: { id: 44, name: 'Pr. Ann Nambi', roles: ['associate_pastor'] }, by: named(1, 'Ivy Admin'), posting: { post_type: 'district', position: 'associate_pastor', target: 'Makerere' } },
-  { id: 3, at: at(-9), change: 'created', account: { id: 52, name: 'Mary Nakato', roles: ['church_treasurer'] }, by: named(1, 'Ivy Admin'), posting: { post_type: 'church', position: 'church_treasurer', target: 'Wandegeya' } },
+  { id: 2, at: at(-5), change: 'posting_changed', account: { id: 44, name: 'Pr. Ann Nambi', roles: ['associate_pastor'] }, by: named(1, 'Ivy Admin'), posting: { post_type: 'district', position: 'associate_pastor', target: { type: 'district', id: 7, name: 'Makerere' } } },
+  { id: 3, at: at(-9), change: 'created', account: { id: 52, name: 'Mary Nakato', roles: ['church_treasurer'] }, by: named(1, 'Ivy Admin'), posting: { post_type: 'church', position: 'church_treasurer', target: { type: 'church', id: 91, name: 'Wandegeya' } } },
 ];
 
 const paged = (data: unknown[], last = 1, total = data.length) => ({ data, meta: { current_page: 1, last_page: last, per_page: 25, total } });
@@ -101,7 +101,10 @@ export async function mockAccounts(page: Page, side: 'admin' | 'officer' = 'admi
     if (p === 'me') return json({ user: me });
     if (p === 'admin/users/form-options') return json({ roles: OPTIONS });
     if (p === 'admin/users' && get) return json({ data: USERS, current_page: 1, last_page: 3, per_page: 25, total: 61 });
+    const warn = () => json({ error: { code: 'posting_warnings', message: 'x', details: { warnings: ['post_over_filled'] } } }, 409);
+    if (p === 'admin/users' && body.role === 'district_pastor' && !body.acknowledge_warnings) return warn();
     if (p === 'admin/users') return json({ user: { ...USERS[0], id: 31 }, temporary_password: 'Kampala-4821-qzr', temporary_password_expires_at: at(3), warnings: [] }, 201);
+    if (/^admin\/users\/\d+\/posting$/.test(p) && !body.acknowledge_warnings) return warn();
     const user = /^admin\/users\/(\d+)(\/(.+))?$/.exec(p);
     if (user) {
       const found = USERS.find((u) => u.id === Number(user[1])) ?? USERS[0]!;
@@ -113,9 +116,6 @@ export async function mockAccounts(page: Page, side: 'admin' | 'officer' = 'admi
     if (p === 'admin/departments/4/members') return get ? json({ data: [{ id: 9, user_id: 60, name: 'Dan Director', email: 'dan@example.test' }] }) : json({ ok: true });
     if (p === 'admin/postings/to-fix') return json({ data: TO_FIX });
     if (p === 'admin/postings' && get) {
-      // A holder query of the warning before saving names a place; the list itself does not.
-      const district = url.searchParams.get('district');
-      if (url.searchParams.get('per_page') === '10') return json(paged(district === '7' ? [POSTINGS[0]] : []));
       return json(paged(POSTINGS, 2, 61));
     }
     if (p === 'admin/postings/transfer' && !body.acknowledge_warnings) return json({ error: { code: 'posting_warnings', message: 'x', details: { warnings: ['post_over_filled'] } } }, 409);

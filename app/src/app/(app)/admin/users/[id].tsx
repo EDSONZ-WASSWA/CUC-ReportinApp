@@ -11,8 +11,9 @@ import { useFormOptions, useSecurity, useUser, useWrite, type Security, type Use
 import { CascadePicker } from '../../../../features/accounts/CascadePicker';
 import {
   ACCOUNT_TONE, actionsFor, pickReady, secondStepState, suspendLimits, suspendReady, textReady, type Choice, EMPTY_PICK, type AccountActions,
+  warningsOf,
 } from '../../../../features/accounts/model';
-import { Buttons, ConfirmDialog, Heading, HolderWarnings, Line, TemporaryPasswordModal, useFailText, Warnings, type Ask, type Issued } from '../../../../features/accounts/parts';
+import { Buttons, ConfirmDialog, Heading, Line, TemporaryPasswordModal, useFailText, Warnings, type Ask, type Issued } from '../../../../features/accounts/parts';
 import { useTerms } from '../../../../i18n/useTerms';
 import { useAuth } from '../../../../lib/auth';
 import { isValidPassword, passwordErrorText, passwordRuleText } from '../../../../lib/passwordRule';
@@ -136,7 +137,7 @@ function Person({ user, security, securityQuery }: { user: UserDetail; security:
         onClose={() => setDialog(null)}
         onSave={(reason) => go('second-step/reset', t('accounts.second_step_reset_done'), { reason })}
       />
-      <PostingDialog visible={dialog === 'posting'} user={user} mayWarn={can('postings.manage')} error={message && !message.ok ? message.text : null} onClose={() => setDialog(null)} onSave={(body) => go('posting', t('admin.posting_moved'), body)} />
+      <PostingDialog visible={dialog === 'posting'} user={user} onClose={() => setDialog(null)} onSaved={(codes) => { setDialog(null); setMessage({ ok: true, text: t('admin.posting_moved') }); setWarnings(codes); }} />
       <PasswordDialog
         visible={dialog === 'password'}
         error={message && !message.ok ? message.text : null}
@@ -308,24 +309,45 @@ function PasswordDialog({ visible, error, onClose, onSave }: DialogProps & { onS
 }
 
 /** Move a pastor or an associate (`POST admin/users/{id}/posting`), with the cascade and D31's warning first. */
-function PostingDialog({ visible, user, mayWarn, error, onClose, onSave }: DialogProps & { user: UserDetail; mayWarn: boolean; onSave: (body: unknown) => void }) {
+function PostingDialog({ visible, user, onClose, onSaved }: { visible: boolean; user: UserDetail; onClose: () => void; onSaved: (warnings: string[]) => void }) {
   const { t } = useTranslation();
+  const write = useWrite<{ warnings?: string[] }>();
+  const failText = useFailText();
+  const [error, setError] = useState<string | null>(null);
+  // 409 posting_warnings (D31): nothing moves until confirmed.
+  const [warnings, setWarnings] = useState<string[] | null>(null);
+  const clear = () => { setError(null); setWarnings(null); };
   const options = (useFormOptions().data ?? []).filter((o) => o.role === 'district_pastor' || o.role === 'associate_pastor');
   // The move takes a district, an optional church and no zone posting.
   const offered = options.map((o) => ({ ...o, can_create: true, optional: o.optional.filter((s) => s !== 'zone_leader') }));
   const [pick, setPick] = useState<Choice>(EMPTY_PICK);
   const [startsOn, setStartsOn] = useState('');
   const option = offered.find((o) => o.role === pick.role);
+  const save = () => {
+    setError(null);
+    write
+      .mutateAsync({
+        path: `admin/users/${user.id}/posting`,
+        body: { district_id: pick.district_id, position: pick.position, church_id: pick.church_id, ...(startsOn ? { starts_on: startsOn } : {}), ...(warnings ? { acknowledge_warnings: true } : {}) },
+      })
+      .then((r) => { clear(); onSaved(r.warnings ?? []); })
+      .catch((e) => {
+        const codes = warningsOf(e);
+        setWarnings(codes);
+        if (!codes) setError(failText(e));
+      });
+  };
   return (
-    <Modal visible={visible} title={t('admin.change_posting')} onClose={onClose}>
-      <CascadePicker options={offered} value={pick} onChange={setPick} />
-      <DatePicker label={t('accounts.starts_on_optional')} value={startsOn} onChange={setStartsOn} clearable />
-      <HolderWarnings pick={pick} enabled={mayWarn && visible} exceptUserId={user.id} />
+    <Modal visible={visible} title={t('admin.change_posting')} onClose={() => { clear(); onClose(); }}>
+      <CascadePicker options={offered} value={pick} onChange={(next) => { setPick(next); clear(); }} />
+      <DatePicker label={t('accounts.starts_on_optional')} value={startsOn} onChange={(v) => { setStartsOn(v); clear(); }} clearable />
+      {warnings ? <Warnings codes={warnings} /> : null}
       {error ? <InlineMessage kind="error">{error}</InlineMessage> : null}
       <NeuButton
-        title={t('admin.move_posting')}
+        title={warnings ? t('admin.posting_confirm_anyway') : t('admin.move_posting')}
+        loading={write.isPending}
         disabled={!pickReady(option, pick)}
-        onPress={() => onSave({ district_id: pick.district_id, position: pick.position, church_id: pick.church_id, ...(startsOn ? { starts_on: startsOn } : {}) })}
+        onPress={save}
       />
     </Modal>
   );
