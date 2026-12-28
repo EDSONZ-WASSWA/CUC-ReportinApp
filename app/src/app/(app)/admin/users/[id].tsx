@@ -115,7 +115,7 @@ function Person({ user, security, securityQuery }: { user: UserDetail; security:
               {[t(`accounts.position.${p.position}`, p.position), p.church, p.district, p.zone].filter(Boolean).join(' · ')}
             </Line>
             <Line>
-              {[t(`status.${p.status}`, p.status), p.starts_on ? date.day(p.starts_on, true) : null, p.ends_on ? `→ ${date.day(p.ends_on, true)}` : null].filter(Boolean).join(' · ')}
+              {[t(`postings.status_${p.status}`, p.status), p.starts_on ? date.day(p.starts_on, true) : null, p.ends_on ? `→ ${date.day(p.ends_on, true)}` : null].filter(Boolean).join(' · ')}
             </Line>
           </View>
         ))}
