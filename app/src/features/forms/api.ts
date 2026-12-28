@@ -97,7 +97,7 @@ export function useSave() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: SaveInput) =>
-      api<{ submission: Submission }>(`submissions/${id}`, { method: 'PUT', body }),
+      api<{ submission: Submission }>(`submissions/${id}`, { method: 'PUT', body, anySession: true }),
     onMutate: () => askSession(getToken),
     onSuccess: async (d, _v, asked) => {
       if (await asked?.unchanged()) qc.setQueryData(['submission', d.submission.id], { submission: d.submission });
@@ -190,7 +190,7 @@ export function useEditSent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: EditBody) =>
-      api<{ submission: Submission }>(`submissions/${id}/edits`, { method: 'POST', body }),
+      api<{ submission: Submission }>(`submissions/${id}/edits`, { method: 'POST', body, anySession: true }),
     onMutate: () => askSession(getToken),
     onSuccess: async (d, _v, asked) => {
       if (!(await asked?.unchanged())) return;

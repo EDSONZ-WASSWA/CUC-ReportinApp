@@ -114,4 +114,26 @@ test.describe('phase 7 real API', () => {
     fs.writeFileSync(path.join(OUT, '..', 'facts-7-8.json'), JSON.stringify(facts, null, 2));
     console.log('FACTS78 ' + JSON.stringify(facts));
   });
+
+  test('flow 8: the Draft status filter is for people who fill, and a notification for a hidden announcement shows the gone text', async ({ page, request }) => {
+    test.setTimeout(900_000);
+    const facts: Record<string, unknown> = {};
+    // The pastor's Reports screen is the district view and has no status filter at all (drafts are in My Forms).
+    for (const who of ['youth@cuc.org', 'president@cuc.org']) {
+      await openAs(page, request, who, '/reports');
+      const all = page.getByText('All statuses').first();
+      await expect(all).toBeVisible({ timeout: 240_000 });
+      await all.click();
+      await page.waitForTimeout(800);
+      facts[`draft_${who}`] = await page.getByText(/^Draft$/).count();
+      facts[`options_${who}`] = await page.getByRole('option').allTextContents();
+      await page.keyboard.press('Escape');
+    }
+    // The hidden announcement id from the API: the pastor's own notification is never created, so open the route directly.
+    await openAs(page, request, 'pastor@cuc.org', '/announcements?id=4');
+    await page.waitForTimeout(25_000);
+    facts.goneText = await page.getByText('This announcement is no longer available.').count();
+    await page.screenshot({ path: path.join(OUT, 'f8-announcement-gone_1440_light.png') });
+    console.log('FACTS8 ' + JSON.stringify(facts));
+  });
 });

@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import { API_BASE, ApiError, tokenRefused, transfer } from '../../lib/api';
+import { API_BASE, ApiError, assertSameSession, tokenRefused, transfer } from '../../lib/api';
 import { getToken } from '../../lib/storage';
 import { getOwner } from '../../offline/owner';
 
@@ -25,6 +25,7 @@ export async function postFile<T>(path: string, field: string, file: File | { ur
   if (!res.ok) {
     throw new ApiError(res.status, json?.error?.code ?? 'upload_failed', json?.error?.message ?? `Upload failed (${res.status})`);
   }
+  await assertSameSession(token, sender);
   return json as T;
 }
 

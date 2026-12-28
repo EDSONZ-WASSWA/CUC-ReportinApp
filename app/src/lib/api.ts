@@ -82,11 +82,30 @@ type Options = {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   auth?: boolean;
+  /** The caller keeps the answer for the person who asked, by their id (a save, an edit): it is not thrown away. */
+  anySession?: boolean;
 };
 
 /** For the requests made with `fetch` directly (uploads): the same handling of a refused token. */
 export const tokenRefused = (sent: string, code: string | undefined, sender: number | null): Promise<void> =>
   refuseToken({ getToken, clearToken }, sent, code, sender);
+
+/**
+ * L212.1: an answer that arrives for a session that is gone is thrown away here, once, so nothing written after it
+ * (a cache, a queue, a screen's state) ever runs under the next person.
+ */
+export async function assertSameSession(token: string | null, sender: number | null): Promise<void> {
+  if (!token) return;
+  if (token === (await getToken()) && (sender === null || sender === getOwner())) return;
+  throw new ApiError(0, 'session_changed', 'Cannot reach the server. Check your connection and try again.');
+}
+
+/** L212.3: a sign-in answer without a token or a user (a captive portal's page) is no connection. */
+export function assertSignedIn(data: unknown): void {
+  const { token, user } = (data ?? {}) as { token?: unknown; user?: { id?: unknown } };
+  if (typeof token === 'string' && token !== '' && typeof user?.id === 'number') return;
+  throw new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.');
+}
 
 const unreachable = () => new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.');
 
@@ -160,5 +179,6 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
       err.details,
     );
   }
+  if (!options.anySession) await assertSameSession(token, sender);
   return payload as T;
 }

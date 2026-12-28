@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { API_BASE, ApiError, api, tokenRefused, transfer } from '../../lib/api';
+import { API_BASE, ApiError, api, tokenRefused, transfer, assertSameSession } from '../../lib/api';
 import { getToken } from '../../lib/storage';
 import { getOwner } from '../../offline/owner';
 import { MAX_ENTRIES, type Batch, type Namespace, type SettingGroup, type TranslationRow } from './model';
@@ -65,6 +65,7 @@ export function useUploadLogo() {
         const detail = json.error?.details?.map((d) => d.message).join(' ');
         throw new ApiError(res.status, json.error?.code ?? 'upload_failed', detail || json.error?.message || `Upload failed (${res.status})`);
       }
+      await assertSameSession(token, sender);
       return json.logo_url ?? null;
     },
     onSuccess: () => {

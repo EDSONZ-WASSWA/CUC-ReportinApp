@@ -5,6 +5,8 @@
  */
 import type { AskedSession } from '../../lib/askSession';
 import { accountClosed } from '../../lib/meSession';
+import { userKey } from '../../offline/owner';
+import { storage } from '../../offline/storage';
 import { enqueue, isRefusal, markRefused, type QueuedBatch } from '../../offline/queue';
 
 export const serverCannotAnswer = (status: number): boolean => status === 0 || status >= 500;
@@ -20,6 +22,10 @@ export async function keepFailedSave(
   const owner = asked.owner;
   if (owner === null || accountClosed(code)) return { mine, queue: null };
   const queue = serverCannotAnswer(status) || !mine ? await enqueue(submissionId, batch, owner) : null;
+  // L212.2: the queue keeps its owner's name, so the sign-in note and their sign-out question can say whose it is.
+  if (queue && !mine && asked.who && !(await storage.get<{ name?: string }>(userKey(owner, 'me')))?.name) {
+    await storage.set(userKey(owner, 'me'), asked.who);
+  }
   // L207.3: what was queued and is now refused says so in My Forms and on Home.
   if (isRefusal(status)) await markRefused(submissionId, owner);
   return { mine, queue };

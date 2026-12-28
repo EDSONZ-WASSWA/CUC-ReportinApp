@@ -48,6 +48,7 @@ export default function Login() {
       router.replace((back ?? home) as never);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'temporary_password_expired') setError(t('auth.temporary_password_expired'));
+      else if (e instanceof ApiError && e.status === 0) setError(t('auth.no_connection'));
       else setError(e instanceof ApiError ? e.message : t('common.error_generic'));
     } finally {
       setBusy(false);

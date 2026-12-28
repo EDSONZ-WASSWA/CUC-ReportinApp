@@ -32,6 +32,12 @@ describe('L210 review, smaller items', () => {
     expect(mayMarkRead(a(4, '2026-11-01T00:00:00Z'), rows, true)).toBe(true); // on a later page
     expect(mayMarkRead(a(4, '2026-11-01T00:00:00Z'), rows, false)).toBe(false);
   });
+  it('L212.4: only a published one is marked read, whatever the inbox holds', () => {
+    const a = (state: 'draft' | 'published' | 'hidden') => ({ id: 2, published_at: '2026-12-02T00:00:00Z', read: false, state }) as InboxAnnouncement;
+    expect(mayMarkRead(a('published'), [], false)).toBe(true);
+    expect(mayMarkRead(a('hidden'), [a('hidden')], true)).toBe(false);
+    expect(mayMarkRead(a('draft'), [], false)).toBe(false);
+  });
   it('the sign-out dialog counts typed changes only, as the panel does', async () => {
     const mem = new Map<string, string>();
     (globalThis as { localStorage?: unknown }).localStorage = {

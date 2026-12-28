@@ -14,6 +14,8 @@ export type InboxAnnouncement = {
   published_at: string;
   edited_at?: string | null;
   read: boolean;
+  /** L212.4: on `GET /announcements/{id}`; absent on an older server. */
+  state?: 'draft' | 'published' | 'hidden';
   has_attachment?: boolean;
   attachment?: AnnouncementAttachment | null;
 };
@@ -35,11 +37,13 @@ export type SentAnnouncement = {
 };
 
 /**
- * Whether opening one announcement records it as read. A draft never does, and neither does one the inbox leaves
- * out although it belongs in the pages loaded: that is a hidden one, shown only to its author or a moderator.
+ * Whether opening one announcement records it as read: only a published one. Without `state` (an older server): a
+ * draft never does, and neither does one the inbox leaves out although it belongs in the pages loaded (hidden).
  */
 export function mayMarkRead(target: InboxAnnouncement, rows: Pick<InboxAnnouncement, 'id' | 'published_at'>[], more: boolean): boolean {
-  if (target.read || !target.published_at) return false;
+  if (target.read) return false;
+  if (target.state) return target.state === 'published';
+  if (!target.published_at) return false;
   if (rows.some((r) => r.id === target.id)) return true;
   const oldest = rows.at(-1)?.published_at;
   return more && !!oldest && target.published_at < oldest;

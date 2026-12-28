@@ -7,13 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { postFile } from '../src/features/admin/upload';
 import { clearIfNothingChanges } from '../src/features/forms/attention';
 import { keepFailedSave } from '../src/features/forms/keepSave';
-import { api } from '../src/lib/api';
+import { MutationObserver, QueryClient } from '@tanstack/react-query';
+
+import { api, assertSignedIn } from '../src/lib/api';
 import { askSession, readThrough } from '../src/lib/askSession';
 import { loadUser, rememberSignIn, signOutSession, storedUser, type TokenStore } from '../src/lib/meSession';
 import { onSessionEnded } from '../src/lib/session';
 import { REQUEST_MS, TRANSFER_MS, withTimeLimit } from '../src/lib/timeLimit';
 import { cacheKeys } from '../src/offline/cache';
 import { getOwner, setOwner } from '../src/offline/owner';
+import { unsentCount, waitingPeople } from '../src/offline/person';
 import { enqueue } from '../src/offline/queue';
 import { storage } from '../src/offline/storage';
 
@@ -199,6 +202,75 @@ describe('(c) cache and queue writes', () => {
     await signInAs(B, 'token-b');
     expect(await signOutSession(tokens, 7, 'token-a')).toBe(false);
     expect([session.token, getOwner(), await storedUser()]).toEqual(['token-b', 8, B]);
+  });
+});
+
+describe('L212.1: an answer for a session that is gone writes nothing', () => {
+  const ok = () => new Response(JSON.stringify({ submission: { id: 5 } }), { status: 200 });
+
+  it.each([
+    ['submit', 'submissions/5/submit'],
+    ['return', 'submissions/5/return'],
+    ['received', 'submissions/5/received'],
+    ['sign-off', 'submissions/5/sign-off'],
+    ['a waiver', 'waivers'],
+    ['an announcement', 'admin/announcements'],
+    ['an admin action', 'admin/users/3/deactivate'],
+  ])('%s: the mutation’s success handler never runs', async (_name, path) => {
+    const out = held<Response>();
+    vi.stubGlobal('fetch', vi.fn(() => out.promise));
+    const qc = new QueryClient();
+    const wrote = vi.fn((data: unknown) => qc.setQueryData(['submission', 5], data));
+    const run = new MutationObserver(qc, { mutationFn: () => api(path, { method: 'POST', body: {} }), onSuccess: wrote }).mutate();
+    const done = expect(run).rejects.toMatchObject({ code: 'session_changed' });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await handOver();
+    out.resolve(ok());
+    await done;
+    expect([wrote.mock.calls.length, qc.getQueryData(['submission', 5])]).toEqual([0, undefined]);
+    qc.clear();
+  });
+
+  it('with the same session the answer is used', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok()));
+    expect(await api('submissions/5/submit', { method: 'POST' })).toEqual({ submission: { id: 5 } });
+  });
+  it('a save keeps its answer, so the queue of who made it can be cleared', async () => {
+    const out = held<Response>();
+    vi.stubGlobal('fetch', vi.fn(() => out.promise));
+    const run = api('submissions/5', { method: 'PUT', body: {}, anySession: true });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await handOver();
+    out.resolve(ok());
+    expect(await run).toEqual({ submission: { id: 5 } });
+  });
+});
+
+describe('L212.2: a late failed save keeps its owner’s name', () => {
+  it('restores the record sign-out removed, so the sign-in note and the sign-out question name them', async () => {
+    await storage.set('offline:u7:me', { id: 7, name: 'A', email: 'a@example.test', phone: '+256700000007' });
+    const asked = await askSession(getToken);
+    await handOver();
+    expect(await storage.get('offline:u7:me')).toBeNull();
+    await keepFailedSave(asked, 5, batch, refused(0));
+    expect(await storage.get('offline:u7:me')).toEqual({ id: 7, name: 'A', email: 'a@example.test', phone: '+256700000007' });
+    expect(await waitingPeople()).toEqual([{ id: 7, name: 'A' }]);
+    expect(await unsentCount(7)).toBe(1);
+  });
+});
+
+describe('L212.3: a sign-in answer that is not one', () => {
+  it.each([
+    ['a portal page', '<html>Log in to Wi-Fi</html>'],
+    ['no token', '{"user":{"id":7}}'],
+    ['no user', '{"token":"t"}'],
+  ])('%s counts as no connection', async (_name, body) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 200 })));
+    const data = await api('auth/login', { method: 'POST', auth: false, body: {} });
+    expect(() => assertSignedIn(data)).toThrow(expect.objectContaining({ status: 0, code: 'network' }));
+  });
+  it('a real one passes', () => {
+    expect(() => assertSignedIn({ token: 't', user: { id: 7 } })).not.toThrow();
   });
 });
 

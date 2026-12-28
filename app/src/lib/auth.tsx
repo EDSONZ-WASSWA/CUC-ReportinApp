@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useOnline } from '../offline/net';
 import { getOwner, setOwner } from '../offline/owner';
 import { sendQueued } from '../offline/send';
-import { api, ApiError } from './api';
+import { api, ApiError, assertSignedIn } from './api';
 import { closeRefusedSignIn, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
 import { onAccountClosed, onPasswordChangeRequired, onSessionEnded } from './session';
@@ -125,8 +125,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sender = user && !offline && user.status === 'approved' && !user.must_change_password ? user.id : null;
   const send = useCallback(async (userId: number) => {
     if (getOwner() !== userId) return;
-    const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body }));
-    if (sent.length === 0) return;
+    const sent = await sendQueued(userId, (id, body) => api(`submissions/${id}`, { method: 'PUT', body, anySession: true }));
+    // Signed out or replaced while sending: the new person's screens have nothing to reload.
+    if (sent.length === 0 || getOwner() !== userId) return;
     void qc.invalidateQueries({ queryKey: ['submission'] });
     void qc.invalidateQueries({ queryKey: ['my-forms'] });
   }, [qc]);
@@ -167,6 +168,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         auth: false,
         body: { identifier, password, device_name: 'app' },
       });
+      assertSignedIn(data);
     } catch (error) {
       if (error instanceof ApiError && await closeRefusedSignIn({ getToken, clearToken }, identifier, error)) {
         setClosed(true);
