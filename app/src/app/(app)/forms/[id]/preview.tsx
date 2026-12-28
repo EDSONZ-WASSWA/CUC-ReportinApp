@@ -64,7 +64,7 @@ export default function PreviewScreen() {
   const { theme } = useTheme();
   const { user } = useAuth();
   const numId = Number(id);
-  const { data: submission } = useSubmission(numId);
+  const { data: submission, error: loadError, refetch } = useSubmission(numId);
   const preview = usePreview();
   const submit = useSubmit();
 
@@ -92,7 +92,17 @@ export default function PreviewScreen() {
   const sectionCount = (submission?.definition?.sections ?? []).filter((s) => !s.review_panel).length;
   const figures = keyFigures(submission?.definition, result?.answers);
 
-  if (!submission) return <Screen><SkeletonBlock height={200} /></Screen>;
+  if (!submission) {
+    return (
+      <Screen>
+        {loadError ? (
+          <ErrorState message={loadError instanceof ApiError && loadError.status === 0 ? t('fill.not_on_device') : loadError.message} onRetry={() => void refetch()} />
+        ) : <SkeletonBlock height={200} />}
+      </Screen>
+    );
+  }
+  // L219.1: the check needs the server; offline the stored report is still shown.
+  const offline = preview.error instanceof ApiError && preview.error.status === 0;
 
   const doSubmit = () => {
     setSubmitError(null);
@@ -138,8 +148,21 @@ export default function PreviewScreen() {
           <Text style={[styles.refNo, { color: theme.text }]}>{submitted}</Text>
           <NeuButton title={t('fill.back_to_my_forms')} onPress={() => router.replace('/(app)/forms' as never)} />
         </GlassCard>
+      ) : offline && submission.definition ? (
+        <>
+          <ErrorState message={t('fill.preview_offline')} onRetry={() => preview.mutate(numId)} />
+          <GlassCard style={{ marginTop: 12 }}>
+            <FormRenderer
+              definition={submission.definition}
+              answers={submission.answers as Answers}
+              readOnly
+              autoValues={submission.auto_values}
+              senderName={user?.name}
+            />
+          </GlassCard>
+        </>
       ) : preview.isError ? (
-        <ErrorState message={preview.error.message} />
+        <ErrorState message={preview.error.message} onRetry={() => preview.mutate(numId)} />
       ) : preview.isPending || !result ? (
         <SkeletonBlock height={220} />
       ) : (

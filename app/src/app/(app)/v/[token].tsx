@@ -11,7 +11,7 @@ import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
 import { NeuButton } from '../../../ui/NeuButton';
 import { Screen } from '../../../ui/Screen';
-import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
+import { ErrorState, SkeletonBlock } from '../../../ui/states';
 
 /**
  * Verify page (D13, L112): the QR code or link on a printed report opens here. Needs sign-in (the shell sends a
@@ -28,7 +28,7 @@ export default function VerifyScreen() {
   const state = plausible ? verifyState({ data: query.data, error: query.error, isLoading: query.isLoading }) : ({ kind: 'not_available' } as const);
 
   if (state.kind === 'loading') return <Screen><SkeletonBlock height={240} /></Screen>;
-  if (state.kind === 'offline') return <Screen><OfflineBanner /></Screen>;
+  if (state.kind === 'offline') return <Screen><ErrorState message={t('states.offline_banner')} onRetry={() => void query.refetch()} /></Screen>;
   if (state.kind === 'error') return <Screen><ErrorState message={state.message} onRetry={() => void query.refetch()} /></Screen>;
   if (state.kind === 'not_available') {
     return (

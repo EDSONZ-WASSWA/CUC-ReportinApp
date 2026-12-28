@@ -28,7 +28,7 @@ import { Screen } from '../../../ui/Screen';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { printDateTime } from '../../../features/forms/paper/layout';
 import { StatusBadge } from '../../../ui/StatusBadge';
-import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
+import { ErrorState, SkeletonBlock } from '../../../ui/states';
 
 /** Report detail — paper-mode render, revisions timeline, workflow actions. */
 export default function ReportDetailScreen() {
@@ -63,7 +63,7 @@ export default function ReportDetailScreen() {
     return (
       <Screen>
         {error ? (
-          error instanceof ApiError && error.status === 0 ? <OfflineBanner /> : <ErrorState message={error.message} onRetry={() => void refetch()} />
+          <ErrorState message={error instanceof ApiError && error.status === 0 ? t('fill.not_on_device') : error.message} onRetry={() => void refetch()} />
         ) : (
           <SkeletonBlock height={220} />
         )}

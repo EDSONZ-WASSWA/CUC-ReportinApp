@@ -21,6 +21,9 @@ import { WebGlobalStyles } from '../ui/WebGlobalStyles';
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true },
+    // L219: TanStack's default holds a mutation while the browser is offline: a save never reached the send queue,
+    // and an edit would later go by itself (L209). Run it, and let it fail.
+    mutations: { networkMode: 'always' },
   },
 });
 

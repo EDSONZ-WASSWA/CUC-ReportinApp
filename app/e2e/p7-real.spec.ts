@@ -263,4 +263,127 @@ test.describe('phase 7 real API', () => {
     facts.reactivateStatus = r.status();
     console.log('FACTS9C ' + JSON.stringify(facts));
   });
+
+  // ---- Round 2 (L210-L218): the shots carry an -r2 suffix. ----
+  const R2: { who: string; route: string; name: string; ready: RegExp; sizes: [number, number][] }[] = [
+    { who: 'youth@cuc.org', route: '/dashboard', name: 'r2-home-director-by-form', ready: /Youth Ministries Quarterly Report/i, sizes: [[1440, 2400], [390, 2800]] },
+    { who: 'president@cuc.org', route: '/union-reports?form=youth_q&period=68&zone=2', name: 'r2-zone-summary', ready: /Download PDF/i, sizes: [[1440, 2200], [390, 2800]] },
+  ];
+  test('round 2 shots: Home by-form bars and the zone summary, 1440 and 390, light and dark', async ({ page, request }) => {
+    test.setTimeout(3_600_000);
+    fs.mkdirSync(OUT, { recursive: true });
+    for (const s of R2) for (const [w, h] of s.sizes) for (const scheme of ['light', 'dark'] as const) {
+      await openAs(page, request, s.who, s.route, scheme, w, h);
+      await expect(page.getByText(s.ready).first()).toBeVisible({ timeout: 240_000 });
+      await page.waitForTimeout(2500);
+      if (w === 390) await expectNoHScroll(page, `${s.name} ${w} ${scheme}`);
+      await page.screenshot({ path: path.join(OUT, `${s.name}_${w}_${scheme}-r2.png`), fullPage: true });
+    }
+  });
+
+  test('round 2: Settings with the reporting start date set (and cleared again)', async ({ page, request }) => {
+    test.setTimeout(1_800_000);
+    const tok = await tokenFor(request, 'admin@cuc.org');
+    const H = { Authorization: `Bearer ${tok}`, Accept: 'application/json', 'Content-Type': 'application/json' };
+    const put = (v: string | null) => request.put(`${API}/admin/settings`, { headers: H, data: { values: { 'reporting.starts_on': v } }, timeout: 300_000 });
+    try {
+      expect((await put('2026-11-01')).status()).toBe(200);
+      for (const [w, h] of [[1440, 1800], [390, 2600]] as const) for (const scheme of ['light', 'dark'] as const) {
+        await openAs(page, request, 'admin@cuc.org', '/admin/settings', scheme, w, h);
+        await expect(page.getByText('Calendar', { exact: true }).first()).toBeVisible({ timeout: 240_000 });
+        await page.getByText('Calendar', { exact: true }).first().click();
+        await expect(page.getByText('Reporting starts on').first()).toBeVisible({ timeout: 240_000 });
+        await page.getByText('Reporting starts on').first().scrollIntoViewIfNeeded();
+        await page.waitForTimeout(1500);
+        if (w === 390) await expectNoHScroll(page, `settings ${w} ${scheme}`);
+        await page.screenshot({ path: path.join(OUT, `r2-settings-start-date_${w}_${scheme}-r2.png`), fullPage: true });
+      }
+    } finally {
+      expect((await put(null)).status()).toBe(200);
+    }
+  });
+
+  test('round 2 check 6: the Draft status filter, as seen in the status menu', async ({ page, request }) => {
+    test.setTimeout(900_000);
+    const facts: Record<string, unknown> = {};
+    for (const who of ['youth@cuc.org', 'president@cuc.org']) {
+      await openAs(page, request, who, '/reports', 'light', 1440, 1500);
+      const all = page.getByText('All statuses').first();
+      await expect(all).toBeVisible({ timeout: 240_000 });
+      await page.waitForTimeout(8000);
+      await all.click();
+      await page.waitForTimeout(3000);
+      facts[`${who}_menuTexts`] = await page.evaluate(() => ['All statuses', 'Submitted', 'On time', 'Late', 'Missing', 'Returned', 'Draft'].filter((x) => Array.from(document.querySelectorAll('*')).some((e) => e.children.length === 0 && (e.textContent ?? '').trim() === x && (e as HTMLElement).offsetParent !== null && e.getBoundingClientRect().top > 700)));
+      await page.screenshot({ path: path.join(OUT, `r2-status-menu-${who.split('@')[0]}_1440_light-r2.png`) });
+      await page.keyboard.press('Escape');
+    }
+    const t = await tokenFor(request, 'pastor@cuc.org');
+    facts.pastorHasStatusFilter = (await request.get(`${API}/me`, { headers: { Authorization: `Bearer ${t}`, Accept: 'application/json' }, timeout: 300_000 })).status();
+    console.log('FACTS6 ' + JSON.stringify(facts));
+  });
+
+  test('round 2 check 7: two tabs sign out together, and an unopened report screen offline is not blank', async ({ browser, request }) => {
+    test.setTimeout(1_200_000);
+    const facts: Record<string, unknown> = {};
+    const token = await tokenFor(request, 'pastor@cuc.org');
+    const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL });
+    await context.addInitScript((base) => { try { window.localStorage.setItem('api_base', base); } catch { /* ignore */ } }, API);
+    const tab1 = await context.newPage();
+    await tab1.goto('/login', { waitUntil: 'domcontentloaded' });
+    await tab1.evaluate((x) => window.localStorage.setItem('auth.token', x), token);
+    await tab1.goto('/forms', { waitUntil: 'domcontentloaded' });
+    await expect(tab1.getByText('My Forms').first()).toBeVisible({ timeout: 240_000 });
+    const tab2 = await context.newPage();
+    await tab2.goto('/forms', { waitUntil: 'domcontentloaded' });
+    await expect(tab2.getByText('My Forms').first()).toBeVisible({ timeout: 240_000 });
+    await tab2.getByRole('button', { name: 'Account menu' }).first().click();
+    await tab2.getByText('Sign out', { exact: true }).first().click();
+    await tab2.waitForTimeout(1500);
+    if (await tab2.getByText('Sign out?').count()) await tab2.getByRole('button', { name: /^Sign out$/ }).last().click();
+    await tab2.waitForURL(/\/login/, { timeout: 60_000 });
+    await tab1.waitForURL(/\/login/, { timeout: 30_000 }).then(() => { facts.tab1WentToSignIn = true; }).catch(() => { facts.tab1WentToSignIn = false; });
+    facts.tab1Url = tab1.url();
+    await tab1.screenshot({ path: path.join(OUT, 'r2-tab1-after-signout-in-tab2_1440_light-r2.png') });
+    // Offline: sign in again, open My Forms, go offline, open a report screen not opened in this tab.
+    const token2 = await tokenFor(request, 'pastor@cuc.org');
+    await tab1.evaluate((x) => window.localStorage.setItem('auth.token', x), token2);
+    await tab1.goto('/forms', { waitUntil: 'domcontentloaded' });
+    await expect(tab1.getByText('My Forms').first()).toBeVisible({ timeout: 240_000 });
+    await tab1.waitForTimeout(8000);
+    const mine = await (await request.get(`${API}/my/forms`, { headers: { Authorization: `Bearer ${token2}`, Accept: 'application/json' }, timeout: 300_000 })).json();
+    const other = ((mine.data ?? mine) as { submission_id: number | null }[]).map((i) => i.submission_id).filter(Boolean).find((id) => id !== 266 && id !== 149) as number;
+    facts.unopenedReportId = other;
+    await context.setOffline(true);
+    // Open the report from the Continue card on the My Forms list (a real in-app navigation), offline.
+    await tab1.getByText('Continue', { exact: true }).first().click({ timeout: 60_000 }).catch(() => { facts.clickFailed = true; });
+    await tab1.waitForTimeout(20_000);
+    facts.offlineUrl = tab1.url();
+    const body = (await tab1.locator('body').innerText()).trim();
+    facts.offlineBodyLength = body.length;
+    facts.offlineBodyStart = body.replace(/\s+/g, ' ').slice(0, 220);
+    await tab1.screenshot({ path: path.join(OUT, 'r2-offline-unopened-report_1440_light-r2.png') });
+    await context.setOffline(false);
+    await context.close();
+    console.log('FACTS7 ' + JSON.stringify(facts));
+  });
+
+  test('round 2 check 8: a taken display name is refused under the field (no publish, draft discarded)', async ({ page, request }) => {
+    test.setTimeout(900_000);
+    const facts: Record<string, unknown> = {};
+    await openAs(page, request, 'admin@cuc.org', '/admin/forms/youth_m', 'light', 1440, 1400);
+    const field = page.getByText('Display name', { exact: true }).first().locator('xpath=following::*[self::input or self::textarea][1]');
+    await expect(field).toBeVisible({ timeout: 240_000 });
+    await field.fill('Youth Ministries Quarterly Report');
+    await field.blur();
+    await page.getByText('Save draft', { exact: true }).first().click();
+    await page.waitForTimeout(15_000);
+    facts.messageShown = await page.getByText('Another form already lists under this name. Choose another.').count();
+    await page.screenshot({ path: path.join(OUT, 'r2-builder-name-refused_1440_light-r2.png') });
+    const tok = await tokenFor(request, 'admin@cuc.org');
+    const H = { Authorization: `Bearer ${tok}`, Accept: 'application/json', 'Content-Type': 'application/json' };
+    const detail = await (await request.get(`${API}/design/forms/youth_m`, { headers: H, timeout: 300_000 })).json();
+    facts.serverDraftAfterRefusal = (detail.draft ?? detail.form?.draft ?? null) !== null;
+    facts.published = JSON.stringify(detail).includes('"published"');
+    console.log('FACTS8 ' + JSON.stringify(facts));
+  });
 });
