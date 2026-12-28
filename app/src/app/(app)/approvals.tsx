@@ -1,8 +1,10 @@
+import { Redirect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts, Radius, statusTone } from '../../constants/theme';
+import { useAuth } from '../../lib/auth';
 import { api, ApiError } from '../../lib/api';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
@@ -24,7 +26,14 @@ type PendingRegistration = {
   zone_leadership_conflict?: boolean;
 };
 
+/** G8, L228: only for who may use it; anyone else goes to Home. */
 export default function Approvals() {
+  const { can } = useAuth();
+  if (!can('users.approve')) return <Redirect href="/(app)/dashboard" />;
+  return <PendingList />;
+}
+
+function PendingList() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const warnTone = statusTone('due_soon', theme);

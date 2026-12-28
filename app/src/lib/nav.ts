@@ -8,6 +8,7 @@
  * permission, the role only chooses the layout).
  */
 import type { IconName } from '../ui/Icon';
+import { ADMIN_PERMISSIONS } from './adminAccess';
 
 export type NavItem = { href: string; labelKey: string; icon: IconName };
 
@@ -39,9 +40,6 @@ const ANNOUNCEMENTS: NavItem = { href: '/(app)/announcements', labelKey: 'nav.an
 const ADMIN: NavItem = { href: '/(app)/admin', labelKey: 'nav.admin', icon: 'admin' };
 const SIGN_OFF: NavItem = { href: '/(app)/sign-off', labelKey: 'nav.sign_off', icon: 'approvals' };
 const BACKUPS: NavItem = { href: '/(app)/backups', labelKey: 'nav.backups', icon: 'backups' };
-
-/** Permissions that open at least one console page (the IT admin's Admin entry). */
-const ADMIN_PERMISSIONS = ['users.manage', 'departments.manage', 'delegations.manage', 'currencies.manage', 'settings.manage', 'audit.view', 'data.purge', 'structure.manage'];
 
 /** Any permission that lets the account see or fill a report; Reports stays out of the menu without one. */
 const REPORT_PERMISSIONS = [

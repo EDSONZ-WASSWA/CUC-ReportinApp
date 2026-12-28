@@ -1,0 +1,36 @@
+/**
+ * Who may open the admin pages (G8, L228), pure: the permission the screen needs, the same check the menu and
+ * the console's cards use. Anyone else is sent to Home, so typing the address shows nothing.
+ *
+ * `targets.manage` alone opens nothing: officers hold it, and the targets screen waits for phase 9 (L223.4).
+ */
+type Can = (permission: string) => boolean;
+
+/** Permissions that open at least one console page (the IT admin's Admin entry). */
+export const ADMIN_PERMISSIONS = ['users.manage', 'departments.manage', 'delegations.manage', 'currencies.manage', 'settings.manage', 'audit.view', 'data.purge', 'structure.manage'];
+
+/** First path segment after `/admin`, to the permissions any one of which opens it. */
+const PAGES: Record<string, readonly string[]> = {
+  users: ['users.manage'],
+  teams: ['departments.manage', 'users.manage', 'delegations.manage'],
+  structure: ['structure.manage'],
+  settings: ['settings.manage'],
+  translations: ['settings.manage'],
+  terminology: ['settings.manage'],
+  reference: ['currencies.manage'],
+  system: ['audit.view', 'settings.manage', 'data.purge'],
+  forms: ['forms.design'],
+};
+
+/** Pages outside `/admin` that the console opens. */
+const OTHERS: Record<string, readonly string[]> = {
+  approvals: ['users.approve'],
+  backups: ['backups.manage'],
+};
+
+/** True for a path that is not an admin page. A path may carry the `(app)` group and a query. */
+export function mayOpen(path: string, can: Can): boolean {
+  const [first, second] = path.split('?')[0]!.split('/').filter((s) => s !== '' && s !== '(app)');
+  if (first === 'admin') return (second ? PAGES[second] ?? ADMIN_PERMISSIONS : ADMIN_PERMISSIONS).some(can);
+  return first && OTHERS[first] ? OTHERS[first].some(can) : true;
+}
