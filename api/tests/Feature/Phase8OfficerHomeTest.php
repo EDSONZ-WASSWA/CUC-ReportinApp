@@ -16,6 +16,7 @@ use App\Services\SubmissionService;
 use App\Services\Translations\Terms;
 use App\Support\CurrentConference;
 use App\Support\Settings\Settings;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Tests\TestCase;
@@ -325,4 +326,126 @@ test('the district Home keeps its view and takes range=year too (L222.2)', funct
         ->and(p8hKpis($home)['membership'])->not->toHaveKey('place')
         ->and(p8hKpis($home)['tithe']['value'])->toEqual(850000)
         ->and(collect($home['tithe_by_church'])->firstWhere('church_id', $alpha->id)['received'])->toEqual(500000);
+});
+
+test('the zone view counts a waived district apart: its row, its form status and the donut by form and by zone (L230.1, L234.2)', function () {
+    /** @var TestCase $this */
+    [$makerere] = p8hWorld();
+    $leader = $this->makeUser('zone_leader');
+    $this->postToZone($leader, $makerere->zone_id);
+    $wakiso = $this->district('Wakiso');
+    $before = $this->getJson('/api/v1/dashboard', p8hH($leader))->assertOk()->json();
+    expect($before['role_view'])->toBe('zone');
+    // Wakiso sent neither statistics report: Q3 (the latest quarter ending in the year so far) and Q4 (the latest started) are waived.
+    foreach ([3, 4] as $number) {
+        p8hIn(fn () => PeriodWaiver::query()->create([
+            'form_id' => Form::query()->where('key', 'secretary_stats_q')->value('id'), 'period_id' => p8hQuarter(2026, $number)->id,
+            'subject_type' => 'district', 'district_id' => $wakiso->id, 'reason' => 'Merged with Makerere',
+            'granted_by' => $leader->id, 'granted_at' => now(),
+        ]));
+    }
+    $after = $this->getJson('/api/v1/dashboard', p8hH($leader))->assertOk()->json();
+
+    // districts[]: the latest started periods (Q4).
+    $row = fn (array $home) => collect($home['districts'])->firstWhere('id', $wakiso->id);
+    expect($row($before)['waived'])->toBe(0)
+        ->and($row($after))->toMatchArray(['waived' => 1, 'expected' => $row($before)['expected'] - 1, 'submitted' => $row($before)['submitted']]);
+
+    // district_status: the form keeps its status, is marked and counted apart (Q3).
+    $status = fn (array $home) => collect($home['district_status'])->firstWhere('district.id', $wakiso->id);
+    $entry = fn (array $home) => collect($status($home)['forms'])->firstWhere('key', 'secretary_stats_q');
+    $state = $entry($before)['status'];
+    expect($entry($before))->toMatchArray(['waived' => false, 'period' => ['id' => p8hQuarter(2026, 3)->id, 'label' => 'Q3 2026', 'due_on' => $entry($before)['period']['due_on']]])
+        ->and($state)->toBeIn(['missing', 'not_due'])
+        ->and($entry($after))->toMatchArray(['status' => $state, 'waived' => true, 'submission_id' => null])
+        ->and($status($after)['waived'])->toBe(1)
+        ->and($status($after)[$state])->toBe($status($before)[$state] - 1);
+
+    // submission_status over the year so far (Q1 to Q3): by form and by zone.
+    $byForm = fn (array $home) => collect($home['submission_status']['by_form'])->firstWhere('form_key', 'secretary_stats_q');
+    $byZone = fn (array $home) => collect($home['submission_status']['by_zone'])->firstWhere('zone_id', $makerere->zone_id);
+    expect($byForm($after))->toMatchArray(['waived' => 1, 'expected' => $byForm($before)['expected'] - 1, $state => $byForm($before)[$state] - 1,
+        'on_time' => $byForm($before)['on_time']])
+        ->and($byZone($after))->toMatchArray(['waived' => 1, 'expected' => $byZone($before)['expected'] - 1])
+        ->and($after['submission_status']['waived'])->toBe(1)
+        ->and($after['submission_status']['expected'])->toBe($before['submission_status']['expected'] - 1);
+});
+
+test('a fiscal year that starts in July: its label, the year so far, its quarters, the year before and a past year whole (L222.5, L230.4, L234.3)', function () {
+    /** @var TestCase $this */
+    p8hIn(fn () => Setting::query()->updateOrCreate(['key' => 'calendar.fiscal_year_start_month'], ['value' => ['history' => [['value' => 7, 'from' => null]]]]));
+    $quarter = fn (int $year, int $number) => p8hIn(fn () => Period::query()->create([
+        'cycle' => 'quarterly', 'year' => $year, 'number' => $number, 'label' => "Q{$number} {$year}",
+        'starts_on' => sprintf('%04d-%02d-01', $year, $number * 3 - 2),
+        'ends_on' => CarbonImmutable::create($year, $number * 3, 1)->endOfMonth()->toDateString(),
+        'due_on' => CarbonImmutable::create($year, $number * 3, 1)->endOfMonth()->addDays(10)->toDateString(),
+    ]));
+    // 2025's quarters are not generated in the suite; the year before needs them.
+    [$q2y25, $q3y25, $q4y25] = [$quarter(2025, 2), $quarter(2025, 3), $quarter(2025, 4)];
+    $makerere = $this->district('Makerere');
+    $alpha = p8hChurch($makerere, 'Alpha Church');
+    // Membership 83, 87, 93, then 97 at the end of June 2026, 102, 110; baptisms 3, 4, 6, 2, 5, 8.
+    foreach ([[$q2y25, 80, 3], [$q3y25, 83, 4], [$q4y25, 87, 6], [p8hQuarter(2026, 2), 95, 2], [p8hQuarter(2026, 3), 97, 5], [p8hQuarter(2026, 4), 102, 8]] as [$period, $opening, $baptisms]) {
+        p8hSend('secretary_stats_q', $period, $makerere, p8hStats([[$alpha, $opening, $baptisms]]));
+    }
+    // Tithe received by month (the quarters' third months show where a window stops).
+    foreach ([[$q3y25, [10000, 10000, 10000]], [$q4y25, [1000, 2000, 4000]], [p8hQuarter(2026, 3), [100, 100, 100]], [p8hQuarter(2026, 4), [10, 20, 40]]] as [$period, $months]) {
+        p8hSend('church_tithe_q', $period, $makerere, p8hTithe([[$alpha, array_map(fn (int $m) => [$m, 0], $months), 0]]));
+    }
+    $president = $this->makeUser('president');
+
+    $home = $this->getJson('/api/v1/dashboard?range=year', p8hH($president))->assertOk()->json();
+    $kpis = p8hKpis($home);
+    // The current fiscal year so far: July to November 2026, anchored on November (Q4 2026).
+    expect($home['context'])->toMatchArray(['year' => 2026, 'range' => 'year', 'month' => '2026-11',
+        'window' => ['from' => '2026-07-01', 'to' => '2026-11-30'], 'period' => ['id' => p8hQuarter(2026, 4)->id, 'label' => 'Q4 2026']])
+        ->and($home['context']['years'])->toBe([
+            ['year' => 2026, 'label' => 'Jul 2026 – Jun 2027', 'starts_on' => '2026-07-01', 'ends_on' => '2027-06-30'],
+            ['year' => 2025, 'label' => 'Jul 2025 – Jun 2026', 'starts_on' => '2025-07-01', 'ends_on' => '2026-06-30'],
+            ['year' => 2024, 'label' => 'Jul 2024 – Jun 2025', 'starts_on' => '2024-07-01', 'ends_on' => '2025-06-30'],
+        ])
+        ->and(collect($home['context']['quarters'])->pluck('label')->all())->toBe(['Q3 2026', 'Q4 2026'])
+        ->and($kpis['membership'])->toMatchArray(['range' => 'year', 'from' => '2026-07-01', 'to' => '2026-11-30'])
+        // Membership at the end of the anchor's quarter, against the end of the fiscal year before (30 June 2026).
+        ->and($kpis['membership']['value'])->toEqual(110)
+        ->and($kpis['membership']['previous'])->toEqual(97)
+        // The year before is July to November 2025: Q3 and Q4 2025, never Q2 2025.
+        ->and($kpis['baptisms']['value'])->toEqual(13)
+        ->and($kpis['baptisms']['previous'])->toEqual(10)
+        // Tithe: Q3 whole, then October and November (December is after the window), the same a year before.
+        ->and($kpis['tithe']['value'])->toEqual(300 + 10 + 20)
+        ->and($kpis['tithe']['previous'])->toEqual(30000 + 1000 + 2000);
+
+    // A past fiscal year counts whole, anchored on its last month (June 2026, Q2 2026).
+    $past = $this->getJson('/api/v1/dashboard?range=year&year=2025', p8hH($president))->assertOk()->json();
+    $kpis = p8hKpis($past);
+    expect($past['context'])->toMatchArray(['year' => 2025, 'month' => '2026-06',
+        'window' => ['from' => '2025-07-01', 'to' => '2026-06-30'], 'period' => ['id' => p8hQuarter(2026, 2)->id, 'label' => 'Q2 2026']])
+        ->and(collect($past['context']['quarters'])->pluck('label')->all())->toBe(['Q3 2025', 'Q4 2025', 'Q1 2026', 'Q2 2026'])
+        ->and($kpis['membership']['value'])->toEqual(97)
+        ->and($kpis['membership']['previous'])->toEqual(83)
+        ->and($kpis['baptisms']['value'])->toEqual(4 + 6 + 2)
+        ->and($kpis['baptisms']['previous'])->toEqual(3)
+        ->and($kpis['tithe']['value'])->toEqual(30000 + 7000);
+});
+
+test('range=year takes no month and no period, on every view (L234.8)', function () {
+    /** @var TestCase $this */
+    $makerere = $this->district('Makerere');
+    $director = $this->makeUser('departmental_director');
+    $this->postToUnit($director, 'youth_chaplaincy_music');
+    $leader = $this->makeUser('zone_leader');
+    $this->postToZone($leader, $makerere->zone_id);
+    $q4 = p8hQuarter(2026, 4)->id;
+    $users = ['conference' => $this->makeUser('president'), 'district' => $this->makeUser('district_pastor', $makerere), 'department' => $director, 'zone' => $leader];
+
+    foreach ($users as $view => $user) {
+        foreach (['range=year&month=2026-10', "range=year&period={$q4}", 'range=year&year=2026&month=2026-10'] as $query) {
+            $this->getJson('/api/v1/dashboard?'.$query, p8hH($user))->assertStatus(422)
+                ->assertJsonPath('error.code', 'validation_failed')->assertJsonPath('error.details.0.field', 'range');
+        }
+        $this->getJson('/api/v1/dashboard?range=year', p8hH($user))->assertOk()->assertJsonPath('role_view', $view);
+    }
+    // A card's own year range keeps its anchor month.
+    $this->getJson('/api/v1/dashboard?range_tithe=year&month=2026-10', p8hH($users['district']))->assertOk()->assertJsonPath('context.month', '2026-10');
 });

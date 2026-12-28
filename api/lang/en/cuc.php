@@ -37,6 +37,8 @@ return [
         'district_outside_scope' => 'This district is outside your scope.',
         'roster_needs_unit' => 'Choose unit=mine, unit=received or a department.',
         'own_district_register' => 'You can only maintain the register of your own district.',
+        // L234.8.
+        'range_year_anchor' => 'A fiscal year is shown as a whole or so far: send it without a month or a period.',
         'already_decided' => 'This registration was already :status.',
         'no_claim' => 'This registration has no district claim to approve.',
         'own_registration' => 'You cannot decide on your own registration.',
