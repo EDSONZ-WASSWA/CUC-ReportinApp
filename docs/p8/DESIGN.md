@@ -139,6 +139,23 @@ Much of phase 8 exists from phases 1–7:
 2. The filters only narrow the existing reads. Church rows are read through the `church_id` index; no new index is needed.
 3. The roster defaults to a quarter (L225.1).
 
+**L230. Contract details asked by the frontend.**
+1. **A waived entry is not missing.** A waiver says the district need not send that report, so a waived entry is neither expected nor "not submitted".
+   - The entry keeps its status (`not_submitted` or `not_due`) and carries `waiver {id, reason, by {id, name}, at}`.
+   - Every count leaves it out of expected and not submitted and gives it as `waived`. That covers the routed cards, the roster totals, the Home's reports card and the donut, and the same rule holds when the app counts.
+   - The app shows "Waived" with its reason. The export's Status column prints "Waived", which says nothing about lateness (D53).
+2. **`can_waive` on a waived entry means the caller may undo the waiver** (`DELETE /waivers/{id}`).
+3. **`waiver.by` is `{id, name}`**, like the other people in the contract.
+4. **The Home's window parameters:** `range=year|quarter|month`, with:
+   - `year`: the fiscal year, named by the year of its first month;
+   - `period`: a quarterly period's id, as today;
+   - `month`: `YYYY-MM`.
+   - `context.years[]` lists the fiscal years with data as `{year, label, starts_on, ends_on}`.
+   - `context.quarters[]` lists the chosen year's quarterly periods as `{id, label, starts_on, ends_on}`.
+   - The fiscal year can start only in January, April, July or October (the setting allows 1, 4, 7 and 10), so each fiscal quarter is one quarterly period.
+5. **Guards outside `/admin`.** `/approvals` and `/backups` are guarded by the same rule (`users.approve`, `backups.manage`), and `/admin/reference` needs `currencies.manage`, so `targets.manage` opens no screen until phase 9 (L228.2). Accepted.
+6. **Accepted:** a pastor's "Add church" sends the pastor's own district, and a church row with no edit right opens no editor.
+
 ## 5. Tests the acceptance needs
 - **Pest:**
   - the routed cards per office, and the "not ready yet" card;
