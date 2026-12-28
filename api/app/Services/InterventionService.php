@@ -39,7 +39,7 @@ final class InterventionService
             'submission_id' => $submission->id, 'reference_no' => $submission->reference_no,
         ]);
         NotificationService::notify(RecipientResolver::recipientUsers($submission->form), $submission->conference_id, 'intervention_requested',
-            ['name' => $user->name, 'reference' => (string) $submission->reference_no, 'form' => $submission->form->name],
+            ['name' => $user->name, 'reference' => (string) $submission->reference_no, 'form' => $submission->form->displayName()],
             ['intervention_id' => $intervention->id, 'submission_id' => $submission->id]);
 
         return $intervention;
@@ -129,7 +129,7 @@ final class InterventionService
             'id' => $submission->id,
             'reference_no' => $submission->reference_no,
             'status' => $submission->status,
-            'form' => ['id' => $submission->form->id, 'key' => $submission->form->key, 'name' => $submission->form->name],
+            'form' => ['id' => $submission->form->id, 'key' => $submission->form->key, 'name' => $submission->form->name, 'display_name' => $submission->form->displayName()],
             'period' => ['id' => $submission->period->id, 'label' => $submission->period->label],
             'subject' => SubmissionService::subjectName($submission),
             'definition' => FormLabels::overlay($definition, $submission->form->key, (int) $submission->conference_id),
@@ -147,7 +147,8 @@ final class InterventionService
 
         return [
             'id' => $i->id, 'status' => $i->isLive() || $i->status !== 'approved' ? $i->status : 'expired',
-            'submission' => $s ? ['id' => $s->id, 'reference_no' => $s->reference_no, 'form' => $s->form?->name, 'period' => $s->period?->label] : null,
+            'submission' => $s ? ['id' => $s->id, 'reference_no' => $s->reference_no, 'form' => $s->form?->name,
+                'form_display_name' => $s->form?->displayName(), 'period' => $s->period?->label] : null, // L214.3
             'requester' => $i->requester ? ['id' => $i->requester->id, 'name' => $i->requester->name] : null,
             'requester_kind' => $i->requester_kind, 'reason' => $i->reason,
             'decided_at' => $i->decided_at?->toIso8601String(), 'expires_at' => $i->expires_at?->toIso8601String(),

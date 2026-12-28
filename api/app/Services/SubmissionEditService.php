@@ -149,7 +149,7 @@ final class SubmissionEditService
             NotificationService::notify(
                 RecipientResolver::recipientUsers($submission->form)->reject(fn (User $u) => $u->id === $user->id),
                 $submission->conference_id, 'report_edited',
-                ['form' => $submission->form->name, 'subject' => SubmissionService::subjectName($submission), 'reference' => $submission->reference_no, 'name' => $user->name],
+                ['form' => $submission->form->displayName(), 'subject' => SubmissionService::subjectName($submission), 'reference' => $submission->reference_no, 'name' => $user->name],
                 ['submission_id' => $submission->id],
             );
 
@@ -617,7 +617,7 @@ final class SubmissionEditService
             AuditLogger::record('edit_request.'.($status === 'granted' ? 'grant' : 'refuse'), $request->conference_id, $admin->id, 'edit_request', $request->id, [
                 'submission_id' => $submission->id, 'hours' => $hours,
             ]);
-            $replace = ['form' => $submission->form->name, 'subject' => SubmissionService::subjectName($submission), 'reference' => $submission->reference_no];
+            $replace = ['form' => $submission->form->displayName(), 'subject' => SubmissionService::subjectName($submission), 'reference' => $submission->reference_no];
             NotificationService::notify([$request->requested_by], $request->conference_id, 'edit_request_decided',
                 $replace + ['decision' => $status, 'note' => (string) $note], ['submission_id' => $submission->id, 'edit_request_id' => $request->id]);
             if ($status === 'granted') {

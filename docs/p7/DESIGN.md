@@ -348,3 +348,55 @@ The work is mostly:
      - the app's lists name the form with `formName()`.
    - In-app and push notification texts name a form by its display name, falling back to its title. Reason: a message must say which report it means, and youth_m and youth_q share one paper title.
    - Unchanged, so that they match the paper (D9, D30): the paper, its PDF and Excel, and the QR verification page.
+
+**L215. After the follow-up API review.** The review found no blockers and approved with nits.
+1. **A display name lists one form only, and that holds in the future too.**
+   - The check compares the name with every other form's listing name in the conference:
+     - its display name, else its title;
+     - for the version that governs today, for every published version that applies later, and for every version in review.
+   - It runs both ways. A form whose title equals another form's listing name is refused too, unless it sets its own display name.
+   - Names are compared after NFC normalisation, ignoring case and extra spaces.
+   - Reason: church_monthly's version 2 (applies 2027-01-01) changes its listing name on 1 January. A check against today's name alone would let two forms list the same then. That is the exact case L213.1 fixes.
+2. **Reporting has a start date.**
+   - A conference setting, "Reporting starts on" (`reporting.starts_on`, a date, empty by default).
+   - A period that ends before it is not expected:
+     - it is not counted missing on the Home, the roster across forms or the district screens;
+     - it is not owed in My Forms;
+     - it gets no reminder or overdue notice.
+   - A report sent for such a period still shows, and counts as both expected and sent.
+   - The demo leaves it empty, so nothing changes there. The deployment checklist sets it to the go-live date.
+   - Reason:
+     - Under L211.4, a seeded form with no `applies_from` has always applied. On the first day in production, every Home would show each unsent period of the year so far as missing, for every district.
+     - The go-live date is a CUC fact, so it belongs in settings (rule 10). It does not belong in the form definitions, which L201 keeps free of a seed date.
+3. **The department Home's zone filter gets a test.** The test uses metrics in another zone and in a district that is no longer listed, and checks that neither reaches a figure. Reason: the L213.5 rewrite moved that filter into PHP, and no test read anything but the whole conference.
+4. **Small fixes:**
+   - The backup reminder notifies each conference's IT admins under their own conference.
+   - `GET …/compiled` (JSON) gets the same rate limit as the PDF and Excel, because it runs the same compile.
+   - My Forms calls `Form::firstAppliesOn()` instead of its own copy of the rule.
+5. **Left as they are:**
+   - The label overlay that runs twice and the query budget shared across roles go to the performance pass (L101).
+   - There is no lock on two publishes at the same moment. Only the IT admin publishes, and a clash is very unlikely.
+   - The 2 s timing test stays, at about four times the slowest Home.
+
+**L216. After the follow-up app review.** The review asked for changes: one major finding, three minor ones and six nits, all fixed in phase 7.
+1. **The by-form chart and the donut subtitle name a form by its display name** (L213.1). The mocks send the paper title in `form_title` and the display name in `display_name`, as the API does. That way a screenshot can no longer hide the gap.
+2. **On the web, a tab notices when another tab signs out or signs in.**
+   - Each tab listens for storage events on the token and the offline owner. When the token differs from the one this tab holds, the tab ends its session: it clears the owner and the query cache and goes to sign-in, or reloads `/me` for the new person.
+   - A 401 on a request with no token, while this tab still has an owner, also ends the session.
+   - Reason: tabs share localStorage. Without this, a tab could keep the last person's figures on screen, including members' giving (D2), or send that person's queued changes with the next person's token.
+3. **Downloads are guarded like every other answer.**
+   - A report file asked for by one person is dropped if the session changed before it arrived.
+   - A 401 there ends the session, as everywhere else.
+   - On a phone, the file goes into an exports folder of the cache. It is deleted once the share sheet closes, and the folder is emptied at sign-out and at a wipe. This also covers the table export.
+   - Reason: a PDF can hold giving by name, and L207 requires everything of a person to leave the device.
+4. **A wiped account gets nothing back.** The app keeps, in memory, the ids of accounts wiped in this run. A late failed save for one of them is dropped, not queued, and does not restore that person's record.
+5. **Small fixes:**
+   - The "choose a new password" prompt acts only for the session that asked.
+   - The report poll ends a refused session and drops an answer for a changed session.
+   - The save chain catches a storage failure and shows "failed".
+   - An announcement opened from a notification is marked read from its own `state`, without waiting for the inbox.
+   - The KPI and by-form counts use the language's number format.
+   - The report panel shows an error state, not a second offline banner.
+6. **Queries that read through the offline cache use TanStack's `networkMode: 'offlineFirst'`.**
+   - Then a query opened after the connection drops on the web still runs once, and shows the stored copy instead of a skeleton that never ends.
+   - An e2e case covers it with the browser set truly offline (`context.setOffline(true)`).

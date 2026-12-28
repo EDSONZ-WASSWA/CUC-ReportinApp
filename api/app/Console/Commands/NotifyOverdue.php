@@ -110,7 +110,7 @@ class NotifyOverdue extends Command
         }
 
         $subjectName = ($subject['district'] ?? $subject['zone'] ?? null)?->name ?? $subjectKey;
-        $replace = ['form' => $form->name, 'period' => $period->label, 'subject' => $subjectName, 'due' => $period->due_on->toDateString()];
+        $replace = ['form' => $form->displayName(), 'period' => $period->label, 'subject' => $subjectName, 'due' => $period->due_on->toDateString()];
         $data = ['key' => $key, 'form' => $form->key, 'period_id' => $period->id, 'subject_key' => $subjectKey];
 
         $pastors = collect();

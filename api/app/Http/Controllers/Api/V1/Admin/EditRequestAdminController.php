@@ -46,6 +46,7 @@ class EditRequestAdminController extends Controller
             'id' => $r->id,
             'status' => $r->status,
             'form' => $s?->form?->name,
+            'form_display_name' => $s?->form?->displayName(), // L214.3
             'period' => $s?->period?->label,
             'subject' => $s ? SubmissionService::subjectName($s) : null,
             'reference_no' => $s?->reference_no,

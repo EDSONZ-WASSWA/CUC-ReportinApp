@@ -166,7 +166,7 @@ class NotifyReminders extends Command
         }
 
         NotificationService::notify($recipients, $conference->id, 'report_reminder',
-            ['form' => $form->name, 'subject' => $subject['name'], 'period' => $period->label, 'due' => $due->toDateString()],
+            ['form' => $form->displayName(), 'subject' => $subject['name'], 'period' => $period->label, 'due' => $due->toDateString()],
             ['key' => $key, 'form' => $form->key, 'period_id' => $period->id, 'subject_key' => $subjectKey]);
         $this->sentKeys[$key] = true;
         $this->sent += $recipients->count();

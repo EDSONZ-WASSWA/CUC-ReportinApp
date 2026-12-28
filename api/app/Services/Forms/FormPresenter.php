@@ -63,6 +63,7 @@ final class FormPresenter
         return [
             'key' => $form->key,
             'name' => $form->name,
+            'display_name' => $form->displayName(), // L214.3: the listing name
             'cycle' => $form->cycle,
             'subject_level' => $form->subject_level,
             'department' => $form->department?->name,
@@ -179,7 +180,7 @@ final class FormPresenter
             'kind' => $request->kind,
             'status' => $request->status,
             'unit' => self::unit($request->unit),
-            'form' => $request->form ? ['key' => $request->form->key, 'name' => $request->form->name] : null,
+            'form' => $request->form ? ['key' => $request->form->key, 'name' => $request->form->name, 'display_name' => $request->form->displayName()] : null,
             'title' => $request->title,
             'details' => $request->details,
             'requested_by' => self::user($request->requester),

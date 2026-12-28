@@ -195,7 +195,7 @@ class SubmissionController extends Controller
         NotificationService::notify(
             SubmissionService::subjectReporters($submission)->reject(fn (User $u) => $u->id === $user->id),
             $submission->conference_id, 'report_review_requested',
-            ['form' => $submission->form->name, 'subject' => SubmissionService::subjectName($submission),
+            ['form' => $submission->form->displayName(), 'subject' => SubmissionService::subjectName($submission),
                 'reference' => (string) $submission->reference_no, 'name' => $user->name, 'note' => $input['note']],
             ['submission_id' => $submission->id, 'note' => $input['note']],
         );
