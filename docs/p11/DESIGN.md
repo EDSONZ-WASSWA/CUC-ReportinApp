@@ -471,6 +471,18 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - the reviewer reads the change.
 
    The full run of every suite repeats it.
+**L325. A row's calculation reads only its own row (the real check's test 13, 29 December 2026).**
+1. **The fault.** Inside a table row, a column the row does not hold fell through to `SubmissionContext::findScalar`, a search over all the answers.
+   - That search skipped a table only when it was a list. A saved table is keyed with `_totals`, so the search entered it and took the first value another row or `_totals` held.
+   - On the real server, a weekly row of 1,001 got a receipt total of 41,001, and the stored totals were wrong: 83,003 for 41,001.
+   - A matrix (church tables, district reports) is keyed by row too, so a row missing a cell could take another row's figure.
+   - The app's calculator was right, so the screen and the server disagreed.
+2. **The rule.** Inside a table row, a column of that table is read from that row only. A blank, null or missing cell is blank: never a value from another row, from `_totals` or from anywhere else. The search for a field never enters a table of the definition, whatever its stored shape.
+3. **Shared cases.** `tests/row-calc-vectors.json` gives each table as first sent and as stored after a save. Both sides run it: Pest through `Calculator::recalculate`, and Vitest through the app's calculator.
+4. **Stored values.**
+   - **The scratch databases:** saved reports whose row calculations change under the fix are recomputed in place, with no revision. The backend reports how many there were, by form.
+   - **Production:** no real report exists before the release, so nothing there needs it.
+   - **The full run:** it repeats the add-row test on the real server.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
