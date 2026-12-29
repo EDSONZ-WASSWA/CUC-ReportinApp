@@ -1,6 +1,6 @@
 # Database schema
 
-MariaDB, database `cuc_v3` (tests: `cuc_v3_testing`). 15 migration files in `api/database/migrations/`, 44 tables. Generated from `information_schema` on 21 December 2026 (phase 0 baseline); the migrations are the source of truth.
+MariaDB, database `cuc_v3` (tests: `cuc_v3_testing`; phase 11's worktree `cuc_v3_testing_p11`). 15 migration files in `api/database/migrations/`, 44 tables. Generated from `information_schema` on 21 December 2026 (phase 0 baseline); the migrations are the source of truth.
 
 Conventions: money `DECIMAL(20,4)` with a currency code; every tenant table carries `conference_id` with a global scope; soft deletes (`deleted_at`) everywhere except `audit_logs`.
 
@@ -10,6 +10,13 @@ Every new migration is described here **before** it is written: date, phase, fil
 
 | Date | Phase | Migration | Change | Why |
 |---|---|---|---|---|
+| 2026-12-30 | p11 | `2026_12_30_200007_seed_fund_columns.php` | Data only, no schema change: for each conference whose `money.fund_columns` setting row is missing or holds `[]`, the 15 funds of every paper (L304.1, D91) in the cash book's order, each active, with their kinds and the `combined_offering` group (frozen constants in the migration, no app code). A conference that already saved its own list is left as it is. `down()` removes only a row still equal to the seeded list. | D91, D92, L304.1 |
+| 2026-12-30 | p11 | `2026_12_30_200006_add_phase11_roles_and_permissions.php` | Data only (spatie rows), no schema change: the role `church_auditor` in every conference, and the permissions `givers.view`, `givers.manage`, `givers.merge.confirm`, `givers.rights.log`, `givers.rights.carry_out`, `treasury.workspace`, `treasury.manage`, `auditors.assign`, `audit.findings.raise`, `audit.findings.answer`, `audit.findings.confirm`, `audit.periods.mark`, granted as `RBAC_MATRIX.md` says (the auditor also gets `giving.view` and `reports.export`). No other grant is touched. The permission cache is cleared. `down()` removes the grants, the permissions and the role (only when no account holds it). | D2, D51, L303, L309, L310 |
+| 2026-12-30 | p11 | `2026_12_30_200005_create_audit_tables.php` | New tables `auditor_assignments`, `audit_findings` and `audited_periods` ("Tables and columns added in phase 11"). No existing data. `down()` drops them. | D51, L310 |
+| 2026-12-30 | p11 | `2026_12_30_200004_create_treasury_week_totals_table.php` | New table `treasury_week_totals` (below): the per-fund totals of each final weekly report, read by the roll-ups. No existing data (no weekly form is published). `down()` drops it. | D13, L307 |
+| 2026-12-30 | p11 | `2026_12_30_200003_add_treasury_columns.php` | Additive, nullable, no data change: `churches.treasury_live_from` date, `submissions.conference_receipt` json, `attachments.banking_date` date, `attachments.amount` decimal(20,4), `attachments.currency_code` varchar(8). Existing rows keep nulls. `down()` drops the columns. | L305.2, L305.4, L307.4 |
+| 2026-12-30 | p11 | `2026_12_30_200002_create_church_local_funds_table.php` | New table `church_local_funds` (below): a church's own local funds heading the cash book's blank columns. No existing data. `down()` drops it. | L304.2, P49 |
+| 2026-12-30 | p11 | `2026_12_30_200001_create_givers_tables.php` | New tables `givers`, `giver_merge_proposals` and `giver_rights_requests` (below): the givers list per church with its notice and consent, merges, and rights requests. No existing data. `down()` drops them. | D32, D47, D93, L303 |
 | 2026-12-29 | p9 | `2026_12_29_980002_add_subject_index_to_audit_logs.php` | Index only, no data change: `audit_logs` gains `audit_logs_subject_index (subject_type, subject_id)`. It serves the readers that look an entry up by what it is about, without the person: an intervention's views (`intervention.view` on its report), the audit log's `subject_type`/`subject_id` filter and a report's history, which would otherwise read every row of the conference; the log is never deleted and grows for 20 years (D55). In place and non-blocking on MariaDB. `down()` drops the index. | D55, L265.4 |
 | 2026-12-29 | p9 | `2026_12_29_980001_add_confirmation_to_seats_and_delegations.php` | Additive, with a data step. `officer_assistants` gains `confirmation` varchar(12) not null default `pending` (`pending`, `confirmed`, `declined`, `lapsed`), `prepared_by` bigint unsigned null FK → `users` (the IT admin who prepared the seat; null on older rows), `lapses_at` timestamp null and `decided_at` timestamp null, and the index `officer_assistants_confirmation_index (conference_id, confirmation)`. `delegations` gains `confirmation`, `lapses_at` and `decided_at` (the same; `granted_by` already names who prepared it, `requested_by` the officer who confirms) and `delegations_confirmation_index (conference_id, confirmation)`. Existing rows are set to `confirmed` with `decided_at` = `created_at`, so every live seat and delegation stays live; a new row is `pending` unless the code says otherwise (fail closed). `down()` drops the columns and indexes. | L265.2, D19, D62, D67, L241 |
 | 2026-12-29 | p9 | `2026_12_29_970003_add_support_manage_permission.php` | Data only (spatie permission rows), no schema change: the permission `support.manage`, granted to `it_admin` in every conference. The permission cache is cleared. No other grant is touched. `down()` removes the permission and its grants. | L253.1 |
@@ -84,6 +91,159 @@ Every new migration is described here **before** it is written: date, phase, fil
 | 2026-12-24 | p2 | `2026_12_24_100003_drop_church_active_and_district_status.php` | Drops `churches.active` and `districts.status`: `retired_on` is the one source of truth (L64; the API still sends `active`/`status`, derived). Runs after `100002` moved the data. `down()` adds them back (`active` tinyint(1) default 1, `status` varchar(16) default `active`) and fills them from `retired_on` (`active = 0` / `status = 'retired'` where `retired_on` is on or before the day `down()` runs: `curdate()`, the database server's date, not the conference's; near midnight a row retired that day can come back with the other value. The API's derived values always use the conference timezone). | L64 |
 | 2026-12-24 | p2 | `2026_12_24_100004_create_placements_tables.php` | New tenant tables `church_placements` and `district_placements` (below). Backfill, frozen SQL: one open placement per church (`district_id` = `churches.district_id`) and per district (`zone_id` = `districts.zone_id`), soft-deleted rows included, `from_date` = the conference's epoch (as above), `to_date` null. `churches.district_id` and `districts.zone_id` stay as the placement in force today. `down()` drops both tables. | D29, L17, L18 |
 
+
+## Tables and columns added in phase 11
+
+Design `docs/p11/DESIGN.md` section 4; contract `API_CONTRACT.md` "Phase 11". Every new table carries `conference_id` (FK → `conferences`) with the `BelongsToConference` global scope and soft deletes, except where a row says otherwise. Money is `decimal(20,4)` with a `currency_code`. Migrations are numbered `2026_12_30_2xxxxx` (phase 10, built at the same time, uses `2026_12_30_1xxxxx`).
+
+### `givers` (L303.1, D32, D93, D47; migration `200001`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK → `conferences` |
+| `church_id` | bigint unsigned | no | FK → `churches`; a giver is never shared between churches (D93) |
+| `name` | varchar(120) | no | as the treasurer typed it; `''` once anonymised |
+| `name_normalised` | varchar(120) | no | lower case, accents removed, every run of non-letters one space, trimmed; index `(church_id, name_normalised)` |
+| `gender` | char(1) | no | `M` or `F` (D93) |
+| `notice_version` | int unsigned | no | the `privacy.giver_notice_version` the giver was told (D47) |
+| `informed_at` | timestamp | no | when the treasurer recorded that the giver was told and agreed; default CURRENT_TIMESTAMP (always set by the app) |
+| `added_by` | bigint unsigned | no | FK → `users` |
+| `merged_into_id` | bigint unsigned | yes | FK → `givers` (the one kept, D93); index |
+| `merged_at` | timestamp | yes | |
+| `anonymised_at` | timestamp | yes | retention (L303.6) |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+No phone, no age group (D93).
+
+### `giver_merge_proposals` (L303.4, D93; migration `200001`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK |
+| `church_id` | bigint unsigned | no | FK → `churches` |
+| `keep_giver_id` | bigint unsigned | no | FK → `givers` (A) |
+| `merge_giver_id` | bigint unsigned | no | FK → `givers` (B, merged into A) |
+| `status` | varchar(12) | no | `pending`, `confirmed`, `refused`, `withdrawn`; default `pending`; index `(church_id, status)` |
+| `note` | varchar(500) | yes | the treasurer's |
+| `proposed_by` | bigint unsigned | no | FK → `users` |
+| `decided_by` | bigint unsigned | yes | FK → `users` |
+| `decided_at` | timestamp | yes | |
+| `decision_note` | varchar(500) | yes | |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+### `giver_rights_requests` (L303.6, D47, D2; migration `200001`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK |
+| `church_id` | bigint unsigned | no | FK → `churches` |
+| `type` | varchar(12) | no | `access` or `correction` |
+| `giver_name` | varchar(120) | no | the name as the requester gave it to the IT admin |
+| `details` | text | yes | what to correct, as the requester said |
+| `status` | varchar(12) | no | `open`, `done`, `refused`; default `open`; index `(church_id, status)` |
+| `logged_by` | bigint unsigned | no | FK → `users` (the IT admin) |
+| `giver_id` | bigint unsigned | yes | FK → `givers`, set by the pastor or officer who matches it |
+| `handled_by` | bigint unsigned | yes | FK → `users` |
+| `handled_at` | timestamp | yes | |
+| `outcome_note` | varchar(1000) | yes | |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+### `church_local_funds` (L304.2, P49; migration `200002`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK |
+| `church_id` | bigint unsigned | no | FK → `churches` |
+| `slot` | tinyint unsigned | no | 1 to `treasury.local_columns_max`: the cash book's `local_<slot>` column |
+| `label` | varchar(60) | no | the treasurer's name for the fund |
+| `status` | varchar(12) | no | `pending`, `approved`, `refused`, `retired`; index `(church_id, slot, status)` |
+| `proposed_by` | bigint unsigned | no | FK → `users` |
+| `approved_by` | bigint unsigned | yes | FK → `users` (the pastor or associate) |
+| `approved_at` | timestamp | yes | |
+| `decision_note` | varchar(500) | yes | |
+| `from_date` | date | yes | the first Sabbath it heads its column (the approval's week) |
+| `to_date` | date | yes | the last Sabbath (set on retire) |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+### Columns added in phase 11 (migration `200003`)
+- `churches.treasury_live_from` date null (L307.4): from this date the church's `rollup` fields are filled from its final weekly reports. Null for every existing church (typed as today).
+- `submissions.conference_receipt` json null (L305.4): `{received_by, date, receipt_no, recorded_by, recorded_at}`, the Executive Treasurer's office's Official Use record. Null for every existing report.
+- `attachments.banking_date` date null, `attachments.amount` decimal(20,4) null, `attachments.currency_code` varchar(8) null (L305.2): a deposit slip's banking date and amount. Null on every existing attachment.
+
+### `treasury_week_totals` (L307.1; migration `200004`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK |
+| `church_id` | bigint unsigned | no | FK → `churches` |
+| `district_id` | bigint unsigned | yes | FK → `districts` (the report's, at its period) |
+| `submission_id` | bigint unsigned | no | FK → `submissions` |
+| `revision_version` | int unsigned | no | the `submission_revisions.version` the totals were read from |
+| `sabbath_on` | date | no | the week's Sabbath; index `(conference_id, church_id, sabbath_on)` and `(conference_id, sabbath_on)` |
+| `line` | varchar(8) | no | `fund` (one fund or local column) or `group` (a combined group) |
+| `fund_key` | varchar(40) | no | the fund's key, `local_<slot>`, or the group's key |
+| `kind` | varchar(10) | no | `trust`, `local` or `combined` |
+| `fund_group` | varchar(40) | yes | the combined group of a combined fund |
+| `amount` | decimal(20,4) | no | the week's total |
+| `remitted` | decimal(20,4) | no | trust: the amount; local: 0; combined fund or group: the remitted share (half up at the fourth place) |
+| `retained` | decimal(20,4) | no | the local church's share: `amount − remitted` |
+| `currency_code` | varchar(8) | no | the conference currency when written |
+| `is_final` | tinyint(1) | no | true while both confirmations stand; an edit or return sets false |
+| `finalised_at` | timestamp | yes | |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+Unique `(submission_id, line, fund_key, alive_key)`: one live row per fund per report (rewritten in place on each finalising). Sums read `is_final = 1` and no `deleted_at`, in SQL `SUM` over `decimal(20,4)`.
+
+### `auditor_assignments` (L310.2, D51; migration `200005`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK |
+| `user_id` | bigint unsigned | no | FK → `users` (holds `church_auditor`); index |
+| `church_id` | bigint unsigned | yes | FK → `churches` |
+| `district_id` | bigint unsigned | yes | FK → `districts` (covers its churches as they are on each day); exactly one of the two |
+| `starts_on` | date | no | |
+| `ends_on` | date | yes | open = until ended |
+| `assigned_by` | bigint unsigned | no | FK → `users` |
+| `ended_by` | bigint unsigned | yes | FK → `users` |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+### `audit_findings` (L310.4; migration `200005`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK |
+| `submission_id` | bigint unsigned | no | FK → `submissions`; index |
+| `church_id` | bigint unsigned | no | FK → `churches`; index `(church_id, status)` |
+| `path` | varchar(200) | yes | the cell the finding is about |
+| `note` | text | no | the auditor's |
+| `correction` | json | yes | `{path, old, new}` |
+| `status` | varchar(10) | no | `open`, `accepted`, `disputed`, `closed` |
+| `outcome` | varchar(12) | yes | `applied` or `not_applied` when closed |
+| `raised_by` | bigint unsigned | no | FK → `users` |
+| `answered_by` | bigint unsigned | yes | FK → `users` (the treasurer) |
+| `answered_at` | timestamp | yes | |
+| `answer_note` | text | yes | |
+| `confirmed_by` | bigint unsigned | yes | FK → `users` (the pastor or associate) |
+| `confirmed_at` | timestamp | yes | |
+| `confirm_note` | text | yes | |
+| `revision_version` | int unsigned | yes | the audit adjustment's revision |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+### `audited_periods` (L310.5; migration `200005`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK |
+| `church_id` | bigint unsigned | no | FK → `churches` |
+| `period_id` | bigint unsigned | no | FK → `periods` (monthly or quarterly) |
+| `starts_on`, `ends_on` | date | no | copied from the period; index `(church_id, starts_on, ends_on)` |
+| `auditor_id` | bigint unsigned | no | FK → `users` |
+| `audited_at` | timestamp | no | default CURRENT_TIMESTAMP (always set by the app) |
+| `note` | varchar(1000) | yes | |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+Unique `(church_id, period_id, alive_key)`.
 
 ## Columns added in phase 9
 
