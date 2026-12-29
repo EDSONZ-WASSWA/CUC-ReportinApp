@@ -242,8 +242,8 @@ Two layers:
 2. **Before release:** the placeholder files must be replaced with the real
    artwork — `app/assets/brand/sda-logo.placeholder.{png,svg}` (app bundle)
    and `api/resources/brand/sda-logo.placeholder.{png,svg}` (PDFs/exports).
-   This is a code change → rebuild `app/dist` (`npx expo export`) and re-run
-   `build-package.sh --rebuild`.
+   This is a code change → commit it and re-run `build-package.sh`, which
+   always makes a fresh `app/dist` of the commit it packages (phase 10).
 
 
 ### 11a. Build-time brand file (`app/brand.json`, phase 2, L15)
@@ -262,6 +262,25 @@ configuration, read by `app/app.config.ts` from `app/brand.json`:
 A copy of the app for another field edits only this file before building. Everything else the
 user sees (conference name, app name inside the app, logo, letterhead, level names, currency,
 timezone, translations) is a setting the IT admin edits in the app, with no build.
+
+### 11b. The build's environment: release and Sentry (phase 10, L270, L274.4)
+
+`deploy/build-package.sh` exports the web app afresh every time, from the commit it packages,
+and writes the same commit into `api/release.json`. The web app compares the release it was built
+from with `GET /config`'s `app.release` and reloads once when they differ, so the two must come
+from one build. `--reuse-dist` reuses an existing `app/dist` only when this script built it from
+the same commit; otherwise it stops.
+
+Set these in the **build machine's environment** (the shell that runs `build-package.sh`, or the
+EAS build's environment for the phone apps) before building:
+
+| Variable | Needed | What it does |
+|---|---|---|
+| `EXPO_PUBLIC_SENTRY_DSN` | for crash reports | The DSN of the app's Sentry project. Without it, Sentry is not started in the app. It is public by design (it ends up in the app). |
+| `SENTRY_ORG` and `SENTRY_PROJECT` | for readable crash reports | The Sentry organisation and project slugs. Source maps are uploaded only when both are set. |
+| `SENTRY_AUTH_TOKEN` | with the two above | **Secret.** The Sentry token that uploads the source maps. Only in the build machine's environment: never in `.env`, `app.json`, `eas.json` or any other file in the repository. |
+| `SENTRY_URL` | only for a self-hosted Sentry | The server's address; the default is `https://sentry.io/`. |
+| `APP_COMMIT` | optional | The commit the app reports as its release. `build-package.sh` sets it itself; set it only for a build outside git. |
 
 ## 12. The system owner portal, logs and Sentry (phase 10)
 
@@ -292,8 +311,8 @@ no member's giving (D2, L277).
    when the database is down or the scheduler has not ticked for 10 minutes. Put the service's
    status page address in portal → Settings → *Uptime check address*.
 7. **Sentry (optional, D90).** Create a free Sentry account and two projects (the API and the
-   app). Put the API project's DSN in `SENTRY_LARAVEL_DSN`, and the app's in
-   `EXPO_PUBLIC_SENTRY_DSN` when the app is built. The free plan has one user, so one owner holds the
+   app). Put the API project's DSN in `SENTRY_LARAVEL_DSN`, and set the app's build
+   environment as §11b says (`EXPO_PUBLIC_SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, the secret `SENTRY_AUTH_TOKEN`). The free plan has one user, so one owner holds the
    login. Put the Sentry issues address in portal → Settings → *Sentry address*: the portal links to it
    and copies nothing. Every event is scrubbed before it leaves the server (no body, cookie, header,
    query string, binding, name or figure); there is no performance tracing.
@@ -323,3 +342,6 @@ no member's giving (D2, L277).
 - [ ] `https://owner.your-domain/api/v1/config` answers 404, and `https://your-domain/sign-in` is not the portal
 - [ ] `curl -s https://your-domain/api/v1/health` answers `{"status":"ok"}` a few minutes after the cron line runs
 - [ ] Portal → Platform → the mail, PDF and Excel checks all work
+- [ ] The package was built without `--reuse-dist`, or the script reported the same commit; `api/release.json`'s commit is the one deployed
+- [ ] With Sentry: the build environment had `EXPO_PUBLIC_SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT` and `SENTRY_AUTH_TOKEN` (§11b), the build log shows the source maps uploaded, and no file in the repository holds the token
+- [ ] With Sentry: `SENTRY_LARAVEL_DSN` is set on the server, and a test error appears in the API project without any body, query string or figure

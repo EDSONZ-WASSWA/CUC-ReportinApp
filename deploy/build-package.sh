@@ -6,9 +6,15 @@
 # Works in Git Bash on Windows and in Linux/macOS bash.
 #
 # Usage:
-#   ./deploy/build-package.sh [--rebuild] [--api-url https://app.example.com/api/v1] [--keep] [-h]
+#   ./deploy/build-package.sh [--reuse-dist] [--api-url https://app.example.com/api/v1] [--keep] [-h]
 #
-#   --rebuild        Force `npx expo export --platform web` even if app/dist exists.
+#   (default)        Always runs `npx expo export --platform web`, with APP_COMMIT set to the
+#                    commit written into release.json, so the web app's release always matches
+#                    GET /config's app.release (phase 10, L274.4: a mismatch reloads every
+#                    browser once for nothing).
+#   --reuse-dist     Reuse an existing app/dist instead, only when it was built by this script
+#                    from the commit being packaged (app/dist/.release-commit); else it stops.
+#   --rebuild        Accepted for older notes; rebuilding is the default now.
 #   --api-url URL    Bake an explicit API base URL into the web build (sets
 #                    E2E_API_BASE_URL for expo export). Only needed for native
 #                    builds or non-standard layouts — the web build defaults to
@@ -43,15 +49,16 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-REBUILD=0
+REUSE_DIST=0
 KEEP=0
 API_URL=""
 
-usage() { sed -n '2,40p' "$0"; exit "${1:-0}"; }
+usage() { sed -n '2,45p' "$0"; exit "${1:-0}"; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --rebuild) REBUILD=1 ;;
+    --rebuild) REUSE_DIST=0 ;;
+    --reuse-dist) REUSE_DIST=1 ;;
     --keep) KEEP=1 ;;
     --api-url=*) API_URL="${1#--api-url=}" ;;
     --api-url) shift; API_URL="${1:-}" ;;
@@ -111,7 +118,20 @@ find "$PKG_API/storage" -type f ! -name '.gitignore' -delete
 rm -f "$PKG_API"/bootstrap/cache/*.php
 
 # ------------------------------------------------------------- web export --
-if [[ "$REBUILD" -eq 1 || ! -f app/dist/index.html ]]; then
+# The web app carries the release it was built from (app/app.config.ts) and compares it with
+# GET /config's app.release (L274.4). Both come from the same commit: the export gets APP_COMMIT
+# set to release.json's commit, and a reused app/dist must have been built from that commit.
+DIST_STAMP="app/dist/.release-commit"
+if [[ "$REUSE_DIST" -eq 1 ]]; then
+  [[ -f app/dist/index.html ]] || { echo "ERROR: --reuse-dist, but app/dist/index.html does not exist" >&2; exit 1; }
+  DIST_COMMIT="$(cat "$DIST_STAMP" 2>/dev/null || true)"
+  if [[ -z "$RELEASE_COMMIT" || "$DIST_COMMIT" != "$RELEASE_COMMIT" ]]; then
+    echo "ERROR: app/dist was built from commit '${DIST_COMMIT:-unknown}', not '${RELEASE_COMMIT:-unknown}'." >&2
+    echo "       Run without --reuse-dist to rebuild it." >&2
+    exit 1
+  fi
+  echo "==> Reusing app/dist, built from ${DIST_COMMIT}"
+else
   echo "==> Building web export (npx expo export --platform web)"
   if [[ ! -d app/node_modules ]]; then
     echo "    node_modules missing — running npm ci"
@@ -119,16 +139,16 @@ if [[ "$REBUILD" -eq 1 || ! -f app/dist/index.html ]]; then
   fi
   if [[ -n "$API_URL" ]]; then
     echo "    Baking API base URL: $API_URL"
-    (cd app && E2E_API_BASE_URL="$API_URL" npx expo export --platform web --clear)
+    (cd app && APP_COMMIT="$RELEASE_COMMIT" E2E_API_BASE_URL="$API_URL" npx expo export --platform web --clear)
   else
-    (cd app && npx expo export --platform web --clear)
+    (cd app && APP_COMMIT="$RELEASE_COMMIT" npx expo export --platform web --clear)
   fi
-else
-  echo "==> Reusing existing app/dist (pass --rebuild to regenerate)"
+  [[ -f app/dist/index.html ]] || { echo "ERROR: app/dist/index.html missing after export" >&2; exit 1; }
+  printf '%s' "$RELEASE_COMMIT" > "$DIST_STAMP"
 fi
-[[ -f app/dist/index.html ]] || { echo "ERROR: app/dist/index.html missing after export" >&2; exit 1; }
 
 cp -r app/dist/. "$WEB/"
+rm -f "$WEB/.release-commit"
 
 # ------------------------------------------- Laravel public -> public_html/api
 echo "==> Staging Laravel public/ into public_html/api/"
