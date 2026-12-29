@@ -12,7 +12,7 @@ import { watchOtherTabs } from './otherTabs';
 import { challengeIn, clientFor, type Challenge, type Method } from './secondStep';
 import { closeRefusedSignIn, loadUser, reconnectWatcher, rememberSignIn, signOutSession } from './meSession';
 import { registerForPush } from './push';
-import { homeFor, onAccountClosed, onPasswordChangeRequired, onSecondStepEnrolmentRequired, onSessionEnded } from './session';
+import { homeFor, noteIdleEnd, onAccountClosed, onPasswordChangeRequired, onSecondStepEnrolmentRequired, onSessionEnded } from './session';
 import { clearToken, getDeviceId, getToken, setToken } from './storage';
 
 export type User = {
@@ -232,6 +232,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await setToken(data.token);
     await rememberSignIn(data.user);
     heldRef.current = data.token;
+    noteIdleEnd(false);
     show(data.user);
     setOffline(false);
     setServerDown(false);

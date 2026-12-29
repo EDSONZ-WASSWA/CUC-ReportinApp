@@ -94,6 +94,13 @@ export async function runLeaveDevice(): Promise<void> {
   await Promise.allSettled([...leaveListeners].map((listener) => listener()));
 }
 
+/** L239: the last session ended for want of use; the sign-in screen says so until someone signs in. */
+let idleEnded = false;
+export const noteIdleEnd = (ended: boolean): void => {
+  idleEnded = ended;
+};
+export const endedForIdleness = (): boolean => idleEnded;
+
 const endedListeners = new Set<Listener>();
 
 /** Subscribe to "the server no longer takes this token" (L210.4); returns the unsubscribe. */
