@@ -38,11 +38,17 @@ export function notificationHref(n: Pick<AppNotification, 'type' | 'data'>): str
   const aid = n.data?.announcement_id;
   if (Number.isInteger(aid)) return `/(app)/announcements?id=${aid}`;
   if (type === 'delegation_granted') return '/(app)/reports';
+  // L265.2: the officer's card is on Home; whoever prepared it goes to the tab it was prepared on.
+  if (type === 'assistant_seat_requested' || type === 'delegation_requested') return '/(app)/dashboard';
+  if (Number.isInteger(n.data?.assistant_seat_id)) return '/(app)/dashboard';
+  if (type === 'confirmation_declined' || type === 'confirmation_lapsed') {
+    return `/(app)/admin/teams?tab=${n.data?.kind === 'delegation' ? 'delegations' : 'assistants'}`;
+  }
   const security = '/(app)/profile?tab=security';
   if (type === 'security_new_device' || type === 'security_second_step_changed') return security;
   // Phase 9's account changes: by type, else by `change` or `session_id` alone (a push without a type).
   const change = n.data?.change;
-  if (typeof change === 'string') return change === 'posting_changed' ? '/(app)/profile?tab=overview' : security;
+  if (typeof change === 'string') return ['posting_changed', 'assistant_seated', 'delegation_granted'].includes(change) ? '/(app)/profile?tab=overview' : security;
   return Number.isInteger(n.data?.session_id) ? security : null;
 }
 

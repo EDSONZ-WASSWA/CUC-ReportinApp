@@ -193,6 +193,8 @@ export type AccountChange = {
   change: string;
   account: Named & { roles: string[] };
   by: Named | null;
+  /** The officer who confirmed a seat or a delegation (L265.9). */
+  confirmed_by?: Named | null;
   posting: { post_type: string; position: string; target: Named & { type: string } } | null;
 };
 

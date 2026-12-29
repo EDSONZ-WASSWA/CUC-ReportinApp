@@ -309,4 +309,41 @@ test.describe('phase 9 real API', () => {
     await pastor.context.close();
     await admin.context.close();
   });
+
+  test('9. an officer confirms an assistant and declines a delegation (L265.2)', async ({ browser, request }) => {
+    const officer = (await call(request, PRESIDENT, 'GET', 'me')).body.user.id as number;
+    const people = (await call(request, ADMIN, 'GET', 'admin/users?role=district_pastor&status=approved')).body.data as { id: number; name: string; email: string }[];
+    const holder = people.find((p) => p.email !== PASTOR.id)!;
+    const district = (await call(request, ADMIN, 'GET', 'directory/org')).body.zones[0].districts[0].id as number;
+    const until = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
+    const seat = await call(request, ADMIN, 'POST', 'admin/assistants', { user_id: holder.id, officer_user_id: officer, permissions: ['reports.export'] });
+    expect(seat.status, JSON.stringify(seat.body)).toBe(201);
+    const delegation = await call(request, ADMIN, 'POST', 'admin/delegations', { user_id: holder.id, requested_by: officer, scope_type: 'district', scope_id: district, expires_on: until });
+    expect(delegation.status, JSON.stringify(delegation.body)).toBe(201);
+    try {
+      // Staff, not Home: the single-process scratch API would keep the answer waiting behind the dashboard's figures.
+      const { page, context, errors } = await open(browser, request, PRESIDENT, '/staff');
+      await expect(page.getByText('Waiting for your confirmation')).toBeVisible();
+      await expect(page.getByText(`${holder.name} as your officer assistant.`).first()).toBeVisible();
+      await shots(page, 'confirmations-staff');
+      const dialog = page.getByRole('dialog');
+      for (const [choice, row, done] of [['Confirm', 'as your officer assistant.', 'Confirmed for'], ['Decline', 'to fill reports for', 'Declined for']] as const) {
+        // The newest of its kind is the one asked for above.
+        const item = page.getByText(`${holder.name} ${row}`, { exact: false }).first().locator('xpath=..');
+        await item.getByRole('button', { name: choice, exact: true }).click();
+        await dialog.getByRole('button', { name: choice, exact: true }).click();
+        await expect(page.getByText(`${done} ${holder.name}.`)).toBeVisible();
+        await expect(dialog).toHaveCount(0);
+      }
+      const rows = (await call(request, ADMIN, 'GET', 'admin/assistants')).body.data as { id: number; confirmation: string }[];
+      expect(rows.find((r) => r.id === seat.body.assistant.id)?.confirmation).toBe('confirmed');
+      const granted = (await call(request, ADMIN, 'GET', 'admin/delegations')).body.data as { id: number; confirmation: string }[];
+      expect(granted.find((r) => r.id === delegation.body.delegation.id)?.confirmation).toBe('declined');
+      expect(errors).toEqual([]);
+      await context.close();
+    } finally {
+      await call(request, ADMIN, 'DELETE', `admin/assistants/${seat.body.assistant.id}`);
+      await call(request, ADMIN, 'POST', `admin/delegations/${delegation.body.delegation.id}/revoke`);
+    }
+  });
 });

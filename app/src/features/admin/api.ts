@@ -5,6 +5,7 @@ import { useConfig } from '../../lib/ConfigProvider';
 import { pageOf, type Paged } from '../accounts/model';
 import { todayIn } from '../structure/model';
 import { withoutRetired, type OrgZone } from './orgFilter';
+import type { ConfirmationState } from '../confirmations/model';
 
 /** Admin-suite endpoints (R5) — every hook mirrors one API group, gated by its permission. */
 
@@ -97,7 +98,7 @@ export function useAdminMutation<TBody, TRes = unknown>(
 export function useDelegations() {
   return useQuery({
     queryKey: ['admin-delegations'],
-    queryFn: () => api<{ data: { id: number; user: { name: string }; form: { key: string } | null; scope_type: string; scope_id: number | null; expires_on: string | null; live: boolean; revoked: boolean }[] }>('admin/delegations'),
+    queryFn: () => api<{ data: { id: number; user: { name: string }; form: { key: string } | null; scope_type: string; scope_id: number | null; expires_on: string | null; live: boolean; revoked: boolean; confirmation?: ConfirmationState; lapses_at?: string | null; decided_at?: string | null }[] }>('admin/delegations'),
     select: (d) => d.data,
   });
 }
@@ -113,7 +114,7 @@ export function useZoneLeaders() {
 export function useAssistants() {
   return useQuery({
     queryKey: ['admin-assistants'],
-    queryFn: () => api<{ data: { id: number; assistant: { id: number; name: string }; officer: { name: string }; permissions: string[] }[] }>('admin/assistants'),
+    queryFn: () => api<{ data: { id: number; assistant: { id: number; name: string }; officer: { name: string }; permissions: string[]; confirmation?: ConfirmationState; lapses_at?: string | null; decided_at?: string | null }[] }>('admin/assistants'),
     select: (d) => d.data,
   });
 }
