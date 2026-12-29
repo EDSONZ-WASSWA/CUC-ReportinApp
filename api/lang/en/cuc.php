@@ -622,7 +622,7 @@ return [
         'type_access' => 'a copy',
         'type_correction' => 'a correction',
         'register_title' => 'Monthly Tithe / Offering Register',
-        'register_subtitle' => 'Total Member Involved in Tithes and Offerings',
+        'register_subtitle' => 'Total Members Involved in Tithes and Offerings',
         'analysis_title' => 'Sabbath Collections District Analysis',
         'statement_title' => 'Church Treasury Statement',
         'audit_report_title' => 'Church Audit Report',

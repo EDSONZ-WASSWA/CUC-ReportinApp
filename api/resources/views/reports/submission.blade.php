@@ -132,7 +132,17 @@
             @break
 
         @case('section_title')
-            @if(!empty($block['caption']))
+            @if(!empty($block['letterhead']))
+                {{-- Phase 11 (P54): a page that is a paper of its own starts with the letterhead and its title. --}}
+                <div class="head">
+                    @if($print['logo_path'])<div class="logo"><img src="{{ $print['logo_path'] }}" alt=""></div>@endif
+                    <div class="titles">
+                        <div class="conf">{{ $letterhead['conference'] }}</div>
+                        @foreach($letterhead['lines'] as $line)<div class="lh">{{ $line }}</div>@endforeach
+                    </div>
+                </div>
+                <h1>{{ $block['title'] }}</h1>
+            @elseif(!empty($block['caption']))
                 <h2 class="caption"@if($bstyle !== '') style="{{ PaperPrint::blockStyle($block, 1) }}"@endif>{{ PaperPrint::sectionHeading($block) }}</h2>
             @elseif(!empty($block['block']))
                 <h3 @if($bstyle !== '') style="{{ $bstyle }}"@endif>{{ PaperPrint::sectionHeading($block) }}@if($block['review_panel'] && $letterhead['office_use_label'] !== '') <span class="office">{{ $letterhead['office_use_label'] }}</span>@endif</h3>

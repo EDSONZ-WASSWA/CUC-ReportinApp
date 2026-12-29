@@ -1,6 +1,7 @@
 <?php
 
 use App\Forms\FundExpansion;
+use App\Http\Controllers\Api\V1\ExportController;
 use App\Models\AuditLog;
 use App\Models\Church;
 use App\Models\Form;
@@ -17,6 +18,7 @@ use App\Services\Treasury\RollupFill;
 use App\Services\Treasury\TreasuryRollups;
 use App\Support\Access;
 use App\Support\CurrentConference;
+use Carbon\CarbonImmutable;
 use Database\Seeders\ProposedFormsSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
@@ -158,15 +160,37 @@ test('a week is sent, waits for its slip, is confirmed and writes its totals wit
     $register = $this->getJson("/api/v1/treasury/register?church={$church->id}&period={$november->id}", p11wH($pastor))
         ->assertOk()->assertHeader('Cache-Control', 'no-store, private')->json();
     $rows = $register['document']['tables'][0]['rows'];
-    expect(array_column($rows, 1))->toBe(['Achieng Ruth', 'Loose cash'])->and($rows[0][2])->toBe('F')->and($rows[0][3])->toBe('')
+    // The paper's columns: No., Member's Name, Age (blank, D93), Sex; its heading as corrected (79).
+    expect(array_slice($register['document']['tables'][0]['head'], 0, 4))->toBe(['#', "Member's Name", 'Age', 'Sex'])
+        ->and($register['document']['lines'])->toContain('Total Members Involved in Tithes and Offerings: 1');
+    expect(array_column($rows, 1))->toBe(['Achieng Ruth', 'Loose cash'])->and($rows[0][2])->toBe('')->and($rows[0][3])->toBe('F')
         ->and($register['meta']['weeks_final'])->toBe(1)->and($register['meta']['givers'])->toBe(1);
     expect(AuditLog::withoutGlobalScope('conference')->where('action', 'giving.view')->count())->toBe($views + 1);
     $this->get("/api/v1/treasury/register.pdf?church={$church->id}&period={$november->id}", p11wH($pastor))->assertOk()->assertHeader('Content-Type', 'application/pdf');
     $this->getJson("/api/v1/treasury/register?church={$church->id}&period={$november->id}", p11wH($this->makeUser('departmental_director')))->assertForbidden();
-    // The analysis (#20): no names, by month.
+    // The analysis (#20): no names, by month. October has tithe 50,000 and camp meeting 2,000;
+    // November camp meeting is 0, so its variance is blank, never -100.00 (corrections 81, 82).
+    $october = p11wIn(function () use ($sent) {
+        $copy = $sent->replicate(['alive_key', 'subject_key', 'reference_no']);
+        $copy->period_id = p11wSabbath('2026-10-31')->id;
+        $copy->save();
+
+        return $copy;
+    });
+    foreach (['tithe' => 50000, 'camp_meeting_offering' => 2000] as $fund => $amount) {
+        p11wIn(fn () => TreasuryWeekTotal::query()->create([
+            'church_id' => $church->id, 'district_id' => $church->district_id, 'submission_id' => $october->id, 'revision_version' => 1,
+            'sabbath_on' => '2026-10-31', 'line' => 'fund', 'fund_key' => $fund, 'kind' => 'trust', 'amount' => $amount, 'remitted' => $amount,
+            'retained' => 0, 'currency_code' => 'UGX', 'is_final' => true,
+        ]));
+    }
     $analysis = $this->getJson("/api/v1/treasury/analysis?district={$church->district_id}&year=2026", p11wH($this->makeUser('executive_treasurer')))->assertOk()->json();
     $block = collect($analysis['document']['tables'])->firstWhere('caption', 'Weekly Church');
+    $lines = collect($block['rows'])->keyBy(0);
     expect($block['rows'][0][0])->toBe('Tithe')->and($block['rows'][0][11])->toBe('100,000.00')->and(json_encode($analysis))->not->toContain('Achieng');
+    expect($lines['Tithe Variance'][11])->toBe('100.00')->and($lines['Tithe Variance'][10])->toBe('')
+        ->and($lines['Camp Meeting Offering'][11])->toBe('0.00')->and($lines['Camp Meeting Offering Variance'][11])->toBe('')
+        ->and(json_encode($block['rows']))->not->toContain('-100.00')->not->toContain('%');
 
     // Not final again after a return clears the confirmation.
     p11wIn(fn () => SignOffService::clear($final, 'returned'));
@@ -194,22 +218,71 @@ test('the Executive Treasurer records the Official Use receipt; others cannot (L
     $this->get("/api/v1/submissions/{$sent->id}/pdf?part=other", p11wH($et))->assertStatus(422);
 });
 
+test('the weekly report prints as its two papers, in their own words (P47, P53, P54, P57, P59, P60)', function () {
+    [$church, $treasurer, , $form] = p11wSetup('Paper Church');
+    $ruth = p11wGiver($church, $treasurer, 'Achieng Ruth');
+    $sent = p11wSend($treasurer, $form, p11wSabbath('2026-11-14'), [[$ruth, 7, 5000, 0, 0]]);
+    $et = $this->makeUser('executive_treasurer');
+    // Through the route, so the viewer's rights (D2) decide the giving sections as in the app.
+    $paper = $this->getJson("/api/v1/submissions/{$sent->id}/paper", p11wH($et))->assertOk()->json('paper');
+
+    // The cash book's title and header; the declaration on its own page under the letterhead.
+    expect($paper['title'])->toBe("Church Treasurer's Cash Book")
+        ->and(array_column($paper['title_block'], 'label'))->toBe(['SDA Church', 'Date']);
+    $blocks = $paper['blocks'];
+    $at = collect($blocks)->search(fn ($b) => ! empty($b['letterhead']));
+    expect($at)->toBeInt()->and($blocks[$at]['title'])->toBe('LOCAL CHURCH TREASURY CASH DECLARATION FORM')
+        ->and($blocks[$at]['page_title'])->toBeTrue()->and($blocks[$at - 1]['kind'])->toBe('page_break')
+        ->and(collect($blocks)->filter(fn ($b) => ! empty($b['letterhead']))->count())->toBe(1);
+
+    // The paper's columns and total rows: Name and Gender M/F apart; TOTAL CASH, TOTAL CHEQUES/EFT/MOMO.
+    $tables = collect($blocks)->where('kind', 'table')->keyBy('section');
+    $head = array_column($tables['cash_book']['header_rows'][0], 'text');
+    expect(array_slice($head, 0, 5))->toBe(['No.', 'Name', 'Gender M/F', 'Receipt Number', 'Receipt Total'])
+        ->and(end($head))->toBe('Combined Offering (LCB) 50%');
+    expect(array_slice(array_column($tables['cash_book']['rows'][0]['cells'], 'text'), 0, 4))->toBe(['1', 'Achieng Ruth', 'F', '7']);
+    $total = fn (string $section) => $tables[$section]['totals']['cells'][0];
+    expect($total('cash_book'))->toMatchArray(['text' => 'TOTAL', 'colspan' => 4])
+        ->and($total('cash'))->toMatchArray(['text' => 'TOTAL CASH', 'colspan' => 3])
+        ->and($total('cheques'))->toMatchArray(['text' => 'TOTAL CHEQUES/EFT/MOMO', 'colspan' => 3])
+        ->and(count($tables['cash_book']['totals']['cells']) + 3)->toBe(count($tables['cash_book']['columns']));
+    expect(array_column($tables['cash']['header_rows'][0], 'text'))->toBe(['No.', 'DENOMINATION (UGX)', 'QTY', 'AMOUNT']);
+    $remitted = array_column(array_column($tables['remitted']['rows'], 'cells'), 0);
+    expect(array_column($remitted, 'text'))->toContain('Combined Offerings - 50%', 'Total Remitted');
+
+    // Only the treasurer and the pastor sign; Note 2 in its own place, Note 1 not printed.
+    $json = json_encode($paper);
+    expect($json)->not->toContain('District Treasurer')->not->toContain('Conference Auditor')->not->toContain('STEWARDSHIP')
+        ->not->toContain('FIRST ELDER')->not->toContain('STAMPED');
+    expect(end($blocks))->toMatchArray(['kind' => 'note', 'text' => 'The pastor confirms after the deposit slip is attached.']);
+
+    // B5: the declaration alone carries its own title and header lines, not the cash book's.
+    $declaration = (new ReflectionMethod(ExportController::class, 'declarationOnly'))->invoke(null, $paper);
+    expect($declaration['title'])->toBe('LOCAL CHURCH TREASURY CASH DECLARATION FORM')->and($declaration['title_block'])->toBe([])
+        ->and($declaration['page']['orientation'])->toBe('portrait')
+        ->and(collect($declaration['blocks'])->contains(fn ($b) => ! empty($b['letterhead'])))->toBeFalse()
+        ->and(collect($declaration['blocks'])->where('kind', 'table')->pluck('section')->all())->not->toContain('cash_book');
+    $lines = collect($declaration['blocks'])->where('kind', 'lines')->first();
+    expect(json_encode($lines))->toContain('DATE')->toContain('CHURCH')->toContain('Paper Church')->toContain('Receipt No. From');
+});
+
 test('an amount far outside the church\'s usual range is a server warning at the dry run (L306)', function () {
     [$church, $treasurer, , $form] = p11wSetup('Range Church');
     $earlier = p11wSend($treasurer, $form, p11wSabbath('2026-10-31'), [[null, 1, 100000, 0, 0]]);
-    // Six earlier final weeks of tithe around 100,000.
+    // Six earlier final weeks of tithe around 100,000, the Sabbaths before 31 October.
     foreach ([95000, 100000, 102000, 98000, 101000, 99000] as $i => $amount) {
+        $sabbath = CarbonImmutable::parse('2026-10-24')->subWeeks($i)->toDateString();
         // One report per week (a week's totals are one row per fund of one report).
-        $week = p11wIn(function () use ($earlier, $i) {
+        $week = p11wIn(function () use ($earlier, $sabbath) {
             $copy = $earlier->replicate(['alive_key', 'subject_key', 'reference_no']);
-            $copy->period_id = p11wSabbath(now()->subWeeks($i + 3)->toDateString())->id;
+            $copy->period_id = p11wSabbath($sabbath)->id;
             $copy->save();
 
             return $copy;
         });
         p11wIn(fn () => TreasuryWeekTotal::query()->create([
             'church_id' => $church->id, 'district_id' => $church->district_id,
-            'submission_id' => $week->id, 'revision_version' => 1, 'sabbath_on' => now()->subWeeks($i + 3)->toDateString(),
+            'submission_id' => $week->id, 'revision_version' => 1, 'sabbath_on' => $sabbath,
             'line' => 'fund', 'fund_key' => 'tithe', 'kind' => 'trust', 'amount' => $amount, 'remitted' => $amount, 'retained' => 0,
             'currency_code' => 'UGX', 'is_final' => true,
         ]));
