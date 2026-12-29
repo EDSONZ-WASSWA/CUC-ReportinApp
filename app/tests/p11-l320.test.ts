@@ -24,6 +24,7 @@ import { assignmentClose, currentWeek } from '../src/features/treasury/live/mode
 import { refusalText, waitingReports } from '../src/features/treasury/refusals';
 import { cacheGet, cacheKeys } from '../src/offline/cache';
 import { noteStarted, sweepCopies } from '../src/offline/copies';
+import { upgradeSubmission } from '../src/features/forms/upgradeSubmission';
 import { asAnswers } from '../src/features/forms/answers';
 import { acrossSections } from '../src/features/forms/calc';
 import { loadUser } from '../src/lib/meSession';
@@ -150,5 +151,14 @@ describe('a repeating table with totals is read as its rows', () => {
     const church = { church_1: { a: 1 }, _totals: { a: 1 } };
     const read = asAnswers({ cash_book: { '1': { a: 2 }, '0': { a: 1 }, _totals: { a: 3 } }, empty: { _totals: {} }, church, head: { book_no: 'B' } });
     expect(read).toEqual({ cash_book: [{ a: 1 }, { a: 2 }], empty: [], church, head: { book_no: 'B' } });
+  });
+
+  it('keeps every row of a form that is not treasury\'s, stored as an object and saved back as a list (L324)', () => {
+    // digital_media_q's `media` table has column totals, so the server answers it as an object.
+    const stored = { media: { '0': { platform: 'Radio', yt_reach: 10 }, '1': { platform: 'TV', yt_reach: 20 }, _totals: { yt_reach: 30 } } };
+    const read = upgradeSubmission({ answers: stored } as never).answers!;
+    const rows = read.media as Record<string, unknown>[];
+    const saved = JSON.parse(JSON.stringify({ answers: { ...read, media: [...rows, { platform: 'Web', yt_reach: 5 }] } })).answers;
+    expect(saved.media).toEqual([stored.media['0'], stored.media['1'], { platform: 'Web', yt_reach: 5 }]);
   });
 });

@@ -645,5 +645,63 @@ test.describe('phase 11 real API', () => {
     fact('November weeks', all.map((x: any) => `${x.period.ends_on} ${x.status}`));
     fact('my forms', mine.map((i: any) => `${i.period.ends_on} ${i.display_status} closed=${i.closed}`));
   });
+
+  test('13. a row added to a saved cash book joins the rows already there', async ({ browser, request }) => {
+    const made = await call(request, TREASURER, 'POST', 'forms/church_weekly/periods/71/draft', {});
+    const id = made.body.submission.id;
+    const read = async () => (await call(request, TREASURER, 'GET', `submissions/${id}`)).body.submission;
+    const rowsOf = (sub: any) => Object.entries(sub.answers.cash_book ?? {}).filter(([k]) => k !== '_totals').map(([, row]) => row as any);
+    const before = rowsOf(await read());
+    expect(before.length, 'a saved draft with rows').toBeGreaterThan(0);
+    const receipt = Math.max(...before.map((r) => Number(r.receipt_no ?? 0))) + 1;
+
+    // Someone not yet in the book.
+    const giver = ['Nakato Sarah', 'Achieng Ruth', 'Ssemwogerere John'].find((n) => !before.some((r) => r.giver?.name === n))!;
+    const s = await open(browser, request, TREASURER, `/forms/${id}`);
+    const names = s.page.getByRole('button', { name: /^Name: / });
+    await expect(names).toHaveCount(before.length);
+    for (const row of before) await expect(s.page.getByRole('button', { name: `Name: ${row.giver.name}` }).first()).toBeVisible();
+    await button(s.page, 'Add row').first().click();
+    await expect(names).toHaveCount(before.length + 1);
+    await names.last().click();
+    await s.page.getByLabel('Search by name', { exact: true }).fill(giver);
+    await s.page.getByRole('button', { name: new RegExp(`^${giver}`) }).last().click();
+    await s.page.getByLabel('Receipt Number', { exact: true }).last().fill(String(receipt));
+    await s.page.getByLabel('Tithe', { exact: true }).last().fill('20000');
+    await expect.poll(async () => rowsOf(await read()).find((r) => Number(r.receipt_no) === receipt)?.fund_tithe, { timeout: SLOW }).toBe(20000);
+
+    const after = await read();
+    const rows = rowsOf(after);
+    const totals = after.answers.cash_book._totals;
+    fact('GET after adding a row', {
+      submission: id, before: before.length, after: rows.length, totals,
+      rows: rows.map((r) => ({ giver: r.giver?.name ?? 'loose', receipt_no: r.receipt_no, receipt_total: r.receipt_total })),
+      participants: after.answers.participants, remitted: after.answers.remitted?.total_remitted, statement: after.answers.statement?.received_week,
+    });
+    expect(rows.length).toBe(before.length + 1);
+    for (const [i, row] of before.entries()) {
+      // What was typed stays; the server works out receipt_total and combined_lcb again (checked at the end).
+      for (const [key, value] of Object.entries(row)) if (!['receipt_total', 'combined_lcb'].includes(key)) expect(rows[i][key], `row ${i + 1} ${key}`).toEqual(value);
+    }
+
+    await s.page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(names).toHaveCount(rows.length);
+    await s.page.getByText('Total No. of Participants').first().waitFor();
+    for (const [width, scheme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], [390, 'dark']] as const) {
+      await s.page.setViewportSize({ width, height: width === 1440 ? 1300 : 1600 });
+      await s.page.emulateMedia({ colorScheme: scheme });
+      await s.page.waitForTimeout(1200);
+      // A phone shows one step at a time: the cash book is the second.
+      if (width === 390) await button(s.page, /Next: Cash book/).click({ timeout: 5000 }).catch(() => undefined);
+      await expect(s.page.getByText(giver).filter({ visible: true }).first()).toBeVisible();
+      await s.page.screenshot({ path: path.join(OUT, `real-cashbook-add-row-${width}-${scheme}.png`) });
+    }
+    await done(s);
+
+    // A row's total is the sum of its own money cells, and the table's total the sum of the rows.
+    const money = (r: any) => Object.entries(r).filter(([k]) => /^(fund|local)_/.test(k)).reduce((sum, [, v]) => sum + Number(v ?? 0), 0);
+    expect(rows.map((r) => Number(r.receipt_total)), 'receipt totals, row by row').toEqual(rows.map(money));
+    expect(Number(totals.receipt_total)).toBe(rows.reduce((sum, r) => sum + money(r), 0));
+  });
 });
 
