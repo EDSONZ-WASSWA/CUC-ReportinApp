@@ -2,6 +2,93 @@
 
 What is done, in progress and open. Every agent updates this at the end of its work. Newest first.
 
+## Branch `p10/owner-portal` (phase 10, in PRs #68, #72, #74, #77 and the final part): the system owner portal, observability, maintenance and the app lock — ready for review
+
+### Done (Lead decisions L266–L285 in `docs/p10/DESIGN.md` section 2; `API_CONTRACT.md` "Phase 10", as built)
+
+#### The owner portal (L266, L267, L272–L275, L278, L281, L283, L284)
+- **Where it runs:** server-rendered pages on `OWNER_PORTAL_HOST` only, in English. They have no script and a strict content security policy. The portal has its own guard and cookie (`cuc_owner_session`: host-only, Secure, HttpOnly, SameSite=Strict), and `/api` answers 404 there.
+- **Sign-in:**
+  - the app's password, then the authenticator or a recovery code, every time;
+  - 15 minutes idle and 8 hours at most;
+  - a fingerprint that ends the session when the account changes;
+  - an IP allow-list, with `owner:allowlist --clear` at the console.
+- **Audit:** every page read is audited as `portal.view`, and never with free text from a search box (L281).
+- **Pages:**
+  - health, logs, requests, app health and app versions;
+  - the audit log, with every row's content hidden;
+  - security findings, and incidents with the breach checklist;
+  - platform, backups, user lookup (by id, email or phone, never by name);
+  - failed jobs (the class only, L284), maintenance, privileged accounts, settings and alerts.
+- **Privileged accounts:**
+  - IT admins and officers are created and managed in the portal, through the same service as `users:privileged`. System owners are created only at the console.
+  - A page offers only the actions that apply, and none on your own account.
+  - A system owner's change to a content account appears on the officers' "Account changes" and is sent to the other owners (L283.3). The security rule `reset_pair` catches an email or password change paired with a second-step reset.
+
+#### Observability (L268–L271, L276)
+- **Request id:** `X-Request-Id` is on every answer, and the app shows it as "Reference" under an error.
+- **The request log:**
+  - One masked JSON request line per request.
+  - Every 5 minutes it is aggregated into hourly figures and samples: 1 in 20, plus every 4xx, 5xx and slow request.
+  - It is read in batches of at most 20,000 lines or 8 MB.
+  - Slow queries are kept with placeholders only. The server's figures are sampled too.
+- **Logs:**
+  - Daily JSON logs, masked: emails, phones, tokens, long numbers and amounts.
+  - Expected refusals (any answer below 500, and maintenance) are not reported (L283.2).
+- **Sentry (D90):** for the API and the app. It is off without a DSN, and sends only allow-listed fields.
+- **Alerts:**
+  - A security scan with 6 rules.
+  - Alerts through `OwnerAlerts`: error spikes (maintenance not counted) and a nearly full disk.
+  - `GET /health` for a free external uptime check.
+
+#### Maintenance, updates and devices (L270, L274)
+- **Maintenance:** a window answers `503 maintenance` with the owners' message. The IT admins and the owners are exempt. The app shows a maintenance screen that ends by itself.
+- **Forced update:** a phone below the minimum version gets `426 update_required`, with the store link. The web is never refused. A new web release shows a "new version" banner with Reload (L283.10).
+- **Devices:** they report their offline queue's health (`POST /me/sync-health`), and the portal shows devices whose reports are stuck.
+
+#### The app lock (L279)
+- On a phone, the fingerprint, face or device PIN is asked after 5 minutes in the background and at start.
+- It is required for officers, IT admins, system owners and everyone who reads giving by name, and optional (on by default) for everyone else.
+- 5 failed attempts sign out. A required account on a phone with no screen lock is signed out and told why (L283.9).
+- Phone sessions now go idle after 14 days (`session.phone_idle_days`).
+
+#### Build and tests
+- `build-package.sh` exports the web app afresh by default. The build environment, with Sentry's secret, is listed in `docs/deployment.md`.
+- `CUC_TEST_REUSE_DB=1` reuses a migrated test database while building. It is checked against the migrations, seeders and forms, and is off for the final run (L282).
+
+### Tests (D85, D94: what phase 10 changed)
+- **Lead (D94):** `tsc` clean; `expo lint` 0 errors (2 older warnings in `src/i18n/index.ts`). No form changed in phase 10, so no PDF preview. Pest and Vitest were run by the engineers on what they changed; the full run of every suite comes after phase 11.
+- **Engineers, API:**
+  - First build: run 1 had 2 passed and 17 failed (a test helper's slash and the 404 page's content type); run 2, 35 passed and 7 failed; run 3, 141 passed and 7 failed; run 4, 77 of 77. The six real faults these runs found are fixed (2aa33af).
+  - The review fixes (L283, L283.16): 106 of 106 (2255 assertions), over the new file and every changed feature's file, from phases 10 and 9.
+  - L284.3: 13 of 13. L285.2 (labels from the terms): 13 of 13.
+  - Pint and `composer audit` are clean. `sentry/sentry-laravel` 4.32.0, about 2.1 MB.
+- **Engineers, app:**
+  - Vitest 1419 of 1419 (100 files) before D94; then `p10-app` 20 of 20, `p9-accounts` 12 of 12 and the language parity test.
+  - Mock e2e: `p10-app` 37 of 37, plus the L283 specs.
+  - `tsc` clean; lint 0 errors (2 older warnings).
+  - Libraries (D90): `@sentry/react-native` 8.28.1 (63 MB on disk, 13 MB of it the build-time CLI), `expo-application` 58.1.2, `expo-local-authentication` 58.0.3.
+  - `npm audit --omit=dev`: 11 findings (8 moderate, 3 high); the 3 new moderate ones are in Sentry's build tooling.
+- **The merge of phase 9 (873671b):** `tsc` clean; Vitest 67 of 67 (5 files); Pest 34 of 34 (3 files).
+- **Real-API check** on `cuc_v3_p10shots`:
+  - "Reference" equals the answer's `X-Request-Id`.
+  - Maintenance gave a pastor 503 and the IT admin 200, and the app's screen ended by itself.
+  - An Android 1.0.0 request below a minimum of 9.0.0 got 426 with the store link, and the web got 200. The update screen was checked through the app's gate with those real answers.
+- **Screenshots** (gitignored, in `design/p10/`): 32 app screens, and 26 portal pages at 1440 px and 390 px in light and dark (104). The pages changed by L283 and L284 were photographed again after those fixes: on `/jobs` and its confirm pages only the class shows, and a made-up name in a job's error line never appears in the page source.
+- **Review:** the independent review found no blockers, 3 major, 10 minor and some nits, all decided as L283 and built. The re-check approved the phase with nits: every finding fixed or settled, the merge of phase 9 lossless (checked line by line over the 14 files both sides changed), and the no-content rule holding on `/jobs`, `/logs`, the alerts and Sentry. Its last nits are decided as L285 and built: role and posting labels from the organisation's terms, and Home reloading for a new release for every role (`p10-app` 21 of 21).
+
+### Open (for the owner; `docs/p10/DESIGN.md` section 5)
+- **Before release:** a development build on an Android phone, to try the app lock, the update screen and Sentry.
+- **Libraries, if wanted:** `expo-screen-capture`, to hide the app-switcher preview while locked; encrypted local drafts and device attestation need further libraries (L279.6).
+- **Sentry:** the account, and the build secret `SENTRY_AUTH_TOKEN`. Native crash reports hold stack and device data only; the privacy notice should say so.
+- **Hosting:**
+  - the owner subdomain for `OWNER_PORTAL_HOST`;
+  - a free uptime service watching `GET /health`;
+  - `OWNER_ALERT_EMAILS`;
+  - the D48 owner accounts, created with `users:privileged create`.
+- **Q33** (a system owner reading report content) is not built.
+- **Luganda:** 41 app keys and 34 API messages, in `docs/luganda-review.md`.
+
 ## Branch `p9/admin-console` (phase 9, in PRs #53–#66, #70 and the final part): the IT admin console, sign-in security and the no-content rule — ready for review
 
 ### Done (Lead decisions L237–L265 in `docs/p9/DESIGN.md` section 3; `API_CONTRACT.md` "Phase 9", as built)
