@@ -461,6 +461,16 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    3. **Cancel follows the server (N3).** The app offers Cancel on any assignment that has not started to everyone the server lets cancel it, as `API_CONTRACT.md` says, not only to the person who made a pending one.
    4. **The live count reads giver cells as the server does (N4).** `calc.ts` reads masked and anonymised giver cells as blank, as `SubmissionContext` does.
    5. **Kept: a 4-place version prints both shares rounded (N5).** A version from before L319 stores 6,500.5 and 6,500.5 for 13,001 and prints 6,501 and 6,501, as it did before. Only the scratch database's v1 weekly reports are on such a version. `church_weekly` will be published at the L319 rule, so no real report will print this way.
+**L324. A saved repeating table opens with its rows (61ba535, 29 December 2026).**
+1. **The fault.** A repeating table with column totals is stored as an object of rows plus `_totals`, as `{"0": …, "1": …, "_totals": …}`, but the app read a list. So a saved table opened empty in the fill screen and in Details, and its live totals did not run. "Add row" on such a screen risked saving over the stored rows.
+   - The paper view is drawn by the server, so it was right.
+   - The real checks typed into empty drafts, and the mocks sent lists, so neither showed it.
+2. **The fix.** The app reads that object as the list of its rows, in row order and without `_totals`, wherever answers are loaded: the fill screen, Details and the preview. It applies to every form with such a table, not only the treasury.
+3. **Proved before phase 11 closes:**
+   - a real test opens a saved weekly report, adds a row and saves, and the server then holds every earlier row and the new one;
+   - the reviewer reads the change.
+
+   The full run of every suite repeats it.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
