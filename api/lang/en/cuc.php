@@ -382,6 +382,10 @@ return [
             'title' => 'Declined by the officer',
             'body' => ':officer declined the :kind for :name.',
         ],
+        'registration_approved_in_district' => [
+            'title' => 'A new colleague in your district',
+            'body' => ':name was approved as :role of :district:church. If you do not know them, tell the Conference office.',
+        ],
         'confirmation_lapsed' => [
             'title' => 'Lapsed without an answer',
             'body' => 'The :kind for :name was not confirmed within 7 days and has lapsed.',
@@ -541,7 +545,15 @@ return [
             // Phase 11 (L310.2).
             'auditor_assigned' => 'You were assigned as a church auditor, prepared by the IT admin and confirmed by the Executive Treasurer.',
             'delegation_granted' => 'You were given a delegation to fill a district\'s reports, prepared by the IT admin and confirmed by the officer.',
+            // L265.8: the IT admin approved the account's registration.
+            'registration_approved' => 'The IT admin approved your registration.',
         ],
+        // L265.8: the posts a registration claims, in a sentence.
+        'role' => [
+            'district_pastor' => 'district pastor',
+            'associate_pastor' => 'associate pastor',
+        ],
+        'in_church' => ' (:church)',
     ],
 
     'defaults' => [

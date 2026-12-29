@@ -323,12 +323,6 @@ final class BackupService
     }
 
     /**
-     * mysqldump's output is read from its pipe straight into the writer, so no plaintext file is
-     * made. The password goes through a 0600 --defaults-extra-file, never the command line (it
-     * would show in the process list on shared hosting), and no shell runs the command. Returns
-     * false on any failure, so the caller starts again with the PHP dumper.
-     */
-    /**
      * A value of a MySQL options file, quoted: a password with `#`, a quote, a backslash or spaces is
      * read as written (the client undoes these escapes inside quotes).
      */
@@ -337,6 +331,12 @@ final class BackupService
         return '"'.strtr($value, ['\\' => '\\\\', '"' => '\\"', "\n" => '\\n', "\r" => '\\r', "\t" => '\\t']).'"';
     }
 
+    /**
+     * mysqldump's output is read from its pipe straight into the writer, so no plaintext file is
+     * made. The password goes through a 0600 --defaults-extra-file, never the command line (it
+     * would show in the process list on shared hosting), and no shell runs the command. Returns
+     * false on any failure, so the caller starts again with the PHP dumper.
+     */
     private static function dumpWithMysqldump(string $bin, EncryptedBackupWriter $writer, string $dir): bool
     {
         $db = config('database.connections.'.config('database.default'));

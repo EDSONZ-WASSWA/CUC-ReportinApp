@@ -492,10 +492,6 @@ final class SecondStep
     }
 
     /**
-     * `422 second_step_code_invalid` in the usual envelope: `details {field: "code", attempts_left?,
-     * locked_until?}`; `locked_until` only when this failure locked the second step.
-     */
-    /**
      * L265.4: a code typed inside a session (replacing the authenticator, new recovery codes,
      * turning the second step off) counts towards the account's second-step lock as a sign-in's
      * does. While the lock lasts, `429 second_step_locked` before the code is read; a wrong code is
@@ -535,6 +531,10 @@ final class SecondStep
             headers: ['Retry-After' => (string) $seconds]);
     }
 
+    /**
+     * `422 second_step_code_invalid` in the usual envelope: `details {field: "code", attempts_left?,
+     * locked_until?}`; `locked_until` only when this failure locked the second step.
+     */
     public static function codeInvalid(?int $attemptsLeft = null, ?CarbonImmutable $lockedUntil = null): AppException
     {
         return new AppException(422, 'second_step_code_invalid', details: array_filter(

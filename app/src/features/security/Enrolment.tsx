@@ -13,6 +13,7 @@ import { NeuInput } from '../../ui/NeuInput';
 import { confirmTotp, startTotp, type TotpStart } from './api';
 import { RecoveryCodes } from './RecoveryCodes';
 import { useRefusalText } from './useRefusalText';
+import { crispQr } from '../forms/paper/layout';
 
 const QR_SIZE = 200;
 
@@ -103,7 +104,7 @@ export function Enrolment({ replacing, onIssued, onDone }: { replacing?: boolean
       ))}
       {/* A QR code needs a white ground in both themes. */}
       <View accessibilityRole="image" accessibilityLabel={t('second_step.qr_label')} style={styles.qr}>
-        <SvgXml xml={start.qr_svg} width={QR_SIZE} height={QR_SIZE} />
+        <SvgXml xml={crispQr(start.qr_svg)} width={QR_SIZE} height={QR_SIZE} />
       </View>
       <Text style={[styles.hint, { color: theme.textSoft }]}>{t('second_step.secret_label')}</Text>
       <Text selectable testID="totp-secret" style={[styles.secret, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.border }]}>{groupSecret(start.secret)}</Text>

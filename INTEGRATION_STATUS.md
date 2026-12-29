@@ -2,6 +2,135 @@
 
 What is done, in progress and open. Every agent updates this at the end of its work. Newest first.
 
+## Branch `p9/admin-console` (phase 9, in PRs #53–#66, #70 and the final part): the IT admin console, sign-in security and the no-content rule — ready for review
+
+### Done (Lead decisions L237–L265 in `docs/p9/DESIGN.md` section 3; `API_CONTRACT.md` "Phase 9", as built)
+The phase closes the gap maps' faults G1–G14 (DESIGN section 2).
+
+#### Sign-in security (L238, L239, L240, L256, L257)
+- **A second sign-in step (TOTP, RFC 6238) is required for:** system owners, IT admins, the three officers, and everyone who can see members' giving (pastors, associates, treasurers and their assistants), plus the roles that the setting `security.second_step_extra_roles` adds.
+  - It also accepts 10 hashed recovery codes, and an email code as a fallback. The fallback is off for 72 hours after someone else changes the email.
+  - Sign-in answers a challenge (10 minutes, 5 tries) and gives no token until the second step.
+  - An account that has not enrolled gets an enrolment-only session.
+- **Sessions:**
+  - **Web:** 15 minutes idle for privileged roles and 30 for others, and 12 hours in all. `401 session_expired {reason: idle|absolute}`.
+  - **Phone app:** 30 days.
+  - **Devices:** a list of them, with sign-out, and an alert for a new device.
+  - **Known limit until the app lock (L265.3):** a browser can claim to be the phone app.
+- **Protection:**
+  - **Audit:** failed sign-ins, sign-outs and lockouts are recorded.
+  - **Lockouts:** they grow from 15 minutes, doubling up to 24 hours. The IT admin can unlock an account.
+  - **Breached passwords:** refused through `Password::uncompromised()`, which fails open.
+  - **Security headers:** sent on API answers. The web package carries a content security policy, and HSTS over HTTPS.
+- **The order with D76:** an enrolled account passes the second step before changing its temporary password. A new account enrols after that change.
+
+#### No report content for the IT admin (L241–L244, L260, L262, L264, L265)
+- **Encrypted backups (G1):**
+  - libsodium secretstream, sealed to the system owners' `BACKUP_PUBLIC_KEY`. Production refuses to run without the key.
+  - They run daily at 02:00, each with its status, hashes and manifest.
+  - Retention keeps 14 daily and 12 monthly backups.
+  - Restore tests are recorded by the system owners, with a warning after 90 days.
+  - Failure alerts go to the IT admins and to `OWNER_ALERT_EMAILS`, falling back to the system owners' accounts.
+  - `backup:keypair` and `backup:decrypt`.
+  - Plaintext backups from before phase 9 are never deleted by code.
+- **Privileged accounts (G2, G3, G4):** the accounts of officers, IT admins and owners are managed only by system owners: `accounts.privileged.manage`, and `users:privileged` at the console.
+  - The IT admin may still sign them out and unlock them.
+  - Reactivation works only from deactivated.
+- **The IT admin's changes to other accounts are shown:**
+  - The holder is told of every change the IT admin makes to an account that can read reports.
+  - The officers see these changes in "Account changes by the IT admin".
+  - An officer assistant's seat and a delegation take effect only once the named officer confirms them (L265.2).
+- **The audit log (G5, G6, G14):**
+  - scoped to the conference;
+  - filters and categories, with escaped search;
+  - an Excel export, which is itself audited;
+  - `role.grant`, `role.revoke` and `submission.export` are recorded;
+  - report notes are hidden from anyone who cannot open the report;
+  - `user.update` records name, email and phone as "changed" only.
+- **The route sweep:** it calls every GET route as the IT admin, and a sentinel member name and amount never appear (L244).
+
+#### Interventions (L245, L256.10, L256.11, L258, G9)
+- **The IT admin's side:** the IT admin finds a report through its metadata, asks with a reason, follows the request, and can withdraw it.
+- **The recipients' side:** the people who receive the report approve it for 1–72 hours, refuse it, or revoke it on `/access-requests`.
+- **The paper view:** read-only, with members' names hidden and no QR or verify code, for as long as the grant lasts.
+- **Audit:** every step and every view is recorded. Grants expire at night.
+
+#### Accounts, postings and edit requests (L246, L247, L259, L262, L263)
+- **Users list:**
+  - real paging;
+  - filters, by zone among them;
+  - each row shows activity, suspension, the second step, a lock and whether the account is privileged.
+- **The person screen:**
+  - postings;
+  - the security panel: second step, devices, unlock, sign-out and second-step reset;
+  - suspend until a date with a reason, lifted every hour.
+- **A new account:**
+  - the level → zone → district → church cascade (D25), with stations marked;
+  - church treasurers and their assistants included;
+  - posting warnings confirmed before saving.
+- **Postings:** "To fix" and "All", transfer, actions that follow `can`, and no 40-district cut (G8).
+- **Edit requests:** a queue, grants of 1–168 hours, and early end.
+- **Registration and delegations:** refusing a registration needs a reason. The delegations tab uses the cascade and the date picker.
+
+#### The console and configuration (L248–L250, L254, L255, L261)
+- **The console is the IT admin's Home (G12):**
+  - work queues first, then the sections;
+  - the menu is Home, Churches, Staff and Announcements.
+- **Reporting policies:** they need an approval (by, reference, date) on every route that writes one, publishing a changed due rule among them (L265.1). The send gate's monthly forms are policy too.
+  - No write changes a row in place: a row of the same day is superseded and kept with its value and approval, and the audit names `superseded_id` (D55).
+  - A form with no reports takes a new due rule from the first day of the current period.
+- **Departments:** rename, retire, restore and history.
+- **Settings:** each key's history, and the `roles` and localised-text types.
+- **Currencies:** editing, with decimals.
+- **Targets (L249):** the API is fixed. The screen comes in phase 11.
+- **The privacy notice:** a setting with a public page.
+- **"Ask to delete my account":** the IT admin's queue for these requests. Closing an account anonymises it as "Former user #id" and keeps its records.
+- **The help contact.**
+
+#### Operations (L251–L253)
+- **The security page:** sign-in events, two warnings and a read-only view of roles.
+- **System status:** versions, database, disk, queue, scheduled tasks, backups and integrations, with no secrets shown.
+- **Also:** a mail test, the release history (`release:record`), and the support log with escalation.
+
+### Tests (D85: what phase 9 changed)
+- **Lead (D94):** `tsc` clean; `expo lint` 0 errors, with 2 older warnings in `src/i18n/index.ts`; `python tools/verify_forms.py`: 670 strings checked, 77 excepted, 0 problems (no form changed in phase 9). Pest and Vitest were run by the engineers on what they changed; the full run of every suite comes after phase 11.
+- **Engineers:**
+  - **API:**
+    - part 2: 319 and 63 passed;
+    - parts 3 and 4: 152, 137 and 15 passed, after fixes to the tests;
+    - parts 5 and 6: 213 and 93 passed;
+    - part 7: 266 passed on the first run;
+    - the review fixes (L264, L265.1–L265.7): run 2 over 40 files gave 723 passed and 6 failed (3 faults in the new tests, 2 old tests now refused by design, 1 real N+1, fixed); run 3 gave 68 passed and 2 failed (test-only, fixed); run 4 gave 10 passed;
+    - the re-review fixes (L265.8, L265.9): 88 passed and 2 failed, both in the new test (a church the test database does not seed); fixed, and its file re-run: 5 passed;
+    - the Lead's last decisions (one notice per event, every policy write supersedes, the no-reports due rule; 9a709a2): 94 passed and 0 failed over the 6 files of those routes;
+    - the formula and Forms batch after the Pint commit: 419 passed and 0 failed before the 90-minute limit cut it. It is not run again (D94): the final full run covers it.
+    - Pint and `composer audit` are clean.
+  - **App:** Vitest 99 files, 1399 passed. The p9 e2e with mocks passed 109 plus `p9-confirm`, and p8 33.
+- **Reviews:**
+  - **App** (no blockers; 1 major, 10 minor): fixed under L262.
+  - **API** (2 major, 14 minor): fixed under L265.
+    - The re-check by the reviewer confirmed M1, M2 and all 14 minors as fixed or settled. Its runs gave 72 passed (6 files) and 47 passed (3 files), with `composer audit` and Pint clean.
+    - It found one new major (N1: approving a registration told nobody) and 3 minors with some nits. These are decided as L265.8 and L265.9, and built (f59b050). The Lead's follow-up (an approved account gets `account_approved` only; policy history kept) is built in 9a709a2.
+- **Real-API check on `cuc_v3_p9shots`** (the app driven through the second step):
+  - p9-real passed 9 of 9, including the confirm and decline flow; p8-real 14 of 14 after one app fix; p5-real-shots 11 of 11.
+  - It found no API faults. The app fault it found is fixed: the QR code's class names broke second-step enrolment on the web.
+  - 68 accounts were enrolled with the e2e secret.
+  - The older p6, p7 and smoke specs still expect wording and layouts from before phases 7 to 9 (p6 8 of 12, smoke 6 of 7, p7 stopped at round 2). They are brought up to date in the final full run (D94).
+- **The L265 app work:** the officer's confirm card on Home and in Staff, the IT admin's waiting rows, and the publish approval dialog. Vitest 1399 of 1399 before D94, then the changed files; mock e2e `p9-confirm` passed.
+
+### Open (for the owner; DESIGN section 6)
+- **Libraries:**
+  - Approved by D90: Sentry, `expo-application` and `expo-local-authentication`, for phase 10.
+  - **Answered: no confirmation step for registrations and postings (D95).** The IT admin approves them, as D37 says, and every approval is announced (L265.8).
+  - Passkeys wait for a 1.0 release.
+- **Hosting and backups:**
+  - who holds the cPanel and database passwords (the system owners are recommended);
+  - the backup key pair, to be made by the owners with `php artisan backup:keypair`;
+  - `OWNER_ALERT_EMAILS`.
+- **Text and launch:** the privacy notice text, the help contact, and the launch plan.
+- **Luganda:** 968 app keys and the API messages, listed in `docs/luganda-review.md`, the ones everyone sees first. `api/lang/lg/` does not exist yet (D43).
+- **The production MariaDB version:** to be checked as `docs/deployment.md` §2 describes.
+
 ## Branch `p8/officers` (phase 8, in PRs #42–#49, #51 and the final part): officer screens, including Churches — ready for review
 
 ### Done (Lead decisions L222–L236 in `docs/p8/DESIGN.md` section 9; `API_CONTRACT.md` "Phase 8", as built)

@@ -134,7 +134,8 @@ final class ReportingRules
      * Store a policy value from the next period on (D33) and audit before/after. $from overrides the
      * date only for a form that has no reports yet (a new form's own rule applies at once). A cycle
      * due rule also moves the due_on of the periods it governs (they have not started, D33).
-     * $approval (L256.15, L261.1): who approved it, kept on the row and in the audit entry.
+     * $approval (L256.15, L261.1): who approved it, kept on the row and in the audit entry. A row
+     * already on that day is superseded, never changed (L265.9): `superseded_id` in the audit entry.
      *
      * @param  array{by: string, reference: string, on: string}|null  $approval
      */
@@ -147,14 +148,17 @@ final class ReportingRules
             ->where('form_id', $form?->id)->where('key', $key)->where('effective_from', '<=', $from)
             ->orderByDesc('effective_from')->value('value');
 
-        $row = ReportingPolicy::query()->updateOrCreate(
-            ['scope' => $scope, 'cycle' => $scope === 'cycle' ? $cycle : null, 'form_id' => $form?->id, 'key' => $key, 'effective_from' => $from],
-            ['value' => $value, 'created_by' => $actor->id, 'note' => $note, ...PolicyApproval::columns($approval)],
-        );
+        $match = ['scope' => $scope, 'cycle' => $scope === 'cycle' ? $cycle : null, 'form_id' => $form?->id, 'key' => $key, 'effective_from' => $from];
+        $fields = ['value' => $value, 'created_by' => $actor->id, 'note' => $note, ...PolicyApproval::columns($approval)];
+        // L265.9, D55: no write changes a row in place. A row already on that day keeps its value
+        // and approval; it is withdrawn (soft-deleted) and a new row holds the new value.
+        $superseded = ReportingPolicy::query()->where($match)->first();
+        $superseded?->delete();
+        $row = ReportingPolicy::query()->create($match + $fields);
         AuditLogger::record('reporting_policy.update', $actor->conference_id, $actor->id, 'reporting_policy', $row->id, [
             'scope' => $scope, 'cycle' => $cycle, 'form' => $form?->key, 'key' => $key,
             'before' => $before, 'after' => $value, 'effective_from' => $from,
-        ] + ($approval !== null ? ['approval' => $approval] : []));
+        ] + ($approval !== null ? ['approval' => $approval] : []) + ($superseded !== null ? ['superseded_id' => $superseded->id] : []));
         if ($scope === 'cycle' && $key === 'due_rule') {
             self::recomputeDueDates($cycle, $from);
         }

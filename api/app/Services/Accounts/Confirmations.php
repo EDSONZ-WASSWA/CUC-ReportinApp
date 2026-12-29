@@ -3,6 +3,7 @@
 namespace App\Services\Accounts;
 
 use App\Exceptions\AppException;
+use App\Models\Conference;
 use App\Models\Delegation;
 use App\Models\District;
 use App\Models\Form;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\NotificationService;
 use App\Support\Access;
+use App\Support\ConferenceClock;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -35,15 +37,25 @@ final class Confirmations
         return CarbonImmutable::now()->addDays(self::LAPSE_DAYS);
     }
 
-    /** @return Collection<int, array<string, mixed>> what waits for the officer's answer, newest first */
+    /**
+     * What waits for the officer's answer, newest first. A read writes nothing (L265.9): a pending
+     * row past its 7 days, or a delegation past its last day, is left out here and lapsed by the
+     * hourly command or the answer routes.
+     *
+     * @return Collection<int, array<string, mixed>>
+     */
     public static function waitingFor(User $officer): Collection
     {
-        self::lapse($officer->conference_id);
+        $now = now();
+        $today = ConferenceClock::today($officer->conference_id);
         $seats = OfficerAssistant::query()->with(['assistant:id,name', 'preparedBy:id,name'])
-            ->where('officer_user_id', $officer->id)->where('confirmation', OfficerAssistant::PENDING)->get()
+            ->where('officer_user_id', $officer->id)->where('confirmation', OfficerAssistant::PENDING)
+            ->where(fn ($q) => $q->whereNull('lapses_at')->orWhere('lapses_at', '>', $now))->get()
             ->map(fn (OfficerAssistant $s) => self::seatRow($s));
         $delegations = Delegation::query()->with(['user:id,name', 'grantedBy:id,name', 'form'])
-            ->where('requested_by', $officer->id)->where('confirmation', Delegation::PENDING)->whereNull('revoked_at')->get()
+            ->where('requested_by', $officer->id)->where('confirmation', Delegation::PENDING)->whereNull('revoked_at')
+            ->where(fn ($q) => $q->whereNull('lapses_at')->orWhere('lapses_at', '>', $now))
+            ->where(fn ($q) => $q->whereNull('expires_on')->orWhere('expires_on', '>=', $today))->get()
             ->map(fn (Delegation $d) => self::delegationRow($d));
 
         return $seats->concat($delegations)->sortByDesc(fn (array $r) => [$r['requested_at'], $r['kind'], $r['id']])->values();
@@ -121,15 +133,20 @@ final class Confirmations
 
     /**
      * Marks every pending seat and delegation past `lapses_at` (and every pending delegation past
-     * its last day) `lapsed`, audited with no person, and tells whoever prepared it. Every
-     * conference, or one. Run hourly (`confirmations:lapse`) and before an answer is taken.
+     * its last day, by the conference's date) `lapsed`, audited with no person, and tells whoever
+     * prepared it. Every conference, or one. Run hourly (`confirmations:lapse`) and before an
+     * answer is taken.
      */
     public static function lapse(?int $conferenceId = null): int
     {
+        if ($conferenceId === null) {
+            return (int) Conference::query()->pluck('id')->sum(fn ($id) => self::lapse((int) $id));
+        }
         $count = 0;
         $now = now();
+        $today = ConferenceClock::today($conferenceId);
         OfficerAssistant::withoutGlobalScope('conference')->with('assistant:id,name')
-            ->when($conferenceId !== null, fn ($q) => $q->where('conference_id', $conferenceId))
+            ->where('conference_id', $conferenceId)
             ->where('confirmation', OfficerAssistant::PENDING)->whereNotNull('lapses_at')->where('lapses_at', '<=', $now)
             ->get()
             ->each(function (OfficerAssistant $seat) use (&$count) {
@@ -143,10 +160,10 @@ final class Confirmations
                 $count++;
             });
         Delegation::withoutGlobalScope('conference')->with('user:id,name')
-            ->when($conferenceId !== null, fn ($q) => $q->where('conference_id', $conferenceId))
+            ->where('conference_id', $conferenceId)
             ->where('confirmation', Delegation::PENDING)->whereNull('revoked_at')
             ->where(fn ($q) => $q->where(fn ($w) => $w->whereNotNull('lapses_at')->where('lapses_at', '<=', $now))
-                ->orWhere('expires_on', '<', CarbonImmutable::now()->toDateString()))
+                ->orWhere('expires_on', '<', $today))
             ->get()
             ->each(function (Delegation $delegation) use (&$count) {
                 $taken = Delegation::withoutGlobalScope('conference')->whereKey($delegation->id)->where('confirmation', Delegation::PENDING)

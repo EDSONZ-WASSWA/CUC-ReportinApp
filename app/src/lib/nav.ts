@@ -26,7 +26,7 @@ type Who = {
   zoneForms?: boolean;
 };
 
-const OFFICERS = ['president', 'executive_secretary', 'executive_treasurer'];
+export const OFFICERS = ['president', 'executive_secretary', 'executive_treasurer'];
 const ADMINS = ['it_admin', 'system_owner'];
 
 const HOME: NavItem = { href: '/(app)/dashboard', labelKey: 'nav.home', icon: 'home' };
