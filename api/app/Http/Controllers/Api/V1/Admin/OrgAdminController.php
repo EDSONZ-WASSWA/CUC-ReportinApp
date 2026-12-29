@@ -12,6 +12,7 @@ use App\Models\OfficerAssistant;
 use App\Models\Posting;
 use App\Models\User;
 use App\Models\Zone;
+use App\Services\Accounts\RoleChanges;
 use App\Services\AuditLogger;
 use App\Services\NotificationService;
 use App\Services\Postings\PostingService;
@@ -19,7 +20,6 @@ use App\Support\Access;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Spatie\Permission\PermissionRegistrar;
 
 /**
  * Organisation administration: departments + members, zone leadership history, officer
@@ -234,7 +234,7 @@ class OrgAdminController extends Controller
             'officer_user_id' => $officer->id,
             'permissions' => $permissions,
         ]);
-        $this->ensureRole($user, Access::OFFICER_ASSISTANT);
+        $this->ensureRole($user, Access::OFFICER_ASSISTANT, $request->user());
         AuditLogger::record('assistant.add', $row->conference_id, $request->user()->id, 'user', $user->id, ['permissions' => $permissions]);
 
         return response()->json(['assistant' => ['id' => $row->id, 'user_id' => $user->id, 'permissions' => $permissions]], 201);
@@ -322,7 +322,7 @@ class OrgAdminController extends Controller
             'granted_by' => $caller->id,
             'requested_by' => $officer->id,
         ]);
-        $this->ensureRole($user, Access::DELEGATED_USER);
+        $this->ensureRole($user, Access::DELEGATED_USER, $caller);
         // D67 accountability: the officer who asked is told, in-app, that the grant was made in
         // their name; the audit entry records that they were told.
         NotificationService::notify([$officer->id], $delegation->conference_id, 'delegation_granted', [
@@ -350,17 +350,9 @@ class OrgAdminController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    private function ensureRole(User $user, string $role): void
+    /** The role an assistant seat or a delegation needs, audited `role.grant {via: admin}` when new (L243.2). */
+    private function ensureRole(User $user, string $role, User $actor): void
     {
-        $registrar = app(PermissionRegistrar::class);
-        $previous = $registrar->getPermissionsTeamId();
-        $registrar->setPermissionsTeamId($user->conference_id ?? 0);
-        try {
-            if (! $user->hasRole($role)) {
-                $user->assignRole($role);
-            }
-        } finally {
-            $registrar->setPermissionsTeamId($previous);
-        }
+        RoleChanges::grant($user, $role, 'admin', $actor);
     }
 }

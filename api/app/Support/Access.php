@@ -90,6 +90,9 @@ final class Access
         'edit_requests.decide', 'interventions.request', 'interventions.decide',
         'settings.manage', 'reporting_policies.manage', 'currencies.manage', 'backups.manage', 'data.purge',
         'conferences.manage', 'demo.manage', 'system.portal',
+        // Phase 9 (L241, L256.4): privileged accounts are the system owners'; the officers read the
+        // IT admin's changes to content accounts.
+        'accounts.privileged.manage', 'account_changes.view',
     ];
 
     /** Old permission name => new name, renamed in place by the p1 migration so direct grants survive. */
@@ -120,6 +123,7 @@ final class Access
         'reports.view.all', 'reports.export', 'reports.return', 'reports.mark_received', 'reports.waive',
         'giving.view', 'staff.view', 'structure.rename', 'forms.request',
         'announcements.send', 'reminders.send', 'targets.manage', 'interventions.decide',
+        'account_changes.view',
     ];
 
     private const PASTOR_GRANTS = [
@@ -134,7 +138,8 @@ final class Access
         $officers = self::OFFICERS_READ_AUDIT_LOG ? [...self::OFFICER_GRANTS, 'audit.view'] : self::OFFICER_GRANTS;
 
         return [
-            self::SYSTEM_OWNER => ['it_admins.manage', 'interventions.request', 'audit.view', 'conferences.manage', 'demo.manage', 'system.portal'],
+            self::SYSTEM_OWNER => ['it_admins.manage', 'interventions.request', 'audit.view', 'conferences.manage', 'demo.manage', 'system.portal',
+                'accounts.privileged.manage'],
             self::IT_ADMIN => self::IT_ADMIN_GRANTS,
             self::PRESIDENT => $officers,
             self::EXECUTIVE_SECRETARY => $officers,

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AccountChangesController;
 use App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Api\V1\AnnouncementController;
 use App\Http\Controllers\Api\V1\AttachmentController;
@@ -129,6 +130,13 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             ->whereNumber('intervention')->middleware('permission:interventions.decide');
         Route::get('interventions/{intervention}/report', [InterventionController::class, 'report'])
             ->whereNumber('intervention')->middleware('permission:interventions.request');
+        // L245: one request, its views, the requester's withdraw and the paper view of a live grant.
+        Route::get('interventions/{intervention}', [InterventionController::class, 'show'])->whereNumber('intervention');
+        Route::get('interventions/{intervention}/views', [InterventionController::class, 'views'])->whereNumber('intervention');
+        Route::post('interventions/{intervention}/withdraw', [InterventionController::class, 'withdraw'])
+            ->whereNumber('intervention')->middleware('permission:interventions.request');
+        Route::get('interventions/{intervention}/paper', [InterventionController::class, 'paper'])
+            ->whereNumber('intervention')->middleware('permission:interventions.request');
 
         Route::middleware('permission:treasurers.approve')->group(function () {
             Route::get('treasurer-registrations', [TreasurerRegistrationController::class, 'index']);
@@ -136,6 +144,8 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::post('treasurer-registrations/{user}/reject', [TreasurerRegistrationController::class, 'reject'])->whereNumber('user');
         });
         Route::get('staff', [StaffController::class, 'index'])->middleware('permission:staff.view');
+        // Phase 9 (L241.2, L256.4): the IT admin's changes to content accounts, for the officers.
+        Route::get('staff/account-changes', [AccountChangesController::class, 'index'])->middleware('permission:account_changes.view');
 
         Route::middleware('permission:reports.export')->group(function () {
             Route::get('submissions/export.xlsx', [ExportController::class, 'listXlsx']);
@@ -180,8 +190,13 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::middleware('permission:backups.manage')->group(function () {
             Route::get('backups', [BackupController::class, 'index']);
             Route::post('backups', [BackupController::class, 'store']);
+            // Phase 9 (L242): one backup with its manifest and restore tests; the file is ciphertext.
+            Route::get('backups/{backup}', [BackupController::class, 'show'])->whereNumber('backup');
             Route::get('backups/{backup}/download', [BackupController::class, 'download'])->whereNumber('backup');
         });
+        // L242.5, L256.13: the system owners, who hold the key, record restore tests.
+        Route::post('backups/{backup}/restore-tests', [BackupController::class, 'storeRestoreTest'])
+            ->whereNumber('backup')->middleware('permission:system.portal');
 
         Route::get('churches', [ChurchController::class, 'index']);
         Route::post('churches', [ChurchController::class, 'store']);
@@ -356,7 +371,11 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::post('{kind}/{id}/restore', [$s, 'restore'])->whereIn('kind', ['zones', 'districts', 'churches'])->whereNumber('id');
             Route::get('{kind}/{id}/history', [$s, 'history'])->whereIn('kind', ['zones', 'districts', 'churches', 'types'])->whereNumber('id');
         });
-        Route::get('admin/audit-logs', [Admin\OpsAdminController::class, 'auditLogs'])->middleware('permission:audit.view');
+        Route::middleware('permission:audit.view')->group(function () {
+            Route::get('admin/audit-logs', [Admin\AuditLogController::class, 'index']);
+            Route::get('admin/audit-logs/actions', [Admin\AuditLogController::class, 'actions']);
+            Route::get('admin/audit-logs/export.xlsx', [Admin\AuditLogController::class, 'export'])->middleware('throttle:compiled-files');
+        });
         Route::post('admin/purge', [Admin\OpsAdminController::class, 'purge'])->middleware('permission:data.purge');
     });
 });

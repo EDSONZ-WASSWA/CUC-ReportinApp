@@ -3,16 +3,13 @@
 namespace App\Console\Commands;
 
 use App\Models\AppNotification;
-use App\Models\User;
 use App\Services\BackupService;
 use App\Services\NotificationService;
-use App\Support\Access;
 use App\Support\ConferenceClock;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 /**
- * Daily reminder when the newest backup is older than 7 days (or none exists). Each conference's
+ * Daily reminder when no backup has succeeded in the last 26 hours (L242.3; was 7 days). Each conference's
  * IT admins are told under their own conference (L215.4), at most once a day per conference:
  * data.key 'backup-reminder:{date}' (that conference's date) dedupes.
  */
@@ -24,21 +21,14 @@ class RemindBackup extends Command
 
     public function handle(): int
     {
-        $age = BackupService::lastBackupAgeDays();
-        if ($age !== null && $age < 7) {
+        $hours = BackupService::hoursSinceLastSuccess();
+        if ($hours !== null && $hours < BackupService::OVERDUE_HOURS) {
             return self::SUCCESS;
         }
+        $age = $hours === null ? null : $hours / 24;
 
-        // Users holding backups.manage — it_admin per Access::grants (spatie role,
-        // team-scoped; the join sidesteps the per-request team context).
-        $admins = User::query()
-            ->where('users.status', 'approved')
-            ->whereIn('users.id', DB::table('model_has_roles')
-                ->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
-                ->where('model_has_roles.model_type', User::class)
-                ->where('roles.name', Access::IT_ADMIN)
-                ->select('model_has_roles.model_id'))
-            ->get();
+        // Users holding backups.manage — it_admin per Access::grants.
+        $admins = BackupService::itAdmins();
 
         foreach ($admins->groupBy('conference_id') as $conferenceId => $group) {
             $conferenceId = (int) $conferenceId;

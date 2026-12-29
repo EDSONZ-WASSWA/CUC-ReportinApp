@@ -69,14 +69,14 @@ final class ApprovalService
                 ?? throw AppException::conflict('no_claim');
 
             $claim->update(['status' => 'active', 'starts_on' => ConferenceClock::today()]);
-            PostingService::assignRole($target, $claim->position === Posting::DISTRICT_PASTOR ? Access::DISTRICT_PASTOR : Access::ASSOCIATE_PASTOR);
+            PostingService::assignRole($target, $claim->position === Posting::DISTRICT_PASTOR ? Access::DISTRICT_PASTOR : Access::ASSOCIATE_PASTOR, $approver, $claim->id);
             $warnings = PostingRules::warningsFor($claim);
             if ($claim->claims_zone_leadership && $claim->district?->zone_id) {
                 $zonePosting = PostingService::open([
                     'conference_id' => $target->conference_id, 'user_id' => $target->id,
                     'post_type' => Posting::TYPE_ZONE, 'position' => Posting::ZONE_LEADER,
                     'zone_id' => $claim->district->zone_id,
-                ], $approver, true);
+                ], $approver, true, false);
                 $warnings = [...$warnings, ...$zonePosting->warnings];
             }
             $target->update(['status' => 'approved', 'decided_by' => $approver->id, 'decided_at' => now(), 'decision_note' => null]);
@@ -137,7 +137,7 @@ final class ApprovalService
             $claim = $this->treasurerClaim($approver, $target);
             $warnings = PostingRules::warningsFor($claim);
             $claim->update(['status' => 'active', 'starts_on' => ConferenceClock::today()]);
-            PostingService::assignRole($target, Access::CHURCH_TREASURER);
+            PostingService::assignRole($target, Access::CHURCH_TREASURER, $approver, $claim->id);
             $target->update(['status' => 'approved', 'decided_by' => $approver->id, 'decided_at' => now(), 'decision_note' => null]);
 
             Notifier::send([$target->id], $target->conference_id, 'account_approved');

@@ -1,6 +1,5 @@
 import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -28,7 +27,6 @@ import { useChurches } from '../../features/churches/api';
 import { useDraft, useMyForms } from '../../features/forms/api';
 import { startFailText } from '../../features/structure/model';
 import type { MyFormItem } from '../../features/forms/types';
-import { api } from '../../lib/api';
 import { useTerms } from '../../i18n/useTerms';
 import { useAuth } from '../../lib/auth';
 import { currencyKey } from '../../lib/config';

@@ -8,6 +8,7 @@ use App\Notifications\EmailChangedNotification;
 use App\Notifications\SecurityNotification;
 use App\Services\AuditLogger;
 use App\Services\NotificationService;
+use App\Services\RevokedTokens;
 use App\Support\Access;
 use App\Support\Security\Base32;
 use App\Support\Security\Totp;
@@ -414,6 +415,22 @@ final class SecondStep
         $user->forceFill(self::clearedColumns())->save();
         AuditLogger::record('auth.second_step.disabled', $user->conference_id, $user->id, 'user', $user->id);
         self::tell($user, 'disabled');
+    }
+
+    /**
+     * L241.2: someone else resets the account's second step (a system owner at the console now; the
+     * IT admin's `POST /admin/users/{id}/second-step/reset` with part 5). The authenticator and the
+     * recovery codes go and every device is signed out; the holder enrols again at the next sign-in.
+     * The caller checks who may do it and that a second step is set.
+     */
+    public static function resetByOther(User $user, ?User $by, string $reason): void
+    {
+        DB::transaction(function () use ($user, $by, $reason) {
+            $user->forceFill(self::clearedColumns())->save();
+            RevokedTokens::revokeAll($user, 'second_step_reset');
+            AuditLogger::record('auth.second_step.reset', $user->conference_id, $by?->id, 'user', $user->id, ['reason' => $reason]);
+        });
+        self::tell($user, 'reset');
     }
 
     /** @return array<string, mixed> the columns that hold no second step */

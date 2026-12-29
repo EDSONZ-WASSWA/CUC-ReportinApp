@@ -1,0 +1,145 @@
+<?php
+
+namespace App\Services\Accounts;
+
+use App\Exceptions\AppException;
+use App\Models\Department;
+use App\Models\Posting;
+use App\Models\User;
+use App\Notifications\SecurityNotification;
+use App\Services\AuditLogger;
+use App\Services\Auth\SecondStep;
+use App\Services\NotificationService;
+use App\Services\Postings\PostingService;
+use App\Support\Access;
+
+/**
+ * Account control must not open report content (L241, G2, G3). An account that can read reports is
+ * a key to their content, so:
+ * - privileged accounts (the officers, IT admins and system owners) are created, reset, deactivated,
+ *   reactivated and re-posted only by system owners (`accounts.privileged.manage`); others get
+ *   `403 privileged_account`;
+ * - every create, password reset, email change and posting change an IT admin makes on a content
+ *   account tells its holder (`account_changed_by_admin`, in the app and by email) and is listed
+ *   for the officers (`account.changed_by_admin`, read by GET /staff/account-changes).
+ */
+final class AccountControl
+{
+    /** Roles that make an account privileged (L241.1). */
+    public const PRIVILEGED_ROLES = [Access::SYSTEM_OWNER, Access::IT_ADMIN, ...Access::OFFICERS];
+
+    /**
+     * Roles of content accounts (L241.2, L256.5): every other role that reads report content. Auditors
+     * join with phase 11.
+     */
+    public const CONTENT_ROLES = [
+        Access::DISTRICT_PASTOR, Access::ASSOCIATE_PASTOR, Access::ZONE_LEADER, Access::DEPARTMENTAL_DIRECTOR,
+        Access::CHURCH_TREASURER, Access::OFFICER_ASSISTANT, Access::DELEGATED_USER,
+    ];
+
+    /** The kinds of change listed on the officers' feed (and the notice's `change`). */
+    public const CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed'];
+
+    public static function isPrivileged(User $user): bool
+    {
+        if (array_intersect(SecondStep::roleNames($user), self::PRIVILEGED_ROLES) !== [] || $user->holdsAdminRole()) {
+            return true;
+        }
+
+        // An office posting gives an officer's role (PostingService::roleFor), active or still to start.
+        return Posting::withoutGlobalScope('conference')->where('user_id', $user->id)->where('post_type', Posting::TYPE_UNIT)
+            ->whereIn('status', ['active', 'pending'])
+            ->whereIn('department_id', Department::withoutGlobalScope('conference')->where('kind', Department::KIND_OFFICE)->select('id'))
+            ->exists();
+    }
+
+    public static function isContent(User $user): bool
+    {
+        return ! self::isPrivileged($user) && array_intersect(SecondStep::roleNames($user), self::CONTENT_ROLES) !== [];
+    }
+
+    public static function isPrivilegedRole(string $role): bool
+    {
+        return in_array($role, self::PRIVILEGED_ROLES, true);
+    }
+
+    /** A posting that would give an officer's role: any posting in an office (D27). */
+    public static function isPrivilegedPosting(Posting $posting): bool
+    {
+        return in_array(PostingService::roleFor($posting), self::PRIVILEGED_ROLES, true);
+    }
+
+    public static function canManagePrivileged(?User $actor): bool
+    {
+        return $actor !== null && $actor->hasPermissionTo('accounts.privileged.manage');
+    }
+
+    /** `403 privileged_account` unless the caller may manage this account. */
+    public static function assertCanManage(User $actor, User $target): void
+    {
+        if (self::isPrivileged($target) && ! self::canManagePrivileged($actor)) {
+            throw AppException::forbidden('privileged_account');
+        }
+    }
+
+    public static function assertCanGrantRole(User $actor, string $role): void
+    {
+        if (self::isPrivilegedRole($role) && ! self::canManagePrivileged($actor)) {
+            throw AppException::forbidden('privileged_account');
+        }
+    }
+
+    /** A posting in an office, or any posting of a privileged account. */
+    public static function assertCanPost(User $actor, Posting $posting, ?User $holder = null): void
+    {
+        if (self::canManagePrivileged($actor)) {
+            return;
+        }
+        $holder ??= User::query()->find($posting->user_id);
+        if (self::isPrivilegedPosting($posting) || ($holder !== null && self::isPrivileged($holder))) {
+            throw AppException::forbidden('privileged_account');
+        }
+    }
+
+    /** Did an IT admin make this change? (System owners and the console are not "the IT admin".) */
+    public static function byItAdmin(?User $actor): bool
+    {
+        return $actor !== null && in_array(Access::IT_ADMIN, SecondStep::roleNames($actor), true);
+    }
+
+    /**
+     * L241.2: an IT admin's change to a content account. The holder is told in the app and, when
+     * there is an email, by email; the officers' feed gets one `account.changed_by_admin` entry.
+     *
+     * @param  array{post_type: string, position: string, target: ?int}|null  $posting
+     */
+    public static function changed(?User $actor, User $account, string $change, ?array $posting = null): void
+    {
+        if (! self::byItAdmin($actor) || $actor->id === $account->id || ! self::isContent($account)) {
+            return;
+        }
+        AuditLogger::record('account.changed_by_admin', $account->conference_id, $actor->id, 'user', $account->id, array_filter([
+            'change' => $change, 'posting' => $posting,
+        ], fn ($v) => $v !== null));
+        $replace = ['change' => $change, 'what' => __("cuc.accounts.change.{$change}")];
+        NotificationService::notify([$account], $account->conference_id, 'account_changed_by_admin', $replace, ['change' => $change]);
+        if (filled($account->email)) {
+            $account->notify(new SecurityNotification('account_changed_by_admin', $replace));
+        }
+    }
+
+    /** @return array{post_type: string, position: string, target: ?int} */
+    public static function postingBrief(Posting $posting): array
+    {
+        return [
+            'post_type' => (string) $posting->post_type,
+            'position' => (string) $posting->position,
+            'target' => match ($posting->post_type) {
+                Posting::TYPE_DISTRICT => $posting->district_id,
+                Posting::TYPE_CHURCH => $posting->church_id,
+                Posting::TYPE_ZONE => $posting->zone_id,
+                default => $posting->department_id,
+            },
+        ];
+    }
+}

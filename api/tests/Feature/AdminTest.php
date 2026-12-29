@@ -51,17 +51,26 @@ it('creates a departmental account with a temporary password shown once', functi
         ->and(DB::table('postings')->where('user_id', $user->id)->where('post_type', 'unit')->where('department_id', $department->id)->exists())->toBeTrue();
 });
 
-it('lets the admin choose the initial password for a new officer account', function () {
+it('lets the admin choose the initial password for a new account', function () {
     $res = postJson('/api/v1/admin/users', [
-        'name' => 'Exec Secretary', 'email' => 'execsec@example.test',
-        'role' => 'executive_secretary', 'password' => 'Chosen-Pass0',
+        'name' => 'Youth Director', 'email' => 'youthdir@example.test',
+        'role' => 'departmental_director', 'password' => 'Chosen-Pass0',
     ], $this->tokenHeaders($this->admin))->assertCreated();
 
-    $user = User::where('email', 'execsec@example.test')->firstOrFail();
+    $user = User::where('email', 'youthdir@example.test')->firstOrFail();
     expect($user->must_change_password)->toBeTrue()
-        ->and($user->hasRole('executive_secretary'))->toBeTrue()
+        ->and($user->hasRole('departmental_director'))->toBeTrue()
         ->and(Hash::check('Chosen-Pass0', $user->password))->toBeTrue()
         ->and($res->json('temporary_password'))->toBe('Chosen-Pass0');
+});
+
+it('leaves officer accounts to the system owners (L241.1): the IT admin gets 403 privileged_account', function () {
+    postJson('/api/v1/admin/users', [
+        'name' => 'Exec Secretary', 'email' => 'execsec@example.test',
+        'role' => 'executive_secretary', 'password' => 'Chosen-Pass0',
+    ], $this->tokenHeaders($this->admin))->assertForbidden()->assertJsonPath('error.code', 'privileged_account');
+
+    expect(User::where('email', 'execsec@example.test')->exists())->toBeFalse();
 });
 
 it('rejects a weak admin-chosen password', function () {

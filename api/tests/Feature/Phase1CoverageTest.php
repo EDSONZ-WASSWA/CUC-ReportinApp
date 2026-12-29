@@ -79,7 +79,8 @@ function covFormPolicy(string $formKey, string $key, mixed $value): void
 // ---------------------------------------------------------------- (1) the grant table, every role
 
 dataset('grant table', [
-    'system_owner' => ['system_owner', ['audit.view', 'conferences.manage', 'demo.manage', 'interventions.request', 'it_admins.manage', 'system.portal']],
+    // Phase 9 (L241): accounts.privileged.manage for the system owners, account_changes.view for the officers.
+    'system_owner' => ['system_owner', ['accounts.privileged.manage', 'audit.view', 'conferences.manage', 'demo.manage', 'interventions.request', 'it_admins.manage', 'system.portal']],
     'it_admin' => ['it_admin', [
         'announcements.moderate', 'announcements.send', 'audit.view', 'backups.manage', 'currencies.manage', 'data.purge', 'delegations.manage',
         'departments.manage', 'edit_requests.decide', 'form_audiences.manage', 'forms.design', 'interventions.request',
@@ -87,7 +88,7 @@ dataset('grant table', [
         'structure.manage', 'structure.rename', 'users.approve', 'users.manage',
     ]],
     'president' => ['president', $officers = [
-        'announcements.send', 'forms.request', 'giving.view', 'interventions.decide', 'reminders.send', 'reports.export',
+        'account_changes.view', 'announcements.send', 'forms.request', 'giving.view', 'interventions.decide', 'reminders.send', 'reports.export',
         'reports.mark_received', 'reports.return', 'reports.view.all', 'reports.waive', 'staff.view', 'structure.rename', 'targets.manage',
     ]],
     'executive_secretary' => ['executive_secretary', $officers],

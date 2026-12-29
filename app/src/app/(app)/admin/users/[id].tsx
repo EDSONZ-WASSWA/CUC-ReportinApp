@@ -50,7 +50,7 @@ export default function UserScreen() {
 }
 
 function Person({ user, security, securityQuery }: { user: UserDetail; security: Security | undefined; securityQuery: ReturnType<typeof useSecurity> }) {
-  const { user: me, can } = useAuth();
+  const { user: me } = useAuth();
   const { t } = useTranslation();
   const terms = useTerms();
   const date = useConfDate();

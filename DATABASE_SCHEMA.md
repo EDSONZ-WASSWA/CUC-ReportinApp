@@ -10,6 +10,10 @@ Every new migration is described here **before** it is written: date, phase, fil
 
 | Date | Phase | Migration | Change | Why |
 |---|---|---|---|---|
+| 2026-12-28 | p9 | `2026_12_28_910004_add_conference_action_index_to_audit_logs.php` | Index only, no data change: `audit_logs` gains `audit_logs_conference_action_index (conference_id, action)`. It serves the audit log's scope with an action prefix or category (`GET /admin/audit-logs`, L243.1: `conference_id = ? AND (action LIKE 'auth.%' OR …)`, newest first) and the filter menu's distinct actions (`GET /admin/audit-logs/actions`), which would otherwise read every row of the conference; the log is never deleted and grows for 20 years (D55). In place and non-blocking on MariaDB. The `conference_id` foreign key keeps the baseline `(conference_id, created_at)` index. `down()` drops the index. | D55, G5, L243 |
+| 2026-12-28 | p9 | `2026_12_28_910003_add_privileged_account_permissions.php` | Data only (spatie permission rows), no schema change: two permissions, `accounts.privileged.manage` (granted to `system_owner`, team 0) and `account_changes.view` (granted to `president`, `executive_secretary` and `executive_treasurer` in every conference). The permission cache is cleared. Existing grants are not touched; nothing is removed from any role. `down()` removes the two permissions and their grants. | L241.1, L241.2, L256.4 |
+| 2026-12-28 | p9 | `2026_12_28_910002_add_status_and_encryption_to_backups.php` | `backups` gains the run's state and proof (below, "Columns added in phase 9"): `status`, `kind` (`schedule` or `manual`; the API calls it `trigger`, a word MariaDB reserves), `file_name`, `encrypted`, `sha256` (of the file), `plain_sha256` (of the gzip inside), `error_code`, `manifest` (rows per table), `started_at`, `finished_at`, `duration_ms`, index `backups_status_started_index (status, started_at)`; `path` becomes nullable (a failed run has no file). Backfill, frozen SQL: existing rows (plaintext dumps made before phase 9) keep `status = succeeded` and `encrypted = 0`, get `kind = schedule` when `created_by` is null (else `manual`), `file_name` = the last part of `path`, and `started_at` = `finished_at` = `created_at`. Nothing is deleted: those rows answer `409 backup_not_encrypted` and the retention sweep never touches them (L256.12). New table `backup_restore_tests` (below), platform-wide like `backups`. `down()` drops the table and the new columns; `path` stays nullable. | G1, L242, L256.12, L256.13 |
+| 2026-12-28 | p9 | `2026_12_28_910001_set_explicit_defaults_on_first_timestamps.php` | Column definitions only, no data change (L257.5). On MariaDB with `explicit_defaults_for_timestamp` off, the first NOT NULL timestamp of a table that names no default gets `DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`, so any update of the row, a soft delete included, rewrote it. Four columns had that: `submission_signoffs.signed_at`, `submission_receipts.received_at`, `form_version_approvals.decided_at`, `revoked_tokens.revoked_at`. Each is redefined `timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP` with no ON UPDATE (`->useCurrent()->change()`); each stays NOT NULL and keeps its index; the stored values are not touched. The fix is right on every MariaDB and MySQL version, whatever the setting. A guard test (`Phase9TimestampsTest`) reads `information_schema.COLUMNS` and fails when any column other than `updated_at` has `on update` in `EXTRA`. `down()` is a no-op: the old definition is the fault. | D3, L257.5 |
 | 2026-12-28 | p9 | `2026_12_28_900001_add_second_step_to_users.php` | `users` gains the second step's columns (below, "Columns added in phase 9"): the authenticator secret (`totp_secret`, encrypted with the app key), when it was confirmed, the last TOTP step used (no code twice), a pending secret while it is being set up, its expiry and tries, the recovery codes (HMAC-SHA256 hashes only, never the codes) and `email_fallback_blocked_until` (L238.7). All nullable or with a default: existing accounts have no second step until they enrol. `down()` drops the columns. | D46, L238 |
 | 2026-12-28 | p9 | `2026_12_28_900002_create_login_challenges_table.php` | New table `login_challenges` (below): the short challenge a right password returns to an enrolled account instead of a token (10 minutes, 5 tries), stored by its sha256 hash, with the email code's HMAC when one was sent. **No soft deletes**: it holds secrets, which must be gone when deleted; pruned daily one day after it expired (`model:prune`). No existing data is touched. | D46, L238.3, L238.7, L256.18 |
 | 2026-12-28 | p9 | `2026_12_28_900003_add_session_details_to_personal_access_tokens.php` | `personal_access_tokens` gains `client`, `session_class`, `device_id_hash`, `label` and `ip_hint` (below): each token is one session with its class and limits (L239.2), its device (only the sha256 of the device id) and what the device list shows. Existing tokens keep NULL and are read as `web` sessions of the strictest class (L256.1). `down()` drops the columns. | D46, L239, L256.1, L256.3 |
@@ -75,13 +79,14 @@ Every new migration is described here **before** it is written: date, phase, fil
 
 ## Columns added in phase 9
 
-Migrations `2026_12_28_900001` and `900003` (change log above); three new tables under "Tables added in phase 9" below.
+Migrations `2026_12_28_900001`, `900003` and `910002` (change log above); four new tables under "Tables added in phase 9" below. Migration `910001` redefines four timestamp columns (L257.5).
 - `users` (L238): `totp_secret` text null (Laravel `encrypted` cast; base32, never logged or returned after enrolment), `totp_confirmed_at` timestamp null (the second step is on when set), `totp_last_step` bigint unsigned null (the last 30-second step used; an earlier or equal step is refused), `totp_pending_secret` text null (encrypted; an authenticator being set up), `totp_pending_until` timestamp null (15 minutes), `totp_pending_attempts` tinyint unsigned default 0 (5 tries), `recovery_codes` json null (a list of HMAC-SHA256 hashes, keyed by the app key, of the unused codes; the count left is its length), `email_fallback_blocked_until` timestamp null (72 hours after someone else changed the email, L238.7).
+- `backups` (L242, migration `910002`): `status` varchar(12) default `succeeded` (`running`, `succeeded` or `failed`; a new run starts `running`), `kind` varchar(12) default `manual` (`schedule` or `manual`), `file_name` varchar(255) null (the encrypted file in `storage/app/backups`, `<backups.file_prefix><YYYYMMDD-HHMMSS UTC>.sql.gz.enc`), `encrypted` tinyint(1) default 0, `sha256` char(64) null (of the file as downloaded), `plain_sha256` char(64) null (of the gzip inside, which `backup:decrypt` checks), `error_code` varchar(40) null (`backup_key_missing`, `encryption_unavailable`, `dump_failed`, `disk_full`), `manifest` json null (`{tables, rows, by_table: {table: rows}}`), `started_at`, `finished_at` timestamp null, `duration_ms` int unsigned null; `path` is now nullable. No conference scope: a backup holds every conference; `conference_id` is the person's who ran it (null for the schedule). A removed backup's file is deleted and its row soft-deleted.
 - `personal_access_tokens` (L239): `client` varchar(10) null (`web`, `ios` or `android`; null = a token from before phase 9, read as `web`), `session_class` varchar(12) null (`privileged`, `other` or `native`, decided at sign-in; null = the strictest web class), `device_id_hash` char(64) null (sha256 of the app's device id), `label` varchar(100) null ("Chrome on Windows", or the phone's device name), `ip_hint` varchar(45) null (the sign-in address shortened, `41.210.x.x`). `expires_at` (Sanctum's) now holds every new token's absolute end: 12 hours on the web, 30 days on a phone (settings `session.web_max_hours`, `session.native_days`).
 
 ## Tables added in phase 9
 
-These three are read at sign-in, before any conference is in context, and are keyed by the account, like `users` and `personal_access_tokens`: they carry `conference_id` (null for a system owner, or for an unknown sign-in name) but no global scope. Every read is by the user's id or by a hash.
+The first three are read at sign-in, before any conference is in context, and are keyed by the account, like `users` and `personal_access_tokens`: they carry `conference_id` (null for a system owner, or for an unknown sign-in name) but no global scope. Every read is by the user's id or by a hash. **Accepted exception (L257.2):** no global scope and no soft deletes, against the tenant and soft-delete rules, because they are read before the person (and so the conference) is known, they hold only hashes, and pruning must remove spent secrets for good.
 
 ### `login_challenges` (L238.3)
 | Column | Type | Null | Notes |
@@ -130,6 +135,20 @@ No `deleted_at`. A sign-in whose device hash is not here, or that sends no devic
 | `created_at`, `updated_at` | timestamp | yes | |
 
 Index `(user_id, locked_until)` for the IT admin's locked accounts. A lock that starts more than 24 hours after the previous one ended starts again at level 1. No `deleted_at`: an unlock or a password reset deletes the account's rows; the rest are pruned 7 days after their lock ended.
+
+### `backup_restore_tests` (L242.5, migration `910002`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | yes | FK → `conferences`: the recording owner's |
+| `backup_id` | bigint unsigned | no | FK → `backups`: the backup restored |
+| `tested_on` | date | no | on or before today |
+| `result` | varchar(8) | no | `passed` or `failed`; index `(result, tested_on)` |
+| `notes` | text | yes | up to 2000 characters, never report content |
+| `tested_by` | bigint unsigned | yes | FK → `users`: the system owner |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+Platform-wide like `backups` (no conference scope). Written by the system owners (`system.portal`), read by the IT admin; the console warns when no passed test is newer than 90 days.
 
 ## Columns added in phase 7
 
@@ -219,7 +238,7 @@ All tenant tables: `conference_id` FK with the global scope; soft deletes; `aliv
 `id, conference_id, submission_id FK, side varchar(12) treasurer|pastor, user_id FK, signed_at, cleared_at null, cleared_reason varchar(32) null, timestamps, deleted_at`; index `(submission_id, side)`.
 
 ### `interventions`
-`id, conference_id, submission_id FK, requested_by FK users, requester_kind varchar(12) it_admin|system_owner, reason text, status varchar(12) pending|approved|refused|cancelled|expired|revoked, decided_by FK null, decided_at null, decision_note varchar(500) null, grant_hours smallint null, expires_at timestamp null, timestamps, deleted_at`; index `(submission_id, status)`.
+`id, conference_id, submission_id FK, requested_by FK users, requester_kind varchar(12) it_admin|system_owner, reason text, status varchar(12) pending|approved|refused|cancelled|expired|revoked|withdrawn (p9, L245: `withdrawn` by the requester; `expired` written by the nightly `interventions:expire`; no schema change), decided_by FK null, decided_at null, decision_note varchar(500) null, grant_hours smallint null, expires_at timestamp null, timestamps, deleted_at`; index `(submission_id, status)`.
 
 ### `reporting_policies`
 `id, conference_id, scope varchar(8) cycle|form, cycle varchar(16) null, form_id FK null, key varchar(48), value json, effective_from date, created_by FK users null, note varchar(255) null, timestamps, deleted_at, alive_key, policy_key (generated)`; unique `(conference_id, policy_key, key, effective_from, alive_key)`.
@@ -320,7 +339,7 @@ All tenant tables: `conference_id` FK with the global scope; soft deletes; `aliv
 | meta | longtext | YES |  |
 | created_at | timestamp | NO |  |
 
-Indexes: `(conference_id, created_at)` (baseline); `audit_logs_read_dedupe_index` `(user_id, action, subject_type, subject_id, created_at)` (p6, L196: the autosave's 30-minute `giving.view` check). The `conference_id` foreign key uses the first, the `user_id` foreign key the second (InnoDB dropped the index it had made for that key when the second was added).
+Indexes: `(conference_id, created_at)` (baseline); `audit_logs_read_dedupe_index` `(user_id, action, subject_type, subject_id, created_at)` (p6, L196: the autosave's 30-minute `giving.view` check); `audit_logs_conference_action_index` `(conference_id, action)` (p9, L243: the audit log's action and category filters and its action menu). The `conference_id` foreign key uses the first, the `user_id` foreign key the second (InnoDB dropped the index it had made for that key when the second was added).
 
 ### `backups`
 

@@ -107,7 +107,10 @@ final class Registry
             'security.second_step_extra_roles' => self::entry('security', 'roles', [], rules: ['present', 'array'], options: SecondStep::EXTRA_ROLE_OPTIONS),
 
             'backups.file_prefix' => self::entry('backups', 'string', 'backup-', rules: ['required', 'string', 'regex:/^[a-z0-9][a-z0-9-]{0,39}$/']),
-            'backups.retention' => self::entry('backups', 'integer', 10, rules: ['required', 'integer', 'min:1', 'max:100']),
+            // L242.4: keep the newest keep_daily backups, plus the newest of each of the last keep_monthly
+            // months. `backups.retention` left the registry; its stored rows stay, unread.
+            'backups.keep_daily' => self::entry('backups', 'integer', 14, rules: ['required', 'integer', 'min:1', 'max:60']),
+            'backups.keep_monthly' => self::entry('backups', 'integer', 12, rules: ['required', 'integer', 'min:0', 'max:36']),
         ];
     }
 

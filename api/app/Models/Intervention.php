@@ -31,6 +31,12 @@ class Intervention extends Model
         return $this->belongsTo(User::class, 'requested_by');
     }
 
+    /** The recipient who approved or refused (L245.1). */
+    public function decider(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'decided_by');
+    }
+
     public function isLive(): bool
     {
         return $this->status === 'approved' && $this->expires_at !== null && $this->expires_at->isFuture();

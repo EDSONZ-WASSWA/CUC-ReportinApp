@@ -2,7 +2,7 @@
  * `/admin/users*`, `/admin/postings*`, `/admin/edit-requests*` and `/staff/account-changes`
  * (API_CONTRACT "Phase 9", Accounts and Postings and edit requests).
  */
-import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
 import { postingsQuery, userQuery, type Paged, type RoleOption, type SecondStepFlags, type UserFilters } from './model';
