@@ -65,6 +65,8 @@ class AppServiceProvider extends ServiceProvider
         // Changing a password checks the current one: 6 tries a minute per account (D46, D76).
         // Public configuration and translations (L12, L16): 60 a minute per IP address.
         RateLimiter::for('config', fn (Request $request) => Limit::perMinute(60)->by('config:'.$request->ip()));
+        // L252.2: the system status page's test email, 3 an hour per account.
+        RateLimiter::for('mail-test', fn (Request $request) => Limit::perHour(3)->by('mail-test:'.($request->user()?->id ?? $request->ip())));
         // Opening a printed report by its verify code (L112): 30 a minute per user.
         RateLimiter::for('verify', fn (Request $request) => Limit::perMinute(30)->by('verify:'.($request->user()?->id ?? $request->ip())));
         RateLimiter::for('password-change', fn (Request $request) => Limit::perMinute(6)->by('password-change:'.($request->user()?->id ?? $request->ip())));

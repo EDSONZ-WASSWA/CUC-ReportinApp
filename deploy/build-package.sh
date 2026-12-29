@@ -19,7 +19,8 @@
 #
 #   cuc-reporting-<date>/
 #     api/             Laravel application + production vendor/ (composer
-#                      install --no-dev --optimize-autoloader already run).
+#                      install --no-dev --optimize-autoloader already run),
+#                      and release.json (version, commit, build time).
 #                      Includes app/, bootstrap/, config/, database/ (migrations,
 #                      seeders, forms JSON), lang/, resources/, routes/, artisan,
 #                      composer.json/lock, a clean storage/ skeleton.
@@ -88,6 +89,17 @@ cp api/artisan api/composer.json api/composer.lock api/.env.example api/.gitigno
 rm -f "$PKG_API"/.env "$PKG_API"/.env.local "$PKG_API"/.env.backup "$PKG_API"/.env.production
 rm -f "$PKG_API"/database/*.sqlite "$PKG_API"/database/*.sqlite-journal
 rm -rf "$PKG_API"/tests
+
+# Release file (L252.3): version (app/package.json), commit (short hash of HEAD) and build time
+# (UTC). post-deploy.sh appends it to storage/app/releases.json (php artisan release:record), and
+# the system status page shows it. A build outside git records no commit.
+echo "==> Writing api/release.json"
+RELEASE_VERSION="$(php -r '$p = json_decode((string) @file_get_contents($argv[1]), true); echo is_array($p) ? (string) ($p["version"] ?? "") : "";' app/package.json)"
+RELEASE_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || true)"
+RELEASE_BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+php -r 'echo json_encode(["version" => $argv[1] !== "" ? $argv[1] : null, "commit" => $argv[2] !== "" ? $argv[2] : null, "built_at" => $argv[3]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";' \
+  "$RELEASE_VERSION" "$RELEASE_COMMIT" "$RELEASE_BUILT_AT" > "$PKG_API/release.json"
+echo "    version ${RELEASE_VERSION:-?}, commit ${RELEASE_COMMIT:-none}, built ${RELEASE_BUILT_AT}"
 
 # storage/ skeleton: directories + .gitignore placeholders only — no logs,
 # sessions, cached exports, uploaded files or backup dumps.

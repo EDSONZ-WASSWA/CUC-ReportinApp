@@ -6,11 +6,8 @@ use App\Exceptions\AppException;
 use App\Exports\AuditLogExport;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
-use App\Models\User;
 use App\Services\AuditLogger;
-use App\Services\Auth\SecondStep;
-use App\Services\ReportScope;
-use App\Support\Access;
+use App\Services\AuditReader;
 use App\Support\AuditCategories;
 use App\Support\ConferenceClock;
 use App\Support\CurrentConference;
@@ -35,19 +32,14 @@ class AuditLogController extends Controller
     public const EXPORT_MAX = 10000;
 
     /** Report actions whose free text is hidden from readers who do not receive the report. */
-    public const REDACTED = [
-        'submission.return' => ['note', 'reason'],
-        'submission.review_requested' => ['note', 'reason'],
-        'submission.edit' => ['note', 'reason'],
-        'edit_request.create' => ['note', 'reason'],
-    ];
+    public const REDACTED = AuditReader::REDACTED;
 
     public function index(Request $request): JsonResponse
     {
         $input = $this->filters($request);
         $page = $this->query($request, $input)->with('user:id,name')
             ->paginate((int) ($input['per_page'] ?? 50));
-        $rows = $this->rows($request->user(), $page->getCollection());
+        $rows = AuditReader::rows($request->user(), $page->getCollection());
 
         return response()->json([
             'data' => $rows,
@@ -62,7 +54,7 @@ class AuditLogController extends Controller
     public function actions(Request $request): JsonResponse
     {
         $input = $request->validate(['conference_id' => ['nullable', 'integer']]);
-        $conferenceId = $this->scopeConference($request, $input);
+        $conferenceId = AuditReader::scope($request->user(), $input);
         $actions = Cache::remember('audit-actions:'.($conferenceId ?? 'all'), 600, fn () => AuditLog::query()
             ->when($conferenceId !== null, fn (Builder $q) => $q->where('conference_id', $conferenceId))
             ->distinct()->orderBy('action')->pluck('action')->all());
@@ -86,7 +78,7 @@ class AuditLogController extends Controller
         $rows = [];
         // Newest first, like the screen.
         $query->with('user:id,name')->chunkByIdDesc(500, function (Collection $chunk) use ($user, &$rows) {
-            foreach ($this->rows($user, $chunk) as $row) {
+            foreach (AuditReader::rows($user, $chunk) as $row) {
                 $rows[] = $row;
             }
         }, 'id');
@@ -119,7 +111,7 @@ class AuditLogController extends Controller
     /** @param  array<string, mixed>  $input */
     private function query(Request $request, array $input): Builder
     {
-        $conferenceId = $this->scopeConference($request, $input);
+        $conferenceId = AuditReader::scope($request->user(), $input);
         // Dates are the conference's calendar days (D82); times are stored in UTC.
         $zoneOf = $conferenceId ?? $request->user()->conference_id;
         $query = AuditLog::query()
@@ -141,106 +133,9 @@ class AuditLogController extends Controller
         return $query;
     }
 
-    /**
-     * The caller's conference; a system owner sees every conference (null), or one with
-     * `conference_id`. Anyone else asking for another conference is refused.
-     *
-     * @param  array<string, mixed>  $input
-     */
-    private function scopeConference(Request $request, array $input): ?int
-    {
-        $user = $request->user();
-        $asked = isset($input['conference_id']) ? (int) $input['conference_id'] : null;
-        if (in_array(Access::SYSTEM_OWNER, SecondStep::roleNames($user), true)) {
-            return $asked;
-        }
-        if ($asked !== null && $asked !== (int) $user->conference_id) {
-            throw AppException::forbidden();
-        }
-
-        return (int) $user->conference_id;
-    }
-
-    /**
-     * @param  Collection<int, AuditLog>  $entries
-     * @return list<array<string, mixed>>
-     */
-    private function rows(User $reader, Collection $entries): array
-    {
-        $readable = $this->readableSubmissions($reader, $entries);
-
-        return $entries->map(function (AuditLog $a) use ($readable) {
-            [$meta, $redacted] = self::redact($a, $readable);
-
-            return [
-                'id' => $a->id,
-                'at' => $a->created_at?->toIso8601String(),
-                'action' => $a->action,
-                'category' => AuditCategories::of($a->action),
-                'user' => $a->user ? ['id' => $a->user->id, 'name' => $a->user->name] : null,
-                'subject' => ['type' => $a->subject_type, 'id' => $a->subject_id],
-                'ip' => $a->ip,
-                'user_agent' => $a->user_agent,
-                'meta' => $meta,
-                'redacted' => $redacted,
-            ];
-        })->values()->all();
-    }
-
-    /**
-     * The reports, among the entries' redactable ones, the reader can open (ReportScope, the same
-     * rule as viewing the report). One query per page.
-     *
-     * @param  Collection<int, AuditLog>  $entries
-     * @return array<int, true>
-     */
-    private function readableSubmissions(User $reader, Collection $entries): array
-    {
-        $ids = $entries->map(fn (AuditLog $a) => self::submissionOf($a))->filter()->unique()->values();
-        if ($ids->isEmpty() || $reader->conference_id === null) {
-            return [];
-        }
-
-        return ReportScope::submissionsQuery($reader)->whereIn('submissions.id', $ids)->pluck('submissions.id')
-            ->mapWithKeys(fn ($id) => [(int) $id => true])->all();
-    }
-
-    private static function submissionOf(AuditLog $a): ?int
-    {
-        if (! isset(self::REDACTED[$a->action])) {
-            return null;
-        }
-        if ($a->subject_type === 'submission') {
-            return (int) $a->subject_id;
-        }
-        $id = $a->meta['submission_id'] ?? null;
-
-        return is_numeric($id) ? (int) $id : null;
-    }
-
-    /**
-     * @param  array<int, true>  $readable
-     * @return array{0: mixed, 1: list<string>}
-     */
+    /** The audit log's free-text redaction (L243.3), kept here for its callers; AuditReader does it. */
     public static function redact(AuditLog $a, array $readable): array
     {
-        $meta = $a->meta;
-        $keys = self::REDACTED[$a->action] ?? [];
-        if ($keys === [] || ! is_array($meta)) {
-            return [$meta, []];
-        }
-        $submission = self::submissionOf($a);
-        if ($submission !== null && isset($readable[$submission])) {
-            return [$meta, []];
-        }
-        $hidden = [];
-        foreach ($keys as $key) {
-            if (array_key_exists($key, $meta)) {
-                $meta[$key] = null;
-                $hidden[] = $key;
-            }
-        }
-
-        return [$meta, $hidden];
+        return AuditReader::redact($a, $readable);
     }
 }

@@ -85,7 +85,7 @@ dataset('grant table', [
         'announcements.moderate', 'announcements.send', 'audit.view', 'backups.manage', 'currencies.manage', 'data.purge', 'delegations.manage',
         'departments.manage', 'edit_requests.decide', 'form_audiences.manage', 'forms.design', 'interventions.request',
         'postings.manage', 'reminders.send', 'reporting_policies.manage', 'settings.manage', 'staff.view',
-        'structure.manage', 'structure.rename', 'users.approve', 'users.manage',
+        'structure.manage', 'structure.rename', 'support.manage', 'users.approve', 'users.manage',
     ]],
     'president' => ['president', $officers = [
         'account_changes.view', 'announcements.send', 'forms.request', 'giving.view', 'interventions.decide', 'reminders.send', 'reports.export',

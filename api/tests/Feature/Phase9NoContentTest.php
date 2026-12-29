@@ -25,7 +25,7 @@ use Tests\TestCase;
  * The no-content rule (L241–L244, G2, G5): the IT admin reads no report content outside an
  * audited intervention. The route sweep (L244.1) calls every GET route of the API as the IT admin
  * with a sent report holding a sentinel member name and amount, and finds neither in any answer
- * or file. The audit log is scoped, filtered, exported (audited) and hides report notes from
+ * or file; a support issue naming them shows only on the support log's own routes (L253). The audit log is scoped, filtered, exported (audited) and hides report notes from
  * readers who do not receive the report (L243, L256.14).
  */
 
@@ -99,7 +99,16 @@ it('sweeps every GET route as the IT admin and finds neither sentinel in any ans
         'conference_id' => $conferenceId, 'submission_id' => $sentinel->id, 'requested_by' => $admin->id,
         'requester_kind' => 'it_admin', 'reason' => 'Totals look wrong', 'status' => 'pending',
     ]));
-    // The newest backup holds the sentinel report, sealed (L242).
+    // L253: a support issue is free text the IT admin writes; here it names the sentinels, escalated
+    // and resolved. Only the support log's own routes show it; no other answer or file does.
+    $headers = p9nH($admin);
+    $issue = $this->postJson('/api/v1/admin/support-issues', [
+        'title' => 'Call about '.SENTINEL_MEMBER, 'category' => 'submission', 'description' => SENTINEL_MEMBER.' gave '.SENTINEL_AMOUNT,
+        'reporter_name' => SENTINEL_MEMBER, 'reference_no' => 'Quillfeather '.SENTINEL_AMOUNT,
+    ], $headers)->assertCreated()->json('issue.id');
+    $this->putJson("/api/v1/admin/support-issues/{$issue}", ['status' => 'escalated'], $headers)->assertOk();
+    $this->putJson("/api/v1/admin/support-issues/{$issue}", ['status' => 'resolved', 'resolution' => 'Fixed '.number_format(SENTINEL_AMOUNT)], $headers)->assertOk();
+    // The newest backup holds the sentinel report and the issue, sealed (L242).
     $backup = app(BackupService::class)->run($owner, 'manual');
     expect($backup->status)->toBe('succeeded');
 
@@ -110,7 +119,7 @@ it('sweeps every GET route as the IT admin and finds neither sentinel in any ans
         'announcement' => [999999], 'attachment' => [999999], 'backup' => [$backup->id], 'church' => [$church],
         'department' => [$department], 'district' => [$district->id], 'file' => [1], 'id' => [$district->id],
         'format' => ['pdf', 'xlsx'], 'kind' => ['zones', 'districts', 'types', 'churches'],
-        'intervention' => [$intervention->id], 'locale' => ['en'], 'period' => [$sentinel->period_id],
+        'intervention' => [$intervention->id], 'issue' => [$issue], 'locale' => ['en'], 'period' => [$sentinel->period_id],
         'submission' => [$sentinel->id, $returned->id], 'token' => ['p9n-no-such-token'],
         'user' => [$pastor->id, $admin->id, $officer->id], 'versionId' => [$sentinel->form_version_id],
     ];
@@ -142,21 +151,34 @@ it('sweeps every GET route as the IT admin and finds neither sentinel in any ans
         '/api/v1/admin/audit-logs/export.xlsx?category=reports', '/api/v1/admin/report-index?reference=SENTINEL',
         '/api/v1/search?q=Quillfeather', '/api/v1/search?q=SENTINEL', '/api/v1/submissions?form=sabbath_school_q',
         '/api/v1/admin/users?search=a', "/api/v1/submissions/{$sentinel->id}/paper?names=1",
+        '/api/v1/admin/security/events?per_page=200', '/api/v1/admin/security/summary?days=90',
+        '/api/v1/admin/support-issues?search=Quillfeather',
     );
+    // The support log's own routes, which show the issue's text to its writer (L253).
+    $supportLog = ['/api/v1/admin/support-issues', "/api/v1/admin/support-issues/{$issue}", '/api/v1/admin/support-issues?search=Quillfeather'];
 
-    $headers = p9nH($admin);
     $statuses = [];
     foreach (array_unique($uris) as $uri) {
         Auth::forgetGuards();
         $response = $this->withHeaders($headers)->get($uri);
         $statuses[$uri] = $response->getStatusCode();
-        expect(p9nLeaks(p9nBody($response)))->toBe([], "GET {$uri} ({$response->getStatusCode()}) shows a sentinel")
-            ->and($response->getStatusCode())->toBeLessThan(500, "GET {$uri} failed: ".mb_substr((string) $response->getContent(), 0, 300));
+        expect($response->getStatusCode())->toBeLessThan(500, "GET {$uri} failed: ".mb_substr((string) $response->getContent(), 0, 300));
+        if (in_array($uri, $supportLog, true)) {
+            expect($response->getStatusCode())->toBe(200, "GET {$uri}")
+                ->and(p9nLeaks(p9nBody($response)))->toContain(SENTINEL_MEMBER, (string) SENTINEL_AMOUNT, number_format(SENTINEL_AMOUNT));
+
+            continue;
+        }
+        expect(p9nLeaks(p9nBody($response)))->toBe([], "GET {$uri} ({$response->getStatusCode()}) shows a sentinel");
     }
+    expect(array_diff($supportLog, array_keys($statuses)))->toBe([]);
 
     // The sweep reached what matters (L244.1): the backup file, the audit log and its file, the overview.
     foreach (["/api/v1/backups/{$backup->id}/download", '/api/v1/admin/audit-logs?per_page=200', '/api/v1/admin/audit-logs/export.xlsx?category=reports',
-        '/api/v1/admin/overview', '/api/v1/admin/report-index?reference=SENTINEL', '/api/v1/interventions', "/api/v1/backups/{$backup->id}"] as $uri) {
+        '/api/v1/admin/overview', '/api/v1/admin/report-index?reference=SENTINEL', '/api/v1/interventions', "/api/v1/backups/{$backup->id}",
+        // Part 7 (L251–L253): the security page, the roles, the system status and releases.
+        '/api/v1/admin/security/summary', '/api/v1/admin/security/events', '/api/v1/admin/security/events?per_page=200', '/api/v1/admin/roles',
+        '/api/v1/admin/system/status', '/api/v1/admin/system/releases'] as $uri) {
         expect($statuses[$uri] ?? null)->toBe(200, "GET {$uri}");
     }
     // ... and the report itself stays closed.

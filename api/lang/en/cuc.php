@@ -37,6 +37,10 @@ return [
         'currency_unknown' => 'That is not an active currency of the conference.',
         'target_exists' => 'A target for this form, field, place and period exists already.',
         'deletion_request_pending' => 'You have already asked to close your account.',
+        // Phase 9 part 7 (L252.2, L253).
+        'no_email' => 'Your account has no email address to send the test to.',
+        'mail_failed' => 'The test email could not be sent. Check the mail settings of the server.',
+        'resolution_required' => 'Write what was done before marking the issue resolved.',
         'account_exists' => 'An account with this email address or phone number already exists.',
         'invalid_phone' => 'Enter a valid phone number.',
         'district_not_in_zone' => 'That district does not belong to the zone you chose.',
@@ -235,6 +239,19 @@ return [
             'next' => 'Contact the IT admin if you have questions.',
         ],
         'account_deletion_note' => 'The IT admin wrote: :note',
+        // Phase 9 part 7 (L252.2, L253). Never a setting, a host or a secret; an escalation names
+        // only the issue's title and category.
+        'mail_test' => [
+            'subject' => ':app: test email',
+            'line' => 'This is a test email sent from the system status page of :app.',
+            'next' => 'If you can read it, the server sends email.',
+        ],
+        'support_escalated' => [
+            'subject' => ':app: a support issue was escalated to the system owners',
+            'line' => 'The IT admin escalated the support issue ":title" to you.',
+            'category' => 'Category: :category.',
+            'action' => 'Open the issue',
+        ],
         'account_deletion_requested' => [
             'subject' => ':app: an officer or administrator asks to close their account',
             'line' => ':name asked to close their account.',
@@ -398,6 +415,18 @@ return [
             'disabled' => 'The second sign-in step was turned off for your account.',
             'recovery_codes_regenerated' => 'New recovery codes were made for your account; the old ones no longer work.',
             'reset' => 'The second sign-in step of your account was reset and every device was signed out; you will set it up again at your next sign-in.',
+        ],
+    ],
+
+    // Phase 9 part 7 (L253): the support log's categories, in the escalation email.
+    'support' => [
+        'category' => [
+            'sign_in' => 'Sign-in',
+            'submission' => 'Submitting a report',
+            'upload' => 'Uploads',
+            'offline_sync' => 'Offline sync',
+            'security' => 'Security',
+            'other' => 'Other',
         ],
     ],
 

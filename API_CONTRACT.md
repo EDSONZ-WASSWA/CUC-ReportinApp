@@ -56,6 +56,8 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-29 | p9 | `GET /admin/users` (filters, sort, `per_page`, row fields), new `GET /admin/users/form-options`, `POST /admin/users` and `POST /admin/users/{id}/posting` (`acknowledge_warnings`, `409 posting_warnings`), new `…/suspend`, `…/unsuspend`, `…/security`, `…/unlock`, `…/sign-out`, `…/second-step/reset`, `…/deactivate` (from suspended), `POST /auth/login` and `POST /auth/second-step` (`403 account_suspended {until}`), every signed-in route (`401 account_suspended`), `POST /registrations/{id}/reject` (reason required), `GET /admin/postings` (filters, `{data, meta}`), `GET /admin/postings/to-fix` (approved holders, `postings`), `GET /admin/edit-requests` (statuses, `{data, meta}`, row fields), new `POST /admin/edit-requests/{id}/end`, `GET /staff/account-changes` (`posting.target` object), notifications `edit_request_made`, `edit_grant_ended`, `account_changed_by_admin` (`unlocked`, `signed_out`), `users:privileged suspend|unsuspend`, new `users:lift-suspensions` | Phase 9 part 5 built as the sections "Accounts" and "Postings and edit requests" say. `GET /admin/users` keeps the paginator shape. Migration `2026_12_29_950001`. | L246, L247, L256.6, L257.3, L259 |
 | 2026-12-29 | p9 | `GET/PUT /admin/reporting-policies` (`approval`), `PUT /admin/settings` and `POST /design/forms` (`approval` with a policy value), `GET/POST/PUT /admin/departments` (`retired_on`, `include_retired`, `{department}`), new `…/retire`, `…/restore`, `…/history`, new `GET /admin/settings/history`, `PUT /admin/currencies/{id}` (audit, `default_currency_required`), `GET/POST/PUT/DELETE /admin/targets`, `GET /admin/overview` (`queues`; `attention.returned_open`, `attention.duplicate_pastor_districts` and `attention.pending_approvals` **removed**; `system.last_backup_days`), new `GET /privacy`, `GET /config` (`help`, `privacy_published`), `GET/PUT /admin/settings` (groups `privacy`, new keys), new `/me/deletion-request`, new `/admin/deletion-requests*`, `users:privileged close`, notifications `account_deletion_requested` and `account_deletion_decided`, every route that opens a posting (`item_retired` for a retired unit) | Phase 9 part 6 built as the sections "Configuration and reference data", "Targets", "`GET /admin/overview`", "Privacy notice and help contact" and "Account deletion" say. Migrations `2026_12_29_960001` and `960002`. | L248, L249, L250, L254, L255, L256.15–L256.17, L261 |
 | 2026-12-29 | p9 | `GET /backups`, `GET /backups/{id}`, `GET /backups/{id}/download`, `GET /admin/overview` (`queues.backups`), every signed-in route (`401 session_expired`), `GET /admin/users` (`zone`), `GET /admin/postings` (`can`, `zone`), `GET /admin/postings/to-fix` (`postings[].can`) | After the app review (L262), built: the three backup reads accept `backups.manage` or `system.portal`, so the system owners can open a backup and record its restore test (starting a backup stays `backups.manage`; `queues.backups` shows for either); `401 session_expired` gains `details {reason: idle\|absolute}` (additive); `zone` on the users list takes the accounts posted to the zone, or to a district or a church in it; posting rows, and the postings of each "To fix" row, add `can {end, transfer}`. No field removed. | L262 |
+| 2026-12-29 | p9 | `POST /admin/postings`, `POST /admin/postings/{id}/end`, `POST /admin/postings/transfer`, `GET /admin/deletion-requests` | The answers' `posting` carries `can {end, transfer}`, by the list's rule (L263.2). Deletion-request rows add `account_id`, and their `account` and `decided_by` are read with soft-deleted accounts included. Additive. | L263 |
+| 2026-12-29 | p9 | new `GET /admin/security/summary`, `GET /admin/security/events`, `GET /admin/roles`, `GET /admin/system/status`, `GET /admin/system/releases`, `POST /admin/system/mail-test`, `GET/POST /admin/support-issues`, `GET/PUT /admin/support-issues/{id}`, `GET /admin/overview` (`queues.support_issues`), new command `release:record` | Phase 9 part 7 (operations) built as the sections "Security page", "System status, mail test and releases" and "Support log" say. New permission `support.manage` (IT admin). Migrations `2026_12_29_970001` to `970003`. | L251, L252, L253, L256.19 |
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
@@ -408,7 +410,8 @@ The panel's actions:
   - Audit `account.deletion_requested {deletion_request_id}` and `account.deletion_withdrawn {deletion_request_id}`; the reason is never logged.
 
 **The IT admin's side (`users.manage`):**
-- **`GET /admin/deletion-requests?status=pending|closed|refused|withdrawn&page=`** → `{data: [{id, status, account: {id, name, roles}, reason, requested_at, decided_at, decided_by: {id, name}|null, note}], meta}`.
+- **`GET /admin/deletion-requests?status=pending|closed|refused|withdrawn&page=`** → `{data: [{id, status, account_id, account: {id, name, roles}, reason, requested_at, decided_at, decided_by: {id, name}|null, note}], meta}`.
+  - *changed* (L263, additive): rows add `account_id`, the account's id beside `account`, so the app can name a request "Former user #id" whatever happens to the account. `account` (and `decided_by`) are now read with soft-deleted accounts included, so `account` is not null in practice: an account cannot be purged while a request names it (the foreign key), and after a close it reads "Former user #id". `decided_by` is null only for the console and for a withdrawal. **Built (L263).**
 - **`POST /admin/deletion-requests/{id}/close {note?}`:**
   - ends the account's current postings today;
   - deactivates it, revoking its tokens with reason `deactivated` (the L207 wipe);
@@ -431,7 +434,8 @@ The panel's actions:
 - Paged with `page` and `per_page` (default 50, at most 200). The answer is `{data, meta: {current_page, last_page, per_page, total}}`; it was at most 500 rows with no meta.
 - The row shape is unchanged (settled, L259.3), and written down here: `{id, user: {id, name}|null, post_type, position, district: {id, name}|null, church: {id, name}|null, zone: {id, name}|null, unit: {id, key, name, kind}|null, status, starts_on, ends_on, handover_from_id, end_reason}`.
 - **Built (part 5).** `zone` lists the zone's own postings and the district and church postings of its districts. `status` is the posting's own state. The older filters `user_id`, `post_type` and `current=1` stay. An id of another conference finds nothing. Newest start first.
-- *new* (L262.5): rows add `can: {end, transfer}`, what the caller may do with the posting as `POST /admin/postings/{id}/end` and `POST /admin/postings/transfer` decide. Both are false when the posting is in an office, or its holder holds a privileged account, and the caller lacks `accounts.privileged.manage` (those routes answer `403 privileged_account`); otherwise both are true. They say nothing about the dates; a transfer to a privileged new holder is still checked when it is sent. `zone` also takes a church posting by its church's district today. The `postings` of every `GET /admin/postings/to-fix` row carry the same `can` (the app's transfer tool reads it there too). The answers of `POST /admin/postings`, `…/end` and `…/transfer` are unchanged. **Built (L262).**
+- *new* (L262.5): rows add `can: {end, transfer}`, what the caller may do with the posting as `POST /admin/postings/{id}/end` and `POST /admin/postings/transfer` decide. Both are false when the posting is in an office, or its holder holds a privileged account, and the caller lacks `accounts.privileged.manage` (those routes answer `403 privileged_account`); otherwise both are true. They say nothing about the dates; a transfer to a privileged new holder is still checked when it is sent. `zone` also takes a church posting by its church's district today. The `postings` of every `GET /admin/postings/to-fix` row carry the same `can` (the app's transfer tool reads it there too). **Built (L262).**
+- *changed* (L263.2): the answers of `POST /admin/postings` (create, which the "To fix" Assign button uses to fill a vacant post), `POST /admin/postings/{id}/end` and `POST /admin/postings/transfer` carry `can {end, transfer}` on their `posting`, by the same rule as the list, so the app can update a row from the answer without reading the list again. `POST /admin/zone-leaders` is unchanged. **Built (L263).**
 
 **`GET /admin/postings/to-fix`** (changed, G10):
 - `holders` counts approved accounts only, so a deactivated or suspended holder leaves the post `post_vacant`, or keeps it from counting as over-filled.
@@ -693,7 +697,7 @@ The overview carries no report content (L250.4).
 
 **Changed:** `system.last_backup_days` counts from the newest successful backup (it counted any run, failed ones too); null when none has succeeded.
 
-**Built (part 6)**, except `support_issues`, which comes with the support log (part 7). What each key counts, in the caller's conference:
+**Built (part 6)**; `support_issues` built with the support log (part 7). What each key counts, in the caller's conference:
 - `registrations`: the pending accounts with a pending district claim, as `GET /registrations` lists them (no cap);
 - `edit_requests`: pending edit requests;
 - `postings_to_fix`: the rows of `GET /admin/postings/to-fix`;
@@ -701,7 +705,8 @@ The overview carries no report content (L250.4).
 - `interventions`: the caller's own requests, `pending`, and `live` (approved, with time left);
 - `backups`: `failed` is true when the newest finished run failed; `overdue` and `restore_test_due` are those of `GET /backups`;
 - `locked_accounts`: accounts with a live sign-in or second-step lock;
-- `deletion_requests`: pending deletion requests.
+- `deletion_requests`: pending deletion requests;
+- `support_issues`: issues `open`, `in_progress` or `escalated`.
 
 ### Security page (L251, `audit.view`)
 - **`GET /admin/security/summary?days=7`** (`days` 1–90) → `{counts: {failed_sign_ins, lockouts, new_devices, second_step_failures}, warnings: [...]}`. There are two kinds of warning:
@@ -711,6 +716,16 @@ The overview carries no report content (L250.4).
 - **`GET /admin/roles`** (new) → `{roles: [{role, label, permissions: [key], second_step_required: bool}]}`. Read-only, from `App\Support\Access`.
 - The session and second-step settings are edited through `GET/PUT /admin/settings` (groups `session` and `security`).
 - Investigations are support issues of category `security` (L251.5).
+- **Built (part 7).** As built:
+  - **Scope**, for all three routes' data: as `GET /admin/audit-logs`. The caller's conference; system owners see every conference, or one with `conference_id`; anyone else naming another conference gets `403`. Failed sign-ins of unknown names are written to the home conference, so they show there.
+  - **`days`** is the last `days` × 24 hours up to now (default 7).
+  - **Counts:** `failed_sign_ins` counts `auth.login_failed`; `lockouts` counts `auth.lockout` and `auth.second_step.locked`; `new_devices` counts `auth.new_device`; `second_step_failures` counts `auth.second_step.failed`.
+  - **`address_failures`:** one warning per address, for its busiest hour in the period: `count` is the failed sign-ins in that hour (20 or more), `from` and `to` the first and last of them. At most 50 addresses, the most failures first.
+  - **`new_devices`:** one warning per account and conference day (D82) with more than 3 `auth.new_device` entries; `day` is `YYYY-MM-DD`; `user` is null when the account is gone. Newest day first.
+  - The address warnings come first, then the device warnings.
+  - **`GET /admin/security/events`:** `type` `failed_sign_in` is `auth.login_failed`, `lockout` is `auth.lockout` and `auth.second_step.locked`, `new_device` is `auth.new_device`, `second_step_failed` is `auth.second_step.failed`; without `type`, all five. `user_id`, `ip` (exact), `from` and `to` (conference days, both included, `to` not before `from`), `page`, `per_page` (default 50, at most 200) and, for system owners, `conference_id`. Any other `type` is `422 validation_failed`. The answer is `{data, meta}` with the audit log's rows, newest first.
+  - **`GET /admin/roles`:** the roles in `Access` order; `permissions` sorted; `second_step_required` is true for the fixed roles that must use the second step and for those in the conference's `security.second_step_extra_roles`.
+  - All three need `audit.view`.
 
 ### System status, mail test and releases (L252, `settings.manage`)
 **`GET /admin/system/status`**, from the `SystemHealth` service that phase 10 reuses:
@@ -744,6 +759,31 @@ The overview carries no report content (L250.4).
 
 Staging (L252.4) is documentation only.
 
+**Built (part 7).** As built:
+- **`SystemHealth`** (`App\Services\SystemHealth`) gives each block on its own; a block whose probe fails reads null (or `false`) instead of failing the page. Phase 10 reads the same service.
+- **`versions`:** `app` is the release file's version; without the file, the configured `CUC_APP_VERSION` (default `1.0.0`). `database` is the server's version string.
+- **`database`:** `size_bytes` is the data and index size of the app's database (null when it cannot be read); `pending_migrations` counts migration files not yet run.
+- **`storage`:** the disk that holds `storage/`; nulls when the host does not tell.
+- **`queue`:** the database queue's `jobs` (`pending`, `oldest_pending_at`); with another driver, `pending` is 0 and `oldest_pending_at` null. `failed` and `last_failed_at` come from `failed_jobs`.
+- **`tasks`:** every command in the schedule, never-run ones included, in schedule order. `command` is the command as scheduled, without the PHP and artisan prefix. `schedule` reads `every minute`, `hourly`, `daily HH:MM` (conference time), `monthly`, or the cron expression otherwise. The run fields come from `scheduled_task_runs`, one row per command holding its last run, written by the scheduler's `before`, `onSuccess` and `onFailure` hooks. `last_result` is null until a first run ends.
+- **`scheduler`:** `last_tick_at` is the newest start or end of any task. `queue:work` is scheduled every minute, so a working cron line ticks every minute; `ok` is false when there is no tick in the last 5 minutes.
+- **`backup`:** `last_status` is that of the newest finished run (`succeeded` or `failed`), null when none; `last_success_at` and `overdue` as `GET /backups`.
+- **`integrations`:**
+  - `mail.configured` is false for the `log` and `array` mailers and for `smtp` with no host; `mailer` is only the driver's name;
+  - `push.native`: the Expo endpoint is set; `push.web`: the VAPID keys are set and `ext-gmp` is loaded;
+  - `pdf.ok`: the PDF library is installed; `excel.ok`: the Excel library and `ext-zip` are;
+  - `storage.writable`: `storage/app` is writable.
+- **`release`:** read from `release.json` at the API's root, which the build writes; `deployed_at` comes from the history entry with the same commit and build time (null when it was not recorded). `release` is null without the file.
+- **`environment`:** `name` is `APP_ENV`; `debug` is `APP_DEBUG`.
+- Nothing in the answer is a secret, a host name, a user name, a password, a path or a database name.
+
+**Releases, as built:**
+- `deploy/build-package.sh` writes `api/release.json`: `{version, commit, built_at}`. `version` is `app/package.json`'s, `commit` the short hash of `HEAD`, `built_at` the build's time in UTC.
+- `deploy/post-deploy.sh` runs the new command `php artisan release:record` after the migrations. It appends `{version, commit, built_at, deployed_at}` to `storage/app/releases.json`, written atomically, keeping the newest 200. Running it again for the same release adds nothing. Without `release.json` it says so and changes nothing (exit code 0).
+- `GET /admin/system/releases` reads that file, newest first; `{data: []}` when there is none.
+
+**Mail test, as built:** sent at once, not queued, through the default mailer. `sent_to` is masked as `email_hint` is. A blank address is `422 no_email`. A mailer that throws is `503 mail_failed`; nothing of the error is shown or logged with a secret. The limit is `throttle:mail-test` (3 an hour per account), so the fourth is `429 too_many_requests`. Each try, sent or failed, writes `system.mail_test {ok}`. All three routes need `settings.manage`.
+
 ### Support log (L253, `support.manage`)
 **`GET /admin/support-issues?status=&category=&account_id=&search=&page=&per_page=`** → `{data: [issue], meta}`, newest first. `status` may be a comma list.
 
@@ -768,6 +808,17 @@ Staging (L252.4) is documentation only.
 **Audit:** `support.create` and `support.update {changed: [field], status: {from, to}?}`. Neither the description nor the resolution text goes into the log.
 
 The form's warning ("Do not copy report figures or members' names here.") is the app's (L253.2).
+
+**Built (part 7).** As built:
+- **Permission:** the new `support.manage`, granted to the IT admin (migration `970003` and `Access`). The issues are the caller's conference's: another conference's id is `404`; a `reporter_user_id` or `account_id` of another conference is `422 validation_failed`.
+- **List:** `per_page` 1–100 (default 25). `status` is one state or a comma list of them; any other value is `422 validation_failed`. `search` matches the title, the description, the reporter's name and the reference, literally.
+- **Create:** an issue starts `open`. At most one of `reporter_user_id` and `reporter_name` (both is `422 validation_failed`); on `PUT`, setting one clears the other.
+- **States:** any state may follow any other.
+  - Entering `escalated` sets `escalated_at` and emails `OWNER_ALERT_EMAILS` (after the change is saved; none when the list is empty). The email holds the title, the category and a link to `/admin/support/{id}`, nothing else.
+  - Entering `resolved` sets `resolved_at` and `resolved_by`; moving out of `resolved` clears both, and the resolution text stays.
+- **`422 resolution_required`** (field `resolution`) when the issue would be `resolved` with an empty resolution.
+- **Audit:** `support.create {category}`; `support.update {changed: [field], status: {from, to}?}` only when something changed; a `PUT` that changes nothing writes nothing. Neither holds the title, the description, the resolution, the reporter's name or the reference.
+- **`queues.support_issues`** on `GET /admin/overview` (with `support.manage`) counts the issues `open`, `in_progress` or `escalated`.
 
 ### Privacy notice and help contact (L254.1, L255)
 - **`GET /privacy`** (new, public, throttle `config`) → `{text: {en: "…", lg: "…"}|null, updated_at}`. It is `null` until the owner's approved text is set, and the app then shows "The privacy notice will be published here."
@@ -824,6 +875,9 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 | *new* `model:prune` of sign-in challenges (a day after they end) and sign-in locks (a week after they end) | daily, beside the revoked-token prune |
 | *new* `users:privileged` | by hand (system owners) |
 | *new* `backup:keypair`, `backup:decrypt` | by hand (system owners, offline) |
+| *new* `release:record` | by `deploy/post-deploy.sh` after each deploy (part 7, L252.3) |
+
+Every scheduled command's last run is recorded in `scheduled_task_runs` by the scheduler's hooks (part 7, L252.1).
 
 `backup:run` exits 1 when the run failed (the row, the audit entry and the alerts are written first).
 

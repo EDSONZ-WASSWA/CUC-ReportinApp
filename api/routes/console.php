@@ -4,6 +4,8 @@ use App\Models\LoginChallenge;
 use App\Models\RevokedToken;
 use App\Models\SignInLock;
 use App\Support\ConferenceClock;
+use App\Support\ScheduledTasks;
+use Illuminate\Console\Scheduling\Schedule as ConsoleSchedule;
 use Illuminate\Support\Facades\Schedule;
 
 // Daily times are read in the conference timezone (D82, setting calendar.timezone).
@@ -44,3 +46,7 @@ Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:00')->timezone(
 // L207.1: the hashes of tokens revoked with their account are kept 180 days, then pruned.
 // Phase 9 (L238, L240.2): sign-in challenges a day after they end, lockouts a week after.
 Schedule::command('model:prune', ['--model' => [RevokedToken::class, LoginChallenge::class, SignInLock::class]])->dailyAt('03:10')->timezone($tz);
+
+// L252.1 (keep last): every task above records its last run in scheduled_task_runs, for the system
+// status page, through the scheduler's before, onSuccess and onFailure hooks.
+ScheduledTasks::track(app(ConsoleSchedule::class));

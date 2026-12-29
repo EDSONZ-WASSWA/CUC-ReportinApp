@@ -402,6 +402,23 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::get('admin/audit-logs', [Admin\AuditLogController::class, 'index']);
             Route::get('admin/audit-logs/actions', [Admin\AuditLogController::class, 'actions']);
             Route::get('admin/audit-logs/export.xlsx', [Admin\AuditLogController::class, 'export'])->middleware('throttle:compiled-files');
+            // Phase 9 part 7 (L251): the security page, scoped like the audit log.
+            Route::get('admin/security/summary', [Admin\SecurityAdminController::class, 'summary']);
+            Route::get('admin/security/events', [Admin\SecurityAdminController::class, 'events']);
+            Route::get('admin/roles', [Admin\SecurityAdminController::class, 'roles']);
+        });
+        // Phase 9 part 7 (L252, L256.19): system status, release history and the mail test.
+        Route::middleware('permission:settings.manage')->group(function () {
+            Route::get('admin/system/status', [Admin\SystemAdminController::class, 'status']);
+            Route::get('admin/system/releases', [Admin\SystemAdminController::class, 'releases']);
+            Route::post('admin/system/mail-test', [Admin\SystemAdminController::class, 'mailTest'])->middleware('throttle:mail-test');
+        });
+        // Phase 9 part 7 (L253): the support log.
+        Route::middleware('permission:support.manage')->group(function () {
+            Route::get('admin/support-issues', [Admin\SupportIssueAdminController::class, 'index']);
+            Route::post('admin/support-issues', [Admin\SupportIssueAdminController::class, 'store']);
+            Route::get('admin/support-issues/{issue}', [Admin\SupportIssueAdminController::class, 'show'])->whereNumber('issue');
+            Route::put('admin/support-issues/{issue}', [Admin\SupportIssueAdminController::class, 'update'])->whereNumber('issue');
         });
         Route::post('admin/purge', [Admin\OpsAdminController::class, 'purge'])->middleware('permission:data.purge');
     });
