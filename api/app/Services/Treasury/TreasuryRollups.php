@@ -15,8 +15,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * The week totals of final weekly reports and their sums (L307). A final report writes one row per
  * fund column of its cash book (`line = fund`) and one per combined group (`line = group`, with the
- * remitted and local shares rounded half-up to 4 places as the paper's "Combined Offerings - 50%"
- * row). Sums are done in SQL on DECIMAL(20,4) columns; nothing goes through a float.
+ * remitted and local shares rounded half-up at the version's `share_places` as the paper's "Combined
+ * Offerings - 50%" row; L319.4). Sums are done in SQL on DECIMAL(20,4) columns; nothing goes through a float.
  */
 final class TreasuryRollups
 {
@@ -69,11 +69,14 @@ final class TreasuryRollups
         $out = [];
         $groups = [];
         $pct = 50;
+        $places = 4;
         foreach ($definition['sections'] ?? [] as $section) {
             if (($section['layout'] ?? null) !== 'repeating_table' || ! isset($section['columns_from'])) {
                 continue;
             }
             $pct = (int) ($section['columns_from']['expanded']['combined_local_pct'] ?? $pct);
+            // L319.4: the version's own places for the shares (the currency's; 4 before L319).
+            $places = max(0, min(4, (int) ($section['columns_from']['expanded']['share_places'] ?? $places)));
             $rows = array_filter((array) ($answers[$section['key']] ?? []), fn ($r, $i) => is_int($i) && is_array($r), ARRAY_FILTER_USE_BOTH);
             foreach ($section['columns'] ?? [] as $column) {
                 $fund = FundExpansion::fundOf($column);
@@ -90,7 +93,7 @@ final class TreasuryRollups
                 $group = $fund['group'] ?? null;
                 [$remitted, $retained] = match ($kind) {
                     'trust' => [$sum, BigDecimal::zero()],
-                    'combined' => self::split($sum, $pct),
+                    'combined' => self::split($sum, $pct, $places),
                     default => [BigDecimal::zero(), $sum],
                 };
                 $out[$key] = ['line' => TreasuryWeekTotal::LINE_FUND, 'fund_key' => $key, 'kind' => $kind, 'fund_group' => $group,
@@ -102,7 +105,7 @@ final class TreasuryRollups
             break;
         }
         foreach ($groups as $group => $sum) {
-            [$remitted, $retained] = self::split($sum, $pct);
+            [$remitted, $retained] = self::split($sum, $pct, $places);
             $out['group:'.$group] = ['line' => TreasuryWeekTotal::LINE_GROUP, 'fund_key' => $group, 'kind' => 'combined', 'fund_group' => $group,
                 'amount' => (string) $sum->toScale(4), 'remitted' => (string) $remitted->toScale(4), 'retained' => (string) $retained->toScale(4)];
         }
@@ -110,11 +113,14 @@ final class TreasuryRollups
         return array_values($out);
     }
 
-    /** [remitted, local] of a combined sum: remitted = round(sum × (100 − pct) / 100, 4), local = the rest (L304.3). */
-    public static function split(BigDecimal|string $sum, int $pct): array
+    /**
+     * [remitted, local] of a combined sum: remitted = round(sum × (100 − pct) / 100, places), half away
+     * from zero as the formula's round(); local = the rest, so the two add up (L304.3, L319.4).
+     */
+    public static function split(BigDecimal|string $sum, int $pct, int $places = 4): array
     {
         $sum = BigDecimal::of($sum);
-        $remitted = $sum->multipliedBy(100 - $pct)->dividedBy(100, 4, RoundingMode::HalfUp);
+        $remitted = $sum->multipliedBy(100 - $pct)->dividedBy(100, max(0, min(4, $places)), RoundingMode::HalfUp);
 
         return [$remitted, $sum->minus($remitted)];
     }

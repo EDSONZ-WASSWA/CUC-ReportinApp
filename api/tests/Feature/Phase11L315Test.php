@@ -8,8 +8,10 @@ use App\Models\AppNotification;
 use App\Models\AuditFinding;
 use App\Models\AuditLog;
 use App\Models\Church;
+use App\Models\Department;
 use App\Models\District;
 use App\Models\Form;
+use App\Models\FormAudience;
 use App\Models\Period;
 use App\Models\Posting;
 use App\Models\Submission;
@@ -22,6 +24,7 @@ use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionService;
 use App\Services\Treasury\Retention;
 use App\Services\Treasury\RollupFill;
+use App\Services\Treasury\TreasuryAccess;
 use App\Support\Access;
 use App\Support\CurrentConference;
 use App\Support\Settings\Settings;
@@ -208,6 +211,18 @@ test('the client never names a church: an invented row or block is dropped and n
     ]]));
     expect($filled['remittances']['x']['tithe'])->toBe(5)->and($meta)->not->toHaveKey('remittances.x.tithe')
         ->and($meta)->toHaveKey("remittances.{$own}.tithe");
+
+    // Blocks (L319.8): an invented church block of stewardship_q is dropped; a renamed one keeps its church.
+    $q4 = Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')->where('year', 2026)->where('number', 4)->firstOrFail();
+    $sid = $this->postJson("/api/v1/forms/stewardship_q/periods/{$q4->id}/draft", [], p315H($pastor))->assertSuccessful()->json('submission.id');
+    $blocks = $this->getJson("/api/v1/submissions/{$sid}", p315H($pastor))->assertOk()->json('submission.answers');
+    $ownBlock = collect($blocks['church'])->filter(fn ($b) => is_array($b) && ($b['_church_id'] ?? null) === $church->id)->keys()->first();
+    expect($ownBlock)->not->toBeNull()->and(collect($blocks['church'])->pluck('_church_id')->all())->not->toContain($elsewhere->id);
+    $blocks['church'][$ownBlock]['_church_id'] = $elsewhere->id;
+    $blocks['church']['b_forged'] = ['_church_id' => $elsewhere->id, '_church_name' => 'Elsewhere Church', 'tithes' => ['offering_given' => ['m1' => 9]]];
+    $kept = $this->putJson("/api/v1/submissions/{$sid}", ['answers' => $blocks], p315H($pastor))->assertOk()->json('submission.answers');
+    expect($kept['church'])->not->toHaveKey('b_forged')->and($kept['church'][$ownBlock]['_church_id'])->toBe($church->id)
+        ->and(p315In(fn () => Submission::query()->findOrFail($sid))->answers['church'])->not->toHaveKey('b_forged');
 });
 
 test('reading a correction on giving is audited once an hour and never cached (L315.3)', function () {
@@ -594,4 +609,165 @@ test('the offline store\'s read of a sent report records no receipt; an opening 
     expect($receipts())->toHaveCount(0)->and($sent->refresh()->received_at)->toBeNull();
     $this->getJson("/api/v1/submissions/{$sent->id}", p315H($recipient))->assertOk();
     expect($receipts())->toHaveCount(1)->and($receipts()->first()->source)->toBe('auto');
+});
+
+/** Every printed cell of a paper model (`{text, num, money}`). */
+function p315Cells(array $node): array
+{
+    $cells = [];
+    if (array_key_exists('num', $node) && array_key_exists('text', $node)) {
+        $cells[] = $node;
+    }
+    foreach ($node as $child) {
+        if (is_array($child)) {
+            array_push($cells, ...p315Cells($child));
+        }
+    }
+
+    return $cells;
+}
+
+test('an audited week offers no edit and takes no edit request (L319.1)', function () {
+    Storage::fake('local');
+    [$church, $treasurer, $pastor, $form] = p315Setup('Edit Church');
+    $et = $this->makeUser('executive_treasurer');
+    $auditor = $this->makeUser(Access::CHURCH_AUDITOR);
+    p315Assign($et, $auditor, $church);
+    $week = p315Send($treasurer, $form, '2026-10-31', 5000);
+    p315Final($week, $treasurer, $pastor, '2026-11-02');
+    $can = fn () => $this->getJson("/api/v1/submissions/{$week->id}", p315H($treasurer))->assertOk()->json('submission.can');
+    expect($can()['edit'] || $can()['request_edit'])->toBeTrue();
+
+    $this->postJson('/api/v1/audit/periods', ['church_id' => $church->id, 'period_id' => p315Month('2026-10-01')->id], p315H($auditor))->assertCreated();
+    expect($can())->toMatchArray(['edit' => false, 'request_edit' => false]);
+    $this->postJson("/api/v1/submissions/{$week->id}/edit-requests", ['reason' => 'A late receipt'], p315H($treasurer))
+        ->assertStatus(409)->assertJsonPath('error.code', 'period_audited')->assertJsonPath('error.details.by', $auditor->name);
+});
+
+test('My Forms leaves out an audited month\'s unsent week and lists a started one as closed (L319.2)', function () {
+    [$church, $treasurer, , $form] = p315Setup('Closed Weeks Church');
+    p315In(fn () => Posting::query()->where('user_id', $treasurer->id)->update(['starts_on' => '2026-01-01']));
+    $et = $this->makeUser('executive_treasurer');
+    $auditor = $this->makeUser(Access::CHURCH_AUDITOR);
+    p315Assign($et, $auditor, $church);
+    $started = p315In(fn () => SubmissionService::draft($treasurer, $form, p315Sabbath('2026-10-31')));
+    $this->postJson('/api/v1/audit/periods', ['church_id' => $church->id, 'period_id' => p315Month('2026-10-01')->id], p315H($auditor))->assertCreated();
+
+    $all = collect($this->getJson('/api/v1/my/forms', p315H($treasurer))->assertOk()->json('data'));
+    $weeks = $all->where('form.key', 'church_weekly')->keyBy('period.ends_on');
+    expect($weeks)->not->toHaveKey('2026-10-24')
+        ->and($weeks['2026-10-31']['closed'])->toBe('period_audited')->and($weeks['2026-10-31']['submission_id'])->toBe($started->id)
+        ->and($weeks->where('closed', null)->count())->toBe($weeks->count() - 1);
+    // A closed draft is not due.
+    $due = collect($this->getJson('/api/v1/me/summary', p315H($treasurer))->assertOk()->json('tiles'))->firstWhere('key', 'reports_due')['value'];
+    expect($due)->toBe($all->where('closed', null)->whereNotIn('display_status', ['submitted', 'late'])->count());
+});
+
+test('roll-ups follow section routing: a viewer routed only the details gets no remittances figures (L319.3)', function () {
+    [$church, $treasurer, $pastor, $weekly] = p315Setup('Routed Church');
+    $church->forceFill(['treasury_live_from' => '2026-07-01'])->save();
+    $base = p315Send($treasurer, $weekly, '2026-09-26', 1);
+    p315Week($base, $church, '2026-10-03', ['tithe' => 1000]);
+    $october = p315Month('2026-10-01');
+    $id = $this->postJson("/api/v1/forms/monthly_financial/periods/{$october->id}/draft", [], p315H($pastor))->assertSuccessful()->json('submission.id');
+    $answers = $this->getJson("/api/v1/submissions/{$id}", p315H($pastor))->assertOk()->json('submission.answers');
+    $answers['details']['pastor_name'] = 'District Pastor';
+    $this->putJson("/api/v1/submissions/{$id}", ['answers' => $answers], p315H($pastor))->assertOk();
+    p315In(function () use ($id, $pastor) {
+        $draft = Submission::query()->findOrFail($id);
+        $warnings = array_column(array_filter(SubmissionService::preview($draft)['violations'], fn ($v) => $v['severity'] === 'warning'), 'id');
+        SubmissionService::submit($draft->refresh(), $pastor, $warnings);
+    });
+    $health = $this->makeUser('departmental_director');
+    $this->postToUnit($health, 'health_ministries');
+    p315In(fn () => FormAudience::query()->create([
+        'form_id' => Form::query()->where('key', 'monthly_financial')->value('id'), 'department_id' => Department::query()->where('key', 'health_ministries')->value('id'),
+        'audience' => FormAudience::AUDIENCE_UNIT, 'relation' => FormAudience::RECIPIENT, 'section_key' => 'details',
+    ]));
+    $own = "remittances.church_{$church->id}.tithe";
+
+    $routed = $this->getJson("/api/v1/submissions/{$id}", p315H($health))->assertOk()->json('submission');
+    expect($routed['answers'])->not->toHaveKey('remittances')
+        ->and(collect(array_keys((array) $routed['rollups']))->filter(fn ($k) => str_starts_with((string) $k, 'remittances.'))->all())->toBe([])
+        ->and(collect($routed['church_rows'] ?? [])->pluck('weekly')->filter()->all())->toBe([]);
+    // The pastor, who gets every section, still sees them.
+    $mine = $this->getJson("/api/v1/submissions/{$id}", p315H($pastor))->assertOk()->json('submission');
+    expect((array) $mine['rollups'])->toHaveKey($own)
+        ->and(collect($mine['church_rows'])->firstWhere('church_id', $church->id)['weekly'])->toBe(['weeks_final' => 1, 'weeks_expected' => 5]);
+});
+
+test('the 50% shares add up in the currency\'s units: 1,001 is 501 remitted and 500 local, stored and printed (L319.4)', function () {
+    Storage::fake('local');
+    [, $treasurer, $pastor, $form] = p315Setup('Split Church');
+    $cashBook = collect(p315In(fn () => $form->currentVersion->definition)['sections'])->firstWhere('key', 'cash_book');
+    expect($cashBook['columns_from']['expanded']['share_places'])->toBe(0);
+    $week = p315In(function () use ($treasurer, $form) {
+        $draft = SubmissionService::draft($treasurer, $form, p315Sabbath('2026-10-31'));
+        SubmissionService::saveDraft($draft, ['cash_book' => [['giver' => ['loose' => true], 'receipt_no' => 1, 'fund_sabbath_school' => 1001]],
+            'statement' => ['brought_forward' => 0, 'less_payment' => 0]], [], $treasurer);
+        $warnings = array_column(array_filter(SubmissionService::preview($draft->refresh())['violations'], fn ($v) => $v['severity'] === 'warning'), 'id');
+
+        return SubmissionService::submit($draft->refresh(), $treasurer, $warnings);
+    });
+    expect($week->answers['cash_book'][0]['combined_lcb'])->toEqual(500);
+    p315Final($week, $treasurer, $pastor, '2026-11-02');
+    $group = TreasuryWeekTotal::withoutGlobalScope('conference')->where('submission_id', $week->id)->where('line', 'group')->firstOrFail();
+    expect((string) $group->amount)->toBe('1001.0000')->and((string) $group->remitted)->toBe('501.0000')->and((string) $group->retained)->toBe('500.0000');
+
+    $cells = collect(p315Cells($this->getJson("/api/v1/submissions/{$week->id}/paper", p315H($pastor))->assertOk()->json('paper.blocks')));
+    $printed = fn (int $n) => $cells->filter(fn (array $c) => (float) $c['num'] === (float) $n);
+    expect($printed(501)->isNotEmpty())->toBeTrue()->and($printed(500)->isNotEmpty())->toBeTrue()
+        ->and($printed(501)->pluck('text')->unique()->values()->all())->toBe(['501'])
+        ->and($printed(500)->pluck('text')->unique()->values()->all())->toBe(['500'])
+        ->and($cells->contains(fn (array $c) => fmod((float) $c['num'], 1.0) !== 0.0))->toBeFalse();
+});
+
+test('an assignment not started is cancelled by ending it the day before; the IT admin withdraws a pending one (L319.5)', function () {
+    [$church, $treasurer, , $form] = p315Setup('Cancel Church');
+    $et = $this->makeUser('executive_treasurer');
+    $itAdmin = $this->makeUser('it_admin');
+    $auditor = $this->makeUser(Access::CHURCH_AUDITOR);
+    $assign = fn (User $by, Church $at, string $starts) => $this->postJson('/api/v1/auditor-assignments',
+        ['user_id' => $auditor->id, 'church_id' => $at->id, 'starts_on' => $starts], p315H($by))->assertCreated()->json('assignment');
+    $end = fn (User $who, array $a, string $on) => $this->postJson("/api/v1/auditor-assignments/{$a['id']}/end", ['ends_on' => $on], p315H($who));
+
+    $later = $assign($et, $church, '2026-11-20');
+    $end($et, $later, '2026-11-19')->assertOk()->assertJsonPath('assignment.status', 'cancelled')->assertJsonPath('assignment.ends_on', '2026-11-19');
+    $log = AuditLog::withoutGlobalScope('conference')->where('action', 'auditor.cancel')->latest('id')->firstOrFail();
+    expect($log->meta)->toMatchArray(['auditor_assignment_id' => $later['id'], 'to' => '2026-11-19', 'pending' => false]);
+    $end($et, $later, '2026-11-30')->assertStatus(409)->assertJsonPath('error.code', 'assignment_closed')->assertJsonPath('error.details.status', 'cancelled');
+
+    // A pending one the IT admin made, past its start: only they withdraw it so; it cannot be confirmed after.
+    $other = p315In(fn () => Church::query()->create(['district_id' => $church->district_id, 'name' => 'Pending Church', 'type' => 'organised']));
+    $pending = $assign($itAdmin, $other, '2026-11-01');
+    $end($et, $pending, '2026-10-31')->assertStatus(422)->assertJsonPath('error.details.field', 'ends_on');
+    $end($itAdmin, $pending, '2026-10-31')->assertOk()->assertJsonPath('assignment.status', 'cancelled');
+    $this->postJson("/api/v1/auditor-assignments/{$pending['id']}/confirm", [], p315H($et))
+        ->assertStatus(409)->assertJsonPath('error.code', 'not_pending')->assertJsonPath('error.details.status', 'cancelled');
+    $cancelled = collect($this->getJson('/api/v1/auditor-assignments?status=cancelled', p315H($et))->assertOk()->json('data'))->pluck('id')->sort()->values()->all();
+    expect($cancelled)->toBe(collect([$later['id'], $pending['id']])->sort()->values()->all());
+
+    // On the day it would have started, the auditor reads nothing of the church.
+    $sent = p315Send($treasurer, $form, '2026-10-31', 5000);
+    $this->travelTo(now()->setDate(2026, 11, 20));
+    expect(TreasuryAccess::isAuditorOf($auditor->refresh(), (int) $church->id, '2026-11-20'))->toBeFalse();
+    $this->getJson("/api/v1/submissions/{$sent->id}", p315H($auditor))->assertForbidden();
+    expect(AuditLog::withoutGlobalScope('conference')->where('user_id', $auditor->id)->where('action', 'giving.view')->count())->toBe(0);
+});
+
+test('the audit report PDF writes giving.view for each report whose giver-row corrections it prints (L319.8)', function () {
+    [$church, $treasurer, , $form] = p315Setup('Report Church');
+    $et = $this->makeUser('executive_treasurer');
+    $auditor = $this->makeUser(Access::CHURCH_AUDITOR);
+    p315Assign($et, $auditor, $church);
+    $sent = p315Send($treasurer, $form, '2026-10-31', 5000);
+    $this->postJson("/api/v1/submissions/{$sent->id}/findings", [
+        'note' => 'Tithe counted twice', 'correction' => ['path' => 'cash_book.0.fund_tithe', 'value' => 2500],
+    ], p315H($auditor))->assertCreated();
+    $this->postJson("/api/v1/submissions/{$sent->id}/findings", ['note' => 'The receipt book was not shown'], p315H($auditor))->assertCreated();
+
+    $pdf = $this->get("/api/v1/audit/churches/{$church->id}/report.pdf?period=".p315Month('2026-10-01')->id, p315H($auditor))->assertOk();
+    expect($pdf->headers->get('Cache-Control'))->toContain('no-store');
+    $reads = AuditLog::withoutGlobalScope('conference')->where('user_id', $auditor->id)->where('action', 'giving.view')->where('meta->context', 'audit_report')->get();
+    expect($reads)->toHaveCount(1)->and((int) $reads[0]->subject_id)->toBe($sent->id)->and($reads[0]->meta['rows'])->toBe(1);
 });

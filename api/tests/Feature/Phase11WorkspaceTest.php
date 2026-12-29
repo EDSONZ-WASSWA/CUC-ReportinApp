@@ -82,7 +82,7 @@ test('the workspace answers the shapes the contract writes down (L309, L307)', f
     Storage::fake('local');
     [$church, $treasurer, $pastor, $form] = p11kSetup('Ledger Church');
     $et = $this->makeUser('executive_treasurer');
-    // 7 Nov: tithe 100,000 and a combined group of 10,001 (5,000.5 each way); slip, confirmed, received.
+    // 7 Nov: tithe 100,000 and a combined group of 10,001 (5,001 remitted, 5,000 local in UGX's units, L319.4); slip, confirmed, received.
     $final = p11kSend($treasurer, $form, p11kSabbath('2026-11-07'), [[null, 1, 100000, 3001, 7000]]);
     $this->post("/api/v1/submissions/{$final->id}/attachments", [
         'file' => UploadedFile::fake()->create('slip.pdf', 20, 'application/pdf'), 'field_key' => 'deposit_slips', 'banking_date' => '2026-11-15', 'amount' => '110000',
@@ -120,12 +120,12 @@ test('the workspace answers the shapes the contract writes down (L309, L307)', f
 
     // Trust and local; remittances due and received.
     $month = $this->getJson("/api/v1/treasury/trust-local?church={$church->id}&{$nov}", p11kH($et))->assertOk()->json('data.0');
-    expect($month)->toMatchArray(['month' => '2026-11', 'trust' => '100000.0000', 'combined_remitted' => '5000.5000', 'combined_local' => '5000.5000',
-        'local' => '0.0000', 'remitted' => '105000.5000', 'retained' => '5000.5000', 'total' => '110001.0000']);
+    expect($month)->toMatchArray(['month' => '2026-11', 'trust' => '100000.0000', 'combined_remitted' => '5001.0000', 'combined_local' => '5000.0000',
+        'local' => '0.0000', 'remitted' => '105001.0000', 'retained' => '5000.0000', 'total' => '110001.0000']);
     $remit = $this->getJson("/api/v1/treasury/remittances?church={$church->id}&{$nov}", p11kH($et))->assertOk()->json();
-    expect($remit['data'][0])->toMatchArray(['month' => '2026-11', 'weeks_final' => 1, 'due' => '105000.5000', 'received_weeks' => 1,
-        'received' => '105000.5000', 'outstanding' => '0.0000', 'receipts' => ['R-0042']])
-        ->and($remit['totals']['due'])->toBe('105000.5000')->and($remit['meta']['total'])->toBe(1);
+    expect($remit['data'][0])->toMatchArray(['month' => '2026-11', 'weeks_final' => 1, 'due' => '105001.0000', 'received_weeks' => 1,
+        'received' => '105001.0000', 'outstanding' => '0.0000', 'receipts' => ['R-0042']])
+        ->and($remit['totals']['due'])->toBe('105001.0000')->and($remit['meta']['total'])->toBe(1);
 
     // The reconciliation of one church: sent weeks count too.
     $this->getJson("/api/v1/treasury/reconciliation?{$nov}", p11kH($et))->assertStatus(422);
@@ -140,7 +140,7 @@ test('the workspace answers the shapes the contract writes down (L309, L307)', f
     expect($roll['data'][0])->toMatchArray(['period' => '2026-11', 'from' => '2026-11-01', 'to' => '2026-11-30', 'church_id' => $church->id, 'weeks_final' => 1, 'weeks_expected' => 4])
         ->and($lines->firstWhere('fund', 'tithe'))->toBe(['line' => 'fund', 'fund' => 'tithe', 'kind' => 'trust', 'group' => null, 'label' => 'Tithe',
             'amount' => '100000.0000', 'remitted' => '100000.0000', 'local' => '0.0000', 'currency' => 'UGX'])
-        ->and($lines->last())->toMatchArray(['line' => 'group', 'fund' => 'combined_offering', 'label' => 'Combined Offerings', 'remitted' => '5000.5000'])
+        ->and($lines->last())->toMatchArray(['line' => 'group', 'fund' => 'combined_offering', 'label' => 'Combined Offerings', 'remitted' => '5001.0000'])
         ->and($roll['currency_totals'])->toBe(['UGX' => '110001.0000']);
     $byWeek = $this->getJson("/api/v1/treasury/rollups?church={$church->id}&{$nov}&by=week&fund=tithe", p11kH($et))->assertOk()->json('data');
     expect(array_column($byWeek, 'period'))->toBe(['2026-11-07', '2026-11-14', '2026-11-21', '2026-11-28'])
@@ -150,8 +150,8 @@ test('the workspace answers the shapes the contract writes down (L309, L307)', f
     $november = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')->where('starts_on', '2026-11-01')->firstOrFail();
     $statement = $this->getJson("/api/v1/treasury/statements?church={$church->id}&period={$november->id}", p11kH($et))->assertOk()->json();
     expect($statement['weeks'])->toHaveCount(1)->and($statement['weeks'][0])->toMatchArray(['sabbath' => '2026-11-07', 'total' => '110001.0000',
-        'remitted' => '105000.5000', 'retained' => '5000.5000', 'receipt_no' => 'R-0042'])
-        ->and($statement['totals']['received'])->toBe('105000.5000')->and($statement['meta']['weeks_expected'])->toBe(4)
+        'remitted' => '105001.0000', 'retained' => '5000.0000', 'receipt_no' => 'R-0042'])
+        ->and($statement['totals']['received'])->toBe('105001.0000')->and($statement['meta']['weeks_expected'])->toBe(4)
         ->and($statement['document']['tables'][0]['head'][0])->toBe('Sabbath');
     $this->get("/api/v1/treasury/statements.pdf?church={$church->id}&period={$november->id}", p11kH($et))->assertOk()->assertHeader('Content-Type', 'application/pdf');
     $this->get("/api/v1/treasury/statements.xlsx?church={$church->id}&period={$november->id}", p11kH($et))->assertOk();

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\AppException;
+use App\Models\AuditedPeriod;
 use App\Models\Church;
 use App\Models\Department;
 use App\Models\Form;
@@ -11,6 +12,7 @@ use App\Models\PeriodWaiver;
 use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\User;
+use App\Services\Treasury\GiverRows;
 use App\Support\ConferenceClock;
 use App\Support\ReportingStart;
 use Carbon\CarbonImmutable;
@@ -174,6 +176,8 @@ final class MyFormsList
         $startsOn = ReportingStart::on((int) $this->user->conference_id);
         // L316.1.4: a church's treasury reports are owed from its treasury start (B21: started ones are listed).
         $liveFrom = $this->treasuryStarts($wanted);
+        // L319.2: the audited periods of those churches (a closed period owes nothing).
+        $marks = $this->auditedMarks($wanted);
         foreach ($wanted as [$form, $subject, $list, $current, $postedOn]) {
             $key = SubmissionService::subjectKeyOf($subject);
             // L194: the day the form's first version applies from; L201: null when a version with no
@@ -184,10 +188,17 @@ final class MyFormsList
             $bound = collect([$postedOn, $startsOn,
                 $form->filler === 'treasury' && $subject['subject_type'] === 'church' ? ($liveFrom[(int) $subject['church_id']] ?? null) : null,
             ])->filter()->max();
+            $churchMarks = $form->filler === 'treasury' && $subject['subject_type'] === 'church'
+                ? $marks->get((int) $subject['church_id'], collect()) : collect();
             foreach ($list as $period) {
                 $pair = $form->id.'|'.$period->id.'|'.$key;
                 $submission = $submissions->get($pair);
                 $isCurrent = isset($current[$period->id]);
+                $day = $churchMarks->isEmpty() ? null : GiverRows::sabbathOf($period);
+                $closed = $day !== null && $churchMarks->contains(fn (AuditedPeriod $m) => $m->starts_on->toDateString() <= $day && $m->ends_on->toDateString() >= $day);
+                if ($closed && ! $submission) {
+                    continue;
+                }
                 // Nothing new can start for a subject not listed on the period's start (L83), nor for
                 // a period the form is retired for (L145).
                 if (! $submission && (! $form->isOpenFor($period)
@@ -207,11 +218,26 @@ final class MyFormsList
                         continue;
                     }
                 }
-                $items[] = $this->item($form, $period, $subject, $submission, $quarterEnds, $withGate);
+                $items[] = $this->item($form, $period, $subject, $submission, $quarterEnds, $withGate) + ['closed' => $closed ? 'period_audited' : null];
             }
         }
 
         return $items;
+    }
+
+    /**
+     * L319.2: the audited periods of the churches a treasury form is listed for, by church id (one query).
+     *
+     * @param  list<array{0: Form, 1: array<string, mixed>}>  $wanted
+     * @return Collection<int, Collection<int, AuditedPeriod>>
+     */
+    private function auditedMarks(array $wanted): Collection
+    {
+        $ids = collect($wanted)->filter(fn ($w) => $w[0]->filler === 'treasury' && $w[1]['subject_type'] === 'church' && ! empty($w[1]['church_id']))
+            ->map(fn ($w) => (int) $w[1]['church_id'])->unique()->values()->all();
+
+        return $ids === [] ? collect() : AuditedPeriod::query()->whereIn('church_id', $ids)
+            ->get(['id', 'church_id', 'starts_on', 'ends_on'])->groupBy(fn (AuditedPeriod $m) => (int) $m->church_id);
     }
 
     /**

@@ -9,6 +9,7 @@ use App\Models\Church;
 use App\Models\Period;
 use App\Models\TreasuryWeekTotal;
 use App\Services\AuditLogger;
+use App\Services\GivingAccess;
 use App\Services\Treasury\RollupFill;
 use App\Services\Treasury\TreasuryAccess;
 use App\Services\Treasury\TreasuryDocument;
@@ -165,6 +166,10 @@ class WorkspaceController extends Controller
         abort_unless(in_array($period->cycle, ['monthly', 'quarterly'], true), 422, __('cuc.errors.validation_failed'));
         $report = Workspace::auditReport($church, $period);
         AuditLogger::record('audit.report', $church->conference_id, $user->id, 'church', $church->id, ['period_id' => $period->id] + $report['meta']);
+        // L319.8: printing corrections of giver rows is a read of that giving (D2).
+        foreach ($report['giving'] as [$submission, $rows]) {
+            GivingAccess::record($user, $submission, 'audit_report', $rows);
+        }
 
         return TreasuryDocument::pdf($report['document'], 'audit-'.$church->id.'-'.$period->id.'.pdf');
     }

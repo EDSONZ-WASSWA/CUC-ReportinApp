@@ -101,7 +101,8 @@ test('every save records the church rows, the report shows them, and a send name
     // Alpha full, Beta one cell, every other church nothing: no "mark filled" step.
     $saved = $save(['church_'.$alpha->id => p6rMonthRow(), 'church_'.$beta->id => ['memberships' => 40]]);
     $rows = collect($saved['church_rows'])->keyBy('church_id');
-    expect($rows[$alpha->id])->toBe(['church_id' => $alpha->id, 'name' => 'Row Alpha Church', 'status' => 'filled'])
+    // L316.3.1: `weekly` is null for a church whose figures are typed (not filled from weekly reports).
+    expect($rows[$alpha->id])->toBe(['church_id' => $alpha->id, 'name' => 'Row Alpha Church', 'status' => 'filled', 'weekly' => null])
         ->and($rows[$beta->id]['status'])->toBe('in_progress')
         ->and($rows->except([$alpha->id, $beta->id])->pluck('status')->unique()->values()->all())->toBeIn([[], ['not_started']])
         ->and($rows->keys()->map(fn ($k) => 'church_'.$k)->all())->toBe($rowKeys); // the report's church order

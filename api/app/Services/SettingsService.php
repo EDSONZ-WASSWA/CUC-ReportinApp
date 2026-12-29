@@ -319,7 +319,8 @@ final class SettingsService
             'columns.*.kind' => ['required', 'in:trust,local,combined'],
             'columns.*.group' => ['nullable', 'string', 'regex:/^[a-z][a-z0-9_]{0,31}$/'],
             'columns.*.order' => ['required', 'integer', 'min:0', 'max:999'],
-            'columns.*.active' => ['required', 'boolean'],
+            // L319.8: a fund without `active` is active, as everywhere else (L315.6).
+            'columns.*.active' => ['sometimes', 'boolean'],
         ]);
         if ($validator->fails()) {
             return [null, $validator->errors()->first()];
@@ -342,7 +343,7 @@ final class SettingsService
             'kind' => $c['kind'],
             'group' => $c['kind'] === 'combined' ? $c['group'] : null,
             'order' => (int) $c['order'],
-            'active' => (bool) $c['active'],
+            'active' => (bool) ($c['active'] ?? true),
         ], fn ($v) => $v !== null), $value);
         usort($out, fn ($a, $b) => [$a['order'], $a['key']] <=> [$b['order'], $b['key']]);
 

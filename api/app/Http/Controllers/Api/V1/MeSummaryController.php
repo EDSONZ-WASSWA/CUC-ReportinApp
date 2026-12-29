@@ -155,7 +155,8 @@ class MeSummaryController extends Controller
     private static function reportsDue(User $user): int
     {
         return collect(MyFormsList::items($user, false, withGate: false))
-            ->filter(fn (array $item) => $item['_submission']?->status !== 'submitted')
+            // L319.2: a draft of an audited period is closed, so it is not due.
+            ->filter(fn (array $item) => $item['_submission']?->status !== 'submitted' && ($item['closed'] ?? null) === null)
             ->count();
     }
 }

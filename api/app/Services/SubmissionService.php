@@ -1349,12 +1349,13 @@ final class SubmissionService
      * back for correction as `needs_correction`.
      *
      * @param  list<string>  $visibleSections
+     * @param  array<string, mixed>|null  $answers  the answers to count (L319.8: with the weekly figures filled), else the stored ones
      * @return list<array{church_id: int, name: ?string, status: string}>
      */
-    public static function churchRows(Submission $submission, array $visibleSections): array
+    public static function churchRows(Submission $submission, array $visibleSections, ?array $answers = null): array
     {
         $definition = new Definition($submission->formVersion->definition);
-        $answers = $submission->answers ?? [];
+        $answers ??= $submission->answers ?? [];
         $hidden = Visibility::hidden($definition->sections(), $answers);
         $listed = $submission->district_id && $submission->period
             ? array_flip(array_map('intval', StructureTimeline::churchIds((int) $submission->district_id,

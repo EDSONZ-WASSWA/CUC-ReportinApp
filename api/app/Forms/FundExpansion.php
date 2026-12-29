@@ -2,6 +2,7 @@
 
 namespace App\Forms;
 
+use App\Support\CurrencyPlaces;
 use App\Support\Settings\Settings;
 
 /**
@@ -27,6 +28,9 @@ use App\Support\Settings\Settings;
  */
 final class FundExpansion
 {
+    /** The places the remitted share rounds to while a definition expands (L319.4). */
+    private static int $places = 4;
+
     public const FUND_SETTING = 'money.fund_columns';
 
     public const DENOMINATION_SETTING = 'money.denominations';
@@ -63,7 +67,8 @@ final class FundExpansion
         $currency = (string) ($settings->get('money.default_currency', $conferenceId) ?? '');
         $denominations = (array) $settings->get(self::DENOMINATION_SETTING, $conferenceId);
 
-        return self::expandWith($definition, $funds, $pct, $locals, array_values((array) ($denominations[$currency] ?? [])));
+        return self::expandWith($definition, $funds, $pct, $locals, array_values((array) ($denominations[$currency] ?? [])),
+            CurrencyPlaces::of($conferenceId, $currency));
     }
 
     /**
@@ -71,8 +76,20 @@ final class FundExpansion
      *
      * @param  list<array<string, mixed>>  $funds  the active funds, in order
      * @param  list<int|float>  $denominations
+     * @param  int  $places  the places the remitted share rounds to: the currency's (L319.4); 4 as before L319
      */
-    public static function expandWith(array $definition, array $funds, int $pct, int $locals, array $denominations = []): array
+    public static function expandWith(array $definition, array $funds, int $pct, int $locals, array $denominations = [], int $places = 4): array
+    {
+        $previous = self::$places;
+        self::$places = max(0, min(4, $places));
+        try {
+            return self::expandAll($definition, $funds, $pct, $locals, $denominations);
+        } finally {
+            self::$places = $previous;
+        }
+    }
+
+    private static function expandAll(array $definition, array $funds, int $pct, int $locals, array $denominations): array
     {
         $tables = [];
         foreach ($definition['sections'] as $i => $section) {
@@ -167,7 +184,7 @@ final class FundExpansion
             }
         }
         $section['columns'] = $columns;
-        $section['columns_from']['expanded'] = ['funds' => count($funds), 'local_columns' => $locals, 'combined_local_pct' => $pct];
+        $section['columns_from']['expanded'] = ['funds' => count($funds), 'local_columns' => $locals, 'combined_local_pct' => $pct, 'share_places' => self::$places];
 
         return $section;
     }
@@ -202,7 +219,7 @@ final class FundExpansion
                 $sum = 'sum('.implode(', ', array_map(fn ($k) => "sumcol(\${$of}.fund_{$k})", $keys)).')';
                 $row = [
                     'key' => $prefix.$group, 'label' => $label, 'type' => 'calculated',
-                    'calc' => "round({$sum} * ".self::share($pct).', 4)',
+                    'calc' => "round({$sum} * ".self::share($pct).', '.self::$places.')',
                     'fund' => ['key' => $group, 'kind' => 'combined', 'group' => $group], 'generated' => true,
                 ];
                 // After the fund that precedes the group's first fund in the setting.
@@ -237,7 +254,7 @@ final class FundExpansion
             }
         }
         $section['rows'] = [...array_slice($own, 0, $at), ...$generated, ...array_slice($own, $at)];
-        $section['rows_from']['expanded'] = ['rows' => count($generated), 'combined_local_pct' => $pct];
+        $section['rows_from']['expanded'] = ['rows' => count($generated), 'combined_local_pct' => $pct, 'share_places' => self::$places];
 
         return $section;
     }
@@ -297,7 +314,7 @@ final class FundExpansion
         }
         if ($measure === 'trust') {
             foreach ($groups as $cells) {
-                $parts[] = 'round(sum('.implode(', ', $cells).') * '.self::share($pct).', 4)';
+                $parts[] = 'round(sum('.implode(', ', $cells).') * '.self::share($pct).', '.self::$places.')';
             }
         }
         if ($measure === 'local') {
@@ -323,12 +340,12 @@ final class FundExpansion
         return $parts === [] ? 'null' : 'sum('.implode(', ', $parts).')';
     }
 
-    /** sum(group) − round(sum(group) × share, 4): the rest, so the two shares make the whole. */
+    /** sum(group) − round(sum(group) × share, places): the rest, so the two shares make the whole (L319.4). */
     private static function groupLocal(array $cells, int $pct): string
     {
         $sum = 'sum('.implode(', ', $cells).')';
 
-        return "({$sum} - round({$sum} * ".self::share($pct).', 4))';
+        return "({$sum} - round({$sum} * ".self::share($pct).', '.self::$places.'))';
     }
 
     /**

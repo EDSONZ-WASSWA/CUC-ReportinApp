@@ -143,16 +143,16 @@ test('a week is sent, waits for its slip, is confirmed and writes its totals wit
         ->and((string) $totals['fund:tithe']->remitted)->toBe('100000.0000')
         ->and($totals['fund:tithe']->sabbath_on->toDateString())->toBe('2026-11-14')
         ->and($totals['fund:tithe']->is_final)->toBeTrue();
-    // Combined group: 4001 + 9000 = 13001; remitted round(13001 * 0.5, 4) = 6500.5, local the rest.
+    // Combined group: 4001 + 9000 = 13001; remitted round(13001 * 0.5) = 6501 in UGX's units (L319.4), local the rest.
     expect((string) $totals['group:combined_offering']->amount)->toBe('13001.0000')
-        ->and((string) $totals['group:combined_offering']->remitted)->toBe('6500.5000')
-        ->and((string) $totals['group:combined_offering']->retained)->toBe('6500.5000');
+        ->and((string) $totals['group:combined_offering']->remitted)->toBe('6501.0000')
+        ->and((string) $totals['group:combined_offering']->retained)->toBe('6500.0000');
 
     $sum = fn (array $selector, string $measure) => TreasuryRollups::sum([$church->id], '2026-11-01', '2026-11-30', $selector, $measure)['value'];
     expect($sum(['fund' => 'tithe'], 'total'))->toBe('100000.0000')
         ->and($sum([], 'total'))->toBe('113001.0000')
-        ->and($sum([], 'remitted'))->toBe('106500.5000')
-        ->and($sum(['kind' => 'combined'], 'local'))->toBe('6500.5000');
+        ->and($sum([], 'remitted'))->toBe('106501.0000')
+        ->and($sum(['kind' => 'combined'], 'local'))->toBe('6500.0000');
 
     // The register (#19): one row per giver and one for loose cash, D2 only, audited (L308).
     $november = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')->where('starts_on', '2026-11-01')->firstOrFail();

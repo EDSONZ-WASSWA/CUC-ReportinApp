@@ -90,8 +90,35 @@ final class Retention
                 $count++;
             }
         }
+        // L319.8: a version move keeps removed answers under `_meta.removed`; a giver cell there goes too.
+        if (is_array($answers['_meta']['removed'] ?? null)) {
+            $answers['_meta']['removed'] = self::stripCells($answers['_meta']['removed'], $count, $ids);
+        }
 
         return [$answers, $count, array_values(array_unique($ids))];
+    }
+
+    /**
+     * Every giver cell (`{giver_id, …}`) anywhere in $value replaced by the anonymised cell.
+     *
+     * @param  list<int>  $ids
+     */
+    private static function stripCells(array $value, int &$count, array &$ids): array
+    {
+        foreach ($value as $key => $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+            if (isset($item['giver_id']) && is_numeric($item['giver_id'])) {
+                $ids[] = (int) $item['giver_id'];
+                $value[$key] = self::ANONYMISED;
+                $count++;
+            } else {
+                $value[$key] = self::stripCells($item, $count, $ids);
+            }
+        }
+
+        return $value;
     }
 
     private static function apply(Submission $submission, array $answers, array $tables): void

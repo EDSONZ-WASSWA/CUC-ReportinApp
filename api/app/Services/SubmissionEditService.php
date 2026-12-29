@@ -678,6 +678,8 @@ final class SubmissionEditService
         if ($submission->status !== 'submitted') {
             throw AppException::invalid('not_submitted', 'submission');
         }
+        // L319.1: nothing reopens an audited period, so no edit is asked for.
+        self::assertNotAudited($submission);
         if ($submission->editWindowOpen() || self::liveGrant($submission)) {
             throw AppException::invalid('edit_request_not_needed', 'submission');
         }

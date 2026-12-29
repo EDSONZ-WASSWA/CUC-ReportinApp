@@ -1044,16 +1044,21 @@ class SubmissionController extends Controller
             $out['contributors'] = DraftFieldEdit::query()->where('submission_id', $s->id)->with('user:id,name')->get()
                 ->pluck('user')->filter()->unique('id')->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name])->values()->all();
             $out['edit_window_ends_at'] = $s->edit_window_ends_at?->toIso8601String();
-            // L174, L186: each church's status by the server's rule, for the sections this viewer sees.
-            $out['church_rows'] = SubmissionService::churchRows($s, array_column($definition['sections'] ?? [], 'key'));
-            $out['sign_off'] = SignOffService::summary($s);
-            // Phase 11 (L307.4): the figures filled from the final weekly totals, with their weeks.
+            // Phase 11 (L307.4): the figures filled from the final weekly totals, with their weeks;
+            // L319.3: only those of the sections this viewer is routed.
+            $filledAnswers = null;
+            $filled = [];
             if (RollupFill::has((array) ($s->formVersion?->definition ?? []))) {
-                $filled = RollupFill::apply($s, (array) $s->formVersion->definition, (array) ($s->answers ?? []))[1];
+                [$filledAnswers, $marker] = RollupFill::apply($s, (array) $s->formVersion->definition, (array) ($s->answers ?? []));
+                $filled = array_filter($marker, fn ($path) => in_array(explode('.', (string) $path)[0], $visibleKeys, true), ARRAY_FILTER_USE_KEY);
                 $out['rollups'] = (object) $filled;
             }
+            // L174, L186: each church's status by the server's rule, for the sections this viewer sees
+            // (L319.8: a figure the weekly reports fill counts as held).
+            $out['church_rows'] = SubmissionService::churchRows($s, $visibleKeys, $filledAnswers);
+            $out['sign_off'] = SignOffService::summary($s);
             // L316.3.1: a church whose figures come from its weekly reports says so, with its Sabbaths.
-            $out['church_rows'] = RollupFill::churchSources($s, $out['church_rows'], $filled ?? []);
+            $out['church_rows'] = RollupFill::churchSources($s, $out['church_rows'], $filled);
             $out['receipts'] = ReceiptService::summary($s);
             $isRecipient = RecipientResolver::canActOn($user, $s);
             $sent = $s->status === 'submitted';
@@ -1089,7 +1094,7 @@ class SubmissionController extends Controller
 
         return [
             'edit_window_ends_at' => $s->edit_window_ends_at?->toIso8601String(),
-            'can' => self::editRights(request()->user(), $s, $requests),
+            'can' => self::editRights(request()->user(), $s, $requests, $extras['audited'] ?? false),
             'edit_request' => $latest === null ? null : [
                 // L184: pending, granted or refused; a grant whose grant_ends_at has passed no longer opens editing.
                 'status' => $latest->status,
@@ -1111,9 +1116,10 @@ class SubmissionController extends Controller
      * @param  Collection<int, EditRequest>  $requests  the report's edit requests
      * @return array{edit: bool, request_edit: bool}
      */
-    private static function editRights(User $user, Submission $s, Collection $requests): array
+    private static function editRights(User $user, Submission $s, Collection $requests, bool $audited = false): array
     {
-        $fills = $s->status === 'submitted' && ReportScope::canFillSubmission($user, $s);
+        // L319.1: nothing reopens an audited period, so neither an edit nor a request is offered.
+        $fills = ! $audited && $s->status === 'submitted' && ReportScope::canFillSubmission($user, $s);
         $grant = $requests->contains(fn (EditRequest $r) => $r->isLiveGrant());
         $pending = $requests->contains(fn (EditRequest $r) => $r->status === 'pending');
 
@@ -1144,9 +1150,11 @@ class SubmissionController extends Controller
             ->groupBy('draft_field_edits.submission_id', 'users.id', 'users.name')
             ->orderBy('first_edit')
             ->toBase()->get()->groupBy('submission_id');
+        $audited = SignOffRequirements::auditedIds($submissions);
         $out = [];
         foreach ($ids as $id) {
             $out[$id] = [
+                'audited' => isset($audited[(int) $id]),
                 'requests' => $requests->get($id, collect()),
                 'filled_by' => $fillers->get($id, collect())->map(fn ($f) => ['id' => (int) $f->user_id, 'name' => (string) $f->name])->values()->all(),
             ];

@@ -25,7 +25,7 @@ class AuditController extends Controller
         $data = $request->validate([
             'user' => ['nullable', 'integer'], 'church' => ['nullable', 'integer'], 'district' => ['nullable', 'integer'],
             'active' => ['nullable', 'boolean'],
-            'status' => ['nullable', Rule::in([AuditorAssignment::PENDING, AuditorAssignment::CONFIRMED, AuditorAssignment::DECLINED, AuditorAssignment::LAPSED])],
+            'status' => ['nullable', Rule::in([AuditorAssignment::PENDING, AuditorAssignment::CONFIRMED, AuditorAssignment::DECLINED, AuditorAssignment::LAPSED, AuditorAssignment::CANCELLED])],
         ]);
         AuditorAssignments::lapse((int) $request->user()->conference_id);
 

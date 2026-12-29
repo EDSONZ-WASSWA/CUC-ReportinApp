@@ -449,7 +449,7 @@ final class Workspace
      * The audit report (L310.6) of a church's month or quarter: its exceptions and the findings on its
      * reports with their outcomes. Cells, never givers' names (a giver cell prints "(giver)").
      *
-     * @return array{document: array, meta: array{exceptions: int, findings: int}}
+     * @return array{document: array, meta: array{exceptions: int, findings: int}, giving: list<array{0: Submission, 1: int}>}
      */
     public static function auditReport(Church $church, Period $period): array
     {
@@ -464,7 +464,7 @@ final class Workspace
         $exceptions = self::weekExceptions($churches, $weeks, null);
         array_push($exceptions, ...self::notSent($churches, $from, $to, $weeks));
         usort($exceptions, fn ($a, $b) => [$a['sabbath'], $a['type']] <=> [$b['sabbath'], $b['type']]);
-        $findings = AuditFinding::query()->with(['submission' => fn ($q) => $q->with('period')])->where('church_id', $church->id)->orderBy('id')->get()
+        $findings = AuditFinding::query()->with(['submission' => fn ($q) => $q->with(['period', 'formVersion'])])->where('church_id', $church->id)->orderBy('id')->get()
             ->filter(function (AuditFinding $f) use ($from, $to) {
                 $sabbath = $f->submission?->period ? GiverRows::sabbathOf($f->submission->period) : null;
 
@@ -516,7 +516,15 @@ final class Workspace
             ],
         ]);
 
-        return ['document' => $document, 'meta' => ['exceptions' => count($exceptions), 'findings' => $findings->count()]];
+        // L319.8 (D2, L315.3): the reports whose giver-row corrections the PDF prints, for the reader's giving.view.
+        $giving = [];
+        foreach ($findings as $f) {
+            if (is_array($f->correction) && $f->submission !== null && AuditWork::isGivingPath($f, (string) ($f->correction['path'] ?? ''))) {
+                $giving[$f->submission_id] = [$f->submission, ($giving[$f->submission_id][1] ?? 0) + 1];
+            }
+        }
+
+        return ['document' => $document, 'meta' => ['exceptions' => count($exceptions), 'findings' => $findings->count()], 'giving' => array_values($giving)];
     }
 
     /**

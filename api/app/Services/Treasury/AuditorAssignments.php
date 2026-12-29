@@ -42,7 +42,7 @@ final class AuditorAssignments
             $ends = $data['ends_on'] ?? null;
             $overlap = AuditorAssignment::query()->where('user_id', $auditor->id)
                 ->when($church, fn ($q) => $q->where('church_id', $church->id), fn ($q) => $q->where('district_id', $district->id))
-                ->whereNull('declined_at')->whereNull('lapsed_at')
+                ->whereNull('declined_at')->whereNull('lapsed_at')->notCancelled()
                 ->where(fn ($q) => $q->whereNull('ends_on')->orWhere('ends_on', '>=', $starts))
                 ->when($ends !== null, fn ($q) => $q->where('starts_on', '<=', $ends))
                 ->exists();
@@ -119,7 +119,7 @@ final class AuditorAssignments
         $count = 0;
         AuditorAssignment::withoutGlobalScope('conference')->with('auditor:id,name')
             ->when($conferenceId !== null, fn ($q) => $q->where('conference_id', $conferenceId))
-            ->whereNull('confirmed_at')->whereNull('declined_at')->whereNull('lapsed_at')
+            ->whereNull('confirmed_at')->whereNull('declined_at')->whereNull('lapsed_at')->notCancelled()
             ->whereNotNull('lapses_at')->where('lapses_at', '<=', now())
             ->get()
             ->each(function (AuditorAssignment $a) use (&$count) {
@@ -141,7 +141,9 @@ final class AuditorAssignments
     /**
      * L315.1 (D2): ending only shortens an assignment, to a day no later than its end and no earlier
      * than today or its start. A longer one is a new assignment, which waits for the Executive
-     * Treasurer when the IT admin makes it. A declined or lapsed assignment is closed.
+     * Treasurer when the IT admin makes it. A declined, lapsed or cancelled assignment is closed.
+     * L319.5: before its start, the day before the start cancels it; the IT admin who made a
+     * pending one may withdraw it so whatever the date, as it never took effect.
      */
     public static function end(User $actor, int $id, string $endsOn): AuditorAssignment
     {
@@ -150,11 +152,23 @@ final class AuditorAssignments
         return DB::transaction(function () use ($actor, $id, $endsOn) {
             $assignment = AuditorAssignment::query()->whereKey($id)->lockForUpdate()->first() ?? throw AppException::notFound();
             $status = $assignment->confirmation();
-            if (in_array($status, [AuditorAssignment::DECLINED, AuditorAssignment::LAPSED], true)) {
+            if (in_array($status, [AuditorAssignment::DECLINED, AuditorAssignment::LAPSED, AuditorAssignment::CANCELLED], true)) {
                 throw AppException::conflict('assignment_closed', details: ['status' => $status]);
             }
             $current = $assignment->ends_on?->toDateString();
-            $floor = max(ConferenceClock::today((int) $assignment->conference_id), $assignment->starts_on->toDateString());
+            $startsOn = $assignment->starts_on->toDateString();
+            $today = ConferenceClock::today((int) $assignment->conference_id);
+            $cancel = $endsOn === $assignment->starts_on->copy()->subDay()->toDateString()
+                && ($today < $startsOn || ($status === AuditorAssignment::PENDING && (int) $assignment->assigned_by === (int) $actor->id));
+            if ($cancel) {
+                $assignment->forceFill(['ends_on' => $endsOn, 'ended_by' => $actor->id])->save();
+                AuditLogger::record('auditor.cancel', $assignment->conference_id, $actor->id, 'user', $assignment->user_id, [
+                    'auditor_assignment_id' => $assignment->id, 'from' => $current, 'to' => $endsOn, 'pending' => $status === AuditorAssignment::PENDING,
+                ]);
+
+                return $assignment;
+            }
+            $floor = max($today, $startsOn);
             if ($endsOn < $floor || ($current !== null && $endsOn > $current)) {
                 throw AppException::invalid('validation_failed', 'ends_on');
             }
@@ -176,10 +190,11 @@ final class AuditorAssignments
             ->when(isset($filters['church']), fn ($q) => $q->where('church_id', (int) $filters['church']))
             ->when(isset($filters['district']), fn ($q) => $q->where('district_id', (int) $filters['district']))
             ->when(isset($filters['status']), fn ($q) => match ($filters['status']) {
-                AuditorAssignment::PENDING => $q->whereNull('confirmed_at')->whereNull('declined_at')->whereNull('lapsed_at'),
-                AuditorAssignment::CONFIRMED => $q->whereNotNull('confirmed_at'),
-                AuditorAssignment::DECLINED => $q->whereNotNull('declined_at'),
-                default => $q->whereNotNull('lapsed_at'),
+                AuditorAssignment::PENDING => $q->whereNull('confirmed_at')->whereNull('declined_at')->whereNull('lapsed_at')->notCancelled(),
+                AuditorAssignment::CONFIRMED => $q->whereNotNull('confirmed_at')->notCancelled(),
+                AuditorAssignment::DECLINED => $q->whereNotNull('declined_at')->notCancelled(),
+                AuditorAssignment::CANCELLED => $q->whereNotNull('ends_on')->whereColumn('ends_on', '<', 'starts_on'),
+                default => $q->whereNotNull('lapsed_at')->notCancelled(),
             })
             ->when(! empty($filters['active']), fn ($q) => $q->whereNotNull('confirmed_at')->where('starts_on', '<=', $today)
                 ->where(fn ($w) => $w->whereNull('ends_on')->orWhere('ends_on', '>=', $today)))
