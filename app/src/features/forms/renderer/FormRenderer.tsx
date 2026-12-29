@@ -15,6 +15,7 @@ import { groupDigits } from '../numberFormat';
 import { senderPreview, withAutoValue, type AutoValues } from '../autoValues';
 import { fillLayout } from '../fillLayout';
 import { markKey } from '../markConflicts';
+import { AnalysisButton } from '../../treasury/live/AnalysisButton';
 import { shownStatus, summaryOf, weeklyFigures, type ChurchRowStatus, type ChurchStatus } from '../churchStatus';
 import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
@@ -707,6 +708,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
           </Pressable>
         );
       })}
+      <AnalysisButton />
     </View>
   );
 

@@ -120,6 +120,39 @@ const weekly = async (request: APIRequestContext, ends: string) => {
 };
 const report = async (request: APIRequestContext, id: number) => (await call(request, TREASURER, 'GET', `submissions/${id}`)).body.submission;
 
+/**
+ * L316.3.4: October to December of the analysis hold what the confirmed weekly reports of those months add up to,
+ * and the shots are taken with those columns in view.
+ */
+async function analysisMatchesTheWeeks(request: APIRequestContext, page: Page) {
+  const year = 2026;
+  const doc = (await call(request, PASTOR, 'GET', `treasury/analysis?district=1&year=${year}`)).body;
+  const table = doc.document.tables.find((t: any) => t.caption === DISTRICT);
+  const weeks = (await call(request, ET, 'GET', `treasury/weekly?church=${CHURCH}&from=${year}-10-01&to=${year}-12-31&per_page=100`)).body.data as { sabbath: string; status: string; total: string | null }[];
+  const number = (v: unknown) => Number(String(v ?? '').replace(/,/g, '') || 0);
+  for (const [month, label] of [[10, 'Oct'], [11, 'Nov'], [12, 'Dec']] as const) {
+    const column = table.head.indexOf(label);
+    expect(column, `${label} column`).toBeGreaterThan(0);
+    const confirmed = weeks.filter((w) => w.status === 'final' && Number(w.sabbath.slice(5, 7)) === month);
+    const expected = confirmed.reduce((sum, w) => sum + number(w.total), 0);
+    const foot = (Array.isArray(table.foot[0]) ? table.foot[0] : table.foot)[column];
+    fact(`analysis ${label}`, { foot, weekly: expected, weeks: confirmed.length });
+    expect(number(foot)).toBeCloseTo(expected, 2);
+  }
+  const before = page.viewportSize()!;
+  for (const width of [1440, 390]) {
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width, height: width === 1440 ? 1500 : 1600 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(900);
+      await page.getByTestId('paper-doc').getByText('Dec', { exact: true }).first().scrollIntoViewIfNeeded();
+      await page.screenshot({ path: path.join(OUT, `real-analysis-${width}-${scheme}.png`) });
+    }
+  }
+  await page.setViewportSize(before);
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.describe('phase 11 real API', () => {
@@ -388,8 +421,10 @@ test.describe('phase 11 real API', () => {
     expect(pdfText('real-declaration.pdf')).not.toContain("Church Treasurer's Cash Book");
     await done(s);
 
-    s = await open(browser, request, TREASURER, `/treasury/declaration`);
+    // The filled declaration of 5 December, alone (L316.2.3).
+    s = await open(browser, request, TREASURER, `/reports/${id}?part=declaration`);
     await shown(s.page, 'LOCAL CHURCH TREASURY CASH DECLARATION FORM');
+    await expect(s.page.getByText('Show the whole report')).toBeVisible();
     await shots(s.page, 'declaration');
     await done(s);
 
@@ -401,7 +436,7 @@ test.describe('phase 11 real API', () => {
     const districtBox = s.page.getByLabel('District', { exact: true });
     if (await districtBox.count() && !(await s.page.getByTestId('paper-doc').count())) await choose(s.page, 'District', DISTRICT);
     await shown(s.page, 'CUC Sabbath Collections District Analysis');
-    await shots(s.page, 'analysis');
+    await analysisMatchesTheWeeks(request, s.page);
     await done(s);
   });
 

@@ -3,10 +3,17 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PaperModel } from '../src/features/forms/paper/types';
 import { weeklyFigures } from '../src/features/forms/churchStatus';
 import { declarationPaper, pendingMerge } from '../src/features/treasury/live/model';
+import { AnalysisButton } from '../src/features/treasury/live/AnalysisButton';
 import { mayOpenAnalysis } from '../src/lib/adminAccess';
 
 // `label()` reads the app language, which would pull Expo into a node test.
 vi.mock('../src/i18n', () => ({ default: { language: 'en' } }));
+const session = vi.hoisted(() => ({ user: {} as { abilities?: { treasury_analysis?: boolean } } }));
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: session.user }) }));
+vi.mock('../src/ui/NeuButton', () => ({ NeuButton: () => null }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock('expo-router', () => ({ router: { push } }));
 
 const paper = (blocks: unknown[]) => ({
   title: "Church Treasurer's Cash Book", title_block: [{ label: 'SDA Church', value: 'Bunga Central' }],
@@ -54,4 +61,14 @@ it('opens the analysis only where the server says so', () => {
   expect(mayOpenAnalysis({ abilities: { treasury_analysis: true } })).toBe(true);
   expect(mayOpenAnalysis({ abilities: { treasury_analysis: false } })).toBe(false);
   expect(mayOpenAnalysis({})).toBe(false);
+});
+
+it('offers the analysis button only to whoever may read it, and it opens the analysis (L316.5)', () => {
+  session.user = { abilities: { treasury_analysis: false } };
+  expect(AnalysisButton()).toBeNull();
+  session.user = { abilities: { treasury_analysis: true } };
+  const button = AnalysisButton() as { props: { title: string; onPress: () => void } };
+  expect(button.props.title).toBe('p11.analysis.title');
+  button.props.onPress();
+  expect(push).toHaveBeenCalledWith('/(app)/treasury/analysis');
 });

@@ -145,6 +145,26 @@ test.describe('p11 treasury', () => {
     });
   }
 
+  for (const { size, scheme } of LOOKS) {
+    test(`analysis button ${size} ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width: Number(size), height: size === '1440' ? 1100 : 1400 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await mockP11(page, 'pastor');
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      await page.route(/submissions\/901$/, (route) => (route.request().method() === 'GET'
+        ? route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ submission: fillSubmission }) })
+        : route.fallback()));
+      const button = page.getByRole('button', { name: 'Sabbath collections analysis' });
+      await page.goto('/treasurer-approvals');
+      await expect(button).toBeVisible({ timeout: 60_000 });
+      await page.screenshot({ path: path.join(OUT, `analysis-button-approvals-${size}-${scheme}.png`) });
+      await page.goto('/forms/901');
+      await page.getByRole('radio', { name: 'Church by church' }).click();
+      await expect(button.filter({ visible: true })).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `analysis-button-churches-${size}-${scheme}.png`) });
+    });
+  }
+
   test('D2: a pastor sees the merge by name, the IT admin sees no giving screen', async ({ page }) => {
     await open(page, 'it', '/auditors', 'Ben Auditor');
     await page.goto('/treasury/register?church=1&period=12');
