@@ -182,11 +182,11 @@ export function DeclarationView({ week }: { week: SampleWeek }) {
   );
 }
 
-/** "Declaration of Treasury Team" and the two printed notes, read-only in the sample (the signatures are done on paper until sign-off is built). */
+/** "Declaration of Treasury Team" and the printed note, read-only in the sample (the signatures are done on paper until sign-off is built). */
 function TeamDeclaration() {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const people = ['team_treasurer', 'team_stewardship', 'team_elder', 'team_pastor', 'team_participants', 'team_member', 'team_member'] as const;
+  const people = ['team_treasurer', 'team_pastor'] as const;
   return (
     <GlassCard style={styles.card}>
       <Text accessibilityRole="header" style={[styles.subTitle, { color: theme.text }]}>{t('treasury.declaration.team_title')}</Text>
@@ -197,7 +197,6 @@ function TeamDeclaration() {
         </View>
       ))}
       <Text style={[styles.noteTitle, { color: theme.text }]}>{t('treasury.declaration.note_title')}</Text>
-      <Text style={[styles.meta, { color: theme.text }]}>{t('treasury.declaration.note1')}</Text>
       <Text style={[styles.meta, { color: theme.text }]}>{t('treasury.declaration.note2')}</Text>
     </GlassCard>
   );

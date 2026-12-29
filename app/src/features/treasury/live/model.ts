@@ -2,7 +2,7 @@
  * Phase 11 treasury rules (pure, L300 to L312). Everything that depends on the weekly report's columns reads the
  * published definition: fund names and columns are never written here.
  */
-import type { Answers, ColumnDef, FormDefinition, SectionDef } from '../../forms/types';
+import type { Answers, ColumnDef, FormDefinition, Label, SectionDef } from '../../forms/types';
 
 type Can = (permission: string) => boolean;
 
@@ -168,13 +168,38 @@ export function summariseWeek(definition: FormDefinition | undefined, answers: A
 export const rowSum = (section: SectionDef, row: Record<string, unknown>): string => sumDecimals(moneyColumns(section).map((c) => row[c.key] as number | null));
 
 /**
- * The declaration starts where the paper starts a new page (`page_break_before`): part 1 is the cash book and its
- * statements, part 2 the declaration and the slips. A definition with no break has one part.
+ * The declaration is a paper of its own: it starts at the paper's second page (`pages`), or at a `page_break_before`.
+ * Part 1 is the cash book and its statements, part 2 the declaration and the slips. A definition with neither has one part.
  */
 export function definitionPart(definition: FormDefinition, part: 1 | 2): FormDefinition {
-  const at = definition.sections.findIndex((s) => s.page_break_before);
+  const second = definition.pages?.[1]?.sections[0];
+  const at = definition.sections.findIndex((s) => s.page_break_before || (second !== undefined && s.key === second));
   if (at <= 0) return definition;
   return { ...definition, sections: part === 1 ? definition.sections.slice(0, at) : definition.sections.slice(at) };
+}
+
+/** The app's own words for a weekly report section the paper leaves untitled. */
+export type SectionWords = { cashBook: string; cashCount: string; totals: string; signatures: string };
+
+/**
+ * The weekly report's paper has no heading over most of its parts, but the screens need one: a step name, a line in the
+ * finding's "Part of the report". An untitled section of a treasury report takes the paper's own words where it has some
+ * (the page's title, a table's first column heading, its only field or signature), else the app's. Screens only: the
+ * paper view and the exports come from the server. Any other form is returned as it is.
+ */
+export function screenTitles(definition: FormDefinition, words: SectionWords): FormDefinition {
+  if (!cashBookSection(definition)) return definition;
+  const titleOf = (s: SectionDef): Label | undefined => {
+    const page = definition.pages?.find((p) => p.title && p.sections[0] === s.key);
+    if (page) return page.title;
+    switch (s.layout) {
+      case 'repeating_table': return { en: giverColumn(s) ? words.cashBook : words.cashCount };
+      case 'table': return s.columns?.[0]?.label;
+      case 'sign_off': return (s.entries?.length === 1 ? s.entries[0].label : undefined) ?? { en: words.signatures };
+      default: return (s.fields?.length === 1 ? s.fields[0].label : undefined) ?? { en: words.totals };
+    }
+  };
+  return { ...definition, sections: definition.sections.map((s) => ((typeof s.title === 'string' ? s.title : s.title?.en) ? s : { ...s, title: titleOf(s) })) };
 }
 
 /** The treasurer's current weekly item: the earliest open week first, else the newest one. */

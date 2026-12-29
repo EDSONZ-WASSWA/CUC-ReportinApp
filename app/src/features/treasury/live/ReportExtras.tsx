@@ -17,6 +17,7 @@ import { useTreasuryForm } from './context';
 import { lockedPaths } from '../../forms/rollups';
 import { cellName, correctable, correctionPath } from './correctable';
 import { cashBookSection, giverColumn, giverText, localColumnLabel } from './model';
+import { useScreenTitles } from './useScreenTitles';
 import { Line, Notice, Panel, useErrorText } from './parts';
 import { OfficialUse } from './Receipt';
 
@@ -66,11 +67,12 @@ export function ReportExtras({ submission }: { submission: Submission }) {
 function useCorrectable(submission: Submission) {
   const { t } = useTranslation();
   const funds = useTreasuryForm()?.funds;
-  const book = cashBookSection(submission.definition);
+  const titled = useScreenTitles(submission.definition);
+  const book = cashBookSection(titled);
   const words = { loose: t('p11.givers.loose'), removed: t('p11.givers.removed') };
-  const definition = submission.definition && book
-    ? { ...submission.definition, sections: submission.definition.sections.map((s) => (s.key === book.key ? { ...s, columns: (s.columns ?? []).map((c) => localColumnLabel(c, funds)) } : s)) }
-    : submission.definition;
+  const definition = titled && book
+    ? { ...titled, sections: titled.sections.map((s) => (s.key === book.key ? { ...s, columns: (s.columns ?? []).map((c) => localColumnLabel(c, funds)) } : s)) }
+    : titled;
   return correctable(definition, submission.answers, (row, i) => {
     const giver = book ? giverText(row[giverColumn(book)!.key], words) : null;
     return [t('p11.findings.row_n', { n: i + 1 }), giver].filter(Boolean).join(' · ');

@@ -53,6 +53,7 @@ import { getToken } from '../../../../lib/storage';
 import { useQueuedBatches } from '../../../../features/forms/useQueuedBatches';
 import { TreasuryProvider } from '../../../../features/treasury/live/context';
 import { cashBookSection, definitionPart } from '../../../../features/treasury/live/model';
+import { useScreenTitles } from '../../../../features/treasury/live/useScreenTitles';
 import { applyRollups, lockedPaths, type Replaced, type Rollups } from '../../../../features/forms/rollups';
 
 type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
@@ -124,7 +125,7 @@ export default function FillScreen() {
   const draftSubmission = draft.data?.submission;
   const fromDraft = useMemo(() => (draftSubmission ? upgradeSubmission(draftSubmission) : undefined), [draftSubmission]);
   const submission: Submission | undefined = fromDraft ?? fetched;
-  const definition = submission?.definition;
+  const definition = useScreenTitles(submission?.definition);
   const serverFormVersion = submission?.form_version;
   const editable = submission && (submission.status === 'draft' || submission.status === 'returned'
     || (editMode && submission.status === 'submitted' && submission.can?.edit === true));
