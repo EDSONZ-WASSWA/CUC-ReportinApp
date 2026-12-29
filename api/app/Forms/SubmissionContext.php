@@ -193,7 +193,8 @@ class SubmissionContext implements Context
             if ($rowKey === '_totals') {
                 continue; // the computed totals row is never part of an aggregate
             }
-            $out[] = $row[$column] ?? null;
+            // L322.1: a giver cell reads as in a list (its id, or null for loose cash).
+            $out[] = self::cell($row[$column] ?? null);
         }
 
         return $out === [] ? null : $out;

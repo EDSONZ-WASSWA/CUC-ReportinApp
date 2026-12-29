@@ -1105,6 +1105,8 @@ class SubmissionController extends Controller
                 ? ['by' => ['id' => $s->submitter->id, 'name' => $s->submitter->name], 'at' => $s->submitted_at?->toIso8601String()]
                 : null,
             'filled_by' => $extras['filled_by'],
+            // L322.2: a treasury week of an audited period says so, by My Forms' rule (L319.2).
+            'closed' => ($extras['audited'] ?? false) ? 'period_audited' : null,
         ];
     }
 
