@@ -3780,6 +3780,12 @@
     "deployed": "deployed {{date}}"
   },
   "p11": {
+    "refused": {
+      "assignment_closed": "This assignment was declined or has lapsed, so there is nothing to end. Assign the auditor again if needed.",
+      "weeks_open_one": "{{count}} week of this period has been sent but is not yet confirmed. It must be confirmed before the period can be marked audited.",
+      "weeks_open_other": "{{count}} weeks of this period have been sent but are not yet confirmed. They must be confirmed before the period can be marked audited.",
+      "period_audited": "{{name}} has audited this period, so its reports can no longer be changed, sent, sent back or confirmed."
+    },
     "approvals": {
       "title": "Treasurer approvals",
       "subtitle": "Registrations, merges, local funds and findings waiting for you.",

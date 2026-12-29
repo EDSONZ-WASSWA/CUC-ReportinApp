@@ -13,6 +13,7 @@ import { PaperPanel } from '../../../features/forms/paper/PaperPanel';
 import { FormRenderer } from '../../../features/forms/renderer/FormRenderer';
 import { ProvenanceLine } from '../../../features/forms/ProvenanceLine';
 import { useConfirmSignOff } from '../../../features/signoff/api';
+import { refusalText } from '../../../features/treasury/refusals';
 import { awaitsSignOff, signOffConfirmations } from '../../../features/forms/signOff';
 import { deviceOnline } from '../../../lib/deviceOnline';
 import { formatDateTime } from '../../../lib/format';
@@ -107,7 +108,7 @@ export default function ReportDetailScreen() {
     setActionError(null);
     mut.mutate(body, {
       onSuccess: () => { setNote(''); after?.(); },
-      onError: (e) => setActionError(e.message),
+      onError: (e) => setActionError(refusalText(e, (k, v) => t(k, v ?? {})) ?? e.message),
     });
   };
 
@@ -202,7 +203,7 @@ export default function ReportDetailScreen() {
             // L305.2, L310.5: say what is missing, in words.
             onError: (e) => {
               setConfirmOpen(false);
-              setActionError(e instanceof ApiError && e.code === 'deposit_slip_required' ? t('p11.slip.required_to_confirm') : e.message);
+              setActionError(e instanceof ApiError && e.code === 'deposit_slip_required' ? t('p11.slip.required_to_confirm') : refusalText(e, (k, v) => t(k, v ?? {})) ?? e.message);
             },
           })}
         />

@@ -18,7 +18,7 @@ import { EmptyState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { useAllAdminUsers } from '../../admin/api';
 import { useStaff } from '../../staff/api';
 import { useAssign, useAssignmentAction, useAssignments, type Assignment } from './api';
-import { AUDITOR_ROLE } from './model';
+import { assignmentEndDate, AUDITOR_ROLE } from './model';
 import { Line, Panel, Pill, useErrorText, NoAccess } from './parts';
 import { dateParam, PlacePicker, type Place } from './pickers';
 
@@ -78,7 +78,7 @@ function AssignmentCard({ a }: { a: Assignment }) {
       <View style={styles.actions}>
         {decides ? <NeuButton title={t('p11.auditors.confirm')} size="sm" disabled={action.isPending} onPress={() => action.mutate({ id: a.id, action: 'confirm' })} /> : null}
         {decides ? <NeuButton title={t('p11.auditors.decline')} size="sm" variant="secondary" disabled={action.isPending} onPress={() => action.mutate({ id: a.id, action: 'decline' })} /> : null}
-        {running ? <NeuButton title={t('p11.auditors.end')} size="sm" variant="ghost" disabled={action.isPending} onPress={() => action.mutate({ id: a.id, action: 'end', ends_on: today })} /> : null}
+        {running ? <NeuButton title={t('p11.auditors.end')} size="sm" variant="ghost" disabled={action.isPending} onPress={() => action.mutate({ id: a.id, action: 'end', ends_on: assignmentEndDate(a.starts_on, today) })} /> : null}
       </View>
     </Panel>
   );

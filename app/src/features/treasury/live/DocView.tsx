@@ -7,8 +7,11 @@ import type { PaperDoc } from './api';
 const NAME_WIDTH = 200;
 const CELL_WIDTH = 92;
 const NARROW_WIDTH = 44;
+/** The widest a tabular digit of the small bold face takes. */
+const CHAR_WIDTH = 8;
 
-const widthOf = (head: string, i: number) => (head === '#' || head === 'Sex' || head === 'Age' ? NARROW_WIDTH : i === 1 || (i === 0 && head !== '#') ? NAME_WIDTH : CELL_WIDTH);
+/** A column of figures is as wide as its longest one needs, so no amount breaks over two lines. */
+const widthOf = (head: string, i: number, longest = 0) => (head === '#' || head === 'Sex' || head === 'Age' ? NARROW_WIDTH : i === 1 || (i === 0 && head !== '#') ? NAME_WIDTH : Math.max(CELL_WIDTH, longest * CHAR_WIDTH + 14));
 
 const footRows = (foot: PaperDoc['tables'][number]['foot']): (string | number | null)[][] => {
   if (!foot || foot.length === 0) return [];
@@ -25,27 +28,31 @@ export function DocView({ doc }: { doc: PaperDoc }) {
       {doc.organisation ? <Text style={styles.org}>{doc.organisation}</Text> : null}
       {doc.title ? <Text accessibilityRole="header" style={styles.title}>{doc.title}</Text> : null}
       {(doc.lines ?? []).map((line) => <Text key={line} style={styles.line}>{line}</Text>)}
-      {doc.tables.map((table, t) => (
+      {doc.tables.map((table, t) => {
+        const all = [...table.rows, ...footRows(table.foot)];
+        const widths = table.head.map((h, i) => widthOf(h, i, Math.max(0, ...all.map((row) => String(row[i] ?? '').length))));
+        return (
         <View key={t} style={styles.table}>
           {table.caption ? <Text style={styles.caption}>{table.caption}</Text> : null}
           <ScrollView horizontal>
             <View>
-              <Row cells={table.head} head={table.head} align={table.align} style={styles.headRow} bold />
-              {table.rows.map((row, r) => <Row key={r} cells={row} head={table.head} align={table.align} />)}
-              {footRows(table.foot).map((row, r) => <Row key={`f${r}`} cells={row} head={table.head} align={table.align} style={styles.headRow} bold />)}
+              <Row cells={table.head} widths={widths} align={table.align} style={styles.headRow} bold />
+              {table.rows.map((row, r) => <Row key={r} cells={row} widths={widths} align={table.align} />)}
+              {footRows(table.foot).map((row, r) => <Row key={`f${r}`} cells={row} widths={widths} align={table.align} style={styles.headRow} bold />)}
             </View>
           </ScrollView>
         </View>
-      ))}
+        );
+      })}
     </View>
   );
 }
 
-function Row({ cells, head, align, style, bold }: { cells: (string | number | null)[]; head: string[]; align?: ('left' | 'right' | 'center')[]; style?: object; bold?: boolean }) {
+function Row({ cells, widths, align, style, bold }: { cells: (string | number | null)[]; widths: number[]; align?: ('left' | 'right' | 'center')[]; style?: object; bold?: boolean }) {
   return (
     <View style={[styles.row, style]}>
-      {head.map((h, i) => (
-        <Text key={i} style={[styles.cell, { width: widthOf(h, i), textAlign: align?.[i] ?? 'left' }, bold && styles.bold]}>{cells[i] ?? ''}</Text>
+      {widths.map((width, i) => (
+        <Text key={i} style={[styles.cell, { width, textAlign: align?.[i] ?? 'left' }, bold && styles.bold]}>{cells[i] ?? ''}</Text>
       ))}
     </View>
   );

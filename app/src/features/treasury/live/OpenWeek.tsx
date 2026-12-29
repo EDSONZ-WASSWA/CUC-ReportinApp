@@ -38,7 +38,7 @@ export function OpenWeek({ part }: { part: 1 | 2 }) {
   return (
     <Screen>
       <LoadNotice of={list} />
-      {draft.error ? <ErrorState message={startFailText(draft.error, (k) => t(k), t('fill.start_failed'))} /> : null}
+      {draft.error ? <ErrorState message={startFailText(draft.error, (k, v) => t(k, v ?? {}), t('fill.start_failed'))} /> : null}
       {!list.isLoading && !week ? <EmptyState title={t('p11.home.no_week_title')} hint={t('p11.home.no_week_hint')} /> : <SkeletonBlock height={220} />}
     </Screen>
   );

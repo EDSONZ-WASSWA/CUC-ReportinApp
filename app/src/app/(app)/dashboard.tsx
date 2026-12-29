@@ -345,7 +345,7 @@ function UnitHome() {
   const districtBody = (
     <>
       <RemindersCard items={itemsForView(myForms ?? [], { station, scope })} listed={myForms ? itemsForView(myForms, { station, scope }) : myFormsFailed ? NO_FORMS : undefined} onOpen={openDueNow} onOpenReport={(id) => router.push(`/(app)/forms/${id}` as never)} busy={draft.isPending} onSeeAll={() => router.push('/(app)/forms' as never)} />
-      {draft.error ? <Text accessibilityRole="alert" style={[styles.dueError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
+      {draft.error ? <Text accessibilityRole="alert" style={[styles.dueError, { color: theme.danger }]}>{startFailText(draft.error, (k, v) => t(k, v ?? {}), t('fill.start_failed'))}</Text> : null}
       <ApprovalsCard />
 
       {kpiRow}

@@ -222,6 +222,9 @@ export function pathWords(path: string): string {
   return path.split('.').map((part) => (/^\d+$/.test(part) ? String(Number(part) + 1) : part.replace(/_/g, ' '))).join(' · ');
 }
 
+/** The day "End" sends: today, or the start of an assignment that has not begun (the server only shortens, L315.1). */
+export const assignmentEndDate = (startsOn: string, today: string): string => (startsOn > today ? startsOn : today);
+
 /** The open proposal for these two names, in either direction (one per pair, `409 merge_pending`). */
 export function pendingMerge<T extends { status: string; keep?: { id: number } | null; merge?: { id: number } | null }>(merges: readonly T[] | undefined, a: number, b: number): T | undefined {
   return merges?.find((m) => m.status === 'pending' && [m.keep?.id, m.merge?.id].includes(a) && [m.keep?.id, m.merge?.id].includes(b));
