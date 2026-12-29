@@ -564,7 +564,7 @@ final class DefinitionValidator
             $this->visibleIf($element, $path);
             // Phase 11 (B4): a matrix row's cells may be filled from the roll-ups, per column.
             if (array_key_exists('rollup', $element)) {
-                $this->rollup($element['rollup'], "{$path}.rollup", 'currency', false, true);
+                $this->rollup($element['rollup'], "{$path}.rollup", 'currency', true, true);
             }
 
             return;

@@ -63,6 +63,12 @@ final class AuditWork
         }
 
         return DB::transaction(function () use ($actor, $submission, $church, $data, $correction, $path) {
+            // B15 (L313.3): nothing changes after the mark, so a correction there is refused now; the
+            // church row is locked so the mark cannot be checked while this finding is being written.
+            self::lockChurch((int) $church->id);
+            if ($correction !== null) {
+                SubmissionEditService::assertNotAudited($submission);
+            }
             $finding = AuditFinding::query()->create([
                 'conference_id' => $submission->conference_id, 'submission_id' => $submission->id, 'church_id' => $church->id,
                 'path' => $path ?? ($correction['path'] ?? null),
@@ -111,6 +117,7 @@ final class AuditWork
         }
 
         $closed = DB::transaction(function () use ($actor, $finding, $note) {
+            self::lockChurch((int) $finding->church_id);
             $locked = AuditFinding::query()->lockForUpdate()->findOrFail($finding->id);
             if (! in_array($locked->status, [AuditFinding::ACCEPTED, AuditFinding::DISPUTED], true)) {
                 throw AppException::conflict('finding_not_answered');
@@ -120,6 +127,8 @@ final class AuditWork
             $correction = is_array($locked->correction) ? $locked->correction : null;
             if ($locked->status === AuditFinding::ACCEPTED && $correction !== null) {
                 $submission = Submission::query()->findOrFail($locked->submission_id);
+                // L313.3: an audited period is closed, even for a finding accepted before the mark.
+                SubmissionEditService::assertNotAudited($submission);
                 if (data_get($submission->answers ?? [], $correction['path']) != $correction['old']) {
                     throw AppException::conflict('correction_stale');
                 }
@@ -191,10 +200,16 @@ final class AuditWork
         }
 
         return DB::transaction(function () use ($actor, $church, $period, $note) {
+            self::lockChurch((int) $church->id);
             $existing = AuditedPeriod::query()->with('auditor:id,name')->where('church_id', $church->id)->where('period_id', $period->id)->lockForUpdate()->first();
             if ($existing !== null) {
                 throw new AppException(409, 'period_audited', ['name' => (string) $existing->auditor?->name, 'date' => (string) $existing->audited_at?->format('j M Y')],
                     details: ['by' => $existing->auditor?->name, 'at' => $existing->audited_at?->toIso8601String()]);
+            }
+            // L313.3: the findings of the period are settled first, so nothing changes after the mark.
+            $open = self::unsettledIn($church, $period->starts_on->toDateString(), $period->ends_on->toDateString());
+            if ($open !== []) {
+                throw new AppException(409, 'findings_open', ['count' => count($open)], details: ['count' => count($open), 'finding_ids' => $open]);
             }
             $mark = AuditedPeriod::query()->create([
                 'conference_id' => $church->conference_id, 'church_id' => $church->id, 'period_id' => $period->id,
@@ -207,6 +222,31 @@ final class AuditWork
 
             return $mark;
         });
+    }
+
+    /**
+     * The ids of the church's findings that are not settled (open, disputed, or accepted and not yet
+     * applied) on reports whose Sabbath (or period start) falls in [$from, $to], oldest first.
+     *
+     * @return list<int>
+     */
+    public static function unsettledIn(Church $church, string $from, string $to): array
+    {
+        return AuditFinding::query()->with('submission.period')->where('church_id', $church->id)
+            ->whereIn('status', [AuditFinding::OPEN, AuditFinding::ACCEPTED, AuditFinding::DISPUTED])
+            ->orderBy('id')->get()
+            ->filter(function (AuditFinding $f) use ($from, $to) {
+                $day = GiverRows::sabbathOf($f->submission?->period);
+
+                return $day !== null && $day >= $from && $day <= $to;
+            })
+            ->map(fn (AuditFinding $f) => (int) $f->id)->values()->all();
+    }
+
+    /** B15: the mark and a finding's raise or confirmation are taken one at a time per church. */
+    private static function lockChurch(int $churchId): void
+    {
+        Church::withTrashed()->whereKey($churchId)->lockForUpdate()->first(['id']);
     }
 
     /** The church's treasurer and assistant today (D63). */

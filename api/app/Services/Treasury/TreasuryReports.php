@@ -162,7 +162,12 @@ final class TreasuryReports
         }
         $meta = ['district' => ['id' => $district->id, 'name' => $district->name], 'year' => $year, 'from' => $start->toDateString(), 'to' => $end->toDateString(), 'churches' => $churches->count()];
 
-        return ['document' => TreasuryDocument::make($conferenceId, $t('analysis_title'), [
+        // L313.5 (rule 10, D29): the conference's short name comes from the setting, never the code.
+        $title = trim((string) preg_replace('/\s+/', ' ', strtr($t('analysis_title'), [
+            '{org_short_name}' => (string) Settings::instance()->get('org.short_name', $conferenceId),
+        ])));
+
+        return ['document' => TreasuryDocument::make($conferenceId, $title, [
             $t('district').': '.$district->name, $t('year').': '.$year,
         ], $tables, 'landscape'), 'meta' => $meta];
     }
