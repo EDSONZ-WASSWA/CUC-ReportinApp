@@ -73,6 +73,11 @@ describe('L320.1: giving by name stays off the device except for the person fill
     await storage.set(userKey(1, 'my-forms'), { data: [{ form: { key: 'church_weekly' }, period: { id: 72 }, submission_id: null, display_status: 'not_started' }] });
     await noteStarted(1, 'church_weekly', 72, 19);
     expect(await read(19, report('draft'))).toBeTruthy();
+    const item = (id: number) => ({ form: { key: 'church_weekly' }, period: { id: 72 }, subject: { type: 'church', id }, submission_id: null, display_status: 'not_started' });
+    await storage.set(userKey(1, 'my-forms'), { data: [item(5), item(6)] });
+    await noteStarted(1, 'church_weekly', 72, 20, { type: 'church', church: { id: 6, name: 'B' } });
+    const kept = await storage.get<{ data: { submission_id: number | null }[] }>(userKey(1, 'my-forms'));
+    expect(kept!.data.map((i) => i.submission_id)).toEqual([null, 20]);
   });
 
   it('sweeps at a start with no token and after a 401 (L323, N2)', async () => {
@@ -149,16 +154,33 @@ describe('L323 (N4): the live count reads giver cells as the server does', () =>
 describe('a repeating table with totals is read as its rows', () => {
   it('turns the server\'s object into the list, and leaves other sections alone', () => {
     const church = { church_1: { a: 1 }, _totals: { a: 1 } };
-    const read = asAnswers({ cash_book: { '1': { a: 2 }, '0': { a: 1 }, _totals: { a: 3 } }, empty: { _totals: {} }, church, head: { book_no: 'B' } });
+    const definition = { sections: ['cash_book', 'empty'].map((key) => ({ key, layout: 'repeating_table' })) } as never;
+    const read = asAnswers({ cash_book: { '1': { a: 2 }, '0': { a: 1 }, _totals: { a: 3 } }, empty: { _totals: {} }, church, head: { book_no: 'B' } }, definition);
     expect(read).toEqual({ cash_book: [{ a: 1 }, { a: 2 }], empty: [], church, head: { book_no: 'B' } });
   });
 
   it('keeps every row of a form that is not treasury\'s, stored as an object and saved back as a list (L324)', () => {
     // digital_media_q's `media` table has column totals, so the server answers it as an object.
     const stored = { media: { '0': { platform: 'Radio', yt_reach: 10 }, '1': { platform: 'TV', yt_reach: 20 }, _totals: { yt_reach: 30 } } };
-    const read = upgradeSubmission({ answers: stored } as never).answers!;
+    const read = upgradeSubmission({ answers: stored, definition: { sections: [{ key: 'media', layout: 'repeating_table' }] } } as never).answers!;
     const rows = read.media as Record<string, unknown>[];
     const saved = JSON.parse(JSON.stringify({ answers: { ...read, media: [...rows, { platform: 'Web', yt_reach: 5 }] } })).answers;
     expect(saved.media).toEqual([stored.media['0'], stored.media['1'], { platform: 'Web', yt_reach: 5 }]);
+  });
+
+  it('keeps a matrix with digit row keys keyed by row (L327.1)', () => {
+    const matrix = { '1': { a: 1 }, '2': { a: 2 }, '3': { a: 3 }, _totals: { a: 6 } };
+    const definition = { sections: [{ key: 'grid', layout: 'matrix' }] } as never;
+    expect(asAnswers({ grid: matrix }, definition).grid).toBe(matrix);
+  });
+
+  it('orders row 10 after row 2 (L327.3)', () => {
+    const definition = { sections: [{ key: 'book', layout: 'repeating_table' }] } as never;
+    const read = asAnswers({ book: { '10': { a: 10 }, '2': { a: 2 }, _totals: {} } }, definition);
+    expect(read.book).toEqual([{ a: 2 }, { a: 10 }]);
+  });
+
+  it('keeps null answers null (L327.3)', () => {
+    expect(upgradeSubmission({ answers: null } as never).answers).toBeNull();
   });
 });

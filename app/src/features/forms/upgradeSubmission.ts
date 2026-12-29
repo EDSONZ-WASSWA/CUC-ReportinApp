@@ -6,7 +6,7 @@ import type { Submission } from './types';
 export function upgradeSubmission(submission: Submission): Submission {
   if (!submission) return submission;
   const answers = submission.answers;
-  const read = answers === undefined ? answers : asAnswers(answers);
+  const read = answers == null ? answers : asAnswers(answers, submission.definition);
   const fixed = read === answers ? submission : { ...submission, answers: read };
   const def = fixed.definition;
   if (!def) return fixed;

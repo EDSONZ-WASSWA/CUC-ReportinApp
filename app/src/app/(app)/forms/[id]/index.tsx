@@ -220,7 +220,7 @@ export default function FillScreen() {
             return;
           }
           resolvedRef.current = [];
-          const server = asAnswers(d.submission.answers);
+          const server = asAnswers(d.submission.answers, d.submission.definition);
           baselineRef.current = server;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
           formVersionRef.current = d.submission.form_version ?? formVersionRef.current;
@@ -293,7 +293,7 @@ export default function FillScreen() {
             void pollSubmission(id, null).then((res) => {
               if (res.notModified) return;
               etagRef.current = res.etag;
-              const remote = asAnswers(res.submission.answers);
+              const remote = asAnswers(res.submission.answers, res.submission.definition);
               baselineRef.current = remote;
               versionRef.current = res.submission.answers_version ?? versionRef.current;
               setDraftAnswers((cur) => {
@@ -334,7 +334,7 @@ export default function FillScreen() {
       const res = await pollSubmission(id, etagRef.current);
       if (res.notModified) return;
       etagRef.current = res.etag;
-      const remote = asAnswers(res.submission.answers);
+      const remote = asAnswers(res.submission.answers, res.submission.definition);
       baselineRef.current = remote;
       noteReplaced(applyRollups(answersRef.current ?? {}, res.submission.rollups).replaced);
       if (res.submission.rollups) setRollups(res.submission.rollups);
@@ -580,7 +580,7 @@ export default function FillScreen() {
     try {
       const res = await pollSubmission(id, null);
       if (res.notModified) return;
-      const remote = asAnswers(res.submission.answers);
+      const remote = asAnswers(res.submission.answers, res.submission.definition);
       baselineRef.current = remote;
       versionRef.current = res.submission.answers_version ?? versionRef.current;
       const merged = answersRef.current ? mergeRemoteAnswers(answersRef.current, remote, changedRef.current).merged : remote;

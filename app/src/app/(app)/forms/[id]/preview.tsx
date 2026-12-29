@@ -213,7 +213,7 @@ export default function PreviewScreen() {
               details={(
                 <FormRenderer rollups={submission.rollups}
                   definition={screenDefinition!}
-                  answers={asAnswers(result.answers)}
+                  answers={asAnswers(result.answers, submission.definition)}
                   readOnly
                   missing={missing}
                   autoValues={submission.auto_values}

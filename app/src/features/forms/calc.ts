@@ -117,6 +117,8 @@ export function recalcSection(section: SectionDef, answers: Answers, host: Host 
     case 'repeating_table':
       if (!Array.isArray(data)) return;
       for (const row of data) recalcColumns(section, row, host);
+      // L326.2: kept on the list itself, so formulas and the screen read it; a JSON copy drops it and it is worked out again.
+      (data as unknown as { _totals: Record<string, number> })._totals = tableTotals(section, data, host.hidden);
       return;
 
     case 'blocks':
@@ -203,10 +205,25 @@ function recalcGrid(section: SectionDef, data: Record<string, Record<string, unk
   }
 }
 
+/** A repeating table's totals as the server adds them: each column with `total`, over every row, blank as nothing. */
+export function tableTotals(section: SectionDef, rows: Record<string, unknown>[], hidden?: HiddenItems | null): Record<string, number> {
+  const totals: Record<string, number> = {};
+  for (const column of section.columns ?? []) {
+    if (column.total !== 'sum' || hidden?.columns.has(`${section.key}.${column.key}`)) continue;
+    // Money has four decimals: the rounding keeps 0.1 + 0.2 at 0.3.
+    totals[column.key] = Math.round(rows.reduce((sum, row) => sum + (Number(row?.[column.key]) || 0), 0) * 10000) / 10000;
+  }
+  return totals;
+}
+
+const TABLE_LAYOUTS = ['repeating_table', 'matrix', 'church_table'];
+
 /** Recalculate every section; returns the same answers object (mutated). */
 export function recalculate(sections: SectionDef[], answers: Answers, host: Host = {}): Answers {
   const hostMasked: Host = { ...host, hidden: host.hidden === undefined ? hiddenItems(sections, answers) : host.hidden };
-  for (const section of sections) {
+  // L326.3: tables first, so a field reads a table after it is recalculated, wherever the field sits.
+  const tablesFirst = [...sections].sort((a, b) => Number(TABLE_LAYOUTS.includes(b.layout)) - Number(TABLE_LAYOUTS.includes(a.layout)));
+  for (const section of tablesFirst) {
     if (section.review_panel) continue;
     if (hostMasked.hidden?.sections.has(section.key)) continue;
     recalcSection(section, answers, host.across ? { ...hostMasked, across: acrossSections(answers) } : hostMasked);

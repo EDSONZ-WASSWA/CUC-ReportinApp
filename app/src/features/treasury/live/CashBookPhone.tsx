@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -17,11 +17,13 @@ import { Line, useAmount } from './parts';
  * number and the amounts by fund), and "Add a giver". The columns are the published definition's; a local column shows
  * only while the church has an approved fund for its slot or the row already has an amount there.
  */
-export function CashBookPhone({ section, rows, readOnly, errors, onChange, onAddRow, onRemoveRow }: {
+export function CashBookPhone({ section, rows, readOnly, errors, footer, onChange, onAddRow, onRemoveRow }: {
   section: SectionDef;
   rows: Record<string, unknown>[];
   readOnly?: boolean;
   errors?: Record<string, string>;
+  /** The table's totals, under the list. */
+  footer?: ReactNode;
   onChange: (path: string, value: unknown) => void;
   onAddRow: () => void;
   onRemoveRow: (index: number) => void;
@@ -66,7 +68,7 @@ export function CashBookPhone({ section, rows, readOnly, errors, onChange, onAdd
           <Text style={[styles.total, { color: theme.text }]}>{money(rowSum(section, r))}</Text>
         </Pressable>
       ))}
-      {rows.length === 0 ? <Line soft>{t('p11.book.empty')}</Line> : null}
+      {rows.length === 0 ? <Line soft>{t('p11.book.empty')}</Line> : footer}
       {!readOnly ? <NeuButton title={t('p11.book.add_giver')} onPress={add} /> : null}
 
       <Modal visible={open !== null} title={open === null ? '' : t('p11.book.row_title', { n: open + 1 })} onClose={() => setOpen(null)}>

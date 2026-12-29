@@ -9,6 +9,7 @@ import { formatDateTime } from '../../../lib/format';
 import { useTheme } from '../../../lib/theme';
 import { useViewportWidth } from '../../../lib/viewport';
 import { useTerms } from '../../../i18n/useTerms';
+import { tableTotals } from '../calc';
 import { Icon } from '../../../ui/Icon';
 import { NeuButton } from '../../../ui/NeuButton';
 import { groupDigits } from '../numberFormat';
@@ -735,7 +736,7 @@ function StatusPill({ status }: { status: ChurchStatus | 'from_weekly' }) {
 
 /** repeating_table: stored rows + add/remove; printed_rows are the paper's blank rows. */
 function RepeatingTable({ section, data, prefix, ...props }: { section: SectionDef; data: unknown; prefix: string } & RendererProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const headColor = theme.accent;
   const treasury = useTreasuryForm();
@@ -750,6 +751,21 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
   const shown = Math.max(rows.length, Math.min(printed, 1)); // at least one editable row
   const list = rows.length >= shown ? rows : [...rows, ...Array.from({ length: shown - rows.length }, () => ({}))];
   const phone = usePhone();
+  // L326.2: added up from the rows on the screen, so it follows each figure typed.
+  const totals = tableTotals(section, rows);
+  const totalled = columns.filter((c) => c.key in totals);
+  const totalsLabel = label(section.totals_label) || t('forms.total');
+  const totalsCard = totalled.length > 0 ? (
+    <View testID="table-totals" style={[styles.card, { borderColor: theme.border, backgroundColor: theme.surface1 }]}>
+      <Text style={[styles.cardTitle, { color: headColor }]}>{totalsLabel}</Text>
+      {totalled.map((c) => (
+        <View key={c.key} style={styles.totalLine}>
+          <Text style={[styles.totalName, { color: theme.text }]}>{label(c.label)}</Text>
+          <Text style={[styles.totalText, styles.totalFigure, { color: theme.text }]}>{totalShown(totals[c.key], i18n.language)}</Text>
+        </View>
+      ))}
+    </View>
+  ) : null;
 
   if (phone && book) {
     return (
@@ -758,6 +774,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
         rows={rows}
         readOnly={props.readOnly}
         errors={props.errors}
+        footer={totalsCard}
         onChange={(path, value) => props.onChange?.(path, value)}
         onAddRow={() => props.onAddRow?.(section.key)}
         onRemoveRow={(i) => props.onRemoveRow?.(section.key, i)}
@@ -797,6 +814,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
             ))}
           </View>
         ))}
+        {totalsCard}
         {!props.readOnly ? <NeuButton title={t('forms.add_row')} variant="secondary" onPress={() => props.onAddRow?.(section.key)} /> : null}
         {printed > 0 ? <Text style={[styles.printedNote, { color: theme.textSoft }]}>{t('forms.printed_rows', { count: printed })}</Text> : null}
       </View>
@@ -841,6 +859,19 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
               ) : null}
             </View>
           ))}
+          {totalled.length > 0 ? (
+            <View testID="table-totals" style={styles.gridRow}>
+              <View style={{ width: 40 }} />
+              {columns.map((c, i) => (
+                <View key={c.key} style={[styles.gridCellWrap, c.type === 'giver' && styles.giverCell]}>
+                  <Text style={[styles.totalText, { color: headColor, borderBottomColor: theme.border }]}>
+                    {c.key in totals ? totalShown(totals[c.key], i18n.language) : i === 0 ? totalsLabel : ''}
+                  </Text>
+                </View>
+              ))}
+              {!props.readOnly ? <View style={{ width: 44 }} /> : null}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
       {!props.readOnly ? (
@@ -935,6 +966,9 @@ const styles = StyleSheet.create({
   gridCell: { fontSize: FontSize.sm, padding: 6, paddingLeft: 0 },
   gridCellWrap: { width: 110, padding: 2 },
   totalText: { fontWeight: '800', fontSize: FontSize.sm, padding: 6 },
+  totalLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  totalName: { flex: 1, fontSize: FontSize.sm },
+  totalFigure: { fontVariant: ['tabular-nums'] },
   giverCell: { width: 220 },
   removeRow: {
     width: 44,

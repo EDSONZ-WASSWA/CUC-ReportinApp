@@ -176,7 +176,14 @@ export type Submission = {
   /** L186: the status of each church row, derived on the server on every save. */
   church_rows?: { church_id: number; name: string; status: 'not_started' | 'in_progress' | 'filled' }[];
   /** What the report is about; a church report names its church. */
-  subject?: { type?: string; id?: number; name?: string; church?: { id: number; name: string } | null } | null;
+  subject?: {
+    type?: string;
+    id?: number;
+    name?: string;
+    church?: { id: number; name: string } | null;
+    district?: { id: number; name: string } | null;
+    zone?: { id: number; name: string } | null;
+  } | null;
   district_id: number | null;
   zone_id: number | null;
   zone: string | null;
