@@ -24,27 +24,13 @@ function rowCalcVectors(): array
     return $data;
 }
 
-/**
- * The fixture's definition as the engine loads a published form (the fixture carries only what
- * the cases need). The fixture names its money columns `money`, which is not a field type of the
- * schema (the money type is `currency`), so they load as `currency`; the type does not enter the
- * calculation.
- */
+/** The fixture's definition as the engine loads a published form (the fixture carries only what the cases need). */
 function rowCalcDefinition(): Definition
 {
-    $definition = rowCalcVectors()['definition'];
-    foreach ($definition['sections'] as $i => $section) {
-        foreach ($section['columns'] ?? [] as $j => $column) {
-            if (($column['type'] ?? null) === 'money') {
-                $definition['sections'][$i]['columns'][$j]['type'] = 'currency';
-            }
-        }
-    }
-
     return new Definition([
         'schema_version' => 2, 'key' => 'row_calc', 'title' => ['en' => 'ROW CALC'],
         'cycle' => 'weekly', 'subject_level' => 'church', 'entry_mode' => 'church',
-        ...$definition,
+        ...rowCalcVectors()['definition'],
     ]);
 }
 
