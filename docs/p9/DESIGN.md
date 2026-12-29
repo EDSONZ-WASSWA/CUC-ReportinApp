@@ -492,6 +492,43 @@ There were no blockers. These are the decisions on what the review found.
    - `docs/backup-restore.md` is rewritten for sealed backups. It covers the key pair, decryption, the restore test every 90 days, and a real restore.
    - `docs/deployment.md` now lists the daily schedule, the new `.env` keys, the release history and the phase 9 checks.
 
+### L265 After the API review (technical-reviewer, 2026-12-29)
+
+The review found 2 major and 14 minor findings. These are the decisions on each.
+
+1. **Publishing a form needs the policy approval when its due rule changes (major; follows L256.15).** `POST /design/forms/{key}/publish` answers `422 policy_approval_required` when two things are true:
+   - the version's due rule differs from the rule in force;
+   - no `approval {by, reference, on}` is sent.
+
+   The approval is stored on the policy row and in its audit entry. The version's own approval (L148) records the form's content, not a change of due date for every reporter. The builder's publish dialog asks for the approval when the API says it is needed.
+2. **An officer assistant's seat and a delegation take effect only when the officer named in them confirms (major).**
+   - An officer assistant reads every report, and a delegation opens a district's reports. So an IT admin alone must not be able to create a key to report content (L241, D62).
+   - D67 already says a delegation is granted "when an officer asks". Under this rule the asking is done by that officer in the app, instead of being typed by the IT admin.
+   - The IT admin still prepares the seat or the delegation. It stays `pending` and grants nothing: the assistant role already fails closed without a live seat. The named officer is told, and confirms or declines it in the app.
+   - A request still pending after 7 days lapses.
+   - Confirmed seats and delegations appear in the officers' "Account changes" feed, and the holder is told (L241.2).
+   - Each step is audited.
+3. **A session's `client` is taken on trust until the app lock (L256.2).** A browser that claims to be the phone app gets the phone's session class: 30 days, with no idle limit. The second step still guards every sign-in. The contract names this as a known limit, and a test pins the behaviour. The app lock (L237.2) closes the gap.
+4. **Fixed in the API:**
+   - the development backup key is used only when `APP_ENV` is `local` or `testing`;
+   - an intervention on a draft is refused (`422`);
+   - every reader of `audit_logs` filters by conference, including `viewsOf` and `givingReadSince`;
+   - the N+1 queries on the users list, the posting rights and the account-changes feed;
+   - an index on `audit_logs (subject_type, subject_id)`;
+   - code checks made inside a session (start, regenerate, disable) count towards the second-step lock;
+   - the two races: deciding an intervention, and claiming a challenge before a recovery code is spent;
+   - the mysqldump options file is created private before anything is written, and the password is quoted;
+   - the entries of the account-close cascade name the person who closed the account;
+   - Pint on `tests/Pest.php`.
+5. **What L260.2 covers.** "Never delete plaintext backups" is about backup files. A failed run's row has no file, and retention may soft-delete it after 90 days, as built.
+6. **`users:privileged email {user} --to=`.** This adds the missing way to change a privileged account's email address. It calls `SecondStep::emailChangedByOther`, which tells the old address and sets the 72-hour block.
+7. **Tests added for:**
+   - the enrolment state, with every route called;
+   - a spoofed `client`;
+   - publishing without the approval;
+   - an intervention on a draft;
+   - the officer's confirmation of seats and delegations, and their place in the feed.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).
