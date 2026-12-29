@@ -490,6 +490,20 @@ She never edits a church's record. A correction goes to the treasurer as a findi
 3. **Where a field sits never changes its result.** A calculated field that reads a table, such as `sumcol($book.row_total)`, reads it after the table's rows and totals are recalculated, wherever the field sits in the form. Both calculators follow this.
    - The shared case keeps its summary field before the tables to prove it.
    - The server checks its own order too. Its result goes in the report.
+**L327. The review of L324 and L323.3 (technical-reviewer, 29 December 2026: APPROVE WITH NITS).** All of these are fixed before phase 11 closes.
+1. **Only a repeating table is read as a list (M1).**
+   - `asRows` converts a section only when the definition says its layout is `repeating_table`.
+   - A matrix whose row keys happen to be digits stays keyed by row. Otherwise its figures would move to the wrong rows with no error. No form has one today, but the builder can make one.
+   - Every caller passes the definition. A Vitest case covers a matrix with digit row keys.
+2. **A cleared middle row is removed, not overwritten (O1).**
+   - **The fault:** the server drops fully blank rows and renumbers the rest *before* it applies the screen's changed cell paths. So clearing row B of [A, B, C] stored [A, C, C].
+   - **The rule:** the changed paths are applied to the stored rows first; then fully blank rows are dropped and the rest renumbered. The rows after a cleared row keep their own figures.
+   - `removePath` renumbers a table's rows while ignoring `_` keys such as `_totals`, so removing a middle row leaves no gap.
+   - Pest: "a cleared middle row of a repeating table is removed, not overwritten by the next row", and the same with `_totals` present.
+3. **Nits:**
+   - `upgradeSubmission` keeps `answers: null` as null;
+   - the L324 test adds "10" against "2";
+   - `noteStarted` matches the subject too, not only the form and period.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
