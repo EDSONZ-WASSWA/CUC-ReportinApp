@@ -200,7 +200,7 @@ That single line covers everything (`api/routes/console.php`):
 - daily 08:00: `backup:remind`, which reminds the IT admins when no backup has succeeded in 26 hours;
 - hourly: `structure:apply-moves`, `users:lift-suspensions` and `auth:clear-resets`;
 - every 5 minutes (phase 10): `requests:aggregate` (the request lines into hourly figures and samples, and the error-spike alert) and `server:sample` (load, memory, disks; the database and file sizes hourly; the disk alert);
-- hourly (phase 10): `security:scan`, the five suspicious-activity rules of the owner portal;
+- hourly (phase 10): `security:scan`, the six suspicious-activity rules of the owner portal (the sixth, `reset_pair`, from L283.3);
 - daily 03:20 (phase 10): `health:prune` (request files after 14 days, samples after 30, hourly figures after 400);
 - monthly: `periods:generate`.
 

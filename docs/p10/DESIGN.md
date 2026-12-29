@@ -380,6 +380,12 @@ These are system settings, editable in the portal only, except `app.store_url.*`
     - The migration dates (`2026_12_30_1xxxxx`) are the phase order of the parallel branches, not the calendar.
     - During maintenance, a sign-in POST is refused before the 426 check; both answers stop it.
     - The phone's app-switcher snapshot stays an owner item (`expo-screen-capture`, a library).
+16. **The portal pages after the screenshots** (the first set of portal screenshots):
+    - A privileged account's page offers only the actions its state allows, and none on your own account, which says so.
+    - "Post to an office" appears only for a conference account that is not an IT admin or a system owner.
+    - Roles and statuses show their labels, not their keys.
+    - The incident form's checkboxes sit beside their labels.
+    - A refused maintenance form names the field in words ("the message in English").
 
 **L284. L283 as built, and the last gap in a failed job's summary (29 December 2026).**
 1. **The backend's choices are accepted:**
@@ -395,6 +401,24 @@ These are system settings, editable in the portal only, except `app.store_url.*`
    - The summary is the exception's class, plus the SQLSTATE and driver code for a database error, and the job's name, queue and time.
    - The message itself is never shown. The job's own class and the server's log are enough to find the fault, and the no-content rule (L277) holds as a guarantee, not a pattern.
 4. **The pages that change are photographed again** at 1440 px and 390 px, in light and dark, after this fix.
+
+**L285. After the re-check (technical-reviewer, 29 December 2026: approved with nits).**
+1. **Every finding of the first review is fixed or settled,** and the merge of phase 9 (873671b) kept both sides.
+2. **The portal's labels follow the organisation's words (rule 10, D29):**
+   - A role is named from the conference's terminology (`Terms`, `role.<name>`), as the app names it, falling back to `Access::ROLES`.
+   - The postings table on a user's page shows the position and status labels, not their codes.
+3. **Nits:**
+   - Fixed:
+     - the comments and the deployment notes say six scan rules;
+     - the aggregator's comment says a run stopped between saving figures and saving its place may count one batch (at most 2,000 lines) twice;
+     - the IT admin's Home (`/admin`) also reloads by itself for a new web release.
+   - Accepted, as negligible:
+     - a made-up word containing a backslash could pass as a class on `/jobs`;
+     - the allow-list could fail open if the database broke between two queries of one request.
+4. **`/logs` and Sentry stay masked, not class-only.**
+   - Database errors are cut to their codes, every log message in the code is a fixed string, and lines are masked when written and when read.
+   - Hiding every message there would hide what support needs to find a fault.
+   - `/jobs` is class-only because its messages come from outside the code.
 
 ## 3. Contract and data changes (for `API_CONTRACT.md`, `DATABASE_SCHEMA.md`, `RBAC_MATRIX.md`)
 
