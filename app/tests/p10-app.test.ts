@@ -11,6 +11,7 @@ import { api, ApiError } from '../src/lib/api';
 import { exemptFromMaintenance, gateNow, noteConfig, noteRefusal, resetGate } from '../src/lib/appGate';
 import { setAppIdentity, setScreen } from '../src/lib/appHeaders';
 import { COLD_START_MS, isBelow, releaseToReload, reloadsByItself, screenPattern, versionHeader } from '../src/lib/appVersion';
+import { homePath } from '../src/lib/nav';
 import { requestIdOf, withReference } from '../src/lib/requestRef';
 import { setOwner } from '../src/offline/owner';
 import { enqueue, isRefusal, markRefused } from '../src/offline/queue';
@@ -250,7 +251,8 @@ describe('the app lock', () => {
 });
 
 describe('L283.10: when a new web release reloads by itself', () => {
-  const at = (firstRelease: boolean, sinceStart: number, from: string, to: string) => reloadsByItself({ firstRelease, sinceStart, from, to });
+  const at = (firstRelease: boolean, sinceStart: number, from: string, to: string, home = '/dashboard') =>
+    reloadsByItself({ firstRelease, sinceStart, from, to, home });
 
   it('reloads at a cold start', () => {
     expect(at(true, 800, '/forms/[id]', '/forms/[id]')).toBe(true);
@@ -265,5 +267,14 @@ describe('L283.10: when a new web release reloads by itself', () => {
   it('reloads when the user goes to Home, not while already there', () => {
     expect(at(false, 90_000, '/reports', '/dashboard')).toBe(true);
     expect(at(false, 90_000, '/dashboard', '/dashboard')).toBe(false);
+  });
+
+  it("takes each role's own Home from the menu (L285.3)", () => {
+    const can = () => true;
+    expect(homePath(['district_pastor'], can)).toBe('/dashboard');
+    expect(homePath(['president'], can)).toBe('/dashboard');
+    expect(homePath(['it_admin'], can)).toBe('/admin');
+    expect(at(false, 90_000, '/reports', '/admin', homePath(['it_admin'], can))).toBe(true);
+    expect(at(false, 90_000, '/admin/users', '/reports', homePath(['it_admin'], can))).toBe(false);
   });
 });

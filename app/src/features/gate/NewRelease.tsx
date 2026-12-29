@@ -11,6 +11,8 @@ import { FontSize, Fonts } from '../../constants/theme';
 import { gateNow, subscribeGate } from '../../lib/appGate';
 import { APP_VERSION } from '../../lib/appInfo';
 import { releaseToReload, reloadsByItself, type Release } from '../../lib/appVersion';
+import { useAuth } from '../../lib/auth';
+import { homePath } from '../../lib/nav';
 import { useTheme } from '../../lib/theme';
 import { NeuButton } from '../../ui/NeuButton';
 
@@ -39,6 +41,8 @@ function reload(release: string) {
 export function NewRelease() {
   const { release } = useSyncExternalStore(subscribeGate, gateNow, gateNow);
   const pathname = usePathname();
+  const { user, can } = useAuth();
+  const home = homePath(user?.roles ?? [], can);
   const { t } = useTranslation();
   const { theme } = useTheme();
   const wanted = wantedRelease(release);
@@ -50,8 +54,8 @@ export function NewRelease() {
     if (release) seen.current = true;
     const previous = from.current;
     from.current = pathname;
-    if (wanted && reloadsByItself({ firstRelease, sinceStart: Date.now() - STARTED, from: previous, to: pathname })) reload(wanted);
-  }, [release, wanted, pathname]);
+    if (wanted && reloadsByItself({ firstRelease, sinceStart: Date.now() - STARTED, from: previous, to: pathname, home })) reload(wanted);
+  }, [release, wanted, pathname, home]);
 
   if (!wanted) return null;
   return (

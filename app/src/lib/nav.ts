@@ -106,6 +106,10 @@ export function navFor({ roles, can, view = 'district', station = false, signOff
   return out;
 }
 
+/** The path of this account's Home entry: the console for an IT admin, else the dashboard (L285.3). */
+export const homePath = (roles: readonly string[], can: (permission: string) => boolean): string =>
+  navFor({ roles, can })[0].href.replace('/(app)', '');
+
 /** Most tabs the phone bar shows without a "More" button. */
 export const MAX_TABS = 5;
 

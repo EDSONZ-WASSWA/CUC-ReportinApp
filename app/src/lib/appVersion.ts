@@ -49,6 +49,6 @@ export function releaseToReload(server: Release | null | undefined, own: string 
 export const COLD_START_MS = 15_000;
 
 /** L283.10: a new web release reloads the app by itself only at a cold start, or when the user goes to Home. */
-export function reloadsByItself(input: { firstRelease: boolean; sinceStart: number; from: string; to: string }): boolean {
-  return (input.firstRelease && input.sinceStart < COLD_START_MS) || (input.to === '/dashboard' && input.from !== input.to);
+export function reloadsByItself(input: { firstRelease: boolean; sinceStart: number; from: string; to: string; home: string }): boolean {
+  return (input.firstRelease && input.sinceStart < COLD_START_MS) || (input.to === input.home && input.from !== input.to);
 }
