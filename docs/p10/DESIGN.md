@@ -381,6 +381,21 @@ These are system settings, editable in the portal only, except `app.store_url.*`
     - During maintenance, a sign-in POST is refused before the 426 check; both answers stop it.
     - The phone's app-switcher snapshot stays an owner item (`expo-screen-capture`, a library).
 
+**L284. L283 as built, and the last gap in a failed job's summary (29 December 2026).**
+1. **The backend's choices are accepted:**
+   - Incidents have no conference. The rule on an unknown conference id is applied to security findings instead: the id is set to null, so a finding is never dropped silently.
+   - Ending an officer's office posting in the portal is also listed as `posting_changed`.
+   - The `reset_pair` rule counts the two changes in either order, within `security.scan.reset_pair_hours` (default 24) of each other. Changes a person makes to their own account do not count.
+   - The amount mask leaves times and IP addresses alone.
+2. **The app engineer's choices are accepted:**
+   - A release learned within 15 seconds of the app starting reloads at once, as a cold start. A later one shows the banner. Each release is acted on once.
+   - The officers' list is titled "Account changes", since it now lists the system owners' changes too.
+3. **A failed job's summary shows no message text at all (closes L283.1).**
+   - Taking quoted text out still let an unquoted name through.
+   - The summary is the exception's class, plus the SQLSTATE and driver code for a database error, and the job's name, queue and time.
+   - The message itself is never shown. The job's own class and the server's log are enough to find the fault, and the no-content rule (L277) holds as a guarantee, not a pattern.
+4. **The pages that change are photographed again** at 1440 px and 390 px, in light and dark, after this fix.
+
 ## 3. Contract and data changes (for `API_CONTRACT.md`, `DATABASE_SCHEMA.md`, `RBAC_MATRIX.md`)
 
 **New tables**, each with `conference_id` where it holds tenant rows:
