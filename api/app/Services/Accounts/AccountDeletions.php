@@ -101,11 +101,12 @@ final class AccountDeletions
                 throw AppException::conflict('not_pending');
             }
             $today = ConferenceClock::today($account->conference_id);
+            // L265.6: the cascade's `posting.end` and `role.revoke` entries name who closed the account.
             Posting::withoutGlobalScope('conference')->where('user_id', $account->id)
                 ->whereIn('status', ['active', 'pending'])
                 ->where(fn (Builder $q) => $q->whereNull('ends_on')->orWhere('ends_on', '>=', $today))
                 ->get()
-                ->each(fn (Posting $p) => PostingService::end($p, $today, null, 'account_closed', false));
+                ->each(fn (Posting $p) => PostingService::end($p, $today, $by, 'account_closed', false, authorise: false));
 
             Suspensions::clearOnDeactivate($account);
             $account->forceFill([

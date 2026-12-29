@@ -30,6 +30,10 @@ final class InterventionService
         if (! $user->hasPermissionTo('interventions.request')) {
             throw AppException::forbidden();
         }
+        // L265.5: a draft is the reporter's own work in progress, not a report anyone received.
+        if ($submission->status === 'draft') {
+            throw AppException::invalid('report_not_sent', 'submission_id');
+        }
         $open = Intervention::query()->where('submission_id', $submission->id)->where('requested_by', $user->id)
             ->where(fn ($q) => $q->where('status', 'pending')
                 ->orWhere(fn ($q) => $q->where('status', 'approved')->where('expires_at', '>', now())))
@@ -193,11 +197,14 @@ final class InterventionService
         if (! self::canDecide($user, $intervention)) {
             throw AppException::forbidden();
         }
-        if ($intervention->status !== 'pending') {
-            throw AppException::conflict('not_pending');
-        }
 
         return DB::transaction(function () use ($intervention, $user, $status, $note, $hours) {
+            // L265.5: read again under a lock, so of two decisions at once only the first passes.
+            $locked = Intervention::query()->whereKey($intervention->id)->lockForUpdate()->first();
+            if ($locked === null || $locked->status !== 'pending') {
+                throw AppException::conflict('not_pending');
+            }
+            $intervention->setRawAttributes($locked->getAttributes(), true);
             $intervention->update([
                 'status' => $status, 'decided_by' => $user->id, 'decided_at' => now(), 'decision_note' => $note,
                 'grant_hours' => $hours, 'expires_at' => $hours ? now()->addHours($hours) : null,
@@ -313,6 +320,7 @@ final class InterventionService
             return [];
         }
         $entries = AuditLog::query()->where('action', 'intervention.view')->where('subject_type', 'submission')
+            ->whereIn('conference_id', $interventions->pluck('conference_id')->unique()->values())
             ->whereIn('user_id', $interventions->pluck('requested_by')->unique()->values())
             ->whereIn('subject_id', $interventions->pluck('submission_id')->map(fn ($id) => (string) $id)->unique()->values())
             ->orderByDesc('id')->get();

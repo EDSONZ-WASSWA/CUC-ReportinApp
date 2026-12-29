@@ -96,8 +96,9 @@ final class BackupService
     }
 
     /**
-     * The key every backup's own key is sealed to: BACKUP_PUBLIC_KEY; outside production, the
-     * development key pair kept in storage when none is set.
+     * The key every backup's own key is sealed to: BACKUP_PUBLIC_KEY. Only on a developer's machine
+     * or in the tests (APP_ENV local or testing, L265.4), the development key pair kept in storage
+     * when none is set; anywhere else (production, staging) the run is refused.
      */
     public static function publicKey(): string
     {
@@ -106,7 +107,7 @@ final class BackupService
             return BackupCipher::publicKey($configured)
                 ?? throw new BackupFailed('backup_key_missing', 'BACKUP_PUBLIC_KEY is not a valid public key.');
         }
-        if (app()->isProduction()) {
+        if (! app()->environment(['local', 'testing'])) {
             throw new BackupFailed('backup_key_missing', 'BACKUP_PUBLIC_KEY is not set.');
         }
 
@@ -327,13 +328,33 @@ final class BackupService
      * would show in the process list on shared hosting), and no shell runs the command. Returns
      * false on any failure, so the caller starts again with the PHP dumper.
      */
+    /**
+     * A value of a MySQL options file, quoted: a password with `#`, a quote, a backslash or spaces is
+     * read as written (the client undoes these escapes inside quotes).
+     */
+    private static function optionValue(#[\SensitiveParameter] string $value): string
+    {
+        return '"'.strtr($value, ['\\' => '\\\\', '"' => '\\"', "\n" => '\\n', "\r" => '\\r', "\t" => '\\t']).'"';
+    }
+
     private static function dumpWithMysqldump(string $bin, EncryptedBackupWriter $writer, string $dir): bool
     {
         $db = config('database.connections.'.config('database.default'));
         $cnf = $dir.DIRECTORY_SEPARATOR.'.dump-'.bin2hex(random_bytes(8)).'.cnf';
         try {
-            file_put_contents($cnf, "[client]\nuser=".($db['username'] ?? 'root')."\npassword=".($db['password'] ?? '')."\n");
+            // L265.4: the options file is made private (owner only) before the password is written.
+            $mask = umask(0077);
+            try {
+                $handle = @fopen($cnf, 'x');
+            } finally {
+                umask($mask);
+            }
+            if ($handle === false) {
+                return false;
+            }
             @chmod($cnf, 0600);
+            fwrite($handle, "[client]\nuser=".self::optionValue((string) ($db['username'] ?? 'root'))."\npassword=".self::optionValue((string) ($db['password'] ?? ''))."\n");
+            fclose($handle);
             $command = [
                 $bin, '--defaults-extra-file='.$cnf, '--host='.($db['host'] ?? '127.0.0.1'), '--port='.(int) ($db['port'] ?? 3306),
                 '--single-transaction', '--quick', '--default-character-set=utf8mb4', (string) $db['database'],

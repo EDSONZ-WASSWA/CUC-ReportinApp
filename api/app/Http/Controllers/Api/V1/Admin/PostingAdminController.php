@@ -116,7 +116,7 @@ class PostingAdminController extends Controller
     {
         $rows = PostingRules::toFix();
         $ids = collect($rows)->flatMap(fn (array $row) => array_column($row['postings'], 'id'))->unique()->values()->all();
-        $can = AccountControl::postingRights($request->user(), Posting::query()->whereIn('id', $ids)->get());
+        $can = AccountControl::postingRights($request->user(), Posting::query()->with('unit:id,key,kind')->whereIn('id', $ids)->get());
         foreach ($rows as $r => $row) {
             foreach ($row['postings'] as $i => $brief) {
                 $rows[$r]['postings'][$i]['can'] = $can[$brief['id']] ?? ['end' => false, 'transfer' => false];

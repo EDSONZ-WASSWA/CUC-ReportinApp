@@ -1,6 +1,15 @@
 <?php
 
 use App\Exports\PaperSheetExport;
+use App\Models\Backup;
+use App\Models\District;
+use App\Models\Form;
+use App\Models\FormVersion;
+use App\Models\Period;
+use App\Models\Submission;
+use App\Services\BackupService;
+use App\Support\CurrentConference;
+use App\Support\Security\BackupCipher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Maatwebsite\Excel\Excel as ExcelFormat;
 use Maatwebsite\Excel\Facades\Excel;
@@ -85,12 +94,12 @@ function withScratchDatabase(string $name, callable $restore): void
  * The SQL inside a backup made by a test (L242): decrypted with the test run's key pair, then
  * gunzipped. The decrypted copy is deleted at once; with $removeFile the encrypted file goes too.
  */
-function backupSql(App\Models\Backup $backup, bool $removeFile = true): string
+function backupSql(Backup $backup, bool $removeFile = true): string
 {
-    $file = App\Services\BackupService::absolutePath($backup);
+    $file = BackupService::absolutePath($backup);
     $out = $file.'.test-'.bin2hex(random_bytes(4)).'.gz';
     try {
-        $sha = App\Support\Security\BackupCipher::decrypt($file, $out, TestCase::backupKeypair());
+        $sha = BackupCipher::decrypt($file, $out, TestCase::backupKeypair());
         expect($sha)->toBe($backup->plain_sha256);
         $sql = gzdecode((string) file_get_contents($out));
     } finally {
@@ -111,7 +120,7 @@ const SENTINEL_MEMBER = 'Zebedee Quillfeather-Okwonga';
 const SENTINEL_AMOUNT = 7340921;
 
 /** A district's sent Q4 2026 sabbath_school_q report on a new version with a giving section holding the sentinels. */
-function sentinelReport(App\Models\District $district, string $reference = 'SENTINEL-1'): App\Models\Submission
+function sentinelReport(District $district, string $reference = 'SENTINEL-1'): Submission
 {
     $definition = ['schema_version' => 2, 'key' => 'sabbath_school_q', 'title' => ['en' => 'SENTINEL TEST'], 'cycle' => 'quarterly',
         'subject_level' => 'district', 'entry_mode' => 'district', 'checks' => [], 'sections' => [
@@ -125,16 +134,16 @@ function sentinelReport(App\Models\District $district, string $reference = 'SENT
         ]];
     $conferenceId = test()->cuc()->id;
 
-    return app(App\Support\CurrentConference::class)->within($conferenceId, function () use ($definition, $district, $reference) {
-        $form = App\Models\Form::query()->where('key', 'sabbath_school_q')->firstOrFail();
-        $version = App\Models\FormVersion::query()->create([
-            'form_id' => $form->id, 'version' => (int) App\Models\FormVersion::query()->where('form_id', $form->id)->max('version') + 1,
+    return app(CurrentConference::class)->within($conferenceId, function () use ($definition, $district, $reference) {
+        $form = Form::query()->where('key', 'sabbath_school_q')->firstOrFail();
+        $version = FormVersion::query()->create([
+            'form_id' => $form->id, 'version' => (int) FormVersion::query()->where('form_id', $form->id)->max('version') + 1,
             'definition' => $definition, 'checksum' => hash('sha256', (string) json_encode($definition)),
             'cycle' => 'quarterly', 'subject_level' => 'district',
         ]);
-        $period = App\Models\Period::query()->where('cycle', 'quarterly')->where('year', 2026)->where('number', 4)->firstOrFail();
+        $period = Period::query()->where('cycle', 'quarterly')->where('year', 2026)->where('number', 4)->firstOrFail();
 
-        return App\Models\Submission::query()->create([
+        return Submission::query()->create([
             'form_id' => $form->id, 'form_version_id' => $version->id, 'period_id' => $period->id,
             'subject_type' => 'district', 'district_id' => $district->id, 'zone_id' => $district->zone_id,
             'status' => 'submitted', 'submitted_at' => now(), 'first_submitted_at' => now(),

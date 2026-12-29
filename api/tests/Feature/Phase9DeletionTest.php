@@ -87,6 +87,13 @@ it('closes an account: anonymised, deactivated, signed out, postings ended, the 
         ->and($closed->tokens()->count())->toBe(0)
         ->and(RevokedToken::withoutGlobalScope('conference')->where('user_id', $closed->id)->value('reason'))->toBe('deactivated')
         ->and(SignInDevice::query()->where('user_id', $closed->id)->count())->toBe(0);
+    // L265.6: the cascade's entries and the ended postings name who closed the account.
+    $postingIds = Posting::withoutGlobalScope('conference')->where('user_id', $closed->id)->pluck('id')->map(fn ($i) => (string) $i);
+    $ends = AuditLog::query()->where('action', 'posting.end')->whereIn('subject_id', $postingIds)->get();
+    $revokes = AuditLog::query()->where('action', 'role.revoke')->where('subject_id', (string) $closed->id)->get();
+    expect($ends)->not->toBeEmpty()->and($ends->pluck('user_id')->unique()->all())->toBe([$this->admin->id])
+        ->and($revokes)->not->toBeEmpty()->and($revokes->pluck('user_id')->unique()->all())->toBe([$this->admin->id])
+        ->and(Posting::withoutGlobalScope('conference')->where('user_id', $closed->id)->pluck('ended_by')->unique()->all())->toBe([$this->admin->id]);
     Auth::forgetGuards();
     $this->getJson('/api/v1/me', ['Authorization' => "Bearer {$token}"])->assertUnauthorized()->assertJsonPath('error.code', 'account_deactivated');
 

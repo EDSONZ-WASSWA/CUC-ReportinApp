@@ -124,7 +124,8 @@ final class LoginService
         $remaining = null;
         $ok = match ($method) {
             'totp' => SecondStep::checkTotp($user, $code),
-            'recovery' => ($remaining = $this->useRecoveryCode($user, $code)) !== null,
+            // L265.5: a recovery code is only checked here; it is spent once the challenge is ours.
+            'recovery' => $this->recoveryCodeMatches($user, $code),
             'email' => $this->checkEmailCode($row, $user, $code),
         };
         if (! $ok) {
@@ -134,6 +135,11 @@ final class LoginService
         $taken = LoginChallenge::query()->whereKey($row->id)->whereNull('used_at')->update(['used_at' => now()]);
         if ($taken === 0) {
             throw new AppException(401, 'second_step_challenge_expired');
+        }
+        if ($method === 'recovery') {
+            // Another sign-in may have spent the same code in between: then this one is over too.
+            $remaining = SecondStep::useRecoveryCode($user, $code)
+                ?? throw new AppException(401, 'second_step_challenge_expired');
         }
         RateLimiter::clear(SignInLocks::counterKey(SignInLock::SECOND_STEP, SignInLocks::secondStepHash($user->id)));
 
@@ -230,13 +236,13 @@ final class LoginService
         return $row;
     }
 
-    private function useRecoveryCode(User $user, string $code): ?int
+    private function recoveryCodeMatches(User $user, #[\SensitiveParameter] string $code): bool
     {
         if (SecondStep::recoveryCodesLeft($user) === 0) {
             throw self::methodUnavailable('no_recovery_codes');
         }
 
-        return SecondStep::useRecoveryCode($user, $code);
+        return SecondStep::hasRecoveryCode($user, $code);
     }
 
     private function checkEmailCode(LoginChallenge $row, User $user, string $code): bool
@@ -348,9 +354,7 @@ final class LoginService
 
     private static function secondStepLocked(int $seconds): AppException
     {
-        return new AppException(429, 'second_step_locked', ['minutes' => (int) ceil($seconds / 60)],
-            details: ['minutes' => (int) ceil($seconds / 60), 'locked_until' => CarbonImmutable::now()->addSeconds($seconds)->toIso8601String()],
-            headers: ['Retry-After' => (string) $seconds]);
+        return SecondStep::lockedFor($seconds);
     }
 
     private static function methodUnavailable(?string $reason, ?CarbonImmutable $until = null): AppException

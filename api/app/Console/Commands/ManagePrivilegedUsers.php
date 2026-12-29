@@ -33,10 +33,10 @@ use Illuminate\Validation\ValidationException;
  */
 class ManagePrivilegedUsers extends Command
 {
-    public const ACTIONS = ['create', 'reset-password', 'reset-second-step', 'suspend', 'unsuspend', 'deactivate', 'reactivate', 'post', 'end-posting', 'close'];
+    public const ACTIONS = ['create', 'reset-password', 'reset-second-step', 'suspend', 'unsuspend', 'deactivate', 'reactivate', 'post', 'end-posting', 'close', 'email'];
 
     protected $signature = 'users:privileged
-        {action : create, reset-password, reset-second-step, suspend, unsuspend, deactivate, reactivate, post, end-posting or close}
+        {action : create, reset-password, reset-second-step, suspend, unsuspend, deactivate, reactivate, post, end-posting, close or email}
         {target? : the account (its id or email); for end-posting, the posting id; for close, the deletion request id}
         {--by= : your name, as the system owner running this (recorded in the audit log)}
         {--conference= : the conference slug}
@@ -48,7 +48,8 @@ class ManagePrivilegedUsers extends Command
         {--starts-on= : post: the first day, YYYY-MM-DD (default today)}
         {--ends-on= : end-posting: the last day, YYYY-MM-DD (default today)}
         {--until= : suspend: the last day of the suspension, YYYY-MM-DD (after today, at most 366 days ahead)}
-        {--reason= : reset-second-step: why (5 to 500 characters); suspend: why (3 to 500 characters)}';
+        {--reason= : reset-second-step: why (5 to 500 characters); suspend: why (3 to 500 characters)}
+        {--to= : email: the new email address}';
 
     protected $description = 'Manage the officers\', IT admins\' and system owners\' accounts (system owners only, audited)';
 
@@ -90,6 +91,7 @@ class ManagePrivilegedUsers extends Command
                     'post' => $this->post(),
                     'end-posting' => $this->endPosting(),
                     'close' => $this->close(),
+                    'email' => $this->email(),
                 },
             ));
         } catch (ValidationException $e) {
@@ -164,6 +166,38 @@ class ManagePrivilegedUsers extends Command
         });
         $this->info("A temporary password was set on account {$user->id}; every device was signed out.");
         $this->printPassword($temporary, $user->fresh());
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * L265.6: a privileged account's new email address, as `PUT /admin/users/{id}` changes the
+     * others': audited by field name only (G14, L256.8); then the email fallback is off for 72
+     * hours and the old address is told (L238.7).
+     */
+    private function email(): int
+    {
+        $user = $this->privilegedTarget();
+        $email = mb_strtolower((string) Validator::make(['to' => $this->option('to')], [
+            'to' => ['required', 'email', 'max:200'],
+        ])->validate()['to']);
+        $old = (string) $user->email;
+        if ($email === mb_strtolower($old)) {
+            $this->info("Account {$user->id} already has that address; nothing changed.");
+
+            return self::SUCCESS;
+        }
+        if (User::query()->where('email', $email)->where('conference_id', $user->conference_id)->whereKeyNot($user->id)->exists()) {
+            throw AppException::invalid('email_taken', 'email');
+        }
+        DB::transaction(function () use ($user, $email, $old) {
+            $user->forceFill(['email' => $email])->save();
+            AuditLogger::record('user.update', $user->conference_id ?? $this->conference->id, null, 'user', $user->id, [
+                'changed' => ['email'], 'before' => (object) [], 'after' => (object) [],
+            ]);
+            SecondStep::emailChangedByOther($user, $old, null);
+        });
+        $this->info("The email address of account {$user->id} was changed. The old address was told, and the email code is off for 72 hours.");
 
         return self::SUCCESS;
     }

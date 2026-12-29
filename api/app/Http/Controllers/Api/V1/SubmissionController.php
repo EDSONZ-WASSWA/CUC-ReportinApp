@@ -875,7 +875,7 @@ class SubmissionController extends Controller
 
     private function givingReadSince(User $user, Submission $submission, string $context, \DateTimeInterface $since): bool
     {
-        return AuditLog::query()->where('action', 'giving.view')->where('user_id', $user->id)
+        return AuditLog::query()->where('conference_id', $submission->conference_id)->where('action', 'giving.view')->where('user_id', $user->id)
             ->where('subject_type', 'submission')->where('subject_id', (string) $submission->id)
             ->where('meta->context', $context)->where('created_at', '>=', $since)->exists();
     }

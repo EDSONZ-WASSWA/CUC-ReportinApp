@@ -861,9 +861,9 @@ With nobody at any level, nothing is sent and the issue is still `escalated`. Th
 - New environment values (never settings, never shown): `BACKUP_PUBLIC_KEY` and `OWNER_ALERT_EMAILS`.
 
 ### After the API review (L265)
-Planned here first, then built; each item says **Built (L265)** once it is.
+Planned here first, then built; each item says **Built (L265)** once it is. All three parts are built; the tests are `Phase1ReviewFixesTest` (publishing), `Phase9ConfirmationsTest` (seats and delegations) and `Phase9ReviewFixesTest` (the rest).
 
-#### Publishing asks for the policy approval when the due rule changes (L265.1)
+#### Publishing asks for the policy approval when the due rule changes (L265.1): **Built (L265)**
 - **`GET /design/forms/{key}/impact?version=`** (changed, additive) adds:
   - `due_rule_changes: bool`: true when publishing this version would change the due rule in force;
   - `due_rule: {in_force: {type, days}, version: {type, days}, effective_from: "Y-m-d"} | null`: null when the version's definition has no `due_rule.offset_days`.
@@ -874,7 +874,7 @@ Planned here first, then built; each item says **Built (L265)** once it is.
   - The approval, when sent, is kept on the policy row the publish writes and in its `reporting_policy.update` entry (`meta.approval`). When the publish writes no row, an approval is ignored.
   - A publish that writes a form row without changing the rule in force (the form had no row and the version's rule equals the cycle's) needs no approval; that row's `approval` is null.
 
-#### An officer confirms a seat or a delegation (L265.2)
+#### An officer confirms a seat or a delegation (L265.2): **Built (L265)**
 The IT admin prepares an officer assistant's seat or a delegation. It is `pending` and grants nothing until the officer named in it confirms. A pending one lapses after 7 days.
 
 - **States** (`confirmation`): `pending` → `confirmed`, `declined` or `lapsed`. Only `confirmed` grants anything. Seats and delegations made before L265 are `confirmed`. Revoking (`DELETE /admin/assistants/{id}`, `POST /admin/delegations/{id}/revoke`) works in any state; on a pending one it withdraws the request.
@@ -898,14 +898,14 @@ The IT admin prepares an officer assistant's seat or a delegation. It is `pendin
   - audit `assistant.confirm` or `delegation.confirm`, by the officer, on the holder (`meta {assistant_seat_id}` or `{delegation_id}`);
   - when an IT admin prepared it and the holder is a content account (L241.2): the holder is told with `account_changed_by_admin {change: "assistant_seated"|"delegation_granted"}`, in the app and by email, and the officers' feed lists it (`account.changed_by_admin {change, confirmed_by}`, by the IT admin who prepared it).
 - **On decline:** audit `assistant.decline` or `delegation.decline`, by the officer; whoever prepared it is told `confirmation_declined {kind, name}` `{kind, id}`. Nothing is granted.
-- **Lapse:** the new hourly `confirmations:lapse` marks every pending one past `lapses_at` as `lapsed` (audit `assistant.lapse` or `delegation.lapse`, no person) and tells whoever prepared it `confirmation_lapsed {kind, name}` `{kind, id}`.
+- **Lapse:** the new hourly `confirmations:lapse` marks every pending one past `lapses_at`, and every pending delegation past its `expires_on`, as `lapsed` (audit `assistant.lapse` or `delegation.lapse`, no person) and tells whoever prepared it `confirmation_lapsed {kind, name}` `{kind, id}`.
 - **`GET /staff/account-changes`**: `change` adds `assistant_seated` and `delegation_granted` (with `posting: null`).
 
-#### The other fixes (L265.3 to L265.6)
+#### The other fixes (L265.3 to L265.6): **Built (L265)**
 - **A session's `client` is taken on trust (L265.3, known limit).** Sign-in's `client` is what the caller says: a browser that sends `client: "ios"` or `"android"` gets the `native` class (30 days, no idle limit). The second step still guards every sign-in. The app lock (L237.2) closes this; until then it is a known limit, pinned by a test.
 - **The development backup key (L265.4)** is used only when `APP_ENV` is `local` or `testing`. Anywhere else (production, staging) a backup without `BACKUP_PUBLIC_KEY` is refused with `backup_key_missing`.
 - **`POST /interventions`** on a draft (a report never sent) is `422 report_not_sent` (field `submission_id`). A returned report may still be asked for.
-- **Code checks inside a session count towards the second-step lock.** `POST /me/second-step/totp` (replacing an authenticator), `POST /me/second-step/recovery-codes` and `DELETE /me/second-step`: a wrong code counts as a sign-in's does (10 in the window lock the second step), and is audited `auth.second_step.failed {context: "session"}`. While the second step is locked, these three answer `429 second_step_locked {minutes, locked_until}` before the code is read. A right code clears the count.
+- **Code checks inside a session count towards the second-step lock.** `POST /me/second-step/totp` (replacing an authenticator), `POST /me/second-step/recovery-codes` and `DELETE /me/second-step`: a wrong code counts as a sign-in's does (10 in the window lock the second step), and is audited `auth.second_step.failed {context: "session", action: "replace"|"recovery_codes"|"disable"}` (the tenth also `auth.second_step.locked`, as a sign-in's lock is, with `context: "session"`; its answer carries `locked_until`). A blank code is refused (`second_step_code_invalid`) without counting. While the second step is locked, these three answer `429 second_step_locked {minutes, locked_until}` before the code is read. A right code clears the count.
 - **The account-close cascade** names who closed the account: its `posting.end` and `role.revoke` entries carry the closer as `user_id` (null at the console, with `via: console`), and each ended posting's `ended_by`.
 - **`users:privileged email {user} --to=<address>`** (new action): changes a privileged account's email. `email_taken` when another account of the conference (or another system owner) has it. Audit `user.update {changed: ["email"]}`; then, as `PUT /admin/users/{id}` does, the email fallback is off for 72 hours and the old address is told (`auth.email_fallback_blocked`).
 - No shape changes: every reader of `audit_logs` filters by conference; the users list, the posting rights and the account-changes feed read the roles in one query per page; deciding an intervention locks the row, so two decisions cannot both pass; a recovery code is spent only once the sign-in challenge is claimed; the `mysqldump` options file is made private before anything is written to it, with the user and password quoted; a new index on `audit_logs (subject_type, subject_id)`.

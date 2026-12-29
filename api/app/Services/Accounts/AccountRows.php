@@ -15,15 +15,17 @@ use Illuminate\Support\Facades\DB;
 final class AccountRows
 {
     /**
-     * The list row (L246.1). `$locked` is the page's locked account ids, read in one query; a single
-     * account reads its own.
+     * The list row (L246.1). `$locked` is the page's locked account ids and `$privileged` its
+     * privileged ones (AccountControl::privilegedIds), each read once for the page (L265.4); a
+     * single account reads its own.
      *
      * @param  list<int>|null  $locked
+     * @param  array<int, true>|null  $privileged
      * @return array<string, mixed>
      */
-    public static function row(User $u, ?User $actor, ?array $locked = null): array
+    public static function row(User $u, ?User $actor, ?array $locked = null, ?array $privileged = null): array
     {
-        $privileged = AccountControl::isPrivileged($u);
+        $privileged = $privileged !== null ? isset($privileged[$u->id]) : AccountControl::isPrivileged($u);
 
         return [
             'id' => $u->id,
