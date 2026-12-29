@@ -366,7 +366,7 @@ Drafts are listed as `draft` with no figures and no sender (L199). `total` is th
  "totals": {"funds": {"tithe": "1250000.0000"}, "total": "1250000.0000"},
  "currency": "UGX"}
 ```
-Funds are in the setting's order, then the local columns; a fund appears when it has a final week in the range.
+Funds are in the setting's order, then the local columns; a fund appears when it is not zero in the range (`by=fund`: its row; `by=church`: its column).
 
 #### `GET /treasury/trust-local`
 Per month of the range (every month, zeros where there is nothing):
@@ -421,7 +421,7 @@ Per sent or final week of the church, newest first:
            "amount": "1250000.0000", "previous": "1100000.0000", "change": "150000.0000", "change_pct": "13.64"}],
  "currency": "UGX"}
 ```
-A fund is listed for a bucket when either year has a final week. `change` = `amount` − `previous`; `change_pct` is that over `previous`, in percent, two places half up, `null` when `previous` is 0.
+A fund is listed for a bucket when either year's figure is not zero. `change` = `amount` − `previous`; `change_pct` is that over `previous`, in percent, two places half up, `null` when `previous` is 0.
 
 #### `GET /treasury/statements?church=&period=` · `/treasury/statements.pdf` · `/treasury/statements.xlsx`
 A church's statement for a monthly, quarterly or annual period (`period` a period id, both required; `422` for another cycle). Its final weeks, oldest first:
@@ -435,7 +435,7 @@ A church's statement for a monthly, quarterly or annual period (`period` a perio
           "from": "2026-11-01", "to": "2026-11-30", "weeks_final": 4, "weeks_expected": 4},
  "currency": "UGX"}
 ```
-`remitted` is the week's remitted measure, `retained` its local measure; `receipt_no` is its Official Use record's number (`null` when none), and `totals.received` sums the `remitted` of the weeks with one. `document` is the paper model the PDF and the Excel print (one model, D30): Sabbath, one column per fund, Total, Remitted, Retained, Receipt No., with the totals in the footer. The files are named `statement-<church>-<period>.pdf|xlsx`.
+A fund column appears when it is not zero in the period. `remitted` is the week's remitted measure, `retained` its local measure; `receipt_no` is its Official Use record's number (`null` when none), and `totals.received` sums the `remitted` of the weeks with one. `document` is the paper model the PDF and the Excel print (one model, D30): Sabbath, one column per fund, Total, Remitted, Retained, Receipt No., with the totals in the footer. The files are named `statement-<church>-<period>.pdf|xlsx`.
 - Targets: the screen uses `GET/POST/PUT/DELETE /admin/targets` (`targets.manage`, the officers) as built (L249).
 
 The Executive Treasurer never edits a church's record: a correction goes to the treasurer as a finding (below).

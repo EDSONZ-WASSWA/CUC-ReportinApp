@@ -1,0 +1,258 @@
+<?php
+
+use App\Exceptions\AppException;
+use App\Models\AuditLog;
+use App\Models\Church;
+use App\Models\Form;
+use App\Models\FormVersion;
+use App\Models\Giver;
+use App\Models\Period;
+use App\Models\Posting;
+use App\Models\Submission;
+use App\Models\TreasuryWeekTotal;
+use App\Models\User;
+use App\Services\SubmissionService;
+use App\Services\Treasury\RollupFill;
+use App\Support\Access;
+use App\Support\CurrentConference;
+use Database\Seeders\ProposedFormsSeeder;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
+
+/*
+ * Phase 11, after the app's first pass: the workspace's shapes (L309), the roll-ups route (L307),
+ * slip details on a report, the locked roll-up marker (L307.4, B7), finding paths and corrections
+ * on any input field (L310.4) and the audit report (L310.6).
+ */
+
+function p11kH(User $user): array
+{
+    Auth::forgetGuards();
+
+    return test()->tokenHeaders($user);
+}
+
+function p11kIn(callable $fn): mixed
+{
+    return app(CurrentConference::class)->within(test()->cuc()->id, $fn);
+}
+
+/** The church, its treasurer, the district pastor and the published proposal. */
+function p11kSetup(string $name): array
+{
+    $district = test()->district('Makerere');
+    $church = p11kIn(fn () => Church::query()->create(['district_id' => $district->id, 'name' => $name, 'type' => 'organised']));
+    $treasurer = test()->makeUser(Access::CHURCH_TREASURER);
+    p11kIn(fn () => Posting::query()->create([
+        'user_id' => $treasurer->id, 'post_type' => Posting::TYPE_CHURCH, 'position' => Posting::CHURCH_TREASURER,
+        'district_id' => $district->id, 'church_id' => $church->id, 'status' => 'active', 'starts_on' => now()->subDay()->toDateString(),
+    ]));
+    $pastor = test()->makeUser('district_pastor', $district);
+    p11kIn(fn () => (new ProposedFormsSeeder)->run());
+    $form = p11kIn(fn () => Form::query()->where('key', 'church_weekly')->firstOrFail());
+
+    return [$church, $treasurer, $pastor, $form];
+}
+
+function p11kSabbath(string $date): Period
+{
+    return Period::withoutGlobalScope('conference')->where('cycle', 'weekly')->where('starts_on', '<=', $date)->where('ends_on', '>=', $date)->firstOrFail();
+}
+
+/** Draft, save and send a week: rows of [giver, receipt, tithe, sabbath school, divine offering]. */
+function p11kSend(User $treasurer, Form $form, Period $period, array $rows, array $notes = []): Submission
+{
+    return p11kIn(function () use ($treasurer, $form, $period, $rows, $notes) {
+        $draft = SubmissionService::draft($treasurer, $form, $period);
+        $cash = array_map(fn ($r) => [
+            'giver' => $r[0] === null ? ['loose' => true] : ['giver_id' => $r[0]->id], 'receipt_no' => $r[1],
+            'fund_tithe' => $r[2], 'fund_sabbath_school' => $r[3], 'fund_divine_offering' => $r[4],
+        ], $rows);
+        // `cash: []` keeps the declaration's seeded rows (B3).
+        SubmissionService::saveDraft($draft, ['cash_book' => $cash, 'cash' => [], 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], [], $treasurer);
+        $warnings = array_column(array_filter(SubmissionService::preview($draft->refresh())['violations'], fn ($v) => $v['severity'] === 'warning'), 'id');
+
+        return SubmissionService::submit($draft->refresh(), $treasurer, $warnings, $notes);
+    });
+}
+
+test('the workspace answers the shapes the contract writes down (L309, L307)', function () {
+    Storage::fake('local');
+    [$church, $treasurer, $pastor, $form] = p11kSetup('Ledger Church');
+    $et = $this->makeUser('executive_treasurer');
+    // 7 Nov: tithe 100,000 and a combined group of 10,001 (5,000.5 each way); slip, confirmed, received.
+    $final = p11kSend($treasurer, $form, p11kSabbath('2026-11-07'), [[null, 1, 100000, 3001, 7000]]);
+    $this->post("/api/v1/submissions/{$final->id}/attachments", [
+        'file' => UploadedFile::fake()->create('slip.pdf', 20, 'application/pdf'), 'field_key' => 'deposit_slips', 'banking_date' => '2026-11-15', 'amount' => '110000',
+    ], p11kH($treasurer))->assertCreated();
+    $this->postJson("/api/v1/submissions/{$final->id}/sign-off", [], p11kH($pastor))->assertOk();
+    $this->putJson("/api/v1/submissions/{$final->id}/conference-receipt", ['received_by' => 'Cashier', 'date' => '2026-11-15', 'receipt_no' => 'R-0042'], p11kH($et))->assertOk();
+    // 14 Nov: sent, not final; one receipt number on two rows, acknowledged with a note.
+    $sent = p11kSend($treasurer, $form, p11kSabbath('2026-11-14'), [[null, 2, 50000, 0, 0], [null, 2, 1000, 0, 0]], ['receipts_repeated' => 'one receipt for two envelopes']);
+    $nov = 'from=2026-11-01&to=2026-11-30';
+
+    // Gap 1: a slip's details on the report.
+    $slip = collect($this->getJson("/api/v1/submissions/{$final->id}", p11kH($pastor))->assertOk()->json('submission.attachments'))->firstWhere('field_key', 'deposit_slips');
+    expect($slip)->toMatchArray(['banking_date' => '2026-11-15', 'amount' => '110000.0000', 'currency' => 'UGX']);
+
+    $weekly = collect($this->getJson("/api/v1/treasury/weekly?church={$church->id}&{$nov}", p11kH($et))->assertOk()->json('data'))->keyBy('sabbath');
+    expect($weekly['2026-11-07']['status'])->toBe('final')->and($weekly['2026-11-07']['total'])->toBe('110001.0000')
+        ->and($weekly['2026-11-14']['status'])->toBe('sent')->and($weekly['2026-11-14']['exceptions'])->toBeGreaterThanOrEqual(2);
+    $repeated = $this->getJson("/api/v1/treasury/exceptions?church={$church->id}&{$nov}&type=receipts_repeated", p11kH($et))->assertOk()->json('data');
+    expect($repeated)->toHaveCount(1)->and($repeated[0]['detail'])->toBe(['check' => 'receipts_repeated'])
+        ->and($repeated[0]['acknowledged_note'])->toBe('one receipt for two envelopes')->and($repeated[0]['submission_id'])->toBe($sent->id);
+    $late = $this->getJson("/api/v1/treasury/exceptions?church={$church->id}&{$nov}&type=late_banking,declaration_mismatch", p11kH($et))->assertOk()->json('data');
+    expect(array_column($late, 'type'))->toContain('late_banking', 'declaration_mismatch');
+
+    // Gap 3: the ledger by fund and by church.
+    $byFund = $this->getJson("/api/v1/treasury/ledger?church={$church->id}&{$nov}", p11kH($et))->assertOk()->json();
+    $tithe = collect($byFund['rows'])->firstWhere('fund', 'tithe');
+    expect($byFund['by'])->toBe('fund')->and($byFund['months'])->toBe(['2026-11'])->and($tithe['label'])->toBe('Tithe')
+        ->and($tithe['months']['2026-11'])->toBe('100000.0000')->and($byFund['totals']['total'])->toBe('110001.0000')
+        ->and(array_column($byFund['rows'], 'fund'))->not->toContain('gc_session');
+    $byChurch = $this->getJson("/api/v1/treasury/ledger?church={$church->id}&{$nov}&by=church", p11kH($et))->assertOk()->json();
+    expect($byChurch['by'])->toBe('church')->and($byChurch['rows'][0]['church']['id'])->toBe($church->id)
+        ->and($byChurch['rows'][0]['funds'])->toBe(['tithe' => '100000.0000', 'sabbath_school' => '3001.0000', 'divine_offering' => '7000.0000'])
+        ->and($byChurch['rows'][0]['total'])->toBe('110001.0000')->and($byChurch['funds'][0])->toBe(['fund' => 'tithe', 'kind' => 'trust', 'label' => 'Tithe']);
+    $this->getJson('/api/v1/treasury/ledger?by=district', p11kH($et))->assertStatus(422);
+
+    // Trust and local; remittances due and received.
+    $month = $this->getJson("/api/v1/treasury/trust-local?church={$church->id}&{$nov}", p11kH($et))->assertOk()->json('data.0');
+    expect($month)->toMatchArray(['month' => '2026-11', 'trust' => '100000.0000', 'combined_remitted' => '5000.5000', 'combined_local' => '5000.5000',
+        'local' => '0.0000', 'remitted' => '105000.5000', 'retained' => '5000.5000', 'total' => '110001.0000']);
+    $remit = $this->getJson("/api/v1/treasury/remittances?church={$church->id}&{$nov}", p11kH($et))->assertOk()->json();
+    expect($remit['data'][0])->toMatchArray(['month' => '2026-11', 'weeks_final' => 1, 'due' => '105000.5000', 'received_weeks' => 1,
+        'received' => '105000.5000', 'outstanding' => '0.0000', 'receipts' => ['R-0042']])
+        ->and($remit['totals']['due'])->toBe('105000.5000')->and($remit['meta']['total'])->toBe(1);
+
+    // The reconciliation of one church: sent weeks count too.
+    $this->getJson("/api/v1/treasury/reconciliation?{$nov}", p11kH($et))->assertStatus(422);
+    $weeks = collect($this->getJson("/api/v1/treasury/reconciliation?church={$church->id}&{$nov}", p11kH($et))->assertOk()->json('data'))->keyBy('sabbath');
+    expect($weeks['2026-11-07'])->toMatchArray(['status' => 'final', 'cash_book' => '110001.0000', 'declaration' => '0.0000', 'slips' => '110000.0000',
+        'slips_count' => 1, 'cash_book_less_declaration' => '110001.0000', 'declaration_less_slips' => '-110000.0000', 'cash_book_less_slips' => '1.0000'])
+        ->and($weeks['2026-11-14']['cash_book'])->toBe('51000.0000');
+
+    // The roll-ups route as the contract writes it: fund lines, then the group line.
+    $roll = $this->getJson("/api/v1/treasury/rollups?church={$church->id}&{$nov}", p11kH($et))->assertOk()->json();
+    $lines = collect($roll['data'][0]['totals']);
+    expect($roll['data'][0])->toMatchArray(['period' => '2026-11', 'from' => '2026-11-01', 'to' => '2026-11-30', 'church_id' => $church->id, 'weeks_final' => 1, 'weeks_expected' => 4])
+        ->and($lines->firstWhere('fund', 'tithe'))->toBe(['line' => 'fund', 'fund' => 'tithe', 'kind' => 'trust', 'group' => null, 'label' => 'Tithe',
+            'amount' => '100000.0000', 'remitted' => '100000.0000', 'local' => '0.0000', 'currency' => 'UGX'])
+        ->and($lines->last())->toMatchArray(['line' => 'group', 'fund' => 'combined_offering', 'label' => 'Combined Offerings', 'remitted' => '5000.5000'])
+        ->and($roll['currency_totals'])->toBe(['UGX' => '110001.0000']);
+    $byWeek = $this->getJson("/api/v1/treasury/rollups?church={$church->id}&{$nov}&by=week&fund=tithe", p11kH($et))->assertOk()->json('data');
+    expect(array_column($byWeek, 'period'))->toBe(['2026-11-07', '2026-11-14', '2026-11-21', '2026-11-28'])
+        ->and($byWeek[0]['from'])->toBe('2026-11-01')->and($byWeek[0]['totals'])->toHaveCount(1)->and($byWeek[1]['totals'])->toBe([]);
+
+    // The statement for November, in JSON, PDF and Excel; a weekly period is refused.
+    $november = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')->where('starts_on', '2026-11-01')->firstOrFail();
+    $statement = $this->getJson("/api/v1/treasury/statements?church={$church->id}&period={$november->id}", p11kH($et))->assertOk()->json();
+    expect($statement['weeks'])->toHaveCount(1)->and($statement['weeks'][0])->toMatchArray(['sabbath' => '2026-11-07', 'total' => '110001.0000',
+        'remitted' => '105000.5000', 'retained' => '5000.5000', 'receipt_no' => 'R-0042'])
+        ->and($statement['totals']['received'])->toBe('105000.5000')->and($statement['meta']['weeks_expected'])->toBe(4)
+        ->and($statement['document']['tables'][0]['head'][0])->toBe('Sabbath');
+    $this->get("/api/v1/treasury/statements.pdf?church={$church->id}&period={$november->id}", p11kH($et))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    $this->get("/api/v1/treasury/statements.xlsx?church={$church->id}&period={$november->id}", p11kH($et))->assertOk();
+    $this->getJson("/api/v1/treasury/statements?church={$church->id}&period=".p11kSabbath('2026-11-07')->id, p11kH($et))->assertStatus(422);
+
+    // Trends against the same month a year before.
+    p11kIn(function () use ($church, $final) {
+        $copy = $final->replicate(['alive_key', 'subject_key', 'reference_no']);
+        $copy->period_id = p11kSabbath('2026-10-03')->id;
+        $copy->save();
+        TreasuryWeekTotal::query()->create(['church_id' => $church->id, 'district_id' => $church->district_id, 'submission_id' => $copy->id,
+            'revision_version' => 1, 'sabbath_on' => '2025-11-08', 'line' => 'fund', 'fund_key' => 'tithe', 'kind' => 'trust',
+            'amount' => '80000', 'remitted' => '80000', 'retained' => 0, 'currency_code' => 'UGX', 'is_final' => true]);
+    });
+    $trend = collect($this->getJson("/api/v1/treasury/trends?church={$church->id}&{$nov}", p11kH($et))->assertOk()->json('data'))->firstWhere('fund', 'tithe');
+    expect($trend)->toMatchArray(['period' => '2026-11', 'amount' => '100000.0000', 'previous' => '80000.0000', 'change' => '20000.0000', 'change_pct' => '25.00']);
+
+    $this->getJson('/api/v1/treasury/trust-local', p11kH($this->makeUser('departmental_director')))->assertForbidden();
+});
+
+test('finding paths are 0-based and checked; a correction may name any input field (L310.4)', function () {
+    [$church, $treasurer, , $form] = p11kSetup('Paths Church');
+    $et = $this->makeUser('executive_treasurer');
+    $auditor = $this->makeUser(Access::CHURCH_AUDITOR);
+    $this->postJson('/api/v1/auditor-assignments', ['user_id' => $auditor->id, 'church_id' => $church->id, 'starts_on' => '2026-10-01'], p11kH($et))->assertCreated();
+    $sent = p11kSend($treasurer, $form, p11kSabbath('2026-11-14'), [[null, 7, 5000, 0, 0], [null, 8, 6000, 0, 0]]);
+    $raise = fn (array $body) => $this->postJson("/api/v1/submissions/{$sent->id}/findings", ['note' => 'Checked at the visit'] + $body, p11kH($auditor));
+
+    $raise(['path' => 'cash_book.2'])->assertStatus(422)->assertJsonPath('error.details.field', 'path');
+    $raise(['path' => 'cash_book.1'])->assertCreated()->assertJsonPath('finding.path', 'cash_book.1');
+    $raise(['path' => 'nowhere.thing'])->assertStatus(422)->assertJsonPath('error.details.field', 'path');
+    $finding = $raise(['correction' => ['path' => 'cash_book.1.fund_tithe', 'value' => 6500]])->assertCreated()->json('finding');
+    expect($finding['correction']['old'])->toEqual(6000)->and($finding['path'])->toBe('cash_book.1.fund_tithe');
+    // Any input field: a statement row, a declaration quantity; never a calculated, seeded or unknown one.
+    $raise(['correction' => ['path' => 'statement.less_payment', 'value' => 500]])->assertCreated();
+    $raise(['correction' => ['path' => 'cash.0.qty', 'value' => 3]])->assertCreated();
+    $raise(['correction' => ['path' => 'statement.balance_end', 'value' => 1]])->assertStatus(422)->assertJsonPath('error.details.field', 'correction.path');
+    $raise(['correction' => ['path' => 'cash.0.denomination', 'value' => 1]])->assertStatus(422)->assertJsonPath('error.details.field', 'correction.path');
+    $raise(['correction' => ['path' => 'cash_book.0.fund_tithe', 'value' => 'a lot']])->assertStatus(422)->assertJsonPath('error.details.field', 'correction.value');
+    $raise(['correction' => ['path' => 'cash_book.0.receipt_no', 'value' => 7.5]])->assertStatus(422)->assertJsonPath('error.details.field', 'correction.value');
+    // A giver cell: a giver of this church, or loose cash; another church's giver is refused.
+    $elsewhere = p11kIn(fn () => Church::query()->create(['district_id' => $church->district_id, 'name' => 'Elsewhere', 'type' => 'organised']));
+    $stranger = p11kIn(fn () => Giver::query()->create(['conference_id' => $church->conference_id, 'church_id' => $elsewhere->id, 'name' => 'Okello Peter',
+        'name_normalised' => Giver::normalise('Okello Peter'), 'gender' => 'M', 'notice_version' => 1, 'informed_at' => now(), 'added_by' => $treasurer->id]));
+    $raise(['correction' => ['path' => 'cash_book.0.giver', 'value' => ['giver_id' => $stranger->id]]])->assertStatus(422)->assertJsonPath('error.code', 'giver_not_in_church');
+    $raise(['correction' => ['path' => 'cash_book.0.giver', 'value' => ['loose' => true]]])->assertCreated();
+});
+
+test('a locked roll-up field: a typed value is ignored with a warning on a draft and refused in an edit (L307.4, B7)', function () {
+    [$church, $treasurer, , $form] = p11kSetup('Locked Church');
+    $quarter = Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')->where('year', 2026)->where('number', 4)->firstOrFail();
+    $week = p11kSend($treasurer, $form, p11kSabbath('2026-11-07'), [[null, 1, 10, 0, 0]]);
+    $definition = ['sections' => [['key' => 'tithe', 'layout' => 'church_table', 'columns' => [
+        ['key' => 'm2_received', 'type' => 'currency', 'rollup' => ['fund' => 'tithe', 'measure' => 'total', 'part' => 'month_2']],
+        ['key' => 'note', 'type' => 'text'],
+    ]]]];
+    $church->forceFill(['treasury_live_from' => '2026-10-01'])->save();
+    p11kIn(fn () => TreasuryWeekTotal::query()->create([
+        'church_id' => $church->id, 'district_id' => $church->district_id, 'submission_id' => $week->id,
+        'revision_version' => 1, 'sabbath_on' => '2026-11-07', 'line' => 'fund', 'fund_key' => 'tithe', 'kind' => 'trust',
+        'amount' => '1250', 'remitted' => '1250', 'retained' => 0, 'currency_code' => 'UGX', 'is_final' => true,
+    ]));
+    $saved = new Submission(['conference_id' => $church->conference_id, 'district_id' => $church->district_id]);
+    $saved->setRelation('period', $quarter);
+    $saved->setRelation('formVersion', (new FormVersion)->forceFill(['definition' => $definition]));
+    $saved->answers = ['tithe' => ['church_1' => ['_church_id' => $church->id, 'm2_received' => 1250.0, 'note' => 'x']]];
+
+    $ignored = p11kIn(fn () => RollupFill::ignored($saved, ['tithe' => ['church_1' => ['m2_received' => 900, 'note' => 'y']]], null));
+    expect($ignored)->toBe([['path' => 'tithe.church_1.m2_received', 'typed' => 900, 'value' => '1250.0000']]);
+    // The figure the server kept, sent back, is no warning; a save that names other paths is none either.
+    expect(p11kIn(fn () => RollupFill::ignored($saved, ['tithe' => ['church_1' => ['m2_received' => 1250]]], null)))->toBe([])
+        ->and(p11kIn(fn () => RollupFill::ignored($saved, ['tithe' => ['church_1' => ['m2_received' => 900]]], ['tithe.church_1.note'])))->toBe([]);
+
+    $refused = fn (array $paths) => p11kIn(function () use ($saved, $definition, $paths) {
+        try {
+            RollupFill::assertNotLocked($saved, $definition, $paths);
+
+            return null;
+        } catch (AppException $e) {
+            return [$e->status, $e->errorCode, $e->details];
+        }
+    });
+    expect($refused(['tithe.church_1.m2_received']))->toBe([422, 'rollup_locked', ['paths' => ['tithe.church_1.m2_received']]])
+        ->and($refused(['tithe.church_1']))->toBe([422, 'rollup_locked', ['paths' => ['tithe.church_1.m2_received']]])
+        ->and($refused(['tithe.church_1.note']))->toBeNull();
+});
+
+test('the audit report prints a church\'s period for its auditor and the workspace only (L310.6)', function () {
+    [$church, $treasurer, , $form] = p11kSetup('Report Church');
+    $et = $this->makeUser('executive_treasurer');
+    $auditor = $this->makeUser(Access::CHURCH_AUDITOR);
+    $stranger = $this->makeUser(Access::CHURCH_AUDITOR);
+    $this->postJson('/api/v1/auditor-assignments', ['user_id' => $auditor->id, 'church_id' => $church->id, 'starts_on' => '2026-10-01'], p11kH($et))->assertCreated();
+    $sent = p11kSend($treasurer, $form, p11kSabbath('2026-11-07'), [[null, 1, 5000, 0, 0]]);
+    $this->postJson("/api/v1/submissions/{$sent->id}/findings", ['note' => 'Receipt book not seen', 'path' => 'cash_book.0.receipt_no'], p11kH($auditor))->assertCreated();
+    $november = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')->where('starts_on', '2026-11-01')->firstOrFail();
+    $url = "/api/v1/audit/churches/{$church->id}/report.pdf?period={$november->id}";
+
+    $this->get($url, p11kH($auditor))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    $this->get($url, p11kH($et))->assertOk();
+    $this->get($url, p11kH($stranger))->assertForbidden();
+    $this->get("/api/v1/audit/churches/{$church->id}/report.pdf?period=".p11kSabbath('2026-11-07')->id, p11kH($auditor))->assertStatus(422);
+    $entry = AuditLog::withoutGlobalScope('conference')->where('action', 'audit.report')->latest('id')->firstOrFail();
+    expect($entry->meta)->toMatchArray(['period_id' => $november->id, 'findings' => 1]);
+});

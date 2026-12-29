@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\AccountChangesController;
 use App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Api\V1\AnnouncementController;
 use App\Http\Controllers\Api\V1\AttachmentController;
+use App\Http\Controllers\Api\V1\AuditController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\ChurchController;
@@ -20,7 +21,10 @@ use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\FormController;
 use App\Http\Controllers\Api\V1\FormRequestController;
 use App\Http\Controllers\Api\V1\FormReviewController;
+use App\Http\Controllers\Api\V1\GiverController;
+use App\Http\Controllers\Api\V1\GiverRightsController;
 use App\Http\Controllers\Api\V1\InterventionController;
+use App\Http\Controllers\Api\V1\LocalFundController;
 use App\Http\Controllers\Api\V1\MeSummaryController;
 use App\Http\Controllers\Api\V1\MyFormsController;
 use App\Http\Controllers\Api\V1\NotificationController;
@@ -34,6 +38,9 @@ use App\Http\Controllers\Api\V1\SessionController;
 use App\Http\Controllers\Api\V1\StaffController;
 use App\Http\Controllers\Api\V1\SubmissionController;
 use App\Http\Controllers\Api\V1\TreasurerRegistrationController;
+use App\Http\Controllers\Api\V1\TreasuryController;
+use App\Http\Controllers\Api\V1\TreasuryReportController;
+use App\Http\Controllers\Api\V1\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
 // Prefix /api/v1 (bootstrap/app.php). Sanctum bearer tokens for web and native alike.
@@ -429,5 +436,97 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::put('admin/support-issues/{issue}', [Admin\SupportIssueAdminController::class, 'update'])->whereNumber('issue');
         });
         Route::post('admin/purge', [Admin\OpsAdminController::class, 'purge'])->middleware('permission:data.purge');
+
+        // ---- Phase 11 (L300 to L312): the church treasurer's weekly flow and roll-ups. ----
+        // The givers list (L303, D93, D47): D2 and the auditors' scope are checked in the controller.
+        Route::middleware('permission:givers.view')->group(function () {
+            Route::get('churches/{church}/givers', [GiverController::class, 'index'])->whereNumber('church')->middleware('throttle:giver-search');
+            Route::get('churches/{church}/givers/similar', [GiverController::class, 'similar'])->whereNumber('church');
+            Route::get('givers/{giver}', [GiverController::class, 'show'])->whereNumber('giver');
+            Route::get('giver-merges', [GiverController::class, 'merges']);
+        });
+        Route::get('givers/notice', [GiverController::class, 'notice']);
+        Route::middleware('permission:givers.manage')->group(function () {
+            Route::post('churches/{church}/givers', [GiverController::class, 'store'])->whereNumber('church');
+            Route::put('givers/{giver}', [GiverController::class, 'update'])->whereNumber('giver');
+            Route::post('churches/{church}/giver-merges', [GiverController::class, 'propose'])->whereNumber('church');
+            Route::post('giver-merges/{id}/withdraw', [GiverController::class, 'withdraw'])->whereNumber('id');
+        });
+        Route::middleware('permission:givers.merge.confirm')->group(function () {
+            Route::post('giver-merges/{id}/confirm', [GiverController::class, 'confirm'])->whereNumber('id');
+            Route::post('giver-merges/{id}/refuse', [GiverController::class, 'refuse'])->whereNumber('id');
+        });
+        // Rights requests (D47, B1): the IT admin logs; a pastor, an associate or an officer carries out.
+        Route::middleware('permission:givers.rights.log')->group(function () {
+            Route::post('admin/giver-rights-requests', [GiverRightsController::class, 'store']);
+            Route::get('admin/giver-rights-requests', [GiverRightsController::class, 'logged']);
+        });
+        Route::middleware('permission:givers.rights.carry_out')->group(function () {
+            Route::get('giver-rights-requests', [GiverRightsController::class, 'index']);
+            Route::post('giver-rights-requests/{id}/match', [GiverRightsController::class, 'match'])->whereNumber('id');
+            Route::get('giver-rights-requests/{id}/export.{format}', [GiverRightsController::class, 'export'])
+                ->whereNumber('id')->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:compiled-files');
+            Route::post('giver-rights-requests/{id}/correct', [GiverRightsController::class, 'correct'])->whereNumber('id');
+            Route::post('giver-rights-requests/{id}/close', [GiverRightsController::class, 'close'])->whereNumber('id');
+        });
+        // Retention (L303.6): a system owner confirms the period.
+        Route::post('admin/privacy/retention-confirmed', [Admin\PrivacyRetentionController::class, 'confirm'])->middleware('permission:system.portal');
+        // Church local funds (L304.2, P49): the treasurer proposes, the district pastor decides.
+        Route::get('churches/{church}/local-funds', [LocalFundController::class, 'index'])->whereNumber('church');
+        Route::post('churches/{church}/local-funds', [LocalFundController::class, 'store'])->whereNumber('church')->middleware('permission:reports.fill.church');
+        Route::put('local-funds/{id}', [LocalFundController::class, 'update'])->whereNumber('id')->middleware('permission:reports.fill.church');
+        Route::post('local-funds/{id}/approve', [LocalFundController::class, 'approve'])->whereNumber('id')->middleware('permission:reports.sign_off');
+        Route::post('local-funds/{id}/refuse', [LocalFundController::class, 'refuse'])->whereNumber('id')->middleware('permission:reports.sign_off');
+        Route::post('local-funds/{id}/retire', [LocalFundController::class, 'retire'])->whereNumber('id');
+        // Deposit slips (L305.2): a slip's banking date and amount.
+        Route::patch('attachments/{attachment}', [AttachmentController::class, 'update'])->whereNumber('attachment');
+        // The Official Use record and the churches' start dates (L305.4, L307.4, B2).
+        Route::middleware('permission:treasury.manage')->group(function () {
+            Route::put('submissions/{submission}/conference-receipt', [TreasuryController::class, 'recordReceipt'])->whereNumber('submission');
+            Route::delete('submissions/{submission}/conference-receipt', [TreasuryController::class, 'clearReceipt'])->whereNumber('submission');
+            Route::put('treasury/churches/{church}/live-from', [TreasuryController::class, 'liveFrom'])->whereNumber('church');
+        });
+        // Church auditors (L310): assignments wait for the Executive Treasurer when the IT admin makes them (L310.2).
+        Route::middleware('permission:auditors.assign')->group(function () {
+            Route::get('auditor-assignments', [AuditController::class, 'assignments']);
+            Route::post('auditor-assignments', [AuditController::class, 'assign']);
+            Route::post('auditor-assignments/{id}/end', [AuditController::class, 'endAssignment'])->whereNumber('id');
+            Route::post('auditor-assignments/{id}/confirm', [AuditController::class, 'confirmAssignment'])->whereNumber('id');
+            Route::post('auditor-assignments/{id}/decline', [AuditController::class, 'declineAssignment'])->whereNumber('id');
+        });
+        Route::post('submissions/{submission}/findings', [AuditController::class, 'raise'])->whereNumber('submission')->middleware('permission:audit.findings.raise');
+        Route::get('submissions/{submission}/findings', [AuditController::class, 'submissionFindings'])->whereNumber('submission');
+        Route::get('findings', [AuditController::class, 'findings']);
+        Route::post('findings/{id}/answer', [AuditController::class, 'answer'])->whereNumber('id')->middleware('permission:audit.findings.answer');
+        Route::post('findings/{id}/confirm', [AuditController::class, 'confirm'])->whereNumber('id')->middleware('permission:audit.findings.confirm');
+        Route::post('audit/periods', [AuditController::class, 'markPeriod'])->middleware('permission:audit.periods.mark');
+        Route::get('audit/periods', [AuditController::class, 'periods']);
+        // Derived reports (L308): the register (#19, D2, audited) and the analysis (#20).
+        Route::get('treasury/register', [TreasuryReportController::class, 'register']);
+        Route::get('treasury/register.{format}', [TreasuryReportController::class, 'register'])->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:compiled-files');
+        Route::get('treasury/analysis', [TreasuryReportController::class, 'analysis']);
+        Route::get('treasury/analysis.{format}', [TreasuryReportController::class, 'analysis'])->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:compiled-files');
+        // The Executive Treasurer's workspace (L309, read-only) and the roll-up sums (L307).
+        Route::middleware('permission:treasury.workspace')->group(function () {
+            Route::get('treasury/weekly', [WorkspaceController::class, 'weekly']);
+            Route::get('treasury/ledger', [WorkspaceController::class, 'ledger']);
+            Route::get('treasury/exceptions', [WorkspaceController::class, 'exceptions']);
+            Route::get('treasury/trust-local', [WorkspaceController::class, 'trustLocal']);
+            Route::get('treasury/remittances', [WorkspaceController::class, 'remittances']);
+            Route::get('treasury/reconciliation', [WorkspaceController::class, 'reconciliation']);
+            Route::get('treasury/trends', [WorkspaceController::class, 'trends']);
+            Route::get('treasury/statements', [WorkspaceController::class, 'statements']);
+            Route::get('treasury/statements.{format}', [WorkspaceController::class, 'statements'])->whereIn('format', ['pdf', 'xlsx'])->middleware('throttle:compiled-files');
+        });
+        Route::get('treasury/rollups', [WorkspaceController::class, 'rollups']);
+        // The audit report (L310.6): an assigned auditor, or the workspace (checked in the controller).
+        Route::get('audit/churches/{church}/report.pdf', [WorkspaceController::class, 'auditReport'])->whereNumber('church')->middleware('throttle:compiled-files');
+        // The auditor's visit list and church views (L310.6).
+        Route::middleware('permission:audit.periods.mark')->group(function () {
+            Route::get('audit/churches', [WorkspaceController::class, 'visitList']);
+            Route::get('audit/churches/{church}/weekly', [WorkspaceController::class, 'auditWeekly'])->whereNumber('church');
+            Route::get('audit/churches/{church}/exceptions', [WorkspaceController::class, 'auditExceptions'])->whereNumber('church');
+        });
+        // ---- End of phase 11. ----
     });
 });
