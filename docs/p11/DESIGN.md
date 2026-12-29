@@ -367,8 +367,10 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    3. A slow merge proposal that succeeds after the screen gave up is not a duplicate. The API already refuses a second one with `409 merge_pending`. After a timeout, the app reloads the proposals; on `merge_pending` it says the merge is already waiting and shows it.
    4. The analysis is shot again with October to December in view, and its figures are checked against the weekly reports.
 4. **For the Luganda review:**
-   - new: `p11.slip.photo`;
-   - changed: `p11.givers.merged_into`, which no longer holds the name.
+   - new: `p11.slip.photo`, `forms.church_status_from_weekly`, `forms.weeks_confirmed`, `p11.merge.already_waiting`, `p11.common.whole_report`;
+   - changed: `p11.givers.merged_into`, which no longer holds the name;
+   - removed: `p11.givers.no_church`.
+5. **The district pastor reaches the analysis from the app.** The analysis (#20) is the district's own paper, and the API lets the district pastor read it. So the pastor's "Treasurer approvals" screen and the district's "Church by church" list carry a "Sabbath collections analysis" button, shown by `abilities.treasury_analysis` as the workspace's is. There is no separate menu entry; the menu stays as it is.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
