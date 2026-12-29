@@ -109,6 +109,9 @@ Set at minimum:
 | `DB_DATABASE` / `DB_USERNAME` / `DB_PASSWORD` | the cPanel MySQL values |
 | `MAIL_*` | a real cPanel mailbox SMTP, or `MAIL_MAILER=log` to disable mail (in-app notifications still work) |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | only for Web Push — see §7 |
+| `BACKUP_PUBLIC_KEY` | **required:** the system owners' public key from `php artisan backup:keypair`, run on the owners' own computer. Without it, every backup is refused (L242). The secret key never goes on the server. See `docs/backup-restore.md`. |
+| `OWNER_ALERT_EMAILS` | The owners' addresses, separated by commas. They are told when a backup fails or a support issue is escalated. |
+| `CUC_APP_VERSION` | Optional. The version shown when no release file exists (default `1.0.0`). |
 
 Leave `QUEUE_CONNECTION=database`, `SESSION_DRIVER=database`,
 `CACHE_STORE=database`, `FILESYSTEM_DISK=local` as shipped — they are the
@@ -186,12 +189,17 @@ That single line covers everything (`api/routes/console.php`):
 
 - every minute — `queue:work --stop-when-empty`: drains push-notification jobs
   and queued exports (database queue; no daemon needed);
-- daily 07:00 EAT — `reports:notify-overdue`;
-- daily 08:00 EAT — `backup:remind` (stale-backup nag to admins);
-- weekly Sun 02:00 EAT — `backup:run` → `storage/app/backups/*.sql.gz`.
+- daily 00:15, 00:20 and 00:30: `postings:expire`, `forms:apply-versions` and `interventions:expire`;
+- daily 02:00: `backup:run`, which writes an encrypted backup to `storage/app/backups/*.sql.gz.enc` (L242);
+- daily 03:00 and 03:10: pruning of failed jobs and of spent sign-in records;
+- daily 06:30 and 07:00: `reports:notify-reminders` and `reports:notify-overdue`;
+- daily 08:00: `backup:remind`, which reminds the IT admins when no backup has succeeded in 26 hours;
+- hourly: `structure:apply-moves`, `users:lift-suspensions` and `auth:clear-resets`;
+- monthly: `periods:generate`.
 
-Verify it fires: `tail ~/api/storage/logs/laravel.log` after a minute, or check
-**Backups** in the admin UI after the weekly run.
+Daily times are in the conference time zone (setting `calendar.timezone`, D82).
+
+To check that it fires, open Console → **System status**. Each scheduled task shows its last run and result, and the scheduler is marked as not running if it has not ticked in 5 minutes (L252).
 
 ## 9. Optional optimisations (do AFTER go-live, not before)
 
@@ -201,15 +209,21 @@ Verify it fires: `tail ~/api/storage/logs/laravel.log` after a minute, or check
 - `php artisan queue:restart` after each deploy that changes code (the
   scheduler-driven worker picks it up automatically each minute anyway).
 
-## 10. Backups & restore
+## 10. Backups, restore and the release history
 
-- Automatic weekly dumps land in `~/api/storage/app/backups/` (retention: last
-  10; the PHP dumper is used since `mysqldump` is normally absent on iFastNet).
-- Download them from the admin UI (**Backups**) — they stream through a
-  permission-checked API route.
-- Restore procedure: **docs/backup-restore.md**.
-- Also schedule a cPanel-level backup of `~/api/storage/app/backups/` if you
-  want dumps outside the app database.
+- **Backups** are made daily and encrypted, and only the system owners' secret key opens them.
+  - Retention keeps 14 daily and 12 monthly backups.
+  - They are listed in Console → **Backups**.
+  - Making the key pair, decrypting, the restore test every 90 days and a real restore are all in **docs/backup-restore.md**.
+- A cPanel-level backup of `~/api/storage/app/backups/` is a useful second copy. It holds only sealed files.
+- **Release history (L252.3):**
+  - The build writes `api/release.json` into the package: the version from `app/package.json`, the short commit hash (null when built outside git) and the build time in UTC. Don't edit or delete it on the server.
+  - `deploy/post-deploy.sh` runs `php artisan release:record` after the migrations and seeders. It appends the release, and the time of the deploy, to `storage/app/releases.json`, and keeps the newest 200.
+    - Running it again for the same release adds nothing.
+    - Without `release.json`, it prints a warning and exits 0, so a deploy never fails on it.
+  - Console → **System status** and its release list read these two files.
+  - `storage/app` must be writable by PHP. The history survives deploys because the package's storage folder holds no files. Upload over the existing storage folder; never replace it.
+  - If the history file is lost, it starts again at the next deploy. Nothing else depends on it.
 
 ## 11. The official SDA logo
 
@@ -247,9 +261,11 @@ timezone, translations) is a setting the IT admin edits in the app, with no buil
 - [ ] `https://your-domain/` loads the login screen (SPA)
 - [ ] `https://your-domain/api/v1/push/config` returns JSON (API alive)
 - [ ] Log in as seeded admin → dashboard loads real data
-- [ ] Admin → Backups lists a backup after the weekly cron (or run
-      `php artisan backup:run` manually once to confirm)
-- [ ] `php artisan schedule:list` shows the four scheduled commands
+- [ ] `BACKUP_PUBLIC_KEY` is set, and Console → Backups lists an **encrypted** backup after the 02:00 run (or after `php artisan backup:run`, run once by hand)
+- [ ] The system owners have decrypted that backup on their own computer and recorded a restore test (`docs/backup-restore.md`)
+- [ ] `php artisan schedule:list` shows the scheduled commands of §8, and Console → System status shows the scheduler running
+- [ ] Console → System status shows the release that was just deployed
+- [ ] Console → System status → mail test reaches your own mailbox
 - [ ] Submit a test report as a pastor → officer can review it
 - [ ] `SELECT @@innodb_buffer_pool_size / 1024 / 1024;` shows 128 or more (L214)
 - [ ] `curl -sI https://your-domain/` shows `Content-Security-Policy` and

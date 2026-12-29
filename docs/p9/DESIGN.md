@@ -480,6 +480,18 @@ There were no blockers. These are the decisions on what the review found.
    - `GET /privacy` gives `lg: null` when there is no Luganda text, and the app then shows the English text;
    - the users list's `zone` means a current posting.
 
+### L264 After API part 7
+
+1. **When `OWNER_ALERT_EMAILS` is empty,** a backup failure or a support escalation is emailed to the system owners' own accounts: approved, active accounts with the `system_owner` role. If there are none, the alert goes to the IT admins.
+   - Whatever the fallback, the issue is still marked escalated.
+   - Console → System status warns that "Owner alert emails are not set".
+   - Reason: an escalation that reaches no one looks handled when it is not.
+2. **The production env template** (`deploy/.env.production.example`) gains `BACKUP_PUBLIC_KEY`, `OWNER_ALERT_EMAILS` and `CUC_APP_VERSION`, each with a comment.
+   - Reason: `post-deploy.sh` makes `.env` from that template. Without the key there, a new server would refuse every backup.
+3. **The runbooks:**
+   - `docs/backup-restore.md` is rewritten for sealed backups. It covers the key pair, decryption, the restore test every 90 days, and a real restore.
+   - `docs/deployment.md` now lists the daily schedule, the new `.env` keys, the release history and the phase 9 checks.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).
