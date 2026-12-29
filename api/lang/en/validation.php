@@ -181,6 +181,8 @@ return [
     'cuc_password_short' => 'The password is too short. Use :min to :max characters, with at least one letter and one number.',
     'cuc_password_long' => 'The password is too long. Use :min to :max characters, with at least one letter and one number.',
     'cuc_password_mix' => 'The password needs at least one letter and one number. Use :min to :max characters.',
+    // L240.4: Password::uncompromised().
+    'cuc_password_breached' => 'This password has appeared in a data breach. Choose another.',
 
     'custom' => [
         'attribute-name' => [

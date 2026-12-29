@@ -61,7 +61,6 @@ class ConferenceSettingsSeeder extends Seeder
             'money.denominations' => ['UGX' => self::UGX_DENOMINATIONS],
             'dashboard.figures' => self::FIGURES,
             'backups.file_prefix' => 'cuc-backup-',
-            'session.idle_timeout_minutes' => 120,
         ];
     }
 

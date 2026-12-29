@@ -2,16 +2,18 @@
 
 namespace App\Support;
 
-use App\Support\Settings\Settings;
+use App\Services\Auth\Sessions;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
 use Laravel\Sanctum\Sanctum;
 
 /**
- * Signs a token out after the conference's `session.idle_timeout_minutes` without use (section 11.4,
- * L8; default 120). Hooked into Sanctum's token
- * validation, which runs BEFORE Sanctum refreshes last_used_at (a middleware would only ever see a
- * fresh timestamp). Sanctum's `expiration` config is the absolute lifetime.
+ * Session limits per class (D46, L239.2): a web token ends after its class's idle limit without use
+ * (`session.web_idle_minutes_privileged` or `_other`, read on every request so a changed setting
+ * applies at once), and every token at its absolute end (`expires_at`, set at sign-in; a token from
+ * before phase 9 counts from its creation). Hooked into Sanctum's token validation, which runs
+ * BEFORE Sanctum refreshes last_used_at (a middleware would only ever see a fresh timestamp). Either
+ * expiry deletes the token and answers `401 session_expired`.
  */
 final class IdleTokens
 {
@@ -21,8 +23,11 @@ final class IdleTokens
     public static function register(): void
     {
         Sanctum::authenticateAccessTokensUsing(function (PersonalAccessToken $token, bool $isValid): bool {
-            $lastUsed = $token->last_used_at ?? $token->created_at;
-            if ($isValid && $lastUsed?->lt(now()->subMinutes(self::idleMinutes($token)))) {
+            $sanctumExpired = $token->expires_at !== null && $token->expires_at->isPast();
+            if (! $isValid && ! $sanctumExpired) {
+                return false; // not ours to explain (another provider's token)
+            }
+            if ($sanctumExpired || self::expired($token)) {
                 $token->delete();
                 app(Request::class)->attributes->set(self::EXPIRED_FLAG, true);
 
@@ -33,14 +38,17 @@ final class IdleTokens
         });
     }
 
-    /** The idle limit of the token owner's conference (system owners: the default). */
-    public static function idleMinutes(PersonalAccessToken $token): int
+    /** Past its absolute end, or idle longer than its class allows. */
+    public static function expired(PersonalAccessToken $token): bool
     {
-        $conferenceId = $token->tokenable?->conference_id;
-        $minutes = $conferenceId === null
-            ? Settings::defaultOf('session.idle_timeout_minutes')
-            : Settings::instance()->get('session.idle_timeout_minutes', (int) $conferenceId);
+        $now = now();
+        $end = Sessions::endOf($token);
+        if ($end !== null && ! $end->isAfter($now)) {
+            return true;
+        }
+        $idle = Sessions::idleMinutes(Sessions::classOf($token), $token->tokenable?->conference_id);
+        $lastUsed = $token->last_used_at ?? $token->created_at;
 
-        return max(5, (int) $minutes);
+        return $idle !== null && $lastUsed !== null && $lastUsed->lt($now->copy()->subMinutes($idle));
     }
 }

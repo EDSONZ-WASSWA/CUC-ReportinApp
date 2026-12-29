@@ -36,11 +36,15 @@ final class NotificationService
         }
     }
 
-    /** Push fan-out (Expo + Web Push) goes through the database queue; the in-app row is the durable record. */
+    /**
+     * Push fan-out (Expo + Web Push) goes through the database queue; the in-app row is the durable
+     * record. Every push payload's `data` carries the notification `type` (as the in-app row's), so
+     * the app tells the notifications apart (Lead, 2026-12-28, phase 9).
+     */
     private static function dispatchPush(int $userId, string $type, array $replace, array $data): void
     {
         $title = __("cuc.notifications.{$type}.title", $replace);
         $body = __("cuc.notifications.{$type}.body", $replace);
-        SendPushNotification::dispatch($userId, $title, $body, $data);
+        SendPushNotification::dispatch($userId, $title, $body, ['type' => $type] + $data);
     }
 }

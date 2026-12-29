@@ -1,6 +1,8 @@
 <?php
 
+use App\Models\LoginChallenge;
 use App\Models\RevokedToken;
+use App\Models\SignInLock;
 use App\Support\ConferenceClock;
 use Illuminate\Support\Facades\Schedule;
 
@@ -35,4 +37,5 @@ Schedule::command('auth:clear-resets')->hourly();
 Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:00')->timezone($tz);
 
 // L207.1: the hashes of tokens revoked with their account are kept 180 days, then pruned.
-Schedule::command('model:prune', ['--model' => [RevokedToken::class]])->dailyAt('03:10')->timezone($tz);
+// Phase 9 (L238, L240.2): sign-in challenges a day after they end, lockouts a week after.
+Schedule::command('model:prune', ['--model' => [RevokedToken::class, LoginChallenge::class, SignInLock::class]])->dailyAt('03:10')->timezone($tz);

@@ -48,7 +48,6 @@ class DatabaseSeeder extends Seeder
     public const SETTINGS = [
         'reporting.late_submissions_allowed' => true,
         'reporting.retention_years' => 5,
-        'session.idle_timeout_minutes' => 120,
         'notifications.channels' => ['in_app', 'push'],
         'backups.reminder_days' => 30,
         'branding.display_name' => 'Central Uganda Conference',

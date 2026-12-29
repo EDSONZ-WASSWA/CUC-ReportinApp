@@ -34,9 +34,17 @@ class User extends Authenticatable
 
     public const STATUSES = ['pending', 'approved', 'rejected', 'deactivated'];
 
-    protected $guarded = ['id', 'conference_key', 'alive_key', 'created_at', 'updated_at', 'deleted_at'];
+    /**
+     * The second step's columns (L238) are written only through App\Services\Auth\SecondStep, with
+     * forceFill, never from request input.
+     */
+    protected $guarded = [
+        'id', 'conference_key', 'alive_key', 'created_at', 'updated_at', 'deleted_at',
+        'totp_secret', 'totp_confirmed_at', 'totp_last_step', 'totp_pending_secret', 'totp_pending_until',
+        'totp_pending_attempts', 'recovery_codes', 'email_fallback_blocked_until',
+    ];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'totp_secret', 'totp_pending_secret', 'recovery_codes'];
 
     protected function casts(): array
     {
@@ -48,6 +56,15 @@ class User extends Authenticatable
             'policy_accepted_at' => 'datetime',
             'last_login_at' => 'datetime',
             'decided_at' => 'datetime',
+            // L238: the authenticator secret is encrypted with the app key; recovery codes are hashes.
+            'totp_secret' => 'encrypted',
+            'totp_confirmed_at' => 'datetime',
+            'totp_last_step' => 'integer',
+            'totp_pending_secret' => 'encrypted',
+            'totp_pending_until' => 'datetime',
+            'totp_pending_attempts' => 'integer',
+            'recovery_codes' => 'array',
+            'email_fallback_blocked_until' => 'datetime',
         ];
     }
 

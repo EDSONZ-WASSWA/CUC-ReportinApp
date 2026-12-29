@@ -5,6 +5,9 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Posting;
 use App\Models\User;
+use App\Services\AuditLogger;
+use App\Services\Auth\SecondStep;
+use App\Services\Auth\Sessions;
 use App\Services\DashboardService;
 use App\Services\LoginService;
 use App\Services\PasswordChangeService;
@@ -16,6 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Laravel\Sanctum\PersonalAccessToken;
 use Spatie\Permission\PermissionRegistrar;
 
 class AuthController extends Controller
@@ -40,28 +44,73 @@ class AuthController extends Controller
         return response()->json(['user_id' => $result['user']->id, 'status' => 'pending'], 201);
     }
 
+    /**
+     * The password step (L238.3): a token, or for an account with the second step on a challenge
+     * and no token. Both answers are `no-store`.
+     */
     public function login(Request $request, LoginService $service): JsonResponse
     {
         $input = $request->validate([
             'identifier' => ['required', 'string', 'max:200'],
             'password' => ['required', 'string', 'max:200'],
             'device_name' => ['nullable', 'string', 'max:100'],
+            // L256.1: optional for older clients; without it the session is a web one, the strictest.
+            'client' => ['nullable', 'string', Rule::in(Sessions::CLIENTS)],
+            'device_id' => ['nullable', 'string', 'regex:/^[A-Za-z0-9_-]{16,128}$/'],
         ]);
-        $result = $service->login($input['identifier'], $input['password'], $request->ip(), $input['device_name'] ?? 'web');
+        $result = $service->login($request, $input['identifier'], $input['password'], $input['client'] ?? 'web', $input['device_id'] ?? null, $input['device_name'] ?? null);
+        if (isset($result['second_step'])) {
+            return SecondStepController::noStore(response()->json(['second_step' => $result['second_step']]));
+        }
 
-        return response()->json(['token' => $result['token'], 'user' => $this->profile($result['user'])]);
+        return $this->signedIn($result);
+    }
+
+    /** The second step (L238.3): a code for the challenge, then the token sign-in would have given. */
+    public function secondStep(Request $request, LoginService $service): JsonResponse
+    {
+        $input = $request->validate([
+            'challenge' => ['required', 'string', 'max:128'],
+            'method' => ['required', 'string', Rule::in(['totp', 'recovery', 'email'])],
+            'code' => ['required', 'string', 'max:64'],
+            'device_name' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        return $this->signedIn($service->secondStep($request, $input['challenge'], $input['method'], $input['code'], $input['device_name'] ?? null));
+    }
+
+    /** A sign-in code by email for the challenge, sent at once (L238.7, L256.18). */
+    public function secondStepEmail(Request $request, LoginService $service): JsonResponse
+    {
+        $input = $request->validate(['challenge' => ['required', 'string', 'max:128']]);
+
+        return SecondStepController::noStore(response()->json($service->sendEmailCode($request, $input['challenge']), 202));
+    }
+
+    /** @param  array{token: string, session: PersonalAccessToken, user: User}  $result */
+    private function signedIn(array $result): JsonResponse
+    {
+        return SecondStepController::noStore(response()->json([
+            'token' => $result['token'],
+            'user' => $this->profile($result['user'], $result['session']),
+        ]));
     }
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()?->delete();
+        $user = $request->user();
+        $token = $user->currentAccessToken();
+        if ($token instanceof PersonalAccessToken) {
+            AuditLogger::record('auth.logout', $user->conference_id, $user->id, 'user', $user->id, ['session_id' => $token->id]);
+            $token->delete();
+        }
 
         return response()->json(['ok' => true]);
     }
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['user' => $this->profile($request->user())]);
+        return response()->json(['user' => $this->profile($request->user(), $request->user()->currentAccessToken())]);
     }
 
     /**
@@ -77,7 +126,7 @@ class AuthController extends Controller
         ]);
         $request->user()->update($input);
 
-        return response()->json(['user' => $this->profile($request->user())]);
+        return response()->json(['user' => $this->profile($request->user(), $request->user()->currentAccessToken())]);
     }
 
     /** The user's own new password; also the way out of a temporary one (D76). */
@@ -93,14 +142,20 @@ class AuthController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /** @return array<string, mixed> */
-    private function profile(User $user): array
+    /**
+     * The signed-in profile, with the second step's state and the current session (L238, L239).
+     *
+     * @return array<string, mixed>
+     */
+    private function profile(User $user, mixed $token = null): array
     {
-        if ($user->must_change_password) {
-            return $this->minimalProfile($user);
-        }
         app(PermissionRegistrar::class)->setPermissionsTeamId($user->conference_id ?? 0);
         $user->unsetRelation('roles')->unsetRelation('permissions');
+        $secondStep = SecondStep::state($user);
+        $session = Sessions::current($token instanceof PersonalAccessToken ? $token : null, $user);
+        if ($user->must_change_password || $secondStep['enrolment_required']) {
+            return $this->minimalProfile($user) + ['second_step' => $secondStep, 'session' => $session];
+        }
         // Tenant scope is unset on the unauthenticated login request, so wrap the
         // query in the user's own conference or postings come back empty there.
         // The user's current postings are read once for all three (the posting memo).
@@ -163,12 +218,15 @@ class AuthController extends Controller
             'recipient_forms' => $recipientForms,
             // L204: the views the user may switch between, as the dashboard's context.views.
             'views' => $views,
+            'second_step' => $secondStep,
+            'session' => $session,
         ];
     }
 
     /**
      * D76: while a temporary password is in force the account sees nothing but who it is, so the
-     * app knows to ask for a new password. Same keys as the full profile; the lists are empty.
+     * app knows to ask for a new password; L238.4: the same while a required second step is not
+     * set up. Same keys as the full profile; the lists are empty.
      *
      * @return array<string, mixed>
      */
@@ -183,7 +241,7 @@ class AuthController extends Controller
             'language' => $user->language,
             'theme' => $user->theme,
             'lite_look' => $user->lite_look,
-            'must_change_password' => true,
+            'must_change_password' => (bool) $user->must_change_password,
             'password_temporary_until' => $user->password_temporary_until?->toIso8601String(),
             'conference' => $this->conference($user),
             'roles' => [],

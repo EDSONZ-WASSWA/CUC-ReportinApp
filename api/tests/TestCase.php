@@ -11,15 +11,21 @@ use App\Models\OfficerAssistant;
 use App\Models\Period;
 use App\Models\Posting;
 use App\Models\User;
+use App\Services\Auth\SecondStep;
+use App\Services\Auth\Sessions;
 use App\Services\PeriodService;
 use App\Services\ReportingRules;
 use App\Services\Structure\StructureTimeline;
 use App\Support\Access;
 use App\Support\ConferenceClock;
 use App\Support\CurrentConference;
+use App\Support\Security\Base32;
+use App\Support\Security\Totp;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Env;
+use Illuminate\Support\Facades\Http;
 use Spatie\Permission\PermissionRegistrar;
 
 abstract class TestCase extends BaseTestCase
@@ -48,6 +54,23 @@ abstract class TestCase extends BaseTestCase
         return CarbonImmutable::parse($at, self::SUITE_TIMEZONE)->utc();
     }
 
+    /**
+     * The authenticator secret test accounts are enrolled with (base32, 20 bytes), so a test can
+     * type a code from it (totpCode()).
+     */
+    public const TEST_TOTP_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+
+    /**
+     * L240.4: passwords the breached-password check (faked, below) reports as breached. The suite
+     * never calls the real service.
+     *
+     * @var list<string>
+     */
+    protected array $breachedPasswords = [];
+
+    /** When true, the faked breached-password service answers 503, as when it cannot be reached. */
+    protected bool $breachServiceDown = false;
+
     protected function setUp(): void
     {
         // Before the application boots, so the seed (published versions, governing form shape,
@@ -55,6 +78,29 @@ abstract class TestCase extends BaseTestCase
         $this->travelTo(self::suiteNow());
 
         parent::setUp();
+
+        // No test reaches the network: every outgoing request must be faked. The breached-password
+        // service (L240.4) is faked here for every test; a test adds its own fakes for the rest.
+        Http::preventStrayRequests();
+        Http::fake(['api.pwnedpasswords.com/*' => fn (HttpRequest $request) => $this->breachServiceAnswer($request)]);
+    }
+
+    /** The faked range answer of the breached-password service: SUFFIX:COUNT lines for the prefix. */
+    private function breachServiceAnswer(HttpRequest $request): mixed
+    {
+        if ($this->breachServiceDown) {
+            return Http::response('', 503);
+        }
+        $prefix = strtoupper(substr((string) parse_url($request->url(), PHP_URL_PATH), -5));
+        $lines = ['0018A45C4D1DEF81644B54AB7F969B88D65:0'];
+        foreach ($this->breachedPasswords as $password) {
+            $hash = strtoupper(sha1($password));
+            if (str_starts_with($hash, $prefix)) {
+                $lines[] = substr($hash, 5).':42';
+            }
+        }
+
+        return Http::response(implode("\r\n", $lines), 200);
     }
 
     /**
@@ -163,9 +209,75 @@ abstract class TestCase extends BaseTestCase
         ]));
     }
 
-    /** @return array<string, string> */
-    protected function tokenHeaders(User $user): array
+    /**
+     * Bearer headers for $user as after a complete sign-in: a session of the client's class (L239).
+     * An account that must use the second step (L238.2) and has not set it up is first enrolled
+     * with TEST_TOTP_SECRET, as if it had done so; with $enrol false it stays in the enrolment
+     * state (L238.4).
+     *
+     * @return array<string, string>
+     */
+    protected function tokenHeaders(User $user, string $client = 'web', bool $enrol = true): array
     {
-        return ['Authorization' => 'Bearer '.$user->createToken('test')->plainTextToken, 'Accept' => 'application/json'];
+        if ($enrol && $user->totp_confirmed_at === null && SecondStep::requiredFor($user)) {
+            $this->enrolSecondStep($user);
+        }
+        $issued = $user->createToken('test');
+        $issued->accessToken->forceFill(['client' => $client, 'session_class' => Sessions::classFor($user, $client)])->save();
+
+        return ['Authorization' => 'Bearer '.$issued->plainTextToken, 'Accept' => 'application/json'];
+    }
+
+    /**
+     * Gives the account a confirmed authenticator with TEST_TOTP_SECRET and, when asked, these
+     * recovery codes (`XXXXX-XXXXX`).
+     *
+     * @param  list<string>  $recoveryCodes
+     */
+    protected function enrolSecondStep(User $user, array $recoveryCodes = []): void
+    {
+        $user->forceFill([
+            'totp_secret' => self::TEST_TOTP_SECRET, 'totp_confirmed_at' => now(), 'totp_last_step' => null,
+            'totp_pending_secret' => null, 'totp_pending_until' => null, 'totp_pending_attempts' => 0,
+            'recovery_codes' => $recoveryCodes === [] ? null
+                : array_map(fn (string $c) => SecondStep::hashRecoveryCode((string) SecondStep::normaliseRecoveryCode($c)), $recoveryCodes),
+        ])->save();
+    }
+
+    /**
+     * A current code of $secret's authenticator (default TEST_TOTP_SECRET). The suite's clock stands
+     * still, so when the account has used this step already the test moves on to the next one, as a
+     * person waits for the next code.
+     */
+    protected function totpCode(?User $user = null, string $secret = self::TEST_TOTP_SECRET): string
+    {
+        $last = $user === null ? null : User::query()->whereKey($user->id)->value('totp_last_step');
+        $step = Totp::step(now()->getTimestamp());
+        if ($last !== null && $step <= (int) $last) {
+            $this->travel(((int) $last - $step + 1) * Totp::PERIOD)->seconds();
+        }
+
+        return Totp::at(Base32::decode($secret), now()->getTimestamp());
+    }
+
+    /**
+     * Signs in through the API as a person does: the password, then the second step with a TOTP
+     * when the answer is a challenge. Returns the final answer's JSON (`token`, `user`).
+     *
+     * @param  array<string, mixed>  $extra  more of the sign-in request (client, device_id, device_name)
+     * @return array<string, mixed>
+     */
+    protected function signIn(User $user, string $password, array $extra = []): array
+    {
+        $login = $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => $password, ...$extra])->assertOk();
+        $challenge = $login->json('second_step.challenge');
+        app('auth')->forgetGuards();
+        if ($challenge === null) {
+            return $login->json();
+        }
+        $answer = $this->postJson('/api/v1/auth/second-step', ['challenge' => $challenge, 'method' => 'totp', 'code' => $this->totpCode($user)])->assertOk();
+        app('auth')->forgetGuards();
+
+        return $answer->json();
     }
 }

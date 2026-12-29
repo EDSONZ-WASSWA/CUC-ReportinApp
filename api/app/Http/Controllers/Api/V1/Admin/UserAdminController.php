@@ -10,6 +10,7 @@ use App\Models\District;
 use App\Models\Posting;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Auth\SecondStep;
 use App\Services\Postings\PostingService;
 use App\Services\RevokedTokens;
 use App\Services\TemporaryPasswordService;
@@ -172,8 +173,15 @@ class UserAdminController extends Controller
             'phone' => ['nullable', 'string', 'max:32'],
             'language' => ['nullable', 'string', 'max:8'],
         ]);
+        $oldEmail = $user->email;
         $user->update($input);
         AuditLogger::record('user.update', $user->conference_id, $request->user()->id, 'user', $user->id, ['fields' => array_keys($input)]);
+        // L238.7: someone else changed the email, so the email fallback is off for 72 hours and the
+        // old address is told.
+        if (array_key_exists('email', $input) && mb_strtolower((string) $oldEmail) !== mb_strtolower((string) $user->email)
+            && $request->user()->id !== $user->id) {
+            SecondStep::emailChangedByOther($user, $oldEmail, $request->user());
+        }
 
         return response()->json(['user' => $this->detail($user->fresh(['roles', 'postings.district.zone', 'postings.church']))]);
     }

@@ -10,6 +10,11 @@ Every new migration is described here **before** it is written: date, phase, fil
 
 | Date | Phase | Migration | Change | Why |
 |---|---|---|---|---|
+| 2026-12-28 | p9 | `2026_12_28_900001_add_second_step_to_users.php` | `users` gains the second step's columns (below, "Columns added in phase 9"): the authenticator secret (`totp_secret`, encrypted with the app key), when it was confirmed, the last TOTP step used (no code twice), a pending secret while it is being set up, its expiry and tries, the recovery codes (HMAC-SHA256 hashes only, never the codes) and `email_fallback_blocked_until` (L238.7). All nullable or with a default: existing accounts have no second step until they enrol. `down()` drops the columns. | D46, L238 |
+| 2026-12-28 | p9 | `2026_12_28_900002_create_login_challenges_table.php` | New table `login_challenges` (below): the short challenge a right password returns to an enrolled account instead of a token (10 minutes, 5 tries), stored by its sha256 hash, with the email code's HMAC when one was sent. **No soft deletes**: it holds secrets, which must be gone when deleted; pruned daily one day after it expired (`model:prune`). No existing data is touched. | D46, L238.3, L238.7, L256.18 |
+| 2026-12-28 | p9 | `2026_12_28_900003_add_session_details_to_personal_access_tokens.php` | `personal_access_tokens` gains `client`, `session_class`, `device_id_hash`, `label` and `ip_hint` (below): each token is one session with its class and limits (L239.2), its device (only the sha256 of the device id) and what the device list shows. Existing tokens keep NULL and are read as `web` sessions of the strictest class (L256.1). `down()` drops the columns. | D46, L239, L256.1, L256.3 |
+| 2026-12-28 | p9 | `2026_12_28_900004_create_sign_in_devices_table.php` | New table `sign_in_devices` (below): the devices each account has signed in from, by the sha256 of the device id, so a sign-in from a new one is told (L239.4). **No soft deletes**, like `personal_access_tokens`: forgetting a device must forget it. No existing data is touched. | D46, L239.4 |
+| 2026-12-28 | p9 | `2026_12_28_900005_create_sign_in_locks_table.php` | New table `sign_in_locks` (below): the growing lockouts of L240.2, per sign-in identifier (known accounts and unknown names alike, by the sha256 of the normalised identifier) and per account for the second step; the user's id when the account is known, so the IT admin can list and unlock locked accounts. **No soft deletes**: an unlock clears the lock; rows are pruned 7 days after their last lock ended. The failure counts within 15 minutes stay in the cache (the rate limiter), as before. No existing data is touched. | D46, L240.2 |
 | 2026-12-28 | p7 | `2026_12_28_700006_create_revoked_tokens_table.php` | New table `revoked_tokens` (below): the sha256 hash of each token deleted when an account is deactivated or rejected, so a request still bearing one answers `401 account_deactivated` or `account_rejected` and the app wipes that person's local data. Written in the same transaction as the token deletion; a password reset or a sign-out writes nothing (L205). **No soft deletes** (L207.1): it is a log, pruned daily after 180 days (`model:prune`). No existing data is touched; `down()` drops the table. | AGENT_PROMPT offline wipe, L205, L207 |
 | 2026-12-27 | p7 | `2026_12_27_700005_add_announcement_id_to_app_notifications.php` | `app_notifications` gains `announcement_id` bigint unsigned NULL, after `type`, FK → `announcements` (on delete set null), index `app_notifications_announcement_index (announcement_id)`: the announcement a notification tells about, so hide, unhide, delete and edit find its notifications without reading every row's JSON (G5, L200). Backfill, frozen SQL: every `type = 'announcement'` row whose `data.announcement_id` names an existing announcement (soft-deleted included) gets that id; then the rows of announcements already hidden or deleted are withdrawn (`deleted_at` set) so they leave the inbox as later ones will. Other rows keep NULL. `down()` restores the withdrawn rows whose announcement is hidden or deleted (`deleted_at` back to NULL for those only), then drops the key, the index and the column. | D40, L200, G5 |
 | 2026-12-27 | p7 | `2026_12_27_700004_add_announcements_moderate_permission.php` | Data only, frozen constants. Adds the permission `announcements.moderate` (guard `web`) when missing and grants it to every role named `it_admin` (every conference): the IT admin may edit, publish, hide, unhide and delete any author's announcement and list them all; everyone else acts only on their own (G1 to G3, L200). No other grant changes; `Access::grants()` carries the same line, so a new conference's seed gives it too. Clears the permission cache. `down()` removes the grant rows and the permission. | D19, L200, G2, G3 |
@@ -67,6 +72,64 @@ Every new migration is described here **before** it is written: date, phase, fil
 | 2026-12-24 | p2 | `2026_12_24_100003_drop_church_active_and_district_status.php` | Drops `churches.active` and `districts.status`: `retired_on` is the one source of truth (L64; the API still sends `active`/`status`, derived). Runs after `100002` moved the data. `down()` adds them back (`active` tinyint(1) default 1, `status` varchar(16) default `active`) and fills them from `retired_on` (`active = 0` / `status = 'retired'` where `retired_on` is on or before the day `down()` runs: `curdate()`, the database server's date, not the conference's; near midnight a row retired that day can come back with the other value. The API's derived values always use the conference timezone). | L64 |
 | 2026-12-24 | p2 | `2026_12_24_100004_create_placements_tables.php` | New tenant tables `church_placements` and `district_placements` (below). Backfill, frozen SQL: one open placement per church (`district_id` = `churches.district_id`) and per district (`zone_id` = `districts.zone_id`), soft-deleted rows included, `from_date` = the conference's epoch (as above), `to_date` null. `churches.district_id` and `districts.zone_id` stay as the placement in force today. `down()` drops both tables. | D29, L17, L18 |
 
+
+## Columns added in phase 9
+
+Migrations `2026_12_28_900001` and `900003` (change log above); three new tables under "Tables added in phase 9" below.
+- `users` (L238): `totp_secret` text null (Laravel `encrypted` cast; base32, never logged or returned after enrolment), `totp_confirmed_at` timestamp null (the second step is on when set), `totp_last_step` bigint unsigned null (the last 30-second step used; an earlier or equal step is refused), `totp_pending_secret` text null (encrypted; an authenticator being set up), `totp_pending_until` timestamp null (15 minutes), `totp_pending_attempts` tinyint unsigned default 0 (5 tries), `recovery_codes` json null (a list of HMAC-SHA256 hashes, keyed by the app key, of the unused codes; the count left is its length), `email_fallback_blocked_until` timestamp null (72 hours after someone else changed the email, L238.7).
+- `personal_access_tokens` (L239): `client` varchar(10) null (`web`, `ios` or `android`; null = a token from before phase 9, read as `web`), `session_class` varchar(12) null (`privileged`, `other` or `native`, decided at sign-in; null = the strictest web class), `device_id_hash` char(64) null (sha256 of the app's device id), `label` varchar(100) null ("Chrome on Windows", or the phone's device name), `ip_hint` varchar(45) null (the sign-in address shortened, `41.210.x.x`). `expires_at` (Sanctum's) now holds every new token's absolute end: 12 hours on the web, 30 days on a phone (settings `session.web_max_hours`, `session.native_days`).
+
+## Tables added in phase 9
+
+These three are read at sign-in, before any conference is in context, and are keyed by the account, like `users` and `personal_access_tokens`: they carry `conference_id` (null for a system owner, or for an unknown sign-in name) but no global scope. Every read is by the user's id or by a hash.
+
+### `login_challenges` (L238.3)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | yes | FK → `conferences` (the account's) |
+| `user_id` | bigint unsigned | no | FK → `users` |
+| `token_hash` | char(64) | no | sha256 of the 64-character challenge; unique |
+| `client` | varchar(10) | no | the sign-in's `client`; the session follows it |
+| `device_id_hash` | char(64) | yes | sha256 of the sign-in's `device_id` |
+| `device_name` | varchar(100) | yes | the sign-in's `device_name` |
+| `attempts` | tinyint unsigned | no | wrong codes so far, default 0; 5 end the challenge |
+| `email_code_hash` | char(64) | yes | HMAC-SHA256 of the email code, when one was sent |
+| `email_code_expires_at` | timestamp | yes | 10 minutes after it was sent |
+| `expires_at` | timestamp | no | 10 minutes after sign-in, moved to the email code's expiry; index; default CURRENT_TIMESTAMP (always set by the app; an explicit default, as MariaDB without `explicit_defaults_for_timestamp` would otherwise give a zero default) |
+| `used_at` | timestamp | yes | set when the second step succeeded or the account's status changed |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+No `deleted_at`: pruned by the daily `model:prune` one day after `expires_at`.
+
+### `sign_in_devices` (L239.4)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | yes | FK → `conferences` |
+| `user_id` | bigint unsigned | no | FK → `users` |
+| `device_id_hash` | char(64) | no | sha256 of the app's device id; unique with `user_id` |
+| `client` | varchar(10) | no | `web`, `ios` or `android` |
+| `label` | varchar(100) | yes | as on the session |
+| `first_seen_at`, `last_seen_at` | timestamp | no | default CURRENT_TIMESTAMP, always set by the app (explicit, so MariaDB adds no ON UPDATE and no zero default) |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+No `deleted_at`. A sign-in whose device hash is not here, or that sends no device id, is from a new device, except the account's very first sign-in.
+
+### `sign_in_locks` (L240.2)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | yes | FK → `conferences`: the account's, else the home conference |
+| `user_id` | bigint unsigned | yes | FK → `users`, when the identifier is an account's (always for `second_step`) |
+| `scope` | varchar(12) | no | `identifier` (sign-in) or `second_step` |
+| `key_hash` | char(64) | no | `identifier`: sha256 of the identifier normalised (email lower-cased, phone in +256 form); `second_step`: sha256 of `second_step:<user id>`; unique with `scope` |
+| `level` | tinyint unsigned | no | locks in the current run: 1 = 15 minutes, doubling to 24 hours |
+| `locked_until` | timestamp | yes | index; locked while in the future |
+| `last_locked_at` | timestamp | yes | when the last lock began |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+Index `(user_id, locked_until)` for the IT admin's locked accounts. A lock that starts more than 24 hours after the previous one ended starts again at level 1. No `deleted_at`: an unlock or a password reset deletes the account's rows; the rest are pruned 7 days after their lock ended.
 
 ## Columns added in phase 7
 

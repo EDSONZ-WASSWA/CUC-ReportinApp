@@ -50,7 +50,9 @@ return [
     |
     */
 
-    'expiration' => 60 * 24 * 14, // absolute lifetime; idle timeout is the IdleTimeout middleware
+    // L239.2: every token carries its own absolute end in `expires_at` (12 hours on the web, 30 days
+    // on a phone, settings), and the idle limits are App\Support\IdleTokens; no global lifetime.
+    'expiration' => null,
 
     /*
     |--------------------------------------------------------------------------

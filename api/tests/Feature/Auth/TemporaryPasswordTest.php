@@ -124,7 +124,7 @@ it('signs in with an unexpired temporary password, audits it and shows only a mi
         ->and($login->json('user.recipient_forms'))->toBe([]);
 
     $log = AuditLog::query()->where('action', 'auth.login')->where('user_id', $this->pastor->id)->sole();
-    expect($log->meta)->toBe(['temporary_password' => true]);
+    expect($log->meta)->toMatchArray(['method' => 'password', 'client' => 'web', 'temporary_password' => true]);
 
     app('auth')->forgetGuards();
     $this->getJson('/api/v1/me', d76Bearer($login->json('token')))->assertOk()
@@ -221,16 +221,20 @@ it('changing the temporary password clears it, signs out the other devices, keep
     expect($log->meta)->toBe(['was_temporary' => true, 'tokens_revoked' => true])
         ->and(json_encode($log->meta))->not->toContain(D76_OWN_PASSWORD)->not->toContain($temporary);
 
+    // L238.5: a district pastor must then set up the second step before using the app.
+    app('auth')->forgetGuards();
+    $this->getJson('/api/v1/my/forms', d76Bearer($here))->assertForbidden()->assertJsonPath('error.code', 'second_step_enrolment_required');
+    $this->getJson('/api/v1/me', d76Bearer($here))->assertOk()->assertJsonPath('user.must_change_password', false)
+        ->assertJsonPath('user.password_temporary_until', null)->assertJsonPath('user.second_step.enrolment_required', true);
+    $this->enrolSecondStep($this->pastor);
     app('auth')->forgetGuards();
     $this->getJson('/api/v1/my/forms', d76Bearer($here))->assertOk();
-    $this->getJson('/api/v1/me', d76Bearer($here))->assertOk()->assertJsonPath('user.must_change_password', false)
-        ->assertJsonPath('user.password_temporary_until', null);
     app('auth')->forgetGuards();
     $this->getJson('/api/v1/me', d76Bearer($other))->assertUnauthorized();
 
     $this->postJson('/api/v1/auth/login', ['identifier' => $this->pastor->email, 'password' => $temporary])
         ->assertUnauthorized()->assertJsonPath('error.code', 'invalid_credentials');
-    d76SignIn($this->pastor->email, D76_OWN_PASSWORD);
+    $this->signIn($this->pastor, D76_OWN_PASSWORD);
 });
 
 it('refuses a wrong current password and a new password equal to the current one', function () {
@@ -284,9 +288,10 @@ it('leaves the self-service reset unaffected: it never sets a temporary password
         ->and($user->password_temporary_until)->toBeNull();
     Notification::assertNotSentTo($user, TemporaryPasswordNotification::class);
 
+    // The password is the user's own now; the next step is the second step's set-up (L238.5).
     $login = $this->postJson('/api/v1/auth/login', ['identifier' => $user->email, 'password' => D76_OWN_PASSWORD])->assertOk();
     expect($login->json('user.must_change_password'))->toBeFalse()
-        ->and($login->json('user.permissions'))->not->toBeEmpty();
+        ->and($login->json('user.second_step.enrolment_required'))->toBeTrue();
 });
 
 it('does not expire a flagged account with no expiry recorded (only before the D77 migration)', function () {

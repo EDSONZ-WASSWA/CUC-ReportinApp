@@ -4,9 +4,9 @@ namespace App\Services;
 
 use App\Exceptions\AppException;
 use App\Models\User;
+use App\Services\Auth\SignInLocks;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * A signed-in user changes their own password (profile screen, or the forced change after the IT
@@ -42,8 +42,6 @@ final class PasswordChangeService
                 'tokens_revoked' => true,
             ]);
         });
-        foreach (array_filter([$user->email, $user->phone]) as $identifier) {
-            RateLimiter::clear(LoginService::identifierKey($identifier));
-        }
+        SignInLocks::clearSignIn($user);
     }
 }
