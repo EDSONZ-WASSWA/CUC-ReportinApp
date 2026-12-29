@@ -1,0 +1,417 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { expect as baseExpect, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+import { apiToken } from './second-step';
+
+/**
+ * Phase 11 against a real API and a scratch database (no mocks). Skipped unless P11_E2E=1.
+ *   P11_E2E=1 E2E_BASE_URL=http://127.0.0.1:8102 E2E_API_BASE_URL=http://127.0.0.1:8021/api/v1 \
+ *     npx playwright test e2e/p11-real.spec.ts --project=desktop --workers=1
+ * The scratch database (cuc_v3_p11shots) holds the church register, the proposed weekly form, api/provision-e2e.php,
+ * tools/e2e-enrol-second-step.php and one live church, Bunga Central, with weeks 31 October to 19 December 2026.
+ * The tests change it (a slip, confirmations, a new week, a giver merge, a finding), so each step looks first and
+ * does only what is not yet done. Output: design/p11/real-*.png and real-*.pdf (gitignored).
+ */
+const ENABLED = !!process.env.P11_E2E;
+const API = process.env.E2E_API_BASE_URL ?? 'http://127.0.0.1:8021/api/v1';
+const BASE = process.env.E2E_BASE_URL ?? 'http://127.0.0.1:8102';
+const OUT = process.env.P11_REAL_DIR ?? path.resolve(__dirname, '../../design/p11');
+const SLOW = 120_000;
+const expect = baseExpect.configure({ timeout: SLOW });
+
+// The test accounts of api/provision-e2e.php on the scratch database.
+const TREASURER = { id: 'p11.treasurer@example.test', pw: 'R5b-Smoke1' };
+const PASTOR = { id: 'test.pastor@example.test', pw: 'Pastor-Test1' };
+const ET = { id: 'p11.et@example.test', pw: 'R5b-Smoke1' };
+const AUDITOR = { id: 'p11.auditor@example.test', pw: 'R5b-Smoke1' };
+type Who = typeof TREASURER;
+
+const CHURCH = 176;
+const DISTRICT = 'Bunga Central';
+const NEW_GIVER = 'Nakato Sara';
+
+const tokenFor = (request: APIRequestContext, who: Who) => apiToken(request, API, who.id, who.pw, 'p11-real', SLOW);
+
+async function call(request: APIRequestContext, who: Who, method: 'GET' | 'POST' | 'PUT', url: string, data?: unknown) {
+  const res = await request.fetch(`${API}/${url}`, {
+    method, data: data as object | undefined, timeout: SLOW,
+    headers: { Accept: 'application/json', Authorization: `Bearer ${await tokenFor(request, who)}` },
+  });
+  const buffer = await res.body();
+  let body: any = null;
+  try { body = JSON.parse(buffer.toString('utf8')); } catch { /* a file */ }
+  return { status: res.status(), body, buffer, type: res.headers()['content-type'] ?? '' };
+}
+
+function fact(key: string, value: unknown) {
+  console.log(`FACT ${key} ${JSON.stringify(value)}`);
+}
+
+type Session = { page: Page; context: BrowserContext; errors: string[] };
+
+async function open(browser: Browser, request: APIRequestContext, who: Who, route: string, width = 1440): Promise<Session> {
+  const token = await tokenFor(request, who);
+  const context = await browser.newContext({ baseURL: BASE, viewport: { width, height: 1300 }, colorScheme: 'light', acceptDownloads: true });
+  await context.addInitScript(([api, t]) => {
+    window.localStorage.setItem('api_base', api!);
+    if (!window.sessionStorage.getItem('seeded')) { window.localStorage.setItem('auth.token', t!); window.sessionStorage.setItem('seeded', '1'); }
+  }, [API, token] as const);
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('requestfailed', (r) => { if (r.url().startsWith(API)) fact('request failed', `${r.method()} ${r.url()} ${r.failure()?.errorText}`); });
+  page.on('response', (r) => { if (r.url().startsWith(API) && r.status() >= 400) fact('refused', `${r.status()} ${r.request().method()} ${r.url()}`); });
+  page.on('response', (r) => { if (r.url().startsWith(API) && r.status() >= 500) errors.push(`${r.status()} ${r.url()}`); });
+  await page.goto(route, { waitUntil: 'domcontentloaded' });
+  return { page, context, errors };
+}
+
+async function done({ context, errors }: Session) {
+  expect(errors).toEqual([]);
+  await context.close();
+}
+
+/** The open page at 1440 and 390, light and dark; the window is put back. */
+async function shots(page: Page, name: string) {
+  const before = page.viewportSize()!;
+  for (const width of [1440, 390]) {
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.setViewportSize({ width, height: width === 1440 ? 1300 : 1600 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForTimeout(900);
+      expect.soft(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${name} ${width} scrolls sideways`).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: path.join(OUT, `real-${name}-${width}-${scheme}.png`) });
+    }
+  }
+  await page.setViewportSize(before);
+  await page.emulateMedia({ colorScheme: 'light' });
+}
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+/** The scratch server answers one request at a time: a load that timed out on the screen is tried again. */
+async function shown(page: Page, text: string | RegExp) {
+  const found = page.getByText(text).filter({ visible: true }).first();
+  const again = button(page, 'Try again').first();
+  await expect.poll(async () => {
+    if (await again.isVisible()) await again.click().catch(() => undefined);
+    return found.isVisible();
+  }, { timeout: SLOW * 2, intervals: [2000] }).toBe(true);
+}
+
+async function choose(page: Page, label: string, option: string) {
+  await page.getByLabel(label, { exact: true }).last().click();
+  await page.getByLabel(label, { exact: true }).last().fill(option);
+  await page.getByRole('option').filter({ hasText: option, visible: true }).first().click();
+}
+
+async function download(page: Page, name: string, file: string) {
+  const [got] = await Promise.all([page.waitForEvent('download', { timeout: SLOW }), button(page, name).click()]);
+  await got.saveAs(path.join(OUT, file));
+  return fs.readFileSync(path.join(OUT, file));
+}
+
+const pdfText = (file: string) => execFileSync('pdftotext', ['-layout', path.join(OUT, file), '-'], { encoding: 'utf8' });
+
+const weekly = async (request: APIRequestContext, ends: string) => {
+  const res = await call(request, TREASURER, 'GET', 'submissions?per_page=100');
+  return res.body.data.find((s: any) => s.form_key === 'church_weekly' && s.period.ends_on === ends) as { id: number; status: string } | undefined;
+};
+const report = async (request: APIRequestContext, id: number) => (await call(request, TREASURER, 'GET', `submissions/${id}`)).body.submission;
+
+test.describe.configure({ mode: 'serial' });
+
+test.describe('phase 11 real API', () => {
+  test.skip(!ENABLED, 'P11_E2E=1 turns on the real-API run');
+  test.setTimeout(900_000);
+  test.use({ actionTimeout: 90_000 });
+  test.beforeAll(() => fs.mkdirSync(OUT, { recursive: true }));
+
+  test('1. a week without its slip is not confirmed; with it the pastor confirms', async ({ browser, request }) => {
+    const id = (await weekly(request, '2026-12-19'))!.id;
+    let sub = await report(request, id);
+    if (sub.sign_off.deposit_slip_missing) {
+      const refused = await call(request, PASTOR, 'POST', `submissions/${id}/sign-off`, {});
+      expect([refused.status, refused.body.error.code]).toEqual([409, 'deposit_slip_required']);
+      fact('sign-off without slip', refused.body.error);
+      let s = await open(browser, request, PASTOR, `/reports/${id}`);
+      await button(s.page, 'Confirm').click();
+      await button(s.page, 'Yes, confirm').click();
+      await shown(s.page, 'The deposit slip must be added before this report can be confirmed.');
+      await shots(s.page, 'slip-required');
+      await done(s);
+
+      s = await open(browser, request, TREASURER, '/treasury/history');
+      await s.page.getByText('Sabbath 19 Dec 2026').click();
+      await expect(s.page).toHaveURL(new RegExp(`/reports/${id}$`));
+      await button(s.page, 'Add deposit slip').first().click();
+      await s.page.getByLabel('Banking date', { exact: true }).fill('2026-12-22');
+      await s.page.getByLabel('Amount banked', { exact: true }).fill(String(Number((sub.answers.decl_totals.total_bankings))));
+      const [chooser] = await Promise.all([s.page.waitForEvent('filechooser'), button(s.page, 'Take a photo or choose a file').click()]);
+      await chooser.setFiles(path.resolve(__dirname, '../assets/brand/sda-logo.png'));
+      await shown(s.page, /Photo · /i);
+      await expect(s.page.getByTestId('slip-missing')).toHaveCount(0);
+      await shots(s.page, 'slip-attached');
+      await done(s);
+      sub = await report(request, id);
+    }
+    expect(sub.sign_off.deposit_slip_missing).toBe(false);
+    if (!sub.sign_off.finalised_at) {
+      const s = await open(browser, request, PASTOR, `/reports/${id}`);
+      await button(s.page, 'Confirm').click();
+      await button(s.page, 'Yes, confirm').click();
+      await shown(s.page, 'Confirmed. Your confirmation is recorded on the report.');
+      await done(s);
+    }
+    expect((await report(request, id)).sign_off.finalised_at).toBeTruthy();
+  });
+
+  test('2. the treasurer fills and sends this week; a second send is refused', async ({ browser, request }) => {
+    let row = await weekly(request, '2026-12-26');
+    if (!row || row.status === 'draft') {
+      const s = await open(browser, request, TREASURER, '/dashboard');
+      await shown(s.page, 'Sabbath 26 Dec 2026');
+      await shots(s.page, 'treasurer-home');
+      await button(s.page, 'Open this Sabbath').click();
+      await expect(s.page).toHaveURL(/\/forms\/\d+/);
+      const id = Number(/forms\/(\d+)/.exec(s.page.url())![1]);
+      if (!((await report(request, id)).answers?.cash_book ?? []).length) {
+        await button(s.page, 'Add row').first().click();
+        await s.page.getByRole('button', { name: /^Name: / }).first().click();
+        await s.page.getByLabel('Search by name', { exact: true }).fill('Mukasa');
+        await s.page.getByRole('button', { name: /Mukasa Peter/ }).last().click();
+        await s.page.getByLabel('Receipt Number', { exact: true }).first().fill('149');
+        await s.page.getByLabel('Tithe', { exact: true }).first().fill('120000');
+        await shown(s.page, /^Saved/);
+      }
+      await shots(s.page, 'this-sabbath');
+      await s.page.goto(`/forms/${id}/preview`);
+      await button(s.page, /Send|Submit/).first().waitFor();
+      for (const box of await s.page.getByRole('checkbox').all()) if (!(await box.isChecked())) await box.click();
+      await shots(s.page, 'preview-send');
+      await button(s.page, /^(Send|Submit)( report)?$/).click();
+      await expect.poll(async () => (await report(request, id)).status, { timeout: SLOW }).toBe('submitted');
+      await done(s);
+      row = { id, status: 'submitted' };
+    }
+    const again = await call(request, TREASURER, 'POST', `submissions/${row.id}/submit`, { acknowledged_warnings: [] });
+    fact('second send', { status: again.status, error: again.body?.error });
+    expect([again.status, again.body.error.code]).toEqual([409, 'already_sent']);
+  });
+
+  test('3. the givers: a similar name is pointed out, a merge is proposed and confirmed', async ({ browser, request }) => {
+    const givers = async () => (await call(request, TREASURER, 'GET', `churches/${CHURCH}/givers?per_page=200&include_merged=1`)).body.data as { id: number; name: string; merged_into: unknown }[];
+    let s = await open(browser, request, TREASURER, '/treasury/givers');
+    await shown(s.page, 'Ssemwogerere John');
+    if (!(await givers()).some((g) => g.name === NEW_GIVER)) {
+      await button(s.page, 'New giver').click();
+      await s.page.getByLabel('Name', { exact: true }).last().fill(NEW_GIVER);
+      await button(s.page, 'Female').click().catch(() => s.page.getByText('Female', { exact: true }).last().click());
+      await s.page.getByRole('checkbox', { name: /giver has been told/ }).click();
+      await button(s.page, 'Add giver').click();
+      await shown(s.page, 'Is this person already on the list?');
+      await shots(s.page, 'similar-name');
+      await button(s.page, 'No, add as new').click();
+      await expect.poll(async () => (await givers()).some((g) => g.name === NEW_GIVER)).toBe(true);
+    }
+    const mine = (await givers()).find((g) => g.name === NEW_GIVER)!;
+    const merges = async () => (await call(request, PASTOR, 'GET', 'giver-merges')).body.data as { status: string; merge: { id: number } }[];
+    if (!mine.merged_into && !(await merges()).some((m) => m.merge.id === mine.id && m.status === 'pending')) {
+      await button(s.page, 'Propose a merge').click();
+      await choose(s.page, 'Keep this name', 'Nakato Sarah');
+      await choose(s.page, 'Duplicate to merge into it', NEW_GIVER);
+      await button(s.page, 'Send to the pastor').click();
+      await shown(s.page, 'Waiting for the pastor');
+    }
+    await shots(s.page, 'givers');
+    await done(s);
+    if (!(await givers()).find((g) => g.id === mine.id)!.merged_into) {
+      s = await open(browser, request, PASTOR, '/treasurer-approvals');
+      const card = s.page.getByTestId(/^merge-/).filter({ visible: true }).first();
+      await shown(s.page, NEW_GIVER);
+      await shots(s.page, 'merge-pending');
+      await card.getByRole('button').first().click();
+      await expect.poll(async () => !!(await givers()).find((g) => g.id === mine.id)!.merged_into).toBe(true);
+      await shots(s.page, 'pastor-merge');
+      await done(s);
+    }
+  });
+
+  test('4. the Executive Treasurer: the workspace, the statement files and the Official Use record', async ({ browser, request }) => {
+    const s = await open(browser, request, ET, '/workspace');
+    await shown(s.page, DISTRICT);
+    await shots(s.page, 'workspace-weekly');
+    for (const [tab, text] of [['ledger', 'Tithe'], ['trust_local', 'Total'], ['remittances', 'CR-2026-1101'], ['exceptions', DISTRICT], ['trends', 'Tithe']] as const) {
+      await s.page.goto(`/workspace?tab=${tab}`);
+      await shown(s.page, text);
+      await shots(s.page, `workspace-${tab.replace('_', '-')}`);
+    }
+    await s.page.goto('/workspace?tab=ledger');
+    await button(s.page, 'By church').or(s.page.getByText('By church', { exact: true })).first().click();
+    await shown(s.page, DISTRICT);
+
+    await s.page.goto('/workspace?tab=reconciliation');
+    await choose(s.page, 'District', DISTRICT);
+    await choose(s.page, 'Church', DISTRICT);
+    await shown(s.page, 'Cash book');
+    await shots(s.page, 'workspace-reconciliation');
+
+    await s.page.goto('/workspace?tab=statements');
+    await choose(s.page, 'District', DISTRICT);
+    await choose(s.page, 'Church', DISTRICT);
+    await choose(s.page, 'Period', 'November 2026');
+    await expect(s.page.getByTestId('paper-doc')).toBeVisible();
+    await shots(s.page, 'workspace-statements');
+    expect((await download(s.page, 'PDF', 'real-statement.pdf')).subarray(0, 4).toString()).toBe('%PDF');
+    expect((await download(s.page, 'Excel', 'real-statement.xlsx')).subarray(0, 2).toString()).toBe('PK');
+
+    const id = (await weekly(request, '2026-11-14'))!.id;
+    await s.page.goto(`/reports/${id}`);
+    await shown(s.page, 'Official use (conference office)');
+    if (!(await report(request, id)).sign_off.conference_receipt) {
+      await button(s.page, 'Record receipt').click();
+      await s.page.getByLabel('Received by', { exact: true }).fill('Cashier CUC');
+      await s.page.getByLabel('Date', { exact: true }).fill('2026-11-18');
+      await s.page.getByLabel('Receipt number', { exact: true }).fill('CR-2026-1115');
+      await button(s.page, /^Save$/).click();
+    }
+    await shown(s.page, /CR-2026-1115/);
+    await shots(s.page, 'official-use');
+    await done(s);
+  });
+
+  test('5. the auditor: the church, its open finding, the refused mark, and a finding settled', async ({ browser, request }) => {
+    let s = await open(browser, request, AUDITOR, '/dashboard');
+    await shown(s.page, DISTRICT);
+    await shots(s.page, 'auditor-home');
+    await s.page.goto(`/audit/${CHURCH}`);
+    await shown(s.page, 'Weekly reports');
+    await shown(s.page, /Sabbath|2026/);
+    await shots(s.page, 'auditor-weekly');
+    await s.page.goto(`/audit/${CHURCH}?tab=exceptions`);
+    await shown(s.page, /slip|banked|Not sent/i);
+    await shots(s.page, 'auditor-exceptions');
+    await s.page.goto(`/audit/${CHURCH}?tab=findings`);
+    await shown(s.page, 'Open');
+    await shots(s.page, 'auditor-findings');
+
+    await s.page.goto(`/audit/${CHURCH}?tab=audited`);
+    await choose(s.page, 'Period', 'November 2026');
+    await button(s.page, /^Mark/).first().click();
+    const [refused] = await Promise.all([
+      s.page.waitForResponse((r) => r.url().includes('/audit/periods') && r.request().method() === 'POST'),
+      button(s.page, /^(Yes|Mark)/).last().click(),
+    ]);
+    fact('mark November', { status: refused.status(), body: await refused.json() });
+    expect(refused.status()).toBe(409);
+    await s.page.waitForTimeout(500);
+    await shots(s.page, 'auditor-mark-refused');
+    fact('mark November shown', await s.page.locator('body').innerText().then((t) => t.split('\n').filter((l) => /finding/i.test(l))));
+
+    // A second finding, on 5 December, goes all the way: raised, accepted by the treasurer, confirmed by the pastor.
+    const id = (await weekly(request, '2026-12-05'))!.id;
+    const findings = async () => (await call(request, AUDITOR, 'GET', `submissions/${id}/findings`)).body.data as { id: number; status: string; note: string }[];
+    if ((await findings()).length === 0) {
+      await s.page.goto(`/reports/${id}`);
+      await button(s.page, 'Raise a finding').click();
+      await s.page.getByLabel('Note', { exact: true }).fill('The cash in hand was counted 500 short.');
+      await choose(s.page, 'Part of the report', 'Statement of Local Church Funds (Church Offering, Building Funds etc)');
+      await choose(s.page, 'Figure to correct', 'Cash in Hand');
+      await s.page.getByLabel('Cash in Hand', { exact: true }).last().fill('500');
+      await shots(s.page, 'finding-raise');
+      const [raised] = await Promise.all([
+        s.page.waitForResponse((r) => r.url().endsWith(`/submissions/${id}/findings`) && r.request().method() === 'POST'),
+        button(s.page, 'Raise a finding').last().click(),
+      ]);
+      fact('raise finding', { status: raised.status(), body: (await raised.text()).slice(0, 400) });
+      expect(raised.status()).toBe(201);
+    }
+    await done(s);
+    if ((await findings())[0]!.status === 'open') {
+      s = await open(browser, request, TREASURER, `/reports/${id}`);
+      await button(s.page, 'Accept').click();
+      const note = s.page.getByLabel(/Note|Reason/).last();
+      await note.fill('Counted again, agreed.');
+      await button(s.page, /^(Accept|Confirm|Send|Save)$/).last().click();
+      await expect.poll(async () => (await findings())[0]!.status).toBe('accepted');
+      await done(s);
+    }
+    if ((await findings())[0]!.status === 'accepted') {
+      s = await open(browser, request, PASTOR, `/reports/${id}`);
+      // The report itself is already confirmed, so the one Confirm on the page is the finding's.
+      await expect(button(s.page, 'Confirm')).toHaveCount(1);
+      await button(s.page, 'Confirm').click();
+      const dialog = s.page.getByRole('dialog');
+      await dialog.getByRole('textbox').fill('Seen and agreed.');
+      await dialog.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect.poll(async () => (await findings())[0]!.status).toBe('closed');
+      await shown(s.page, /Correction applied/);
+      await shots(s.page, 'finding-settled');
+      await done(s);
+    }
+  });
+
+  test('6. the roll-up figures are locked in the district pastor report', async ({ browser, request }) => {
+    const draft = await call(request, PASTOR, 'POST', 'forms/church_tithe_q/periods/68/draft', {});
+    const sub = draft.body.submission;
+    fact('tithe_q rollups', Object.entries(sub.rollups ?? {}));
+    for (const [period, form] of [[63, 'church_monthly'], [64, 'church_monthly']] as const) {
+      const other = await call(request, PASTOR, 'POST', `forms/${form}/periods/${period}/draft`, {});
+      fact(`${form} ${period}`, { status: other.status, version: other.body.submission?.form_version, rollups: Object.keys(other.body.submission?.rollups ?? {}) });
+    }
+    const s = await open(browser, request, PASTOR, `/forms/${sub.id}`);
+    await shown(s.page, /From the treasurer's weekly reports: 4 of 4 Sabbaths confirmed/);
+    await shots(s.page, 'rollup-locked');
+    await done(s);
+  });
+
+  test('7. the paper, the PDFs, the register and the analysis', async ({ browser, request }) => {
+    const id = (await weekly(request, '2026-12-05'))!.id;
+    let s = await open(browser, request, ET, `/reports/${id}`);
+    const paper = s.page.locator('[data-paper-pages]').first();
+    await expect(paper.getByText('LOCAL CHURCH TREASURY CASH DECLARATION FORM').first()).toBeAttached();
+    await expect(paper.getByText('Combined Offerings - 50%').first()).toBeAttached();
+    for (const [width, scheme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], [390, 'dark']] as const) {
+      await s.page.setViewportSize({ width, height: width === 1440 ? 3800 : 1600 });
+      await s.page.emulateMedia({ colorScheme: scheme });
+      await s.page.waitForTimeout(1200);
+      await paper.screenshot({ path: path.join(OUT, `real-weekly-paper-${width}-${scheme}.png`) });
+    }
+    await s.page.setViewportSize({ width: 1440, height: 1300 });
+    await s.page.emulateMedia({ colorScheme: 'light' });
+    expect((await download(s.page, 'PDF', 'real-weekly.pdf')).subarray(0, 4).toString()).toBe('%PDF');
+    expect((await download(s.page, 'Declaration (PDF)', 'real-declaration.pdf')).subarray(0, 4).toString()).toBe('%PDF');
+    fact('weekly pdf', pdfText('real-weekly.pdf'));
+    fact('declaration pdf', pdfText('real-declaration.pdf'));
+    expect(pdfText('real-declaration.pdf')).toContain('LOCAL CHURCH TREASURY CASH DECLARATION FORM');
+    expect(pdfText('real-declaration.pdf')).not.toContain("Church Treasurer's Cash Book");
+    await done(s);
+
+    s = await open(browser, request, TREASURER, `/treasury/declaration`);
+    await shown(s.page, 'LOCAL CHURCH TREASURY CASH DECLARATION FORM');
+    await shots(s.page, 'declaration');
+    await done(s);
+
+    s = await open(browser, request, PASTOR, `/treasury/register?church=${CHURCH}&period=63`);
+    await shown(s.page, /Total Members Involved in Tithes and Offerings/);
+    await shots(s.page, 'register');
+    await s.page.goto('/treasury/analysis');
+    await shown(s.page, /District/);
+    const districtBox = s.page.getByLabel('District', { exact: true });
+    if (await districtBox.count() && !(await s.page.getByTestId('paper-doc').count())) await choose(s.page, 'District', DISTRICT);
+    await shown(s.page, 'CUC Sabbath Collections District Analysis');
+    await shots(s.page, 'analysis');
+    await done(s);
+  });
+
+  test('8. once this week is sent, This Sabbath stays on it and opens the report', async ({ browser, request }) => {
+    const id = (await weekly(request, '2026-12-26'))!.id;
+    const s = await open(browser, request, TREASURER, '/dashboard');
+    await shown(s.page, 'Sabbath 26 Dec 2026');
+    await shots(s.page, 'treasurer-home-sent');
+    await s.page.goto('/treasury/sabbath');
+    await expect(s.page).toHaveURL(new RegExp(`/reports/${id}$`));
+    await done(s);
+  });
+});

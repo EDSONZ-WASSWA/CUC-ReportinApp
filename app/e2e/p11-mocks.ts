@@ -260,6 +260,7 @@ export async function mockP11(page: Page, who: P11Who, { filled = false }: { fil
       if (p === 'findings') return { data: [who === 'pastor' ? { ...FINDING, status: 'accepted', answer: { by: { id: 40, name: 'Tina Treasurer' }, at: '2026-12-23T09:00:00Z', response: 'accept', note: 'Agreed.' } } : FINDING] };
       if (/^submissions\/\d+\/findings$/.test(p)) return { data: p === 'submissions/2/findings' ? [FINDING] : [] };
       if (p === 'my/forms') return { data: who === 'treasurer' ? [myForm(1, false), myForm(2, true)] : [], meta: { reminder_days_before: [], reminder_days_after: [] } };
+      if (p === 'submissions' && who === 'treasurer') return { data: [2, 1].map((id) => ({ ...myForm(id, id === 2), id, status: id === 2 ? 'submitted' : 'draft', reference_no: `W-${id}` })), meta: { current_page: 1, last_page: 1, total: 2 } };
       const sub = /^submissions\/(\d+)(?:\/(\w+))?$/.exec(p);
       if (sub) {
         const id = Number(sub[1]);

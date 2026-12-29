@@ -3894,7 +3894,7 @@
       "no_church": "No church is linked to your account.",
       "show_merged": "Show merged names",
       "empty": "No givers yet",
-      "merged_into": "Merged into {{name}}",
+      "merged_into": "Merged into",
       "correct": "Correct",
       "correct_hint": "Reports already sent keep the name they were sent with."
     },
@@ -3917,7 +3917,8 @@
       "amount": "Amount banked",
       "choose_file": "Take a photo or choose a file",
       "send_without": "You may send without the slip. The pastor confirms after it is added.",
-      "required_to_confirm": "The deposit slip must be added before this report can be confirmed."
+      "required_to_confirm": "The deposit slip must be added before this report can be confirmed.",
+      "photo": "Photo"
     },
     "receipt": {
       "title": "Official use (conference office)",

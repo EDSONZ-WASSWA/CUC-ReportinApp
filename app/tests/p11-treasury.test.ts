@@ -89,10 +89,10 @@ describe('the weekly report is read from its definition', () => {
     expect(definitionPart(definition, 1).sections.map((s) => s.key)).toEqual(['book']);
     expect(definitionPart(definition, 2).sections.map((s) => s.key)).toEqual(['decl']);
   });
-  it('takes the earliest open week, else the newest', () => {
+  it('takes the first week still open, else the newest', () => {
     const item = (display_status: string, due_on: string) => ({ form: { cycle: 'weekly' }, display_status, period: { due_on } });
-    expect(currentWeek([item('draft', '2027-01-16'), item('draft', '2027-01-09')])?.period.due_on).toBe('2027-01-09');
-    expect(currentWeek([item('submitted', '2027-01-09'), item('submitted', '2027-01-16')])?.period.due_on).toBe('2027-01-16');
+    expect(currentWeek([item('draft', '2027-01-16'), item('draft', '2027-01-09')], '2027-01-10')?.period.due_on).toBe('2027-01-09');
+    expect(currentWeek([item('submitted', '2027-01-09'), item('submitted', '2027-01-16')], '2027-01-10')?.period.due_on).toBe('2027-01-16');
   });
 });
 

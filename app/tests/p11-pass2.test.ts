@@ -1,10 +1,12 @@
+import { pathWords } from '../src/features/treasury/live/model';
+import { awaitsSignOff } from '../src/features/forms/signOff';
 import { describe, expect, it, vi } from 'vitest';
 
 import { applyRollups, lockedPaths, type Rollups } from '../src/features/forms/rollups';
 import type { FormDefinition } from '../src/features/forms/types';
 import { cleanFunds, fundProblem, moveFund, type Fund } from '../src/features/settings/funds';
 import { cellName, correctable, correctionPath } from '../src/features/treasury/live/correctable';
-import { definitionPart, screenTitles } from '../src/features/treasury/live/model';
+import { currentWeek, definitionPart, screenTitles } from '../src/features/treasury/live/model';
 import { periodName } from '../src/features/treasury/live/workspaceRows';
 import { navFor } from '../src/lib/nav';
 
@@ -118,4 +120,38 @@ it('keeps Targets out of the IT admin\'s menu (officers only, L249)', () => {
   const perms = ['users.manage', 'auditors.assign', 'staff.view', 'settings.manage', 'targets.manage'];
   const menu = navFor({ roles: ['it_admin'], can: (p) => perms.includes(p) });
   expect(menu.map((i) => i.labelKey)).not.toContain('nav.targets');
+});
+
+describe('this week, out of a year of unsent ones', () => {
+  const week = (ends_on: string, display_status = 'not_started') => ({ form: { cycle: 'weekly' }, display_status, period: { ends_on, due_on: ends_on } });
+  const listed = [week('2027-01-02'), week('2026-12-26'), week('2026-10-24'), week('2026-01-03')];
+
+  it('takes the last Sabbath that has been, not the oldest open week', () => {
+    expect(currentWeek(listed, '2026-12-29')?.period.ends_on).toBe('2026-12-26');
+  });
+  it('puts a returned report first', () => {
+    expect(currentWeek([...listed, week('2026-12-12', 'returned')], '2026-12-29')?.period.ends_on).toBe('2026-12-12');
+  });
+  it('stays on this week once it is sent, rather than going back to an old draft', () => {
+    const items = [week('2026-10-24', 'draft'), week('2026-12-26', 'submitted'), week('2027-01-02')];
+    expect(currentWeek(items, '2026-12-29')?.period.ends_on).toBe('2026-12-26');
+  });
+});
+
+describe('a confirmed report asks for no second confirmation', () => {
+  const base = { can: { sign_off: true }, status: 'submitted' as const };
+  const done = { by: 'Test Pastor', at: '2026-12-29T15:27:25+00:00' };
+
+  it('waits while no pastor confirmation is live', () => {
+    expect(awaitsSignOff({ ...base, sign_off: { treasurer: done, pastor: null, finalised_at: null } })).toBe(true);
+  });
+
+  it('does not wait once confirmed, although can.sign_off stays true', () => {
+    expect(awaitsSignOff({ ...base, sign_off: { treasurer: done, pastor: done, finalised_at: done.at } })).toBe(false);
+  });
+});
+
+it('names an answer path in words where no definition is at hand', () => {
+  expect(pathWords('statement.cash_in_hand')).toBe('statement · cash in hand');
+  expect(pathWords('remittance.0.amount')).toBe('remittance · 1 · amount');
 });

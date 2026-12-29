@@ -13,7 +13,7 @@ import { PaperPanel } from '../../../features/forms/paper/PaperPanel';
 import { FormRenderer } from '../../../features/forms/renderer/FormRenderer';
 import { ProvenanceLine } from '../../../features/forms/ProvenanceLine';
 import { useConfirmSignOff } from '../../../features/signoff/api';
-import { signOffConfirmations } from '../../../features/forms/signOff';
+import { awaitsSignOff, signOffConfirmations } from '../../../features/forms/signOff';
 import { deviceOnline } from '../../../lib/deviceOnline';
 import { formatDateTime } from '../../../lib/format';
 import { label, type Submission } from '../../../features/forms/types';
@@ -82,7 +82,7 @@ export default function ReportDetailScreen() {
   const canReceived = (submission.can?.receive ?? can('reports.mark_received')) && submission.status === 'submitted';
   const canExport = can('reports.export');
   // D3: the pastor or an associate confirms a church treasury report (the server says whether this caller may).
-  const canSignOff = submission.can?.sign_off === true && submission.status === 'submitted';
+  const canSignOff = awaitsSignOff(submission);
 
   const exportFile = async (format: 'pdf' | 'xlsx') => {
     setActionError(null);

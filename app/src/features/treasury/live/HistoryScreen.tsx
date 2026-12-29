@@ -1,4 +1,5 @@
 import { Redirect, router } from 'expo-router';
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -13,18 +14,22 @@ import { Screen } from '../../../ui/Screen';
 import { StatusBadge } from '../../../ui/StatusBadge';
 import { EmptyState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { useMyForms } from '../../forms/api';
+import { useSubmissions } from '../../reports/api';
 import { Line } from './parts';
+import { Pager } from './WeeklyLists';
 
 /** History (L311): the church's weeks, newest first; each opens as the paper (the report page). */
 export function HistoryScreen() {
   const { can, user } = useAuth();
   const { t } = useTranslation();
   const cd = useConfDate();
-  const list = useMyForms(true, true);
+  // My Forms names the church's weekly form; the report list holds every week of it, sent ones included.
+  const mine = useMyForms(true);
+  const form = mine.data?.find((i) => i.form.cycle === 'weekly')?.form.key;
+  const [page, setPage] = useState(1);
+  const list = useSubmissions({ form }, page, form !== undefined);
   if (!mayOpen('/treasury', can)) return <Redirect href="/(app)/dashboard" />;
-  const weeks = (list.data ?? [])
-    .filter((i) => i.form.cycle === 'weekly' && i.submission_id !== null)
-    .sort((a, b) => b.period.due_on.localeCompare(a.period.due_on));
+  const weeks = list.data?.data ?? [];
   return (
     <Screen>
       <PageHeader
@@ -32,16 +37,16 @@ export function HistoryScreen() {
         description={t('p11.history.subtitle')}
         actions={user && mayOpenRegister(user.roles, can) ? <NeuButton title={t('p11.register.title')} size="sm" variant="secondary" onPress={() => router.push('/(app)/treasury/register' as never)} /> : undefined}
       />
-      <LoadNotice of={list} />
-      {list.isLoading ? <SkeletonBlock lines={6} /> : null}
-      {!list.isLoading && weeks.length === 0 ? <EmptyState title={t('p11.history.empty')} /> : null}
+      <LoadNotice of={[mine, list]} />
+      {mine.isLoading || list.isLoading ? <SkeletonBlock lines={6} /> : null}
+      {!mine.isLoading && !list.isLoading && weeks.length === 0 ? <EmptyState title={t('p11.history.empty')} /> : null}
       {weeks.map((w) => {
-        const draft = w.display_status === 'draft';
+        const draft = w.status === 'draft' || w.status === 'returned';
         return (
-          <Pressable key={w.submission_id} accessibilityRole="button" onPress={() => router.push(`/(app)/${draft ? 'forms' : 'reports'}/${w.submission_id}` as never)}>
+          <Pressable key={w.id} accessibilityRole="button" onPress={() => router.push(`/(app)/${draft ? 'forms' : 'reports'}/${w.id}` as never)}>
             <GlassCard style={styles.row}>
               <View style={styles.text}>
-                <Line strong>{w.period.label}</Line>
+                <Line strong>{w.period?.label ?? w.reference_no}</Line>
                 {w.submitted_at ? <Line soft>{t('p11.history.sent', { date: cd.dateTime(w.submitted_at) })}</Line> : null}
               </View>
               <StatusBadge status={w.display_status} />
@@ -49,6 +54,7 @@ export function HistoryScreen() {
           </Pressable>
         );
       })}
+      {list.data ? <Pager page={page} total={list.data.meta.total} perPage={25} onPage={setPage} /> : null}
     </Screen>
   );
 }

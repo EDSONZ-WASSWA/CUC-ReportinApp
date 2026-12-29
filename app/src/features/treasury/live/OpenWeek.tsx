@@ -8,6 +8,7 @@ import { Screen } from '../../../ui/Screen';
 import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { useDraft } from '../../forms/api';
 import { startFailText } from '../../structure/model';
+import { isUnsent } from './model';
 import { useWeekReport } from './useWeek';
 
 /**
@@ -23,7 +24,9 @@ export function OpenWeek({ part }: { part: 1 | 2 }) {
 
   useEffect(() => {
     if (!week) return;
-    if (week.submission_id) open(week.submission_id);
+    // A sent week is read as the report; only an unsent one is filled.
+    if (week.submission_id && !isUnsent(week.display_status)) router.replace(`/(app)/reports/${week.submission_id}` as never);
+    else if (week.submission_id) open(week.submission_id);
     else if (!draft.isPending && !draft.isSuccess && !draft.isError) {
       draft.mutate({ formKey: week.form.key, periodId: week.period.id }, { onSuccess: (d) => open(d.submission.id) });
     }

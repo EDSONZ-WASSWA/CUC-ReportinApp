@@ -202,8 +202,21 @@ export function screenTitles(definition: FormDefinition, words: SectionWords): F
   return { ...definition, sections: definition.sections.map((s) => ((typeof s.title === 'string' ? s.title : s.title?.en) ? s : { ...s, title: titleOf(s) })) };
 }
 
-/** The treasurer's current weekly item: the earliest open week first, else the newest one. */
-export function currentWeek<T extends { form: { cycle?: string }; display_status: string; period: { starts_on?: string; due_on: string } }>(items: readonly T[] | undefined): T | undefined {
+/**
+ * The week "This Sabbath" opens: a returned report first, else the newest Sabbath that has been, sent or not
+ * (an older week still unsent stays in History), else the week now open.
+ */
+export function currentWeek<T extends { form: { cycle?: string }; display_status: string; period: { ends_on?: string; due_on: string } }>(items: readonly T[] | undefined, today: string): T | undefined {
   const weekly = (items ?? []).filter((i) => i.form.cycle === 'weekly').sort((a, b) => a.period.due_on.localeCompare(b.period.due_on));
-  return weekly.find((i) => ['returned', 'draft', 'due_soon', 'overdue', 'not_started'].includes(i.display_status)) ?? weekly[weekly.length - 1];
+  const returned = weekly.find((i) => i.display_status === 'returned');
+  const ended = weekly.filter((i) => i.period.ends_on !== undefined && i.period.ends_on <= today);
+  return returned ?? ended[ended.length - 1] ?? weekly.find((i) => ['draft', 'due_soon', 'overdue', 'not_started'].includes(i.display_status)) ?? weekly[weekly.length - 1];
+}
+
+/** Whether a My Forms item is still to be sent; any other status is a sent report. */
+export const isUnsent = (displayStatus: string): boolean => ['not_started', 'draft', 'due_soon', 'overdue', 'returned'].includes(displayStatus);
+
+/** An answer path as words, for a list that has no definition to name it: "statement · cash in hand". */
+export function pathWords(path: string): string {
+  return path.split('.').map((part) => (/^\d+$/.test(part) ? String(Number(part) + 1) : part.replace(/_/g, ' '))).join(' · ');
 }

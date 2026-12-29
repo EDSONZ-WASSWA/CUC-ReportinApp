@@ -40,7 +40,7 @@ export function DepositSlips({ submission, fieldKey, mayFill }: { submission: Su
       {slips.map((s) => (
         <View key={s.id} style={styles.row}>
           <Line style={styles.text}>
-            {[s.mime === 'application/pdf' ? 'PDF' : t('fill.photo'), s.banking_date ? cd.day(s.banking_date, true) : null, s.amount ? money(s.amount) : null].filter(Boolean).join(' · ')}
+            {[s.mime === 'application/pdf' ? 'PDF' : t('p11.slip.photo'), s.banking_date ? cd.day(s.banking_date, true) : null, s.amount ? money(s.amount) : null].filter(Boolean).join(' · ')}
           </Line>
           {editable ? <NeuButton title={t('p11.slip.edit')} size="sm" variant="ghost" onPress={() => setEditing(s)} /> : null}
           {editable ? <NeuButton title={t('p11.slip.remove')} size="sm" variant="ghost" onPress={() => remove.mutate(s.id)} /> : null}
