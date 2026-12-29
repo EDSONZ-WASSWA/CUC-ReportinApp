@@ -158,6 +158,8 @@ final class Registry
             'security.scan.second_step_locks' => self::entry('security', 'integer', 1, rules: ['required', 'integer', 'min:0', 'max:1000'], editor: self::EDITOR_PORTAL),
             'security.scan.privileged_new_devices' => self::entry('security', 'integer', 1, rules: ['required', 'integer', 'min:0', 'max:1000'], editor: self::EDITOR_PORTAL),
             'security.scan.giving_churches' => self::entry('security', 'integer', 30, rules: ['required', 'integer', 'min:0', 'max:100000'], editor: self::EDITOR_PORTAL),
+            // L283.3: the hours within which one person's email or password change and second-step reset count as a pair.
+            'security.scan.reset_pair_hours' => self::entry('security', 'integer', 24, rules: ['required', 'integer', 'min:0', 'max:168'], editor: self::EDITOR_PORTAL),
             // L274.4: the forced update; the store links the IT admin may set too.
             'app.min_version.android' => self::entry('app', 'string', '', rules: ['present', 'nullable', 'string', 'regex:/^(\d{1,5}(\.\d{1,5}){0,3})?$/'], editor: self::EDITOR_PORTAL),
             'app.min_version.ios' => self::entry('app', 'string', '', rules: ['present', 'nullable', 'string', 'regex:/^(\d{1,5}(\.\d{1,5}){0,3})?$/'], editor: self::EDITOR_PORTAL),

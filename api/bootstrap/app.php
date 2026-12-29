@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\AppException;
 use App\Http\Middleware\ConferenceContext;
 use App\Http\Middleware\EnsureApproved;
 use App\Http\Middleware\EnsurePasswordChanged;
@@ -85,6 +86,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) use ($error): void {
         // Phase 10 (L266.2): the owner portal's pages answer an error with a page, never JSON.
         $exceptions->render(fn (Throwable $e, Request $request) => OwnerHost::matches($request) ? OwnerErrors::render($e, $request) : null);
+        // L283.2: an expected refusal is not an error. An AppException below 500, and the 503
+        // maintenance answer, are never reported (not to the log, not to Sentry); any other 5xx is.
+        $exceptions->dontReportWhen(fn (Throwable $e) => $e instanceof AppException
+            && ($e->status < 500 || $e->errorCode === 'maintenance'));
         // L270.2: Sentry, when SENTRY_LARAVEL_DSN is set (the event is scrubbed in config/sentry.php).
         Integration::handles($exceptions);
 

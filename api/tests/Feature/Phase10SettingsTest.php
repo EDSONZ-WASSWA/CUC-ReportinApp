@@ -53,7 +53,7 @@ it('lists the portal settings of the contract, each with its editor (L278)', fun
     expect(Registry::portalKeys())->toEqualCanonicalizing([
         'portal.ip_allowlist', 'portal.sentry_url', 'portal.uptime_url', 'health.slow_query_ms', 'alerts.error_spike_count', 'alerts.error_spike_pct',
         'alerts.disk_used_pct', 'alerts.disk_quota_mb', 'security.scan.account_failures', 'security.scan.ip_accounts', 'security.scan.second_step_locks',
-        'security.scan.privileged_new_devices', 'security.scan.giving_churches', 'app.min_version.android', 'app.min_version.ios', 'privacy.breach_steps',
+        'security.scan.privileged_new_devices', 'security.scan.giving_churches', 'security.scan.reset_pair_hours', 'app.min_version.android', 'app.min_version.ios', 'privacy.breach_steps',
     ]);
     expect(Registry::get('app.store_url.android')['editor'])->toBe(Registry::EDITOR_BOTH)
         ->and(Registry::get('session.phone_idle_days')['editor'])->toBe(Registry::EDITOR_ADMIN)

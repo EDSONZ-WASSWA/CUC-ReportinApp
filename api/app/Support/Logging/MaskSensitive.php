@@ -13,8 +13,9 @@ use Throwable;
  * event (L270.2). It replaces with `[hidden]`:
  * - the value of any context or extra key in the deny list (passwords, tokens, secrets, codes,
  *   answers, values, amounts, names, emails, phones, notes, bodies, reasons and the like);
- * - emails, phone numbers, bearer and Sanctum tokens, amounts with thousands separators and long
- *   digit runs in any text, the message included.
+ * - emails, phone numbers, bearer and Sanctum tokens, amounts with thousands separators, decimals
+ *   with 2 to 4 places (L283.4) and long digit runs in any text, the message included. Times and
+ *   IP addresses are left as they are.
  * An exception becomes its class, a masked message, its file and line and its frames (file and
  * line only, never arguments). A QueryException is logged with its SQLSTATE, its driver code and
  * its SQL with placeholders, never its bindings: Laravel's own message writes the bound values in.
@@ -51,8 +52,11 @@ final class MaskSensitive implements ProcessorInterface
         ['/[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/i', self::HIDDEN],
         // Phones written with a leading + or 0 and spaces or dashes (+256 772 123 456, 0772-123456).
         ['/(?:\+\d{1,3}|(?<![\w.])0)\d{0,3}(?:[\s-]?\d{2,4}){2,}/', self::HIDDEN],
-        // Amounts with thousands separators (1,250,000).
-        ['/\b\d{1,3}(?:,\d{3}){2,}(?:\.\d+)?\b/', self::HIDDEN],
+        // Amounts with thousands separators (1,250 and 1,250,000; L283.4).
+        ['/\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\b/', self::HIDDEN],
+        // Decimals with 2 to 4 places (45000.0000, 12.50; L283.4), never part of a time (10:15:00.25),
+        // an IP address or a version (41.210.9.9, 1.22.3).
+        ['/(?<![\d.:])\d+\.\d{2,4}(?![\d.])/', self::HIDDEN],
         // Long digit runs: phone numbers without separators, account numbers, plain amounts.
         ['/\b\d{6,}(?:\.\d+)?\b/', self::HIDDEN],
     ];
@@ -158,7 +162,8 @@ final class MaskSensitive implements ProcessorInterface
         $out = [
             'class' => get_class($e),
             'message' => self::message($e),
-            'code' => is_int($e->getCode()) ? $e->getCode() : (string) $e->getCode(),
+            // L283.4: `driver_code`, as `code` is a deny-listed key (sign-in codes) and would hide it.
+            'driver_code' => is_int($e->getCode()) ? $e->getCode() : (string) $e->getCode(),
             'file' => self::path($e->getFile()).':'.$e->getLine(),
             'trace' => array_values(array_map(
                 fn (array $frame) => trim(self::path((string) ($frame['file'] ?? '')).':'.($frame['line'] ?? '')

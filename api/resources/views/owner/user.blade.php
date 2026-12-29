@@ -5,11 +5,11 @@
 @section('content')
 <h1>{{ $account->name }} <span class="muted">#{{ $account->id }}</span></h1>
 <div class="card"><dl class="facts">
-  <dt>{{ __('owner.status') }}</dt><dd>{{ $account->deleted_at ? __('owner.users.deleted') : $account->status }}@if ($account->status === 'suspended') ({{ __('owner.users.until', ['date' => $account->suspended_until?->toDateString()]) }})@endif</dd>
+  <dt>{{ __('owner.status') }}</dt><dd>{{ $account->deleted_at ? __('owner.users.deleted') : Format::status($account->status) }}@if ($account->status === 'suspended') ({{ __('owner.users.until', ['date' => $account->suspended_until?->toDateString()]) }})@endif</dd>
   <dt>{{ __('owner.users.email') }}</dt><dd>{{ $account->email ?? '—' }}</dd>
   <dt>{{ __('owner.users.phone') }}</dt><dd>{{ $account->phone ?? '—' }}</dd>
   <dt>{{ __('owner.users.conference') }}</dt><dd>{{ $account->conference?->name ?? __('owner.users.global') }}</dd>
-  <dt>{{ __('owner.users.roles') }}</dt><dd>{{ $roles === [] ? '—' : implode(', ', $roles) }}</dd>
+  <dt>{{ __('owner.users.roles') }}</dt><dd>{{ Format::roles($roles) }}</dd>
   <dt>{{ __('owner.users.second_step') }}</dt><dd>{{ $secondStep ? __('owner.on') : __('owner.off') }}</dd>
   <dt>{{ __('owner.users.last_sign_in') }}</dt><dd>{{ Format::time($account->last_login_at) }}</dd>
 </dl></div>

@@ -94,9 +94,13 @@ abstract class TestCase extends BaseTestCase
      * and any run that proves a pull request, rebuilds from scratch.
      *
      * The database is reused only when its `migrations` table lists exactly the migration files in
-     * database/migrations and the seed is there (a conference exists); otherwise the run rebuilds
-     * as usual. Each test still runs in its own transaction, rolled back after it, and the seed
-     * depends only on SUITE_NOW, so a reused database starts every test as a rebuilt one would.
+     * database/migrations, the seed is there (a conference exists) and (L283.13) the fingerprint
+     * the last rebuild of this database left matches the tree now: the content of every file in
+     * database/migrations, database/seeders and database/forms, and SUITE_NOW. Otherwise the run
+     * rebuilds as usual. A rebuild deletes the fingerprint first and writes it once the migrations
+     * and the seed have run, so a rebuild that failed half-way is never reused. Each test still
+     * runs in its own transaction, rolled back after it, and the seed depends only on SUITE_NOW, so
+     * a reused database starts every test as a rebuilt one would.
      *
      *     CUC_TEST_REUSE_DB=1 DB_DATABASE=cuc_v3_testing timeout 1500 php artisan test --compact tests/Feature/X.php
      */
@@ -109,15 +113,63 @@ abstract class TestCase extends BaseTestCase
             return;
         }
         self::$reuseDecided = true;
-        if (! in_array(Env::get('CUC_TEST_REUSE_DB'), ['1', true], true)) {
-            return;
-        }
-        if (self::databaseMatchesMigrations()) {
+        $wanted = in_array(Env::get('CUC_TEST_REUSE_DB'), ['1', true], true);
+        if ($wanted && $this->databaseMatchesMigrations() && $this->fingerprintMatches()) {
             RefreshDatabaseState::$migrated = true;
             fwrite(STDERR, "CUC_TEST_REUSE_DB: reusing the migrated test database.\n");
-        } else {
-            fwrite(STDERR, "CUC_TEST_REUSE_DB: the test database does not match the migrations; rebuilding.\n");
+
+            return;
         }
+        if ($wanted) {
+            fwrite(STDERR, "CUC_TEST_REUSE_DB: the test database does not match the tree; rebuilding.\n");
+        }
+        // The rebuild runs in setUpTraits, after this; its fingerprint is written once it is done.
+        $path = $this->fingerprintPath();
+        @unlink($path);
+        $this->afterApplicationCreated(function () use ($path) {
+            if (RefreshDatabaseState::$migrated) {
+                @mkdir(dirname($path), 0775, true);
+                @file_put_contents($path, self::treeFingerprint());
+            }
+        });
+    }
+
+    /** Where the last rebuild of this test database left its fingerprint. */
+    private function fingerprintPath(): string
+    {
+        $database = preg_replace('/[^A-Za-z0-9_]/', '_', (string) $this->app['db']->connection()->getDatabaseName());
+
+        return storage_path('framework/testing/reuse-'.$database.'.sha256');
+    }
+
+    private function fingerprintMatches(): bool
+    {
+        $path = $this->fingerprintPath();
+
+        return is_file($path) && hash_equals(self::treeFingerprint(), trim((string) file_get_contents($path)));
+    }
+
+    /** L283.13: what the seeded database is built from, by content: migrations, seeders, forms and SUITE_NOW. */
+    private static function treeFingerprint(): string
+    {
+        $parts = [];
+        foreach (['migrations', 'seeders', 'forms'] as $folder) {
+            $root = database_path($folder);
+            if (! is_dir($root)) {
+                continue;
+            }
+            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
+            foreach ($files as $file) {
+                if ($file->isFile()) {
+                    $relative = $folder.'/'.str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
+                    $parts[$relative] = hash_file('sha256', $file->getPathname());
+                }
+            }
+        }
+        ksort($parts);
+        $parts['suite_now'] = self::suiteNow()->toIso8601String();
+
+        return hash('sha256', (string) json_encode($parts));
     }
 
     /** Does the test database hold exactly the tree's migrations, and the seed? */

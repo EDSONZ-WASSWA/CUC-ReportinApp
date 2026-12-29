@@ -13,6 +13,7 @@ use App\Services\AuditLogger;
 use App\Services\Auth\SecondStep;
 use App\Support\Access;
 use App\Support\CurrentConference;
+use App\Support\Owner\PortalAccess;
 use App\Support\Owner\PortalPlaces;
 use App\Support\Settings\Settings;
 use Illuminate\Http\RedirectResponse;
@@ -25,6 +26,8 @@ use Symfony\Component\HttpFoundation\Response;
  * `users:privileged` through the same service. Each action has a confirm page naming the account
  * and the change, never one's own account, and is audited as the API's action is, with
  * `via: portal`, plus `portal.account.<action> {account_id}`. Owners are created at the console.
+ * L283.7: every action checks `accounts.privileged.manage` in the system owners' team, so a portal
+ * account without it gets a 403 page. L283.8: a confirm page writes `portal.view`.
  */
 final class AccountsController extends OwnerController
 {
@@ -37,6 +40,7 @@ final class AccountsController extends OwnerController
 
     public function index(Request $request): Response
     {
+        $this->manager();
         $ids = DB::table('model_has_roles')->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
             ->where('model_has_roles.model_type', User::class)->whereIn('roles.name', AccountControl::PRIVILEGED_ROLES)
             ->distinct()->pluck('model_has_roles.model_id');
@@ -51,6 +55,8 @@ final class AccountsController extends OwnerController
 
     public function create(Request $request): Response
     {
+        $this->manager();
+
         return $this->page($request, 'accounts', [], 'account-new', [
             'title' => __('owner.accounts.new'),
             'roles' => self::CREATABLE,
@@ -63,7 +69,7 @@ final class AccountsController extends OwnerController
         return $this->attempt(function () use ($request) {
             $conference = Conference::query()->find((int) $request->input('conference_id'))
                 ?? throw AppException::invalid('validation_failed', 'conference_id', message: __('owner.accounts.conference_required'));
-            $owner = $this->owner();
+            $owner = $this->manager();
             $made = $this->within($conference->id, fn () => $this->accounts->create(
                 $request->only(['role', 'name', 'email', 'phone']), $conference, $owner, 'portal', self::CREATABLE,
             ));
@@ -79,17 +85,50 @@ final class AccountsController extends OwnerController
     public function show(Request $request, int $account): Response
     {
         $user = $this->privileged($account);
+        $roles = SecondStep::roleNames($user);
+        $secondStep = SecondStep::enabled($user);
+        $deletion = AccountDeletions::pendingOf($user);
+        $self = $user->id === $this->owner()->id;
 
         return $this->page($request, 'accounts', [], 'account', [
             'title' => $user->name,
             'account' => $user,
-            'roles' => SecondStep::roleNames($user),
-            'secondStep' => SecondStep::enabled($user),
+            'roles' => $roles,
+            'secondStep' => $secondStep,
             'postings' => PortalPlaces::postings($user),
-            'deletion' => AccountDeletions::pendingOf($user),
-            'self' => $user->id === $this->owner()->id,
-            'actions' => self::ACTIONS,
+            'deletion' => $deletion,
+            'self' => $self,
+            'actions' => $self ? [] : self::offered($user, $roles, $secondStep, $deletion !== null),
         ]);
+    }
+
+    /**
+     * L283.16: the actions that apply to the account as it is now: suspend or lift the suspension,
+     * deactivate or reactivate, the second step only when there is one, an office posting only for
+     * an account that can hold one (a conference account that is not an IT admin or system owner,
+     * D19), closing only with a pending deletion request. A deactivated account can only come back.
+     *
+     * @param  list<string>  $roles
+     * @return list<string>
+     */
+    public static function offered(User $user, array $roles, bool $secondStep, bool $deletionPending): array
+    {
+        $status = (string) $user->status;
+        if ($status === 'deactivated') {
+            return ['reactivate'];
+        }
+        $canHoldOffice = $user->conference_id !== null && array_intersect($roles, Access::ADMIN_ROLES) === [];
+
+        return array_values(array_filter(self::ACTIONS, fn (string $action) => match ($action) {
+            'reset-password', 'email', 'deactivate' => true,
+            'reset-second-step' => $secondStep,
+            'suspend' => $status === 'approved',
+            'unsuspend' => $status === 'suspended',
+            'reactivate' => false,
+            'post' => $canHoldOffice,
+            'close' => $deletionPending,
+            default => false,
+        }));
     }
 
     /** The confirm page: names the account and the change, and holds the POST form. */
@@ -100,10 +139,10 @@ final class AccountsController extends OwnerController
             return redirect('/accounts/'.$user->id)->withErrors(['action' => __('cuc.errors.self_action')]);
         }
 
-        return $this->view('account-confirm', [
-            'page' => 'accounts', 'title' => __("owner.accounts.action.{$action}"), 'account' => $user, 'action' => $action,
+        return $this->page($request, 'accounts', [], 'account-confirm', [
+            'title' => __("owner.accounts.action.{$action}"), 'account' => $user, 'action' => $action,
             'offices' => Access::OFFICERS,
-        ]);
+        ], ['confirm' => $action, 'account_id' => $user->id]);
     }
 
     public function act(Request $request, int $account, string $action): Response|RedirectResponse
@@ -153,9 +192,19 @@ final class AccountsController extends OwnerController
         }, '/accounts/'.$user->id);
     }
 
-    /** A privileged account, else 404 (the others are managed in the app). */
+    /** The signed-in owner, when they may manage privileged accounts; else a 403 page (L283.7). */
+    private function manager(): User
+    {
+        $owner = $this->owner();
+        abort_unless(PortalAccess::can($owner, 'accounts.privileged.manage'), 403);
+
+        return $owner;
+    }
+
+    /** A privileged account, else 404 (the others are managed in the app); the caller may manage it. */
     private function privileged(int $id): User
     {
+        $this->manager();
         $user = User::query()->findOrFail($id);
         abort_unless(AccountControl::isPrivileged($user), 404);
 

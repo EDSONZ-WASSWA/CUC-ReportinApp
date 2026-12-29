@@ -15,7 +15,9 @@ use Throwable;
  * `requests:aggregate` (L268.2): reads the request lines written since the last run, from the byte
  * offset it keeps per day file, into `request_stats_hourly` (count, errors, durations and a
  * histogram per route pattern and hour) and copies into `request_samples` every 5xx, every 4xx
- * other than 401 and 404, every request over a second and 1 in 20 of the rest.
+ * other than 401 and 404, every request over a second and 1 in 20 of the rest. L283.5: a
+ * maintenance answer counts in the statistics (as a 5xx) but is never a sample. L283.6: at most
+ * 20,000 lines or 8 MB a run, in batches of 2,000, the offset saved after each.
  */
 final class RequestAggregator
 {
@@ -28,6 +30,13 @@ final class RequestAggregator
 
     /** 1 in this many ordinary requests is kept as a sample (chosen by the request id, so a rerun keeps the same ones). */
     public const SAMPLE_ONE_IN = 20;
+
+    /** L283.6: a run reads at most this many lines and bytes, in batches, so a long cron outage is caught up over several runs. */
+    public const MAX_LINES = 20000;
+
+    public const MAX_BYTES = 8 * 1024 * 1024;
+
+    public const BATCH_LINES = 2000;
 
     /**
      * Reads what is new. Returns how many lines were read and how many samples were kept.
@@ -46,12 +55,23 @@ final class RequestAggregator
             if (! is_file($path)) {
                 continue;
             }
-            $read = RequestLines::readFrom($path, (int) ($offsets[$day] ?? 0));
-            if ($read['lines'] !== []) {
-                $samples += $this->store($read['lines']);
-                $lines += count($read['lines']);
+            $bytes = 0;
+            while ($lines < self::MAX_LINES && $bytes < self::MAX_BYTES) {
+                $from = (int) ($offsets[$day] ?? 0);
+                $read = RequestLines::readFrom($path, $from, min(self::BATCH_LINES, self::MAX_LINES - $lines), self::MAX_BYTES - $bytes);
+                if ($read['offset'] === $from) {
+                    break; // nothing new (or only a line still being written)
+                }
+                if ($read['lines'] !== []) {
+                    $samples += $this->store($read['lines']);
+                    $lines += count($read['lines']);
+                }
+                // A file replaced since the last run starts again at 0 (readFrom), so the count is of bytes read.
+                $bytes += $read['offset'] - ($read['offset'] < $from ? 0 : $from);
+                $offsets[$day] = $read['offset'];
+                // Saved after each batch: a run stopped half-way never counts a batch twice.
+                self::saveOffsets(array_intersect_key($offsets, array_flip($days)));
             }
-            $offsets[$day] = $read['offset'];
         }
         // Only the two days still read are kept.
         self::saveOffsets(array_intersect_key($offsets, array_flip($days)));
@@ -85,7 +105,7 @@ final class RequestAggregator
             $row[self::bucketOf($ms)]++;
             $stats[$key] = $row;
 
-            $reason = self::reasonOf($status, $ms, (string) ($line['request_id'] ?? ''));
+            $reason = self::reasonOf($status, $ms, (string) ($line['request_id'] ?? ''), is_string($line['error_code'] ?? null) ? $line['error_code'] : null);
             if ($reason !== null) {
                 $samples[] = self::sample($line, $time, $method, $route, $status, $ms, $reason);
             }
@@ -126,10 +146,11 @@ final class RequestAggregator
         return self::OVER;
     }
 
-    /** Why a line is kept as a sample, or null. */
-    public static function reasonOf(int $status, int $ms, string $requestId): ?string
+    /** Why a line is kept as a sample, or null. L283.5: a maintenance answer is never a sample. */
+    public static function reasonOf(int $status, int $ms, string $requestId, ?string $errorCode = null): ?string
     {
         return match (true) {
+            $errorCode === 'maintenance' => null,
             $status >= 500 => '5xx',
             $status >= 400 && ! in_array($status, [401, 404], true) => '4xx',
             $ms > self::SLOW_MS => 'slow',

@@ -2,9 +2,11 @@
 
 namespace App\Support\Owner;
 
+use App\Support\Access;
 use App\Support\ConferenceClock;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
+use Illuminate\Support\Facades\Lang;
 use Throwable;
 
 /** How the portal writes times, sizes and missing values. Times in the conference's zone (D82). */
@@ -38,6 +40,31 @@ final class Format
         }
 
         return ($i === 0 ? (string) (int) $value : number_format($value, 1)).' '.$units[$i];
+    }
+
+    /** L283.16: a role by its label, as the app shows it (Access::ROLES). */
+    public static function role(string $role): string
+    {
+        return Access::ROLES[$role] ?? $role;
+    }
+
+    /** @param  iterable<string>  $roles */
+    public static function roles(iterable $roles): string
+    {
+        $labels = [];
+        foreach ($roles as $role) {
+            $labels[] = self::role((string) $role);
+        }
+
+        return $labels === [] ? '—' : implode(', ', $labels);
+    }
+
+    /** L283.16: an account's status by its label. */
+    public static function status(?string $status): string
+    {
+        $key = 'owner.account_status.'.(string) $status;
+
+        return $status === null || $status === '' ? '—' : (Lang::has($key) ? (string) __($key) : $status);
     }
 
     public static function value(mixed $value): string

@@ -16,6 +16,7 @@ use Throwable;
  * L276.3: `alerts.error_spike_count` (20) or more 5xx answers in the last 15 minutes that are also
  * `alerts.error_spike_pct` (5) % or more of the requests then. Read from the request lines
  * backwards; sent at most once an hour, naming the top routes and error codes with their counts.
+ * L283.5: maintenance answers (`error_code: maintenance`) are left out.
  */
 final class ErrorSpike
 {
@@ -46,7 +47,8 @@ final class ErrorSpike
                 if ($time->lt($since)) {
                     break; // the file is in time order: everything before is older
                 }
-                if ($time->gt($now)) {
+                // L283.5: a maintenance answer is not a server error, and not a request of the window.
+                if ($time->gt($now) || ($line['error_code'] ?? null) === 'maintenance') {
                     continue;
                 }
                 $out['total']++;

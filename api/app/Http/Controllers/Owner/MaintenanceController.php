@@ -27,17 +27,19 @@ final class MaintenanceController extends OwnerController
     /** The confirm page: the values to switch on, or switching off. */
     public function confirm(Request $request): Response|RedirectResponse
     {
+        // L283.8: the read is audited as `{confirm: on|off}`, never with the message.
         if ($request->query('off') === '1') {
-            return $this->view('maintenance-confirm', ['page' => 'maintenance', 'title' => __('owner.maintenance.confirm_off'), 'off' => true, 'values' => []]);
+            return $this->page($request, 'maintenance', [], 'maintenance-confirm', ['title' => __('owner.maintenance.confirm_off'), 'off' => true, 'values' => []],
+                ['confirm' => 'off']);
         }
         $validator = self::validator($request->query());
         if ($validator->fails()) {
             return redirect('/maintenance')->withErrors($validator)->withInput($request->query());
         }
 
-        return $this->view('maintenance-confirm', [
-            'page' => 'maintenance', 'title' => __('owner.maintenance.confirm_on'), 'off' => false, 'values' => $validator->validated(),
-        ]);
+        return $this->page($request, 'maintenance', [], 'maintenance-confirm', [
+            'title' => __('owner.maintenance.confirm_on'), 'off' => false, 'values' => $validator->validated(),
+        ], ['confirm' => 'on']);
     }
 
     public function start(Request $request): RedirectResponse|Response
@@ -66,6 +68,6 @@ final class MaintenanceController extends OwnerController
             'message_en' => ['required', 'string', 'min:3', 'max:'.Maintenance::MESSAGE_MAX, 'not_regex:/[\x00-\x1F\x7F]/'],
             'message_lg' => ['nullable', 'string', 'max:'.Maintenance::MESSAGE_MAX, 'not_regex:/[\x00-\x1F\x7F]/'],
             'expected_end_at' => ['nullable', 'date_format:Y-m-d\TH:i'],
-        ]);
+        ], attributes: (array) __('owner.maintenance.attributes')); // L283.16: never a raw field name
     }
 }

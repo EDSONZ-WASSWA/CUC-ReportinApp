@@ -185,7 +185,10 @@ form.stack .hint { font-weight: 400; color: var(--text-soft); font-size: 12px; }
 form.inline { display: inline; margin: 0; }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius-control); padding: var(--s-md); margin: 0; }
 legend { font-weight: 600; padding: 0 var(--s-xs); }
-.checks label { flex-direction: row; align-items: center; gap: var(--s-sm); font-weight: 400; }
+/* L283.16: a checkbox row is box then label, left-aligned; more specific than `form.stack label`. */
+.checks label, form.stack .checks label { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--s-sm); font-weight: 400; text-align: left; }
+.checks label input { flex: none; margin: 0; }
+.checks .hint { display: block; margin-bottom: var(--s-xs); }
 
 input, select, textarea {
   font: inherit; color: var(--text); background: var(--input);

@@ -25,12 +25,18 @@ final class PortalAccess
     /** Does the account hold `system.portal`, read in its own team (system owners: team 0)? */
     public static function isOwner(User $user): bool
     {
+        return self::can($user, 'system.portal');
+    }
+
+    /** Does the account hold the permission, read in its own team (system owners: team 0; L283.7)? */
+    public static function can(User $user, string $permission): bool
+    {
         $registrar = app(PermissionRegistrar::class);
         $previous = $registrar->getPermissionsTeamId();
         $registrar->setPermissionsTeamId((int) ($user->conference_id ?? 0));
         $user->unsetRelation('roles')->unsetRelation('permissions');
         try {
-            return $user->hasPermissionTo('system.portal');
+            return $user->hasPermissionTo($permission);
         } catch (PermissionDoesNotExist) {
             return false;
         } finally {

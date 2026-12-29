@@ -1,3 +1,4 @@
+@use('App\Support\Owner\Format')
 @extends('owner.layout')
 
 @section('content')
@@ -12,7 +13,7 @@
   <thead><tr><th>#</th><th>{{ __('owner.users.name') }}</th><th>{{ __('owner.users.email') }}</th><th>{{ __('owner.status') }}</th></tr></thead>
   <tbody>
   @forelse ($found as $u)
-    <tr><td><a href="/users/{{ $u->id }}">{{ $u->id }}</a></td><td><a href="/users/{{ $u->id }}">{{ $u->name }}</a></td><td>{{ $u->email }}</td><td>{{ $u->deleted_at ? __('owner.users.deleted') : $u->status }}</td></tr>
+    <tr><td><a href="/users/{{ $u->id }}">{{ $u->id }}</a></td><td><a href="/users/{{ $u->id }}">{{ $u->name }}</a></td><td>{{ $u->email }}</td><td>{{ $u->deleted_at ? __('owner.users.deleted') : Format::status($u->status) }}</td></tr>
   @empty
     <tr><td colspan="4" class="muted">{{ __('owner.users.not_found') }}</td></tr>
   @endforelse

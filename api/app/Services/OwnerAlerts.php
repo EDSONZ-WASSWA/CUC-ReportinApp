@@ -111,7 +111,8 @@ final class OwnerAlerts
         }
         $admins = ($itAdmins ?? collect())->filter(fn (User $u) => filled($u->email))->values();
         if ($admins->isNotEmpty()) {
-            Notification::send($admins, $notification);
+            // L283.14: no owner portal link for the IT admins.
+            Notification::send($admins, $notification instanceof SystemAlertNotification ? $notification->forItAdmins() : $notification);
 
             return self::IT_ADMINS;
         }

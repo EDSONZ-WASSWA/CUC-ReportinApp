@@ -10,6 +10,7 @@ use App\Support\Owner\PortalUrl;
 use App\Support\Settings\Settings;
 use Carbon\CarbonImmutable;
 use FilesystemIterator;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -28,6 +29,14 @@ final class ServerSampler
     /** storage/app is measured up to this many files, so a huge tree cannot stall the run. */
     private const MAX_FILES = 200000;
 
+    /**
+     * L283.14: the walk of storage/app is kept for an hour. A host that gives no database size
+     * makes every run "hourly", and the walk must not run every 5 minutes then.
+     */
+    public const WALK_CACHE_KEY = 'owner.server_sample.storage_app_bytes';
+
+    public const WALK_CACHE_SECONDS = 3600;
+
     public function run(?CarbonImmutable $now = null, ?bool $hourly = null): ServerSample
     {
         $now ??= CarbonImmutable::now();
@@ -44,7 +53,7 @@ final class ServerSampler
             'memory_available_mb' => $memory['available'],
             'disks' => self::disks(),
             'database_bytes' => $hourly ? self::databaseBytes() : null,
-            'storage_app_bytes' => $hourly ? self::directoryBytes(storage_path('app')) : null,
+            'storage_app_bytes' => $hourly ? self::storageAppBytes() : null,
         ]);
         if ($hourly) {
             self::checkDisk($sample);
@@ -116,6 +125,21 @@ final class ServerSampler
         )?->bytes);
 
         return is_numeric($bytes) ? (int) $bytes : null;
+    }
+
+    /** The size of storage/app, walked at most once an hour. */
+    public static function storageAppBytes(): ?int
+    {
+        $cached = self::probe(fn () => Cache::get(self::WALK_CACHE_KEY));
+        if (is_int($cached)) {
+            return $cached;
+        }
+        $bytes = self::directoryBytes(storage_path('app'));
+        if ($bytes !== null) {
+            self::probe(fn () => Cache::put(self::WALK_CACHE_KEY, $bytes, self::WALK_CACHE_SECONDS));
+        }
+
+        return $bytes;
     }
 
     public static function directoryBytes(string $path): ?int

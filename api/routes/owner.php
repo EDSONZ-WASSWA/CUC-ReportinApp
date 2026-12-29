@@ -19,7 +19,12 @@ use App\Http\Controllers\Owner\StylesheetController;
 use App\Http\Controllers\Owner\UsersController;
 use App\Http\Middleware\Owner\EnsureSystemOwner;
 use App\Support\Owner\OwnerHost;
+use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
+use Illuminate\Cookie\Middleware\EncryptCookies;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /*
  * Phase 10 (L266): the system owner portal, on its own host only. Required first by web.php, so
@@ -33,7 +38,10 @@ if (! OwnerHost::configured()) {
 // Only the GET pages are named (`owner.*`): an unnamed route in a named group would share the
 // group's bare prefix as its name, which `route:cache` refuses.
 Route::domain(OwnerHost::host())->group(function () {
-    Route::get('/owner.css', StylesheetController::class)->name('owner.css');
+    // L283.14: no session, no cookie and cacheable for an hour (the gate keeps its Cache-Control).
+    Route::get('/owner.css', StylesheetController::class)->name('owner.css')->withoutMiddleware([
+        EncryptCookies::class, AddQueuedCookiesToResponse::class, StartSession::class, ShareErrorsFromSession::class, ValidateCsrfToken::class,
+    ]);
 
     Route::get('/sign-in', [SignInController::class, 'show'])->name('owner.sign-in');
     Route::post('/sign-in', [SignInController::class, 'password'])->middleware('throttle:owner-sign-in');

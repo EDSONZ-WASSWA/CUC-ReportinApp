@@ -193,12 +193,15 @@ return [
             'second_step_locks' => 'A second-step lock',
             'privileged_new_devices' => 'A privileged account on a new device',
             'giving_churches' => 'Giving of many churches opened in a day',
+            'reset_pair' => 'An email or password change and a second-step reset by one person',
         ],
         'detail' => [
             'count' => 'times',
             'hours' => 'hours',
             'accounts' => 'accounts',
             'churches' => 'churches',
+            'actor_id' => 'made by account',
+            'via' => 'made in',
         ],
     ],
 
@@ -337,6 +340,15 @@ return [
         'forgotten' => 'The job is forgotten.',
     ],
 
+    // L283.16: an account's status as the app writes it.
+    'account_status' => [
+        'approved' => 'Approved',
+        'pending' => 'Pending',
+        'suspended' => 'Suspended',
+        'deactivated' => 'Deactivated',
+        'rejected' => 'Rejected',
+    ],
+
     'maintenance' => [
         'intro' => 'While maintenance is on, everyone but the IT admins and system owners sees the message and cannot use the app.',
         'is_on' => 'Maintenance is on',
@@ -358,6 +370,12 @@ return [
         'confirm_off_text' => 'People can use the app again. The IT admins are told.',
         'on' => 'Maintenance is on.',
         'off' => 'Maintenance is off.',
+        // L283.16: the fields as a refusal names them.
+        'attributes' => [
+            'message_en' => 'message in English',
+            'message_lg' => 'message in Luganda',
+            'expected_end_at' => 'expected end',
+        ],
     ],
 
     'accounts' => [
@@ -376,6 +394,7 @@ return [
         ],
         'self' => 'You cannot change your own account here.',
         'actions' => 'Actions',
+        'no_actions' => 'No action applies to this account in its present state.',
         'deletion' => 'Deletion request',
         'deletion_pending' => 'pending since :at',
         'action' => [
@@ -460,6 +479,7 @@ return [
                     'second_step_locks' => 'Second-step locks in an hour',
                     'privileged_new_devices' => 'New devices of a privileged account in an hour',
                     'giving_churches' => 'Churches whose giving one person opens in a day',
+                    'reset_pair_hours' => 'Hours within which one person\'s email or password change and second-step reset are flagged',
                 ],
             ],
             'app' => [

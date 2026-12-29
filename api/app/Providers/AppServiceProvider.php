@@ -88,8 +88,8 @@ class AppServiceProvider extends ServiceProvider
         // L270.6: the offline queue's state, 30 an hour per session.
         RateLimiter::for('sync-health', fn (Request $request) => Limit::perHour(30)
             ->by('sync-health:'.($request->user()?->currentAccessToken()?->getKey() ?? $request->ip())));
-        // L276.2: the uptime check, 60 a minute per address.
-        RateLimiter::for('health', fn (Request $request) => Limit::perMinute(60)->by('health:'.$request->ip()));
+        // L276.2: the uptime check, 60 a minute per address, is throttled in Api\V1\HealthController
+        // after its database check (L283.14).
         // L267.2: the portal's sign-in forms, 20 a minute per address (the account locks still apply).
         RateLimiter::for('owner-sign-in', fn (Request $request) => Limit::perMinute(20)->by('owner-sign-in:'.$request->ip()));
     }

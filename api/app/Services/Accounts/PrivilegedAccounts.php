@@ -56,10 +56,11 @@ final class PrivilegedAccounts
                 'status' => 'approved', 'decided_at' => now(),
             ]);
             RoleChanges::grant($user, $input['role'], $via);
+            $posting = null;
             if (in_array($input['role'], Access::OFFICERS, true)) {
                 $office = Department::query()->where('key', $input['role'])->value('id');
                 if ($office) {
-                    PostingService::open([
+                    $posting = PostingService::open([
                         'conference_id' => $conference->id, 'user_id' => $user->id, 'post_type' => Posting::TYPE_UNIT,
                         'department_id' => (int) $office, 'position' => 'holder',
                     ], null, true, false);
@@ -67,6 +68,8 @@ final class PrivilegedAccounts
             }
             AuditLogger::record('user.create', $conferenceId ?? $conference->id, $by?->id, 'user', $user->id, ['role' => $input['role']]);
             $this->passwords->announce($user, null, 'create');
+            // L283.3: a new officer account is listed for the officers and told to the other owners.
+            AccountControl::changedByOwner($by, $user, 'created', $posting ? AccountControl::postingBrief($posting) : null);
 
             return $user;
         });
@@ -82,6 +85,7 @@ final class PrivilegedAccounts
         DB::transaction(function () use ($user, $temporary, $by, $auditConferenceId) {
             $this->passwords->reset($user, $temporary, null);
             AuditLogger::record('user.reset_password', $user->conference_id ?? $auditConferenceId, $by?->id, 'user', $user->id);
+            AccountControl::changedByOwner($by, $user, 'password_reset');
         });
 
         return $temporary;
@@ -109,6 +113,7 @@ final class PrivilegedAccounts
                 'changed' => ['email'], 'before' => (object) [], 'after' => (object) [],
             ]);
             SecondStep::emailChangedByOther($user, $old, null);
+            AccountControl::changedByOwner($by, $user, 'email_changed');
         });
 
         return true;
@@ -122,6 +127,7 @@ final class PrivilegedAccounts
             throw AppException::conflict('second_step_not_enabled');
         }
         SecondStep::resetByOther($user, $by, $reason);
+        AccountControl::changedByOwner($by, $user, 'second_step_reset');
     }
 
     /** L246.4, with the API's rules; never the last system owner who can sign in. */
@@ -167,8 +173,11 @@ final class PrivilegedAccounts
         if ($user->status !== 'deactivated') {
             throw new AppException(409, 'invalid_status', ['status' => (string) $user->status], details: ['status' => $user->status]);
         }
-        $user->update(['status' => 'approved']);
-        AuditLogger::record('user.reactivate', $user->conference_id ?? $auditConferenceId, $by?->id, 'user', $user->id);
+        DB::transaction(function () use ($user, $by, $auditConferenceId) {
+            $user->update(['status' => 'approved']);
+            AuditLogger::record('user.reactivate', $user->conference_id ?? $auditConferenceId, $by?->id, 'user', $user->id);
+            AccountControl::changedByOwner($by, $user, 'reactivated');
+        });
     }
 
     /** Opens an office posting (an officer's role, D27, D31). Any account of the conference may be posted. */
@@ -185,10 +194,15 @@ final class PrivilegedAccounts
         $officeId = Department::withoutGlobalScope('conference')->where('conference_id', $conference->id)
             ->where('key', $input['office'])->value('id') ?? throw AppException::notFound('office_not_found');
 
-        return PostingService::open([
-            'conference_id' => $conference->id, 'user_id' => $user->id, 'post_type' => Posting::TYPE_UNIT,
-            'department_id' => (int) $officeId, 'position' => 'holder', 'starts_on' => $input['starts_on'] ?? null,
-        ], null, true, false);
+        return DB::transaction(function () use ($conference, $user, $officeId, $input, $by) {
+            $posting = PostingService::open([
+                'conference_id' => $conference->id, 'user_id' => $user->id, 'post_type' => Posting::TYPE_UNIT,
+                'department_id' => (int) $officeId, 'position' => 'holder', 'starts_on' => $input['starts_on'] ?? null,
+            ], null, true, false);
+            AccountControl::changedByOwner($by, $user, 'posting_changed', AccountControl::postingBrief($posting));
+
+            return $posting;
+        });
     }
 
     public function endPosting(Posting $posting, mixed $endsOn, ?User $by, string $reason): Posting
@@ -201,8 +215,16 @@ final class PrivilegedAccounts
             throw AppException::forbidden('not_privileged');
         }
         $endsOn = Validator::make(['ends_on' => $endsOn], ['ends_on' => ['nullable', 'date_format:Y-m-d']])->validate()['ends_on'] ?? null;
+        $readsContent = $holder !== null && AccountControl::readsContent($holder);
 
-        return PostingService::end($posting, $endsOn, $by, $reason, false, false);
+        return DB::transaction(function () use ($posting, $endsOn, $by, $reason, $holder, $readsContent) {
+            $ended = PostingService::end($posting, $endsOn, $by, $reason, false, false);
+            if ($holder !== null) {
+                AccountControl::changedByOwner($by, $holder, 'posting_changed', AccountControl::postingBrief($ended), $readsContent);
+            }
+
+            return $ended;
+        });
     }
 
     /**

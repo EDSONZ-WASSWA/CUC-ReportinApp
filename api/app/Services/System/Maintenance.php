@@ -43,11 +43,6 @@ final class Maintenance
         return is_array($state) ? $state : null;
     }
 
-    public static function on(): bool
-    {
-        return self::current() !== null;
-    }
-
     /** Does maintenance let this account through? The IT admins and the system owners work as usual. */
     public static function exempt(?User $user): bool
     {

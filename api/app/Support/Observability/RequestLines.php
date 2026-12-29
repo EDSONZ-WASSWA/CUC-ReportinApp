@@ -135,12 +135,13 @@ final class RequestLines
     }
 
     /**
-     * Every line of one day's file, oldest first, from a byte offset; complete lines only (a line
-     * still being written is left for the next read).
+     * The lines of one day's file, oldest first, from a byte offset; complete lines only (a line
+     * still being written is left for the next read). L283.6: at most `$maxLines` lines and about
+     * `$maxBytes` bytes (a line is never cut); the offset returned is where the next read starts.
      *
      * @return array{lines: list<array<string, mixed>>, offset: int}
      */
-    public static function readFrom(string $path, int $offset): array
+    public static function readFrom(string $path, int $offset, int $maxLines = PHP_INT_MAX, int $maxBytes = PHP_INT_MAX): array
     {
         $handle = @fopen($path, 'rb');
         if ($handle === false) {
@@ -154,11 +155,13 @@ final class RequestLines
             fseek($handle, $offset);
             $lines = [];
             $read = $offset;
-            while (($raw = fgets($handle)) !== false) {
+            $count = 0;
+            while ($count < $maxLines && $read - $offset < $maxBytes && ($raw = fgets($handle)) !== false) {
                 if (! str_ends_with($raw, "\n")) {
                     break; // a line still being written
                 }
                 $read += strlen($raw);
+                $count++;
                 $decoded = json_decode($raw, true);
                 if (is_array($decoded)) {
                     $lines[] = $decoded;

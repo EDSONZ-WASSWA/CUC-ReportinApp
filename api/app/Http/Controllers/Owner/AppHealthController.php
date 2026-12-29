@@ -56,9 +56,13 @@ final class AppHealthController extends OwnerController
     public function saveVersions(Request $request): Response|RedirectResponse
     {
         return $this->attempt(function () use ($request) {
+            // L283.12: only the fields sent; a field left out keeps its value.
             $values = [];
             foreach (self::VERSION_KEYS as $key) {
-                $values[$key] = trim((string) $request->input(str_replace('.', '_', $key), ''));
+                $field = str_replace('.', '_', $key);
+                if ($request->has($field)) {
+                    $values[$key] = trim((string) $request->input($field, ''));
+                }
             }
             $changed = SettingsService::update($this->owner(), $values, Registry::EDITOR_PORTAL);
 

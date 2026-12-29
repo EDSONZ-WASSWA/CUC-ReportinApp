@@ -436,7 +436,8 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
 
 // ---- Phase 10 (L276.2, L270.6).
 // The owners' external uptime check: public, no request line, never refused for maintenance.
-Route::get('health', HealthController::class)->middleware('throttle:health');
+// L283.14: throttled inside the controller, after the database check.
+Route::get('health', HealthController::class);
 Route::middleware(['auth:sanctum', 'conference', 'password.changed', 'second.step', 'approved'])->group(function () {
     // The offline queue's state of this session (counts and codes only).
     Route::post('me/sync-health', [SyncHealthController::class, 'store'])->middleware('throttle:sync-health');

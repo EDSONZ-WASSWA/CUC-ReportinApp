@@ -149,7 +149,10 @@ it('shows failed jobs without their payload, and retries or forgets one after a 
     expect((string) $page->getContent())->not->toContain('7340921')->not->toContain('treasurer@example.org')->not->toContain('Zebedee');
 
     p10Get("/jobs/{$uuid}/confirm?action=retry")->assertOk()->assertSee($uuid);
-    expect(p10Audits('portal.view'))->toHaveCount(1);
+    // L283.8: the confirm page is a read too, recorded with its action only.
+    expect(collect(p10Audits('portal.view'))->pluck('meta')->all())->toBe([
+        ['page' => 'jobs', 'filters' => []], ['page' => 'jobs', 'filters' => ['confirm' => 'retry']],
+    ]);
     p10Post("/jobs/{$uuid}/retry")->assertRedirect(p10Url('/jobs'));
     expect(DB::table('failed_jobs')->where('uuid', $uuid)->exists())->toBeFalse()
         ->and(DB::table('jobs')->count())->toBe(1);

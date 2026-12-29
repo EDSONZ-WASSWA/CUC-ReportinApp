@@ -19,9 +19,14 @@ use Illuminate\Support\Collection;
  * "Account changes by the IT admin" on Staff (L241.2, L256.4; `account_changes.view`, the three
  * officers): every create, password reset, second-step reset, email change and posting change an IT
  * admin made on a content account, newest first, read from the `account.changed_by_admin` entries.
+ * L283.3: and a system owner's changes to an account that reads content, in the owner portal or at
+ * the console (`account.changed_by_owner`), with `kind` and `via` on each row.
  */
 class AccountChangesController extends Controller
 {
+    /** The audit actions read; a row's `kind` is its action with `_` for `.`. */
+    private const KINDS = ['account.changed_by_admin', 'account.changed_by_owner'];
+
     public function index(Request $request): JsonResponse
     {
         $input = $request->validate([
@@ -31,7 +36,7 @@ class AccountChangesController extends Controller
         $days = (int) ($input['days'] ?? 30);
         $page = AuditLog::query()
             ->where('conference_id', $request->user()->conference_id)
-            ->where('action', 'account.changed_by_admin')
+            ->whereIn('action', self::KINDS)
             ->where('created_at', '>=', now()->subDays($days))
             ->orderByDesc('id')
             ->paginate(25);
@@ -45,15 +50,23 @@ class AccountChangesController extends Controller
         return response()->json([
             'data' => $page->getCollection()->map(function (AuditLog $a) use ($people, $places, $roles) {
                 $account = $people->get((int) $a->subject_id);
-                $by = $people->get((int) $a->user_id);
+                $byOwner = $a->action === 'account.changed_by_owner';
+                $via = $byOwner ? (($a->meta['via'] ?? null) === 'console' ? 'console' : 'portal') : 'app';
+                $by = $a->user_id !== null ? $people->get((int) $a->user_id) : null;
                 $posting = $a->meta['posting'] ?? null;
 
                 return [
                     'id' => $a->id,
                     'at' => $a->created_at?->toIso8601String(),
+                    'kind' => str_replace('.', '_', $a->action),
+                    'via' => $via,
                     'change' => $a->meta['change'] ?? null,
                     'account' => $account ? ['id' => $account->id, 'name' => $account->name, 'roles' => $roles[$account->id] ?? []] : null,
-                    'by' => $by ? ['id' => $by->id, 'name' => $by->name] : null,
+                    'by' => match (true) {
+                        $by !== null => ['id' => $by->id, 'name' => $by->name],
+                        $via === 'console' => ['id' => null, 'name' => (string) ($a->meta['operator'] ?? '')],
+                        default => null,
+                    },
                     'posting' => is_array($posting) ? [
                         'post_type' => $posting['post_type'] ?? null, 'position' => $posting['position'] ?? null,
                         'target' => self::target($posting, $places),

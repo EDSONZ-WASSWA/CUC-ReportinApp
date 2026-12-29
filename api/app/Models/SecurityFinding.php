@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class SecurityFinding extends Model
 {
-    public const RULES = ['account_failures', 'ip_accounts', 'second_step_locks', 'privileged_new_devices', 'giving_churches'];
+    public const RULES = ['account_failures', 'ip_accounts', 'second_step_locks', 'privileged_new_devices', 'giving_churches', 'reset_pair'];
 
     protected $guarded = ['id', 'created_at', 'updated_at'];
 

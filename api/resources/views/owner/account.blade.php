@@ -5,10 +5,10 @@
 @section('content')
 <h1>{{ $account->name }} <span class="muted">#{{ $account->id }}</span></h1>
 <div class="card"><dl class="facts">
-  <dt>{{ __('owner.status') }}</dt><dd>{{ $account->status }}@if ($account->status === 'suspended') ({{ __('owner.users.until', ['date' => $account->suspended_until?->toDateString()]) }})@endif</dd>
+  <dt>{{ __('owner.status') }}</dt><dd>{{ Format::status($account->status) }}@if ($account->status === 'suspended') ({{ __('owner.users.until', ['date' => $account->suspended_until?->toDateString()]) }})@endif</dd>
   <dt>{{ __('owner.users.email') }}</dt><dd>{{ $account->email ?? '—' }}</dd>
   <dt>{{ __('owner.users.conference') }}</dt><dd>{{ $account->conference?->name ?? __('owner.users.global') }}</dd>
-  <dt>{{ __('owner.users.roles') }}</dt><dd>{{ $roles === [] ? '—' : implode(', ', $roles) }}</dd>
+  <dt>{{ __('owner.users.roles') }}</dt><dd>{{ Format::roles($roles) }}</dd>
   <dt>{{ __('owner.users.second_step') }}</dt><dd>{{ $secondStep ? __('owner.on') : __('owner.off') }}</dd>
   <dt>{{ __('owner.accounts.deletion') }}</dt><dd>{{ $deletion ? __('owner.accounts.deletion_pending', ['at' => Format::time($deletion->created_at)]) : '—' }}</dd>
 </dl></div>
@@ -17,13 +17,16 @@
   <p class="notice">{{ __('owner.accounts.self') }}</p>
 @else
   <h2>{{ __('owner.accounts.actions') }}</h2>
+  {{-- L283.16: only the actions that apply to the account's state. --}}
+  @if ($actions === [])
+    <p class="muted">{{ __('owner.accounts.no_actions') }}</p>
+  @else
   <ul>
     @foreach ($actions as $action)
-      @if ($action !== 'close' || $deletion)
-        <li><a href="/accounts/{{ $account->id }}/confirm/{{ $action }}">{{ __("owner.accounts.action.{$action}") }}</a></li>
-      @endif
+      <li><a href="/accounts/{{ $account->id }}/confirm/{{ $action }}">{{ __("owner.accounts.action.{$action}") }}</a></li>
     @endforeach
   </ul>
+  @endif
 @endif
 
 <h2>{{ __('owner.users.postings') }}</h2>

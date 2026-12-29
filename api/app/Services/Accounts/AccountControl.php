@@ -7,11 +7,14 @@ use App\Models\Department;
 use App\Models\Posting;
 use App\Models\User;
 use App\Notifications\SecurityNotification;
+use App\Notifications\SystemAlertNotification;
 use App\Services\AuditLogger;
 use App\Services\Auth\SecondStep;
 use App\Services\NotificationService;
+use App\Services\OwnerAlerts;
 use App\Services\Postings\PostingService;
 use App\Support\Access;
+use App\Support\Owner\PortalUrl;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -39,7 +42,10 @@ final class AccountControl
     ];
 
     /** The kinds of change listed on the officers' feed (and the notice's `change`). */
-    public const CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed', 'assistant_seated', 'delegation_granted'];
+    public const CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed', 'assistant_seated', 'delegation_granted', 'reactivated'];
+
+    /** L283.3: the changes a system owner makes that are listed for the officers and told to the other owners. */
+    public const OWNER_CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed', 'reactivated'];
 
     public static function isPrivileged(User $user): bool
     {
@@ -168,6 +174,53 @@ final class AccountControl
         if (filled($account->email)) {
             $account->notify(new SecurityNotification('account_changed_by_admin', $replace));
         }
+    }
+
+    /**
+     * L283.3: does the account read report content or giving? An officer (by role or by an active
+     * or coming office posting), an officer assistant, or any other content role. An IT admin or a
+     * system owner account alone does not.
+     */
+    public static function readsContent(User $user): bool
+    {
+        if (array_intersect(SecondStep::roleNames($user), [...Access::OFFICERS, ...self::CONTENT_ROLES]) !== []) {
+            return true;
+        }
+
+        return Posting::withoutGlobalScope('conference')->where('user_id', $user->id)->where('post_type', Posting::TYPE_UNIT)
+            ->whereIn('status', ['active', 'pending'])
+            ->whereIn('department_id', Department::withoutGlobalScope('conference')->where('kind', Department::KIND_OFFICE)->select('id'))
+            ->exists();
+    }
+
+    /**
+     * L283.3: a system owner's change to a content account, in the portal or at the console
+     * (`users:privileged`). The officers' feed gets one `account.changed_by_owner` entry and the
+     * other system owners are told (OwnerAlerts, never the owner who made it, never the IT admins).
+     * The holder is emailed by the action itself, as before. `via` and the console's `operator`
+     * come from the audit context the caller set (AuditLogger::within).
+     *
+     * @param  array{post_type: string, position: string, target: ?int}|null  $posting
+     * @param  bool|null  $readsContent  whether the account read content before the change (an ended posting), else read now
+     */
+    public static function changedByOwner(?User $owner, User $account, string $change, ?array $posting = null, ?bool $readsContent = null): void
+    {
+        if (($owner !== null && $owner->id === $account->id) || ! in_array($change, self::OWNER_CHANGES, true)
+            || ! ($readsContent ?? self::readsContent($account))) {
+            return;
+        }
+        $via = AuditLogger::contextValue('via') === 'console' ? 'console' : 'portal';
+        $operator = $via === 'console' ? mb_substr((string) AuditLogger::contextValue('operator'), 0, 120) : null;
+        AuditLogger::record('account.changed_by_owner', $account->conference_id, $owner?->id, 'user', $account->id, array_filter([
+            'change' => $change, 'posting' => $posting, 'via' => $via, 'operator' => $operator,
+        ], fn ($v) => $v !== null && $v !== ''));
+        $who = $owner !== null ? (string) $owner->name : __('cuc.mail.account_changed_by_owner.console', ['operator' => (string) $operator]);
+        OwnerAlerts::send(new SystemAlertNotification('account_changed_by_owner', [
+            'change' => __("cuc.mail.account_changed_by_owner.changes.{$change}"),
+            'account' => (string) $account->id,
+            'roles' => implode(', ', SecondStep::roleNames($account)) ?: '-',
+            'who' => $who,
+        ], PortalUrl::to('/accounts/'.$account->id)), null, $owner !== null ? [$owner->id] : []);
     }
 
     /**
