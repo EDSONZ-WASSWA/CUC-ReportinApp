@@ -187,13 +187,13 @@ Never what is queued. A row is replaced at each report and removed with its sess
 |---|---|---|---|
 | `id` | bigint unsigned | no | PK |
 | `conference_id` | bigint unsigned | yes | FK → `conferences` (null on delete) |
-| `rule` | varchar(30) | no | `account_failures`, `ip_accounts`, `second_step_locks`, `privileged_new_devices` or `giving_churches` |
+| `rule` | varchar(30) | no | `account_failures`, `ip_accounts`, `second_step_locks`, `privileged_new_devices`, `giving_churches` or `reset_pair` (L283.3, no schema change) |
 | `user_id` | bigint unsigned | yes | FK → `users` (null on delete): the account concerned |
 | `ip_hint` | varchar(45) | yes | the shortened address (`41.210.x.x`) for `ip_accounts` |
-| `window_key` | varchar(13) | no | the hour (`2026-12-29T10`, UTC) or, for `giving_churches`, the conference day (`2026-12-29`) |
+| `window_key` | varchar(13) | no | the hour (`2026-12-29T10`, UTC); for `giving_churches` the conference day (`2026-12-29`); for `reset_pair` `a` and the id of the second-step reset's audit entry |
 | `dedupe_hash` | char(64) | no | sha256 of rule, account, address and `window_key` (`window` is a reserved word in MySQL 8); unique: a finding is stored once |
 | `found_at` | timestamp | no | default CURRENT_TIMESTAMP |
-| `details` | json | no | counts only: `{count}`, `{accounts, count}` or `{churches}` |
+| `details` | json | no | counts only: `{count}`, `{accounts, count}` or `{churches}`; for `reset_pair` `{actor_id, via, hours}` (ids only) |
 | `reviewed_at` | timestamp | yes | |
 | `reviewed_by` | bigint unsigned | yes | FK → `users` |
 | `review_note` | varchar(1000) | yes | the owner's note |
@@ -247,7 +247,7 @@ At most one row has no `ended_at` (the code refuses a second).
 | Column | Type | Null | Notes |
 |---|---|---|---|
 | `id` | bigint unsigned | no | PK |
-| `kind` | varchar(40) | no | `error_spike`, `disk_nearly_full`, `backup_failed`, `support_escalated`, `account_deletion_requested` |
+| `kind` | varchar(40) | no | `error_spike`, `disk_nearly_full`, `backup_failed`, `support_escalated`, `account_deletion_requested`, `account_changed_by_owner`, `security_reset_pair` (L283.3, no schema change) |
 | `level` | varchar(20) | no | who received it: `owner_alert_emails`, `system_owners`, `it_admins` or `none` |
 | `sent_at` | timestamp | no | default CURRENT_TIMESTAMP |
 | `created_at`, `updated_at` | timestamp | yes | |

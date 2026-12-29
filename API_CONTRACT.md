@@ -62,6 +62,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-29 | p9 | `GET /design/forms/{key}/impact` (`due_rule_changes`, `due_rule`), `POST /design/forms/{key}/publish` (`approval`, `422 policy_approval_required`), `POST/GET /admin/assistants` and `POST/GET /admin/delegations` (`confirmation`, `lapses_at`, `decided_at`), new `GET /me/confirmations`, new `POST /assistant-seats/{id}/confirm|decline` and `POST /delegations/{id}/confirm|decline`, `GET /staff/account-changes` (two new `change` values), `POST /interventions` (`422 report_not_sent`), `POST/DELETE /me/second-step*` (the lock), new command `confirmations:lapse`, new `users:privileged email` | After the API review (see "After the API review (L265)"): publishing a version that changes the due rule needs the policy approval; a seat or a delegation is pending until the officer named confirms, and lapses after 7 days; the client claim named as a known limit; minor fixes. No field removed or renamed. | L265 |
 | 2026-12-29 | p9 | `POST /me/deletion-request` (who is emailed for a privileged account) | After L265 (the Lead's decision): with no valid `OWNER_ALERT_EMAILS`, a privileged account's deletion request emails the system owners' own accounts, as L264.1 does, leaving out a system owner who made the request; never the IT admins. No shape change. | L264.1 |
 | 2026-12-29 | p10 | new `POST /me/sync-health`, new `GET /health`, `GET /config` (`app`, `maintenance`, `signed_in.app_lock_minutes`), every route under `/api/v1` (`503 maintenance`, `426 update_required`, the `X-App-Client`, `X-App-Version` and `X-App-Screen` request headers, the `X-Request-Id` answer header), `POST /auth/login` and `POST /auth/second-step` (the app version on the session; `503 maintenance` for an account that is not exempt), `GET /me` (`session.idle_minutes` of a phone session), `GET/PUT /admin/settings` (new keys and group `app`; system keys refused), new notifications `maintenance_started` and `maintenance_ended`, the owner portal pages | Phase 10 contract (see "Phase 10"): request headers and the request id (L268, L269.3, L270.5); offline queue health per session (L270.6); the uptime route (L276.2); maintenance mode with a message and forced update (L274.3, L274.4); phone sessions end after 14 days without use (L279.5, changed: was no idle limit); the system settings (L278); the owner portal on its own host, as pages (L266, L267, L271–L277). No field removed or renamed. | D2, D46, D47, D48, D49, D90, L266–L279 |
+| 2026-12-29 | p10 | `GET /staff/account-changes` (`kind`, `via`, `by.id` null, change `reactivated`), new owner alerts `account_changed_by_owner` and `security_reset_pair`, `security:scan` (a sixth rule `reset_pair`, setting `security.scan.reset_pair_hours`), error reporting, log masking, `requests:aggregate`, `GET /health`, the portal's confirm pages, `/jobs`, `/owner.css`, `POST /app-versions` | After the independent review (see "After the independent review (L283)" in Phase 10): a system owner's change to a content account is listed for the officers and told to the other owners; refusals are not reported as errors; amounts masked; maintenance not counted as errors; the aggregator in batches; minor fixes. No field removed or renamed. | L283 |
 
 ## Phase 10: system owner portal (contract, 2026-12-29)
 
@@ -121,6 +122,7 @@ For the owners' external uptime check.
 - `200 {"status": "ok"}`, or `503 {"status": "unavailable"}` when the database cannot be reached or the scheduler's last tick (the newest start or end of a scheduled task, as on the system status page) is more than 10 minutes old, or there has never been one.
 - The body never holds anything else. `Cache-Control: no-store`.
 - It is never refused for maintenance or an old app version. Throttle `health`: 60 a minute per address (`429`).
+- *changed* (L283.14): the database is checked before the throttle, so a database that is down answers `503 unavailable` (it could answer `500` when the throttle's store was down too).
 - It writes no request line, so an uptime check every minute does not crowd the request log.
 
 ### `GET /config` (changed, additive, L274.3, L274.4)
@@ -193,6 +195,7 @@ The app lock (L279) is in place, so `native` sessions now end after `session.pho
 | *new* `security.scan.second_step_locks` | security | integer 0–1000 | 1 | portal |
 | *new* `security.scan.privileged_new_devices` | security | integer 0–1000 | 1 | portal |
 | *new* `security.scan.giving_churches` | security | integer 0–100000 | 30 | portal |
+| *new* `security.scan.reset_pair_hours` (L283.3) | security | integer 0–168; 0 turns the rule off | 24 | portal |
 | *new* `app.min_version.android` | app | `""` or a version (`1.2.0`, as `X-App-Version`'s version part) | `""` | portal |
 | *new* `app.min_version.ios` | app | the same | `""` | portal |
 | *new* `app.store_url.android` | app | `https` URL or `""` | `""` | portal and IT admin |
@@ -219,16 +222,19 @@ Every alert goes through `OwnerAlerts` (L264.1): `OWNER_ALERT_EMAILS`, else the 
 |---|---|---|
 | *new* `error_spike` | `requests:aggregate` finds `alerts.error_spike_count` (20) or more `5xx` answers in the last 15 minutes that are also `alerts.error_spike_pct` (5) % or more of the requests in that time. The email names the top routes (patterns) and error codes with their counts. | once an hour |
 | *new* `disk_nearly_full` | `server:sample`, hourly: a disk the app writes to is `alerts.disk_used_pct` (90) % full or more; or, when `alerts.disk_quota_mb` is set, `storage/app` plus the database size reach that share of the quota. The email names the disk (`storage` or `temp`) and the percentage. | once a day |
+| *new* `account_changed_by_owner` (L283.3) | a system owner changed a content account in the portal or at the console (see "After the independent review"). Sent to OWNER_ALERT_EMAILS as they are, else to the other system owners, never to the owner who made the change and never to the IT admins. The email names the change, the account's id and roles, and who made it (the owner's name, or the console with its operator). | every time |
+| *new* `security_reset_pair` (L283.3) | `security:scan` stored a new `reset_pair` finding. Sent as `account_changed_by_owner` is (the person who made the changes left out when they are a system owner). The email names the account's id, the person's id (or the console) and the hours. | every time |
 | `backup_failed`, `support_escalated`, `account_deletion_requested` | as in phase 9 | as in phase 9 |
 
 An outage is caught by the external uptime check on `GET /health` (L276.2), set up by the owners (`docs/deployment.md`).
+- *changed* (L283.14): an alert that reaches the IT admins (the last level) has no owner portal link they cannot open: its button leads to the app's admin pages, and its text names no portal page.
 
 ### Commands and schedule (new)
 | Command | When | What |
 |---|---|---|
-| `requests:aggregate` | every 5 minutes | reads the new request lines into the hourly statistics and the samples (L268.2); checks the error spike (L276.3) |
+| `requests:aggregate` | every 5 minutes | reads the new request lines into the hourly statistics and the samples (L268.2), at most 20,000 lines or 8 MB a run (L283.6); checks the error spike (L276.3) |
 | `server:sample` | every 5 minutes | load, memory and disks; the database size and `storage/app` hourly; the disk alert hourly (L268.5, L276.4) |
-| `security:scan` | hourly | the five suspicious-activity rules (L271.2) |
+| `security:scan` | hourly | the six suspicious-activity rules (L271.2, L283.3) |
 | `health:prune` | daily 03:20 | request and slow-query files after 14 days, request samples after 30 days, hourly statistics and server samples after 400 days (L268.3) |
 | `owner:allowlist --clear` | by hand, at the server's console | empties `portal.ip_allowlist` if the owners are locked out (L267.4); audited `settings.update` with `{via: console}` |
 
@@ -292,7 +298,7 @@ Every page is `GET` unless it says `POST`. "Confirm" means a `GET …/confirm` p
 | `/accounts` (L275) | the privileged accounts (the three officers, IT admins, system owners) of every conference, with their state; `/accounts/{id}` with roles, postings and second step; `/accounts/new`. | below |
 | `/settings` (L278) | every system setting of the table above, with its value and default. | `POST /settings {values}`: `settings.update`, one entry per key changed; refused as a whole on any error (`would_lock_out` for an allow-list that leaves out the address in use) |
 | `/alerts` (L276.6) | the alerts sent, newest first: kind, time, who received it (`owner_alert_emails`, `system_owners`, `it_admins` or `none`). Never the email. | none |
-| `/owner.css` | the stylesheet (no audit, no session) | none |
+| `/owner.css` | the stylesheet (no audit, no session and no cookie; *changed* L283.14: `Cache-Control: public, max-age=3600`) | none |
 
 **Privileged accounts (L275).** The same rules and services as `users:privileged`, which stays for recovery at the console. Each action has a confirm page naming the account and the change, and is audited as the API's action is, with `via: "portal"` in its meta, plus one `portal.account.<action> {account_id}` entry:
 
@@ -312,8 +318,56 @@ Every page is `GET` unless it says `POST`. "Confirm" means a `GET …/confirm` p
 
 - Never one's own account (`self_action`), except reading it.
 - One owner can reset another owner's password and second step (D48, L275.3).
-- The holder is emailed as `users:privileged` does today; the officers' "Account changes" feed is unchanged, because it lists the IT admin's changes only (L241.2).
-- There is no IT admin self-registration today, so there is no "approve" action; an IT admin account is made here, approved, with a temporary password.
+- The holder is emailed as `users:privileged` does today.
+- *changed* (L283.3): a change to a content account is listed on the officers' "Account changes" feed as `account_changed_by_owner` and told to the other system owners; see "After the independent review (L283)". The same holds for `users:privileged` at the console.
+- *changed* (L283.7): every action checks `accounts.privileged.manage` (in the system owners' team) and answers a 403 page without it.
+- There is no IT admin self-registration today, so there is no "approve" action; an IT admin account is made here, approved, with a temporary password. (L283.11: the design's line "approve a pending IT admin registration" is struck out; this contract stands.)
+
+### After the independent review (L283)
+Built as written here. Additive unless it says "changed".
+
+**A system owner's change to a content account (L283.3; changed L275.2).**
+- When a system owner changes an account that reads content, in the portal or at the console (`users:privileged`), the officers' feed lists it. An account reads content when it holds an officer's role or an active or coming office posting, the officer assistant's role, or any other role that reads reports or giving (pastors, associates, zone leaders, directors, treasurers, delegated users). An IT admin or a system owner account alone does not.
+- The changes listed, by `change`: `email_changed`, `password_reset` (a temporary password), `second_step_reset`, `posting_changed` (an office posting, with `posting`), `created` (a new officer account, which opens its office posting) and *new* `reactivated`.
+- Audit entry `account.changed_by_owner {change, posting?, via: "portal"|"console", operator?}`: by the owner (`user_id`; null at the console, where `operator` is the name given with `--by`), on the account, in the account's conference.
+- The holder is emailed as today; there is no new notice to the holder.
+- The other system owners are told with the owner alert `account_changed_by_owner` (see "Owner alerts"). One owner alone cannot quietly take over an officer's account (the rule phase 9 set for the IT admin, L241).
+- *changed* **`GET /staff/account-changes`** (`account_changes.view`, the three officers): the rows of `account.changed_by_admin` and `account.changed_by_owner`, newest first. Each row adds:
+  - `kind`: `account_changed_by_admin` (an IT admin) or *new* `account_changed_by_owner` (a system owner);
+  - `via`: `app` (the IT admin's changes), `portal` or `console`;
+  - `by`: `{id, name}` of the person; at the console `{id: null, name}` with the operator's name.
+
+```json
+{ "id": 9123, "at": "2026-12-29T10:15:00+03:00", "kind": "account_changed_by_owner", "via": "portal",
+  "change": "email_changed", "account": { "id": 41, "name": "…", "roles": ["executive_treasurer"] },
+  "by": { "id": 7, "name": "…" }, "posting": null }
+```
+
+**security:scan's sixth rule, `reset_pair` (L283.3).** One person (an account, or the console's operator) changed an account's email (`user.update` with `email` in `changed`) or reset its password (`user.reset_password`), and also reset its second step (`auth.second_step.reset`), within `security.scan.reset_pair_hours` (24) hours.
+- The finding is stored once per second-step reset (`window_key` `a<audit id>`), on the account (`user_id`), with `details {actor_id, via, hours}`. `actor_id` is null at the console, and `via` is `app`, `portal` or `console`.
+- It never locks the account. The owners are told with the owner alert `security_reset_pair`.
+
+**Refusals are not reported as errors (L283.2).** An `AppException` below 500 (every refusal with a code, `401`, `403`, `404`, `409`, `422`, `426`, `429`) and the `503 maintenance` answer are never reported: not logged at error level and not sent to Sentry. Every other `5xx`, `AppException` or not, is reported as before.
+
+**Masking (L283.4).**
+- Free text also hides numbers with thousands separators (`250,000`, `1,250`) and decimals with 2 to 4 places (`45000.0000`, `12.50`). Times and IP addresses are left as they are.
+- A request line is written by the server field by field and keeps its own fields (status, duration, ids).
+- *changed:* a logged exception's driver code is `driver_code` (it was `code`, a key hidden for sign-in codes).
+- A failed backup's log entry carries the exception itself, so a database error shows only its codes and SQL with placeholders.
+
+**Maintenance answers are not server errors (L283.5).** Request lines with `error_code: "maintenance"` are left out of the error spike (L276.3) and of the request samples. The hourly statistics still count them as `5xx`.
+
+**`requests:aggregate` in batches (L283.6).** At most 20,000 lines or 8 MB a run, read in batches of 2,000 lines. The offset is saved after each batch, so a long cron outage is caught up over several runs.
+
+**The portal (L283.1, L283.7, L283.8, L283.12, L283.14).**
+- `/jobs` and its confirm page summarise an error line without its values:
+  - a line holding `SQLSTATE[` reads as the exception's class, its SQLSTATE and its driver code;
+  - any other line reads as the class, with every quoted literal (`'…'`, `"…"`) replaced by `[value]` and the ` in <path>:<line>` tail removed;
+  - the mask runs after that.
+- The account actions check `accounts.privileged.manage` (in the system owners' team); without it, a 403 page.
+- Confirm pages write `portal.view`. They record no free text: `accounts {confirm: <action>, account_id}`, `jobs {confirm: "retry"|"forget"}` and `maintenance {confirm: "on"|"off"}`; never the maintenance message.
+- `POST /app-versions` saves only the fields sent; a field left out keeps its value.
+- The IP allow-list: only a missing settings table means "no list". Any other error reading it answers a 500 page: it fails closed.
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
