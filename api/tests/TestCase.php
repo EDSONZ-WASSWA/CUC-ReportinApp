@@ -19,6 +19,7 @@ use App\Services\Structure\StructureTimeline;
 use App\Support\Access;
 use App\Support\ConferenceClock;
 use App\Support\CurrentConference;
+use App\Support\Observability\SlowQueries;
 use App\Support\Security\BackupCipher;
 use App\Support\Security\Base32;
 use App\Support\Security\Totp;
@@ -103,7 +104,11 @@ abstract class TestCase extends BaseTestCase
             // The PHP dumper reads through the test's own connection, so a dump holds the test's rows;
             // mysqldump would read only what is committed. A path that is no file turns it off.
             'backup.mysqldump' => storage_path('framework/testing/no-mysqldump'),
+            // Phase 10 (L268, L269): a test that turns request lines on writes them here.
+            'cuc.observability.directory' => storage_path('framework/testing/observability'),
+            'cuc.observability.offsets' => storage_path('framework/testing/observability/offsets.json'),
         ]);
+        SlowQueries::forget();
     }
 
     /** The faked range answer of the breached-password service: SUFFIX:COUNT lines for the prefix. */
