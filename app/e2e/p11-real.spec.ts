@@ -476,4 +476,172 @@ test.describe('phase 11 real API', () => {
     await expect(s.page).toHaveURL(new RegExp(`/reports/${id}$`));
     await done(s);
   });
+
+  // L318 to L320, each runnable alone (they are numbered 9 to 12).
+
+  /**
+   * The treasurer's draft of a week, with 1,001 of combined offerings. Period 71 is the current week (2 January 2027,
+   * still on version 1); version 2 governs from the next one, period 72 (9 January 2027).
+   */
+  const oddWeek = async (request: APIRequestContext, period: 71 | 72) => {
+    const made = await call(request, TREASURER, 'POST', `forms/church_weekly/periods/${period}/draft`, {});
+    const sub = made.body.submission;
+    if (!sub.answers?.cash_book?.['0']) {
+      const giver = (await call(request, TREASURER, 'GET', `churches/${CHURCH}/givers?per_page=200`)).body.data.find((g: any) => g.name === 'Mukasa Peter');
+      const saved = await call(request, TREASURER, 'PUT', `submissions/${sub.id}`, {
+        answers: { cash_book: { '0': { giver: { giver_id: giver.id, name: giver.name, gender: giver.gender }, receipt_no: 150 + period, fund_sabbath_school: 1001 } } },
+        changed_paths: ['cash_book'], base_version: sub.answers_version, form_version: sub.form_version,
+      });
+      fact('PUT odd week', { status: saved.status, error: saved.body?.error });
+      expect(saved.status).toBe(200);
+    }
+    return (await call(request, TREASURER, 'GET', `submissions/${sub.id}`)).body.submission;
+  };
+
+  test('9. 1,001 of combined offerings is 501 sent and 500 kept, on the paper and the PDF', async ({ browser, request }) => {
+    const sub = await oddWeek(request, 72);
+    fact('odd week', { id: sub.id, form_version: sub.form_version, remitted: sub.answers.remitted, statement: sub.answers.statement, decl_totals: sub.answers.decl_totals });
+    expect(sub.form_version).toBe(2);
+    expect(Number(sub.answers.decl_totals.total_trust)).toBe(501);
+    expect(Number(sub.answers.decl_totals.total_local)).toBe(500);
+
+    const s = await open(browser, request, TREASURER, `/reports/${sub.id}`);
+    const paper = s.page.locator('[data-paper-pages]').first();
+    await expect(paper.getByText('Combined Offerings - 50%').first()).toBeAttached();
+    for (const figure of ['1,001', '501', '500']) await expect(paper.getByText(figure, { exact: true }).first()).toBeAttached();
+    for (const [width, scheme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], [390, 'dark']] as const) {
+      await s.page.setViewportSize({ width, height: width === 1440 ? 3800 : 1600 });
+      await s.page.emulateMedia({ colorScheme: scheme });
+      await s.page.waitForTimeout(1200);
+      await paper.screenshot({ path: path.join(OUT, `real-odd-week-${width}-${scheme}.png`) });
+    }
+    await s.page.setViewportSize({ width: 1440, height: 1300 });
+    await s.page.emulateMedia({ colorScheme: 'light' });
+    expect((await download(s.page, 'PDF', 'real-odd-week.pdf')).subarray(0, 4).toString()).toBe('%PDF');
+    const text = pdfText('real-odd-week.pdf');
+    fact('odd week pdf', text);
+    for (const figure of ['1,001', '501', '500']) expect(text).toContain(figure);
+    expect(text).not.toContain('500.5');
+    await done(s);
+  });
+
+  const stored = (page: Page) => page.evaluate(() => Object.fromEntries(Object.keys(window.localStorage).map((k) => [k, window.localStorage.getItem(k) ?? ''])));
+
+  test('10. a sent weekly report leaves no giver name on the pastor\'s device; the treasurer\'s draft is kept', async ({ browser, request }) => {
+    const id = (await weekly(request, '2026-12-19'))!.id;
+    const names: string[] = (await call(request, TREASURER, 'GET', `churches/${CHURCH}/givers?per_page=200&include_merged=1`)).body.data.map((g: any) => g.name);
+    const holding = (items: Record<string, string>) => Object.entries(items).filter(([, v]) => names.some((n) => v.includes(n))).map(([k]) => k);
+
+    const s = await open(browser, request, PASTOR, `/reports/${id}`);
+    await expect(s.page.locator('[data-paper-pages]').first().getByText('Nakato Sarah').first()).toBeAttached();
+    await s.page.waitForTimeout(4000);
+    let items = await stored(s.page);
+    const me = (await call(request, PASTOR, 'GET', 'me')).body.user.id;
+    fact('pastor storage', { keys: Object.keys(items), withGiverNames: holding(items) });
+    expect(Object.keys(items).filter((k) => k.endsWith(`:sub:${id}`))).toEqual([]);
+    expect(holding(items)).toEqual([]);
+    await shots(s.page, 'pastor-sent-week');
+
+    // A copy an earlier build saved goes at the next start.
+    const old = (await call(request, PASTOR, 'GET', `submissions/${id}`)).body;
+    await s.page.evaluate(([key, value]) => window.localStorage.setItem(key!, value!), [`offline:u${me}:sub:${id}`, JSON.stringify(old)] as const);
+    await s.page.goto('/dashboard');
+    await expect.poll(async () => Object.keys(await stored(s.page)).filter((k) => k.endsWith(`:sub:${id}`)), { timeout: SLOW }).toEqual([]);
+    items = await stored(s.page);
+    fact('pastor storage after the sweep', { withGiverNames: holding(items) });
+    expect(holding(items)).toEqual([]);
+    await done(s);
+
+    const draft = await oddWeek(request, 71);
+    const t = await open(browser, request, TREASURER, `/forms/${draft.id}`);
+    const treasurer = (await call(request, TREASURER, 'GET', 'me')).body.user.id;
+    await expect.poll(async () => Object.keys(await stored(t.page)).includes(`offline:u${treasurer}:sub:${draft.id}`), { timeout: SLOW }).toBe(true);
+    fact('treasurer storage', { keys: Object.keys(await stored(t.page)) });
+    await shown(t.page, /Sabbath 2 Jan 2027/);
+    await shots(t.page, 'treasurer-draft');
+    await done(t);
+  });
+
+  test('11. an assignment that has not started is cancelled, and its auditor reads no giving', async ({ browser, request }) => {
+    const OTHER = 177;
+    const auditor = (await call(request, AUDITOR, 'GET', 'me')).body.user.id;
+    const reads = async (when: string) => {
+      const givers = await call(request, AUDITOR, 'GET', `churches/${OTHER}/givers`);
+      const register = await call(request, AUDITOR, 'GET', `treasury/register?church=${OTHER}&period=63`);
+      fact(`auditor ${when}`, { [`GET churches/${OTHER}/givers`]: [givers.status, givers.body?.error?.code], 'GET treasury/register': [register.status, register.body?.error?.code] });
+      expect([givers.status, register.status]).toEqual([403, 403]);
+    };
+    const made = await call(request, ET, 'POST', 'auditor-assignments', { user_id: auditor, church_id: OTHER, starts_on: '2027-02-01' });
+    fact('POST auditor-assignments', { status: made.status, body: made.body });
+    expect(made.status).toBe(201);
+    const { id, status } = made.body.assignment;
+    if (status === 'pending') expect((await call(request, ET, 'POST', `auditor-assignments/${id}/confirm`, {})).status).toBe(200);
+    await reads('before cancel');
+
+    const s = await open(browser, request, ET, '/auditors');
+    const card = s.page.getByTestId(`assignment-${id}`);
+    const [ended] = await Promise.all([
+      s.page.waitForResponse((r) => r.url().endsWith(`/auditor-assignments/${id}/end`) && r.request().method() === 'POST', { timeout: SLOW }),
+      card.getByRole('button', { name: 'Cancel', exact: true }).click(),
+    ]);
+    fact('cancel', { sent: ended.request().postDataJSON(), status: ended.status(), body: (await ended.text()).slice(0, 500) });
+    expect(ended.status()).toBe(200);
+    await expect(card.getByText('Cancelled', { exact: true })).toBeVisible();
+    await expect(card.getByRole('button')).toHaveCount(0);
+    await s.page.screenshot({ path: path.join(OUT, 'real-auditor-cancelled-1440-light.png'), fullPage: true });
+    await done(s);
+    const row = (await call(request, ET, 'GET', 'auditor-assignments?status=cancelled')).body.data.find((a: any) => a.id === id);
+    fact('listed', row && { status: row.status, starts_on: row.starts_on, ends_on: row.ends_on });
+    expect(row?.status).toBe('cancelled');
+    await reads('after cancel');
+  });
+
+  test('12. in an audited month a sent week offers no edit and no edit request', async ({ browser, request }) => {
+    const id = (await weekly(request, '2026-11-14'))!.id;
+    const can = async (who: Who) => (await call(request, who, 'GET', `submissions/${id}`)).body.submission.can;
+    const marks = async () => (await call(request, AUDITOR, 'GET', `audit/periods?church=${CHURCH}`)).body.data as { period: { label: string } }[];
+    if (!(await marks()).some((m) => m.period.label.includes('November'))) {
+      fact('can before the mark', { treasurer: await can(TREASURER), pastor: await can(PASTOR) });
+      const open_ = (await call(request, AUDITOR, 'GET', `findings?church=${CHURCH}`)).body.data.filter((f: any) => f.status !== 'closed');
+      for (const f of open_) {
+        if (f.status === 'open') {
+          const a = await call(request, TREASURER, 'POST', `findings/${f.id}/answer`, { response: 'accept', note: 'Checked against the receipt book.' });
+          fact(`POST findings/${f.id}/answer`, { status: a.status, error: a.body?.error });
+          expect(a.status).toBe(200);
+        }
+        const c = await call(request, PASTOR, 'POST', `findings/${f.id}/confirm`, {});
+        fact(`POST findings/${f.id}/confirm`, { status: c.status, error: c.body?.error });
+        expect(c.status).toBe(200);
+      }
+      const s = await open(browser, request, AUDITOR, `/audit/${CHURCH}?tab=audited`);
+      await choose(s.page, 'Period', 'November 2026');
+      await button(s.page, /^Mark/).first().click();
+      const [marked] = await Promise.all([
+        s.page.waitForResponse((r) => r.url().includes('/audit/periods') && r.request().method() === 'POST', { timeout: SLOW }),
+        button(s.page, /^(Yes|Mark)/).last().click(),
+      ]);
+      fact('POST audit/periods', { sent: marked.request().postDataJSON(), status: marked.status(), body: (await marked.text()).slice(0, 500) });
+      expect(marked.status()).toBe(201);
+      await done(s);
+    }
+    const after = { treasurer: await can(TREASURER), pastor: await can(PASTOR) };
+    fact('can after the mark', after);
+    for (const c of Object.values(after)) expect([c.edit, c.request_edit]).toEqual([false, false]);
+    const asked = await call(request, TREASURER, 'POST', `submissions/${id}/edit-requests`, { reason: 'A figure to correct.' });
+    fact('POST edit-requests', { status: asked.status, error: asked.body?.error });
+    expect([asked.status, asked.body?.error?.code]).toEqual([409, 'period_audited']);
+    for (const who of [TREASURER, PASTOR]) {
+      const s = await open(browser, request, who, `/reports/${id}`);
+      await expect(s.page.locator('[data-paper-pages]').first()).toBeAttached();
+      // The history's "edit" rows open old changes; no button starts one.
+      await expect(s.page.getByRole('button', { name: /edit (this|the)|edit report|ask to/i })).toHaveCount(0);
+      await expect(button(s.page, 'Send back')).toHaveCount(0);
+      await done(s);
+    }
+    const all = (await call(request, TREASURER, 'GET', 'submissions?per_page=100')).body.data.filter((x: any) => x.form_key === 'church_weekly' && x.period.ends_on?.startsWith('2026-11'));
+    const mine = (await call(request, TREASURER, 'GET', 'my/forms')).body.data;
+    fact('November weeks', all.map((x: any) => `${x.period.ends_on} ${x.status}`));
+    fact('my forms', mine.map((i: any) => `${i.period.ends_on} ${i.display_status} closed=${i.closed}`));
+  });
 });
+
