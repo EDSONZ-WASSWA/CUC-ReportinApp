@@ -452,6 +452,15 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - Before the full run of every suite, the database is rebuilt from its seed, so the real specs start from a known state.
    - Each real spec that marks or cancels says so at its top.
 4. **A new version starts with the next period.** `church_weekly` v2 applies from period 72, and the current week stays on v1. This is the standing version rule, not a fault.
+**L323. L322 as built, and the final check (technical-reviewer, 29 December 2026: APPROVE WITH NITS, 5 nits).** No path saves a giving report for someone who doesn't fill it, and no path lets a cancelled or not-started assignment open giving.
+1. **Approved: a giver cell reads as its id in a stored table too.** `SubmissionContext::resolveColumn` normalises cells in its keyed branch, as its list branch already did (L302.5), and as the app's `calc.ts` does. Only giver cells change. No other form's formula reads them.
+2. **No production recount.** No weekly report exists outside test and scratch databases (D1), so nothing saved before L322 needs `participants` recomputed. The scratch database was recounted in place, with no revision.
+3. **The nits:**
+   1. **An ex-treasurer's draft goes (N1, D2).** Once a My Forms copy exists, a giving draft is kept on the device only if My Forms lists it as unsent. A treasurer whose posting ends loses the copy at the next sweep. An older draft past My Forms' window is read online when opened and not kept, because nobody fills a week that old offline.
+   2. **The sweep runs on every start (N2):** with no token, and after a 401, as at sign-in and a start with a token.
+   3. **Cancel follows the server (N3).** The app offers Cancel on any assignment that has not started to everyone the server lets cancel it, as `API_CONTRACT.md` says, not only to the person who made a pending one.
+   4. **The live count reads giver cells as the server does (N4).** `calc.ts` reads masked and anonymised giver cells as blank, as `SubmissionContext` does.
+   5. **Kept: a 4-place version prints both shares rounded (N5).** A version from before L319 stores 6,500.5 and 6,500.5 for 13,001 and prints 6,501 and 6,501, as it did before. Only the scratch database's v1 weekly reports are on such a version. `church_weekly` will be published at the L319 rule, so no real report will print this way.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
