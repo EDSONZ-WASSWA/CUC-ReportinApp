@@ -851,6 +851,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
               {!props.readOnly ? (
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityLabel={`${t('forms.remove_row')} ${i + 1}`}
                   onPress={() => props.onRemoveRow?.(section.key, i)}
                   style={styles.removeRow}
                 >
