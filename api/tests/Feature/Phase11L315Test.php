@@ -557,3 +557,27 @@ test('church_rows says which churches the weekly reports fill, with their final 
     expect($rows->firstWhere('church_id', $church->id)['weekly'])->toBe(['weeks_final' => 2, 'weeks_expected' => 5])
         ->and($rows->reject(fn (array $r) => $r['church_id'] === $church->id)->pluck('weekly')->filter()->all())->toBe([]);
 });
+
+test('the offline store\'s read is audited as offline_store; the parameter widens nothing (L318, L220.4)', function () {
+    [$church, $treasurer, , $form] = p315Setup('Offline Church');
+    $draft = p315In(fn () => SubmissionService::draft($treasurer, $form, p315Sabbath('2026-11-14')));
+    $read = fn (User $who, string $query = '') => $this->getJson("/api/v1/submissions/{$draft->id}{$query}", p315H($who));
+    $rows = fn (User $who) => AuditLog::withoutGlobalScope('conference')->where('user_id', $who->id)->where('action', 'giving.view')
+        ->where('subject_id', (string) $draft->id)->get()->pluck('meta.context')->all();
+
+    $stored = $read($treasurer, '?for=offline')->assertOk();
+    expect($stored->headers->get('Cache-Control'))->toContain('no-store')->and($stored->headers->has('ETag'))->toBeFalse()
+        ->and($rows($treasurer))->toBe(['offline_store']);
+    $read($treasurer)->assertOk();
+    $read($treasurer, '?for=elsewhere')->assertOk();
+    expect($rows($treasurer))->toBe(['offline_store', 'submission.show', 'submission.show']);
+
+    // Readers without the right are refused as before, and nothing is written for them.
+    $stranger = $this->makeUser('district_pastor', District::withoutGlobalScope('conference')->where('conference_id', test()->cuc()->id)
+        ->where('id', '!=', $church->district_id)->firstOrFail());
+    $itAdmin = $this->makeUser('it_admin');
+    foreach ([$stranger, $itAdmin] as $who) {
+        $read($who, '?for=offline')->assertForbidden();
+        expect($rows($who))->toBe([]);
+    }
+});
