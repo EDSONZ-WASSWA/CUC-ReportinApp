@@ -40,6 +40,7 @@ export function DeleteAccount() {
     });
   };
   const pending = current.data?.status === 'pending' ? current.data : null;
+  const refused = current.data?.status === 'refused' ? current.data : null;
 
   return (
     <View>
@@ -55,6 +56,12 @@ export function DeleteAccount() {
         </>
       ) : (
         <>
+          {refused ? (
+            <>
+              <Line soft={false}>{t('deletion.was_refused', { date: date.day(refused.decided_at ?? refused.requested_at, true) })}</Line>
+              {refused.note ? <Line soft={false}>{t('deletion.refused_note', { note: refused.note })}</Line> : null}
+            </>
+          ) : null}
           <Line>{t('deletion.hint')}</Line>
           <Buttons>
             <NeuButton title={t('deletion.ask')} variant="ghost" flushStart onPress={() => setOpen(true)} />

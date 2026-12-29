@@ -467,6 +467,19 @@ There were no blockers. These are the decisions on what the review found.
 
    It was tested against `cuc_v3`, `cuc_v3_demo` and a `DB_URL` pointing at `cuc_v3`, and refused all three.
 
+### L263 After API parts 5 and 6
+
+1. **System owners see `queues.backups` on the overview.** They are the ones who clear `restore_test_due`, because they hold the key and record the test (L262.1). A system owner's console shows the backups queue, and the queue links to Backups.
+2. **The answers of the posting routes carry `can {end, transfer}`.** These routes are create, end, transfer and assign, and the answers use the same rule as the lists. The app can then update a row from the answer without reading the list again.
+3. **`can` on "To fix" rows is set per posting.** It sits on each entry of a row's `postings`, not on the row. A vacant or over-filled row can hold several postings, each with its own answer.
+4. **Where the API's shapes differ from the app's mocks, the API's shape stands.** The app's mocks are brought into line:
+   - deletion close and refuse answer `{ok: true}`;
+   - `GET /me/deletion-request` adds `decided_at` and `note`;
+   - `current_password_wrong` has `details {field}`;
+   - department rows add `sort`, and POST and PUT answer the full row;
+   - `GET /privacy` gives `lg: null` when there is no Luganda text, and the app then shows the English text;
+   - the users list's `zone` means a current posting.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).

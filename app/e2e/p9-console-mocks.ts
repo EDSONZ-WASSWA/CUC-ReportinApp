@@ -47,10 +47,10 @@ const POLICIES = {
 };
 
 const DEPARTMENTS = [
-  { id: 2, key: 'president', name: "President's Office", members: 1, kind: 'office', retired_on: null },
-  { id: 4, key: 'youth', name: 'Youth Ministries', members: 1, kind: 'department', retired_on: null },
-  { id: 5, key: 'music', name: 'Music', members: 0, kind: 'department', retired_on: null },
-  { id: 6, key: 'temperance', name: 'Temperance', members: 0, kind: 'department', retired_on: day(-40) },
+  { id: 2, key: 'president', name: "President's Office", members: 1, kind: 'office', sort: 1, retired_on: null },
+  { id: 4, key: 'youth', name: 'Youth Ministries', members: 1, kind: 'department', sort: 4, retired_on: null },
+  { id: 5, key: 'music', name: 'Music', members: 0, kind: 'department', sort: 5, retired_on: null },
+  { id: 6, key: 'temperance', name: 'Temperance', members: 0, kind: 'department', sort: 6, retired_on: day(-40) },
 ];
 const CURRENCIES = [
   { id: 1, code: 'UGX', name: 'Uganda Shilling', symbol: 'USh', decimals: 0, is_default: true, active: true },
@@ -129,6 +129,10 @@ export async function mockConsole(page: Page, signedIn = true, as: Partial<typeo
     }, API);
   }
   let mine: Record<string, unknown> | null = null;
+  // L263.1: a system owner is given the backups queue and the caller's own interventions, not the IT admin's counts.
+  const overview = as.roles?.includes('system_owner')
+    ? { queues: { interventions: { pending: 0, live: 0 }, backups: { failed: false, overdue: false, restore_test_due: true } }, system: OVERVIEW.system }
+    : OVERVIEW;
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
@@ -149,7 +153,7 @@ export async function mockConsole(page: Page, signedIn = true, as: Partial<typeo
     if (!signedIn) return route.fulfill({ status: 401, headers: cors, contentType: 'application/json', body: '{"error":{"code":"unauthenticated","message":"x"}}' });
 
     if (p === 'me') return answer({ user: { ...ADMIN, ...as } });
-    if (p === 'admin/overview') return answer(OVERVIEW);
+    if (p === 'admin/overview') return answer(overview);
     if (p === 'backups') return get ? answer(BACKUPS) : refuse('backup_running');
     if (p === 'admin/reporting-policies/preview') return answer({ effective_from: day(20), periods: [{ id: 1, label: 'February 2027' }, { id: 2, label: 'March 2027' }], forms: ['church_monthly', 'district_monthly'] });
     if (p === 'admin/reporting-policies') return get ? answer(POLICIES) : answer({ policy: POLICIES.data[1] });
@@ -157,7 +161,9 @@ export async function mockConsole(page: Page, signedIn = true, as: Partial<typeo
     if (p === 'admin/departments' && get) return answer({ data: url.searchParams.get('include_retired') === '1' ? DEPARTMENTS : DEPARTMENTS.filter((d) => !d.retired_on) });
     if (p === 'admin/departments/5/retire') return refuse('department_in_use', { members: 0, forms: ['music_q'] });
     if (/^admin\/departments\/\d+\/history$/.test(p)) return answer({ data: [{ id: 2, action: 'department.update', at: at(-12), by: named(1, 'Ivy Admin'), before: { name: 'Youth' }, after: { name: 'Youth Ministries' } }] });
-    if (/^admin\/departments\/\d+(\/restore)?$/.test(p)) return answer({ department: DEPARTMENTS[1] });
+    // POST, PUT, retire and restore answer the whole row.
+    if (p === 'admin/departments' && !get) return answer({ department: { ...DEPARTMENTS[2], id: 9, members: 0, ...body } }, 201);
+    if (/^admin\/departments\/\d+(\/retire|\/restore)?$/.test(p)) return answer({ department: DEPARTMENTS[1] });
     if (p === 'admin/currencies' && get) return answer({ data: CURRENCIES });
     if (p === 'admin/currencies/1' && body && body.is_default === false) return refuse('default_currency_required', undefined, 422);
     if (p.startsWith('admin/currencies')) return answer({ currency: CURRENCIES[1] });
@@ -176,13 +182,14 @@ export async function mockConsole(page: Page, signedIn = true, as: Partial<typeo
     if (p === 'admin/system/mail-test') return answer({ sent_to: 'i\u2022\u2022\u2022@e\u2022\u2022\u2022.test' }, 202);
     if (p === 'admin/support-issues') return get ? answer(PAGE(url.searchParams.get('category') === 'security' ? [] : ISSUES)) : answer({ issue: issue(13, body as Record<string, unknown>) }, 201);
     if (/^admin\/support-issues\/\d+$/.test(p)) return answer({ issue: issue(12) });
-    if (/^backups\/\d+\/restore-tests$/.test(p)) return answer({ restore_test: { id: 2, tested_on: day(0), result: 'passed' } }, 201);
+    if (/^backups\/\d+\/restore-tests$/.test(p)) return answer({ restore_test: { id: 2, backup_id: 3, tested_on: day(0), result: 'passed', notes: body.notes ?? null, by: named(9, 'Sam Owner') } }, 201);
     if (p === 'me/deletion-request') {
       if (get) return answer({ deletion_request: mine });
-      if (req.method() === 'DELETE') { mine = null; return answer({ ok: true }); }
-      if (body.password !== 'Secret123!') return answer({ error: { code: 'current_password_wrong', message: 'The password is wrong.', details: [{ field: 'password', message: 'The password is wrong.' }] } }, 422);
-      mine = { id: 7, status: 'pending', requested_at: at(0) };
-      return answer({ deletion_request: mine }, 201);
+      // A withdrawn request is still the newest one the GET gives.
+      if (req.method() === 'DELETE') { mine = { ...mine, status: 'withdrawn', decided_at: at(0) }; return answer({ ok: true }); }
+      if (body.password !== 'Secret123!') return answer({ error: { code: 'current_password_wrong', message: 'The password is wrong.', details: { field: 'password' } } }, 422);
+      mine = { id: 7, status: 'pending', requested_at: at(0), decided_at: null, note: null };
+      return answer({ deletion_request: { id: 7, status: 'pending', requested_at: at(0) } }, 201);
     }
     return route.fallback();
   });

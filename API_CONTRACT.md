@@ -55,6 +55,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-29 | p9 | `GET /interventions`, new `GET /interventions/{id}`, new `GET /interventions/{id}/views`, new `POST /interventions/{id}/withdraw`, new `GET /interventions/{id}/paper`, `POST /interventions*` (the object), `GET /interventions/{id}/report` (audit), new `interventions:expire`, `intervention_requested` and `intervention_decided` | Built (part 4) as written in the Phase 9 section, Interventions: `scope` and `status` in SQL with `{data, meta}`; the object adds `submission.period_id`, `subject`, `zone`, `district`, `decided_by`, `decision_note`, `grant_hours`, `views` and `can` (L258.3), `status` adds `withdrawn`; the paper view with names hidden and no verify code or QR (L256.10); `intervention_decided` on revoke too (L256.11); the request notice drops `submission_id` (G9). No field removed from the object. | D62, D69, L245, L256.10, L256.11, L258.3, G9 |
 | 2026-12-29 | p9 | `GET /admin/users` (filters, sort, `per_page`, row fields), new `GET /admin/users/form-options`, `POST /admin/users` and `POST /admin/users/{id}/posting` (`acknowledge_warnings`, `409 posting_warnings`), new `…/suspend`, `…/unsuspend`, `…/security`, `…/unlock`, `…/sign-out`, `…/second-step/reset`, `…/deactivate` (from suspended), `POST /auth/login` and `POST /auth/second-step` (`403 account_suspended {until}`), every signed-in route (`401 account_suspended`), `POST /registrations/{id}/reject` (reason required), `GET /admin/postings` (filters, `{data, meta}`), `GET /admin/postings/to-fix` (approved holders, `postings`), `GET /admin/edit-requests` (statuses, `{data, meta}`, row fields), new `POST /admin/edit-requests/{id}/end`, `GET /staff/account-changes` (`posting.target` object), notifications `edit_request_made`, `edit_grant_ended`, `account_changed_by_admin` (`unlocked`, `signed_out`), `users:privileged suspend|unsuspend`, new `users:lift-suspensions` | Phase 9 part 5 built as the sections "Accounts" and "Postings and edit requests" say. `GET /admin/users` keeps the paginator shape. Migration `2026_12_29_950001`. | L246, L247, L256.6, L257.3, L259 |
 | 2026-12-29 | p9 | `GET/PUT /admin/reporting-policies` (`approval`), `PUT /admin/settings` and `POST /design/forms` (`approval` with a policy value), `GET/POST/PUT /admin/departments` (`retired_on`, `include_retired`, `{department}`), new `…/retire`, `…/restore`, `…/history`, new `GET /admin/settings/history`, `PUT /admin/currencies/{id}` (audit, `default_currency_required`), `GET/POST/PUT/DELETE /admin/targets`, `GET /admin/overview` (`queues`; `attention.returned_open`, `attention.duplicate_pastor_districts` and `attention.pending_approvals` **removed**; `system.last_backup_days`), new `GET /privacy`, `GET /config` (`help`, `privacy_published`), `GET/PUT /admin/settings` (groups `privacy`, new keys), new `/me/deletion-request`, new `/admin/deletion-requests*`, `users:privileged close`, notifications `account_deletion_requested` and `account_deletion_decided`, every route that opens a posting (`item_retired` for a retired unit) | Phase 9 part 6 built as the sections "Configuration and reference data", "Targets", "`GET /admin/overview`", "Privacy notice and help contact" and "Account deletion" say. Migrations `2026_12_29_960001` and `960002`. | L248, L249, L250, L254, L255, L256.15–L256.17, L261 |
+| 2026-12-29 | p9 | `GET /backups`, `GET /backups/{id}`, `GET /backups/{id}/download`, `GET /admin/overview` (`queues.backups`), every signed-in route (`401 session_expired`), `GET /admin/users` (`zone`), `GET /admin/postings` (`can`, `zone`), `GET /admin/postings/to-fix` (`postings[].can`) | After the app review (L262), built: the three backup reads accept `backups.manage` or `system.portal`, so the system owners can open a backup and record its restore test (starting a backup stays `backups.manage`; `queues.backups` shows for either); `401 session_expired` gains `details {reason: idle\|absolute}` (additive); `zone` on the users list takes the accounts posted to the zone, or to a district or a church in it; posting rows, and the postings of each "To fix" row, add `can {end, transfer}`. No field removed. | L262 |
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
@@ -194,6 +195,7 @@ Every token is one session. Its class and limits come from sign-in's `client`:
 - Phones have no idle limit (settled, L256.2). D46 says they "stay signed in … up to 30 days with the app lock"; until the app lock exists (L237.2), the device's own screen lock stands in.
 - Idle limits are read on every request, so a changed setting applies at once. The absolute limit is fixed when the token is made, so it applies to new sign-ins.
 - An idle or an absolute expiry answers `401 session_expired` (changed: the absolute one was the plain `401 unauthenticated`).
+- *new* (L262.3, additive): `401 session_expired` carries `details: {reason}`, `idle` (unused longer than the class's idle limit) or `absolute` (past the token's end; checked first, so a token past both reads `absolute`). The app says "after a time without use" only for `idle`; for `absolute`, or with no reason, "Your session ended. Please sign in again." Every other `401` keeps `details: null`. **Built (L262).**
 - *removed:* the setting `session.idle_timeout_minutes`. Its stored rows stay, unread.
 
 #### `/me/sessions` (new; any full session)
@@ -287,7 +289,8 @@ Only a change by an account holding `it_admin`, to another account that is a con
   - `sort=last_login` and `sort=last_activity` put the newest first and accounts with none last; ties are ordered by name.
   - `locked`: a live sign-in lock or second-step lock. `locked=1` lists those accounts.
   - `second_step.required`: the account holds a role that must use the second step (the fixed ones and `security.second_step_extra_roles`). `second_step=missing` lists accounts that hold one and have not set it up; `enabled` lists those that have.
-  - `church=<id>`: a current posting at that church (treasurers, assistants, associates). `department=<id>`: a current posting in that unit. `district` and `zone` work as before. An id of another conference finds no one.
+  - `church=<id>`: a current posting at that church (treasurers, assistants, associates). `department=<id>`: a current posting in that unit. `district` works as before. An id of another conference finds no one.
+  - `zone=<id>` (changed, L262.4): a current posting (active, dated today) to that zone or station, to a district in it, or to a church in it (by the church's district today). It was active district postings only. As before, `zone` is ignored when `district` is sent.
   - `privileged` is L241.1's privileged account; `can.manage` is false when it is privileged and the caller lacks `accounts.privileged.manage`.
 
 #### `GET /admin/users/form-options` (new, `users.manage`)
@@ -428,11 +431,13 @@ The panel's actions:
 - Paged with `page` and `per_page` (default 50, at most 200). The answer is `{data, meta: {current_page, last_page, per_page, total}}`; it was at most 500 rows with no meta.
 - The row shape is unchanged (settled, L259.3), and written down here: `{id, user: {id, name}|null, post_type, position, district: {id, name}|null, church: {id, name}|null, zone: {id, name}|null, unit: {id, key, name, kind}|null, status, starts_on, ends_on, handover_from_id, end_reason}`.
 - **Built (part 5).** `zone` lists the zone's own postings and the district and church postings of its districts. `status` is the posting's own state. The older filters `user_id`, `post_type` and `current=1` stay. An id of another conference finds nothing. Newest start first.
+- *new* (L262.5): rows add `can: {end, transfer}`, what the caller may do with the posting as `POST /admin/postings/{id}/end` and `POST /admin/postings/transfer` decide. Both are false when the posting is in an office, or its holder holds a privileged account, and the caller lacks `accounts.privileged.manage` (those routes answer `403 privileged_account`); otherwise both are true. They say nothing about the dates; a transfer to a privileged new holder is still checked when it is sent. `zone` also takes a church posting by its church's district today. The `postings` of every `GET /admin/postings/to-fix` row carry the same `can` (the app's transfer tool reads it there too). The answers of `POST /admin/postings`, `…/end` and `…/transfer` are unchanged. **Built (L262).**
 
 **`GET /admin/postings/to-fix`** (changed, G10):
 - `holders` counts approved accounts only, so a deactivated or suspended holder leaves the post `post_vacant`, or keeps it from counting as over-filled.
 - Rows add `postings: [{id, user: {id, name, status}, starts_on}]`: every current posting of the post, inactive holders included, for the transfer tool.
 - **Built (part 5).** `postings` is on every row, `[]` when there is none (settled, L259.3). A row about one posting (`associate_without_church`, `church_outside_district`, `post_retired`, `expired_but_active`) carries that posting. `user` is null when the account is gone.
+- *new* (L262.5): each entry of a row's `postings` adds `can: {end, transfer}`, by the same rule as `GET /admin/postings` (false on an office posting or a privileged holder's posting for a caller without `accounts.privileged.manage`). End and Transfer are offered per posting there, so `can` sits on each entry, not on the row: a vacant or over-filled row can hold several postings, each with its own answer. **Built (L262).**
 
 Posting changes by the IT admin send the L241.2 notices.
 
@@ -493,6 +498,8 @@ The object, in order: `{id, status, submission: {id, reference_no, form, form_di
 
 ### Backups (L242, G1)
 Permission `backups.manage` as before, except restore tests. **Built (part 3).**
+
+*changed* (L262.1): `GET /backups`, `GET /backups/{id}` and `GET /backups/{id}/download` accept `backups.manage` **or** `system.portal`, so the system owners, who hold the key, can open a backup and record its restore test. Downloading is safe for both: the file is sealed and only the owners hold the key; every download is audited (`backup.download`) as before. `POST /backups` (starting one) stays `backups.manage`; `POST /backups/{id}/restore-tests` stays `system.portal`, so the IT admin still records none (`403`). **Built (L262).**
 
 **Encryption.**
 - Each backup is the gzip of the dump, encrypted with libsodium `crypto_secretstream_xchacha20poly1305` under a new random key. The key is sealed (`crypto_box_seal`) to `BACKUP_PUBLIC_KEY` (env: the system owners' base64 X25519 public key).
@@ -675,7 +682,7 @@ Adds `queues`. Each key is present only when the caller holds its permission:
 | `postings_to_fix` | `postings.manage` | posts to fix |
 | `form_requests` | `forms.design` | open form requests |
 | `interventions` | `interventions.request` | the caller's pending and live requests |
-| `backups` | `backups.manage` | `failed` (the last run failed), `overdue`, `restore_test_due` |
+| `backups` | `backups.manage` or `system.portal` (L262.1) | `failed` (the last run failed), `overdue`, `restore_test_due` |
 | `support_issues` | `support.manage` | open, in progress or escalated |
 | `locked_accounts` | `users.manage` | accounts locked now |
 | `deletion_requests` | `users.manage` | pending |

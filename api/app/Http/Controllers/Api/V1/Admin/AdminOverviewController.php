@@ -131,7 +131,8 @@ class AdminOverviewController extends Controller
                 'live' => Intervention::query()->where('requested_by', $user->id)->where('status', 'approved')->where('expires_at', '>', now())->count(),
             ];
         }
-        if ($user->can('backups.manage')) {
+        // L262.1: the system owners, who record the restore tests, see this queue too.
+        if ($user->can('backups.manage') || $user->can('system.portal')) {
             $summary = BackupService::summary();
             $newest = Backup::query()->whereIn('status', [Backup::SUCCEEDED, Backup::FAILED])
                 ->orderByRaw('coalesce(finished_at, created_at) desc')->orderByDesc('id')->value('status');

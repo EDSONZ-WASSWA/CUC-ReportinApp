@@ -1,5 +1,5 @@
 /** Departments: rename, retire, restore and history (L246.7, L248.2, L256.16), pure. */
-export type DepartmentRow = { id: number; key: string; name: string; kind?: string; members: number; retired_on?: string | null };
+export type DepartmentRow = { id: number; key: string; name: string; kind?: string; members: number; sort?: number; retired_on?: string | null };
 
 export type DepartmentAction = 'rename' | 'retire' | 'restore' | 'members';
 

@@ -132,6 +132,25 @@ it('pages the users list in the paginator shape with the new row fields and filt
     expect($find("church={$church->id}", $treasurer))->not->toBeNull()->and($find("church={$church->id}", $active))->toBeNull()
         ->and($find("department={$unit->id}", $director))->not->toBeNull()->and($find("department={$unit->id}", $treasurer))->toBeNull();
 
+    // Zone (L262.4): posted to the zone, or to a district or a church in it. A treasurer posted to a
+    // church only (no district on the posting) is found through the church's district.
+    $zoneId = (int) $this->district->zone_id;
+    $leader = $this->makeUser('zone_leader', attributes: ['name' => 'P9U Zone Leader']);
+    $this->postToZone($leader, $zoneId);
+    $churchOnly = $this->makeUser('church_treasurer', attributes: ['name' => 'P9U Church Only']);
+    app(CurrentConference::class)->within($churchOnly->conference_id, fn () => Posting::query()->create([
+        'user_id' => $churchOnly->id, 'post_type' => Posting::TYPE_CHURCH, 'church_id' => $church->id,
+        'position' => 'church_treasurer', 'status' => 'active', 'starts_on' => ConferenceClock::today(),
+    ]));
+    $elsewhere = $this->makeUser('district_pastor', District::withoutGlobalScope('conference')->where('conference_id', $this->district->conference_id)
+        ->where('zone_id', '!=', $zoneId)->firstOrFail(), attributes: ['name' => 'P9U Other Zone']);
+    expect($find("zone={$zoneId}", $leader))->not->toBeNull()
+        ->and($find("zone={$zoneId}", $this->pastor))->not->toBeNull()
+        ->and($find("zone={$zoneId}", $treasurer))->not->toBeNull()
+        ->and($find("zone={$zoneId}", $churchOnly))->not->toBeNull()
+        ->and($find("zone={$zoneId}", $elsewhere))->toBeNull()
+        ->and($find("zone={$zoneId}", $director))->toBeNull();
+
     $this->getJson('/api/v1/admin/users?per_page=5', $headers)->assertUnprocessable();
     $this->getJson('/api/v1/admin/users?sort=email', $headers)->assertUnprocessable();
     $this->getJson('/api/v1/admin/users?second_step=off', $headers)->assertUnprocessable();

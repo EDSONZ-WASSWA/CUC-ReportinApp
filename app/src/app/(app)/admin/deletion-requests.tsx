@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useWrite } from '../../../features/accounts/api';
 import { Buttons, Heading, Line, Pager, useFailText } from '../../../features/accounts/parts';
-import { lengthOk, type AdminDeletionRequest } from '../../../features/privacy/model';
+import { lengthOk, requesterName, type AdminDeletionRequest } from '../../../features/privacy/model';
 import { useTerms } from '../../../i18n/useTerms';
 import { api } from '../../../lib/api';
 import { useConfDate } from '../../../lib/useConfDate';
@@ -24,8 +24,14 @@ const STATUSES = ['pending', 'closed', 'refused', 'withdrawn'] as const;
 type Page = { data: AdminDeletionRequest[]; meta: { total: number; current_page: number; last_page: number } };
 type Action = { kind: 'close' | 'refuse'; row: AdminDeletionRequest };
 
+function useWho() {
+  const { t } = useTranslation();
+  return (row: AdminDeletionRequest) => requesterName(row, (id) => t('deletion.former_user', { id }), (id) => t('deletion.unknown_user', { id }));
+}
+
 export default function DeletionRequests() {
   const { t } = useTranslation();
+  const who = useWho();
   const terms = useTerms();
   const date = useConfDate();
   const [status, setStatus] = useState<(typeof STATUSES)[number]>('pending');
@@ -50,16 +56,16 @@ export default function DeletionRequests() {
       {list.data?.data.length === 0 ? <EmptyState title={t('deletion.none')} /> : null}
       {(list.data?.data ?? []).map((r) => (
         <GlassCard key={r.id} style={styles.card}>
-          <Heading>{r.account.name}</Heading>
-          <Line>{r.account.roles.map((role) => terms.role(role)).join(', ')}</Line>
+          <Heading>{who(r)}</Heading>
+          <Line>{(r.account?.roles ?? []).map((role) => terms.role(role)).join(', ')}</Line>
           <Line>{t('deletion.asked_on', { date: date.dateTime(r.requested_at) })}</Line>
           <Line soft={false}>{r.reason}</Line>
           {r.decided_at ? <Line>{[t(`deletion.status.${r.status}`), date.dateTime(r.decided_at), r.decided_by?.name].filter(Boolean).join(' · ')}</Line> : null}
           {r.note ? <Line>{r.note}</Line> : null}
           {r.status === 'pending' ? (
             <Buttons>
-              <NeuButton title={t('deletion.close_account')} variant="danger" accessibilityLabel={`${t('deletion.close_account')}: ${r.account.name}`} onPress={() => { setDone(null); setAction({ kind: 'close', row: r }); }} />
-              <NeuButton title={t('deletion.refuse')} variant="secondary" accessibilityLabel={`${t('deletion.refuse')}: ${r.account.name}`} onPress={() => { setDone(null); setAction({ kind: 'refuse', row: r }); }} />
+              <NeuButton title={t('deletion.close_account')} variant="danger" accessibilityLabel={`${t('deletion.close_account')}: ${who(r)}`} onPress={() => { setDone(null); setAction({ kind: 'close', row: r }); }} />
+              <NeuButton title={t('deletion.refuse')} variant="secondary" accessibilityLabel={`${t('deletion.refuse')}: ${who(r)}`} onPress={() => { setDone(null); setAction({ kind: 'refuse', row: r }); }} />
             </Buttons>
           ) : null}
         </GlassCard>
@@ -74,6 +80,7 @@ export default function DeletionRequests() {
 
 function Decide({ action, onDone }: { action: Action; onDone: (text: string) => void }) {
   const { t } = useTranslation();
+  const who = useWho();
   const failText = useFailText();
   const qc = useQueryClient();
   const write = useWrite();
@@ -93,7 +100,7 @@ function Decide({ action, onDone }: { action: Action; onDone: (text: string) => 
   };
   return (
     <View>
-      <Line soft={false}>{t(close ? 'deletion.close_body' : 'deletion.refuse_body', { name: action.row.account.name })}</Line>
+      <Line soft={false}>{t(close ? 'deletion.close_body' : 'deletion.refuse_body', { name: who(action.row) })}</Line>
       <NeuInput label={t(close ? 'deletion.note_optional' : 'deletion.refuse_reason')} value={note} onChangeText={setNote} variant="multiline" maxLength={500} />
       {error ? <InlineMessage kind="error">{error}</InlineMessage> : null}
       <Buttons>
