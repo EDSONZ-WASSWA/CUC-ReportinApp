@@ -46,7 +46,7 @@ describe('rendering a group by item type', () => {
   it('never makes read-only and fund-column items editable', () => {
     const editable = describeGroup(orgGroup).filter((d) => d.editable).map((d) => d.key);
     expect(editable).not.toContain('org.logo');
-    expect(editable).not.toContain('money.fund_columns');
+    expect(editable).toContain('money.fund_columns');
     expect(editable).toContain('money.denominations');
   });
 

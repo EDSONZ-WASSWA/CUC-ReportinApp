@@ -52,7 +52,8 @@ import { askSession, type AskedSession } from '../../../../lib/askSession';
 import { getToken } from '../../../../lib/storage';
 import { useQueuedBatches } from '../../../../features/forms/useQueuedBatches';
 import { TreasuryProvider } from '../../../../features/treasury/live/context';
-import { definitionPart } from '../../../../features/treasury/live/model';
+import { cashBookSection, definitionPart } from '../../../../features/treasury/live/model';
+import { applyRollups, lockedPaths, type Replaced, type Rollups } from '../../../../features/forms/rollups';
 
 type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
 
@@ -106,6 +107,13 @@ export default function FillScreen() {
   const cd = useConfDate();
   // L186: the server's church status, refreshed by every save.
   const [churchRows, setChurchRows] = useState<ChurchRowStatus[] | undefined>(undefined);
+  // L307.4: the figures the weekly reports fill, and any different figure they took the place of.
+  // Newer than the report as first loaded: what the last save or poll answered.
+  const [newerRollups, setRollups] = useState<Rollups | undefined>(undefined);
+  const [replaced, setReplaced] = useState<Replaced>({});
+  const noteReplaced = useCallback((found: Replaced) => {
+    if (Object.keys(found).length > 0) setReplaced((cur) => ({ ...found, ...cur }));
+  }, []);
   const etagRef = useRef<string | null>(null);
   const [entryChoice, setEntryChoice] = useState<'district' | 'per_church' | null>(null); // L174: the form-level switch
   const [editError, setEditError] = useState<string | null>(null);
@@ -157,6 +165,29 @@ export default function FillScreen() {
       versionRef.current = submission.answers_version ?? 0;
     })();
   }, [submission?.answers, submission?.answers_version, submission?.na_flags, serverFormVersion, id, editMode]);
+
+  const rollups = newerRollups ?? submission?.rollups;
+
+  // A locked figure is put into the draft and the baseline alike, so it is never counted as a change to send.
+  useEffect(() => {
+    if (!draftAnswers) return;
+    // A sent report keeps the figures that were sent; only a draft or a returned one takes the weeks' sums.
+    const takes = submission?.status === 'draft' || submission?.status === 'returned';
+    const filled = takes ? applyRollups(draftAnswers, rollups) : { answers: draftAnswers, replaced: {} };
+    const locked = lockedPaths(rollups);
+    if (locked.size > 0) changedRef.current = changedRef.current.filter((path) => !locked.has(path));
+    if (filled.answers === draftAnswers) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft and the server's figures are synchronised here
+    noteReplaced(filled.replaced);
+    if (definition) recalculate(definition.sections, filled.answers, acrossHost(definition));
+    if (baselineRef.current) {
+      const base = applyRollups(baselineRef.current, rollups).answers;
+      if (base !== baselineRef.current && definition) recalculate(definition.sections, base, acrossHost(definition));
+      baselineRef.current = base;
+    }
+    answersRef.current = filled.answers;
+    setDraftAnswers(filled.answers);
+  }, [draftAnswers, rollups, definition, noteReplaced, submission?.status]);
 
   // "new?form=X&period=Y" → create/find the draft then deep-link to it.
   useEffect(() => {
@@ -224,6 +255,10 @@ export default function FillScreen() {
           }
           answersRef.current = merged;
           setChurchRows(d.submission.church_rows);
+          noteReplaced(applyRollups(local, d.submission.rollups).replaced);
+          if (d.submission.rollups) setRollups(d.submission.rollups);
+          // A value the server ignored in a locked field is shown beside the figure it kept.
+          if (d.rollup_ignored?.length) setReplaced((cur) => ({ ...cur, ...Object.fromEntries(d.rollup_ignored!.map((r) => [r.path, r.typed])) }));
           setDraftAnswers(merged); // server's recalculated values win except for in-flight edits
           setSync('saved');
           setSavedAt(new Date());
@@ -272,7 +307,7 @@ export default function FillScreen() {
       },
     // L216.5: a storage failure while the answer is kept says so.
     )).catch(() => setSync('failed'));
-  }, [id, save, editMode, toast, t]);
+  }, [id, save, editMode, toast, t, noteReplaced]);
 
   useEffect(() => {
     flushRef.current = flush;
@@ -295,6 +330,8 @@ export default function FillScreen() {
       etagRef.current = res.etag;
       const remote = asAnswers(res.submission.answers);
       baselineRef.current = remote;
+      noteReplaced(applyRollups(answersRef.current ?? {}, res.submission.rollups).replaced);
+      if (res.submission.rollups) setRollups(res.submission.rollups);
       versionRef.current = res.submission.answers_version ?? versionRef.current;
       // The marks the user has not touched follow the server, as the answers do.
       const polledNa = { ...naFromSubmission(res.submission.na_flags), ...naTouchedRef.current };
@@ -317,7 +354,7 @@ export default function FillScreen() {
     } catch {
       // poll failure is silent — the next tick retries
     }
-  }, [id, editable, editMode, sync, flush]);
+  }, [id, editable, editMode, sync, flush, noteReplaced]);
 
   useEffect(() => {
     const t = setInterval(() => void poll(), 15_000);
@@ -754,6 +791,8 @@ export default function FillScreen() {
       />
       <TreasuryProvider submission={submission} editable={!!editable}>
       <FillStepper
+        key={params.part ?? ''}
+        initialSectionKey={params.part === '1' && phone ? cashBookSection(definition)?.key : undefined}
         variant={phone ? 'phone' : wide ? 'wide' : 'stepper'}
         definition={params.part === '1' || params.part === '2' ? definitionPart(definition, params.part === '2' ? 2 : 1) : definition}
         answers={shownAnswers}
@@ -767,6 +806,8 @@ export default function FillScreen() {
           naFlags: attention ? naFromSubmission(submission.na_flags) : naFlags,
           onToggleNa: editable ? onToggleNa : undefined,
           confirmations: signOffConfirmations(submission),
+          rollups,
+          replaced,
           autoValues: submission.auto_values,
           senderName: user?.name,
           entryMode,

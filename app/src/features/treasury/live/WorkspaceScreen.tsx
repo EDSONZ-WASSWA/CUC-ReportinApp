@@ -15,12 +15,13 @@ import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { EmptyState, ErrorState, LoadNotice, SkeletonTable } from '../../../ui/states';
 import { useDistrictPage } from '../../churches/api';
 import { downloadExport } from '../../reports/download';
-import { useLedger, useSetLiveFrom, useWorkspaceList } from './api';
+import { useSetLiveFrom, useWorkspace, type Statement } from './api';
 import { AssignmentsList } from './AuditorsScreen';
 import { Line, Panel, useErrorText } from './parts';
 import { DateRange, dateParam, PeriodSelect, PlacePicker, type Dates, type Place } from './pickers';
-import { ServerTable } from './ServerTable';
+import { DocView } from './DocView';
 import { ExceptionsList, WeeklyList } from './WeeklyLists';
+import { LedgerTable, ReconciliationTable, RemittancesTable, TrendsTable, TrustLocalTable } from './WorkspaceTables';
 
 const TABS = ['weekly', 'ledger', 'trust_local', 'remittances', 'reconciliation', 'exceptions', 'trends', 'statements', 'start_dates', 'auditors'] as const;
 type Tab = (typeof TABS)[number];
@@ -52,41 +53,20 @@ export function WorkspaceScreen() {
       {filtered ? <PlacePicker value={place} onChange={setPlace} /> : null}
       {filtered && tab !== 'statements' ? <DateRange value={dates} onChange={setDates} /> : null}
 
-      {tab === 'weekly' ? <WeeklyList range={range} /> : null}
-      {tab === 'exceptions' ? <ExceptionsList range={range} /> : null}
-      {tab === 'ledger' ? <LedgerTab range={range} /> : null}
-      {tab === 'trust_local' ? <ListTab path="trust-local" params={range} /> : null}
-      {tab === 'remittances' ? <ListTab path="remittances" params={range} /> : null}
-      {tab === 'reconciliation' ? (range.church ? <ListTab path="reconciliation" params={range} open /> : <EmptyState title={t('p11.common.pick_church')} />) : null}
-      {tab === 'trends' ? <ListTab path="trends" params={{ ...range, by: 'month' }} /> : null}
+      {/* A new filter starts a list at its first page. */}
+      <View key={JSON.stringify(range)}>
+        {tab === 'weekly' ? <WeeklyList range={range} /> : null}
+        {tab === 'exceptions' ? <ExceptionsList range={range} /> : null}
+        {tab === 'ledger' ? <LedgerTable range={range} /> : null}
+        {tab === 'trust_local' ? <TrustLocalTable range={range} /> : null}
+        {tab === 'remittances' ? <RemittancesTable range={range} /> : null}
+        {tab === 'reconciliation' ? (range.church ? <ReconciliationTable range={range} /> : <EmptyState title={t('p11.common.pick_church')} />) : null}
+        {tab === 'trends' ? <TrendsTable range={range} /> : null}
+      </View>
       {tab === 'statements' ? <StatementsTab church={range.church} period={period} onPeriod={setPeriod} /> : null}
       {tab === 'start_dates' ? <StartDates /> : null}
       {tab === 'auditors' ? <AssignmentsList /> : null}
     </Screen>
-  );
-}
-
-function LedgerTab({ range }: { range: { district?: number; church?: number; from?: string; to?: string } }) {
-  const { t } = useTranslation();
-  const [by, setBy] = useState<'fund' | 'church'>('fund');
-  const list = useLedger({ ...range, by });
-  return (
-    <View>
-      <SegmentedControl accessibilityLabel={t('p11.workspace.ledger')} value={by} onChange={(v) => setBy(v as 'fund' | 'church')} options={[{ value: 'fund', label: t('p11.workspace.by_fund') }, { value: 'church', label: t('p11.workspace.by_church') }]} />
-      <LoadNotice of={list} />
-      {list.isLoading ? <SkeletonTable /> : <ServerTable data={list.data?.rows} emptyTitle={t('p11.workspace.empty')} />}
-    </View>
-  );
-}
-
-function ListTab({ path, params, open }: { path: 'trust-local' | 'remittances' | 'reconciliation' | 'trends'; params: Record<string, string | number | undefined>; open?: boolean }) {
-  const { t } = useTranslation();
-  const list = useWorkspaceList(path, params);
-  return (
-    <View>
-      <LoadNotice of={list} />
-      {list.isLoading ? <SkeletonTable /> : <ServerTable data={list.data} emptyTitle={t('p11.workspace.empty')} onRowPress={open ? (r) => { if (r.submission_id) router.push(`/(app)/reports/${r.submission_id}` as never); } : undefined} />}
-    </View>
   );
 }
 
@@ -95,7 +75,7 @@ function StatementsTab({ church, period, onPeriod }: { church?: number; period: 
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [error, setError] = useState<string | null>(null);
-  const list = useWorkspaceList('statements', { church, period: period ? Number(period) : undefined }, !!church && !!period);
+  const list = useWorkspace<Statement>('statements', { church, period: period ? Number(period) : undefined }, !!church && !!period);
   const file = async (format: 'pdf' | 'xlsx') => {
     setError(null);
     try {
@@ -116,7 +96,9 @@ function StatementsTab({ church, period, onPeriod }: { church?: number; period: 
           </View>
           {error ? <ErrorState message={error} /> : null}
           <LoadNotice of={list} />
-          {list.isLoading ? <SkeletonTable /> : <ServerTable data={list.data} emptyTitle={t('p11.workspace.empty')} />}
+          {list.isLoading ? <SkeletonTable /> : null}
+          {list.data ? <Line soft>{t('p11.rollup.from_weekly', { n: list.data.meta.weeks_final, m: list.data.meta.weeks_expected })}</Line> : null}
+          {list.data ? <DocView doc={list.data.document} /> : null}
         </View>
       )}
     </View>

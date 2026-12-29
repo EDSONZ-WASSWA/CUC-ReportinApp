@@ -78,7 +78,7 @@ export function SettingsSection({ group, intro, extra, aside }: {
           <ItemField
             key={item.key}
             item={item}
-            value={control === 'fund_columns' || control === 'readonly' ? item.value : valueOf(item.key)}
+            value={control === 'readonly' ? item.value : valueOf(item.key)}
             onChange={(v) => { setBanner(null); setDrafts((d) => ({ ...d, [item.key]: v })); }}
             errors={errorsFor(byKey, item.key)}
           />

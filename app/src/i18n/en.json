@@ -1277,7 +1277,8 @@
       "backups": "Backups",
       "reminders": "Deadlines and reminders",
       "security": "Security",
-      "privacy": "Privacy"
+      "privacy": "Privacy",
+      "treasury": "Treasury"
     },
     "intro": {
       "organisation": "The name, app name and letterhead shown in the app and printed on every report. Changes show in the app at once.",
@@ -1348,7 +1349,7 @@
         "help": "Per currency, highest first."
       },
       "money_fund_columns": {
-        "label": "Fund columns"
+        "label": "Fund list"
       },
       "languages_enabled": {
         "label": "Enabled languages"
@@ -1409,6 +1410,32 @@
       },
       "help_contact_email": {
         "label": "Help contact email"
+      },
+      "money_combined_local_pct": {
+        "label": "Share of combined offerings that stays in the church (%)",
+        "help": "Applies from the next published version of the weekly report."
+      },
+      "treasury_local_columns_max": {
+        "label": "Local fund columns a church may add",
+        "help": "Applies from the next published version."
+      },
+      "treasury_banking_days": {
+        "label": "Days to bank after the Sabbath"
+      },
+      "treasury_usual_range_lookback": {
+        "label": "Usual amounts: weeks looked back"
+      },
+      "treasury_usual_range_min_weeks": {
+        "label": "Usual amounts: fewest weeks needed"
+      },
+      "treasury_usual_range_mad": {
+        "label": "Usual amounts: spread allowed"
+      },
+      "treasury_usual_range_ratio": {
+        "label": "Usual amounts: times the usual figure"
+      },
+      "treasury_declaration_total": {
+        "label": "Weekly report field that holds the declaration total"
       }
     },
     "opt": {
@@ -1467,7 +1494,7 @@
     "remove_denomination": "Remove {{value}} {{code}}",
     "remove_currency": "Remove {{code}}",
     "add_currency": "Add {{code}}",
-    "fund_columns_note": "Fund columns are set up with the treasurer work (phase 11) and cannot be changed here yet.",
+    "fund_columns_note": "Switch each fund on or off, name it and set its kind and order. Changes apply from the next published version of the weekly report; reports already started keep their columns.",
     "fund_columns_none": "No fund columns yet.",
     "date_set": "Chosen date: {{date}}.",
     "history": "History",
@@ -1476,7 +1503,25 @@
     "history_change": "Changed from {{old}} to {{new}}",
     "history_applies": "Applies from {{date}}",
     "in_english": "{{label}} (English)",
-    "in_luganda": "{{label}} (Luganda)"
+    "in_luganda": "{{label}} (Luganda)",
+    "fund_on": "On",
+    "fund_off": "Off",
+    "fund_up": "Move {{name}} up",
+    "fund_down": "Move {{name}} down",
+    "fund_remove": "Remove",
+    "fund_add": "Add a fund",
+    "fund_key": "Key (small letters, cannot change later)",
+    "fund_name_en": "Name",
+    "fund_name_lg": "Name in Luganda (optional)",
+    "fund_kind": "Kind",
+    "fund_group": "Group (small letters)",
+    "fund_problem": {
+      "key_format": "Use small letters, numbers and _, starting with a letter.",
+      "key_local": "local_1, local_2 and so on are the churches' own columns.",
+      "key_taken": "This key is already used.",
+      "name": "Give the fund a name.",
+      "group": "A combined fund needs its group."
+    }
   },
   "translations": {
     "title": "Translations",
@@ -3744,6 +3789,13 @@
       "position_church_treasurer": "Church treasurer",
       "position_assistant_treasurer": "Assistant treasurer"
     },
+    "rollup": {
+      "from_weekly": "From the treasurer's weekly reports: {{n}} of {{m}} Sabbaths confirmed",
+      "replaced": "{{value}} was here. The figure from the weekly reports takes its place.",
+      "today": "The weekly reports now add up to {{value}}.",
+      "locked_edit": "A figure filled from the weekly reports cannot be changed here.",
+      "ignored_offline": "{{count}} figure(s) you typed were not kept: the weekly reports fill those fields."
+    },
     "common": {
       "reason": "Reason",
       "page": "Page {{page}} of {{pages}}",
@@ -3791,6 +3843,8 @@
       "status_accepted": "Accepted",
       "status_disputed": "Disputed",
       "status_closed": "Closed",
+      "section": "Part of the report",
+      "row_n": "Row {{n}}",
       "cell_name": "cash book row {{row}}, {{column}}",
       "correction": "Proposed correction for {{path}}: {{from}} to {{to}}",
       "raised_by": "Raised by {{name}}, {{date}}",
@@ -3973,7 +4027,10 @@
       "start_date": "Start date",
       "start_hint": "From this date a church's weekly reports fill its monthly and quarterly figures.",
       "live_from": "Starts {{date}}",
-      "not_live": "Not started"
+      "not_live": "Not started",
+      "by_month": "By month",
+      "by_quarter": "By quarter",
+      "remittances_hint": "Records only. Due is what the confirmed weeks remit; received is the weeks with an Official Use record."
     },
     "kind": {
       "trust": "Trust",
@@ -4001,10 +4058,22 @@
       "difference": "Difference",
       "amount": "Amount",
       "previous": "Year before",
-      "current": "This year",
+      "current": "This period",
       "weeks": "Weeks",
       "weeks_final": "Weeks confirmed",
-      "weeks_expected": "Weeks expected"
+      "weeks_expected": "Weeks expected",
+      "combined_remitted": "Combined, remitted",
+      "combined_local": "Combined, kept",
+      "retained": "Kept at church",
+      "outstanding": "Outstanding",
+      "receipts": "Receipts",
+      "cash_book": "Cash book",
+      "declaration": "Declaration",
+      "slips": "Deposit slips",
+      "cash_book_less_declaration": "Cash book less declaration",
+      "declaration_less_slips": "Declaration less slips",
+      "cash_book_less_slips": "Cash book less slips",
+      "change_pct": "Change %"
     },
     "auditors": {
       "title": "Auditors",

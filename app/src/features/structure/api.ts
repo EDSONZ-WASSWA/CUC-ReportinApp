@@ -18,6 +18,8 @@ export type StructureChurch = {
   id: number; district_id: number; district: string; zone_id: number; zone: string; name: string; type: string; type_name: string | null;
   sort: number; location: string | null; contact_name: string | null; contact_phone: string | null; contact_email: string | null;
   retired_on: string | null; active: boolean;
+  /** L307.4: the date from which the church's weekly reports fill its other reports. */
+  treasury_live_from?: string | null;
   pending_move: { district_id: number; district: string; from_date: string } | null;
 };
 export type StructureType = { id: number; level: 'church' | 'district'; key: string; name: string; sort: number; retired_on: string | null; in_use: number };

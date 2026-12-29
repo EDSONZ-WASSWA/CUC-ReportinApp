@@ -10,6 +10,7 @@ export function editErrorText(e: unknown, t: TFunction): string {
     switch (e.code) {
       case 'edit_window_closed': return t('reports.edit_window_closed');
       case 'period_audited': return t('p11.audit.period_audited', { name: (e.details as { by?: string } | undefined)?.by ?? '' });
+      case 'rollup_locked': return t('p11.rollup.locked_edit');
       case 'hidden_problems': return t('reports.edit_hidden_blocked', { count: Math.max(1, hiddenProblemsCount(e.details)) });
       case 'warnings_unacknowledged': return t('reports.edit_warnings_unacknowledged');
       case 'edit_conflict':

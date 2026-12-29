@@ -213,7 +213,7 @@ export default function ReportDetailScreen() {
         locale={exportLocale}
         details={(
           <GlassCard>
-            <FormRenderer definition={submission.definition!} answers={submission.answers ?? {}} readOnly confirmations={signOffConfirmations(submission)} autoValues={submission.auto_values} />
+            <FormRenderer definition={submission.definition!} answers={submission.answers ?? {}} readOnly rollups={submission.rollups} confirmations={signOffConfirmations(submission)} autoValues={submission.auto_values} />
           </GlassCard>
         )}
       />

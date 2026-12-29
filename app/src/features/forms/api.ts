@@ -111,11 +111,14 @@ export type SaveInput = {
   resolved_paths?: string[];
 };
 
+/** L307.4: a value sent for a field the weekly reports fill; the server kept `value` instead. */
+export type RollupIgnored = { path: string; typed: unknown; value: string };
+
 export function useSave() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: SaveInput) =>
-      api<{ submission: Submission }>(`submissions/${id}`, { method: 'PUT', body, anySession: true }),
+      api<{ submission: Submission; rollup_ignored?: RollupIgnored[] }>(`submissions/${id}`, { method: 'PUT', body, anySession: true }),
     onMutate: () => askSession(getToken),
     onSuccess: async (d, _v, asked) => {
       if (await asked?.unchanged()) qc.setQueryData(['submission', d.submission.id], { submission: d.submission });

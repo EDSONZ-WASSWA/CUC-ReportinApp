@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import type { FormDefinition } from '../src/features/forms/types';
-import { rowsOf } from '../src/features/treasury/live/rows';
 import {
   currentWeek, definitionPart, formatDecimal, giverText, isAuditorHome, isTreasurerHome, matchGivers,
   mayDecideMerges, mayOpenRegister, mayProposeMerges, maySeeGiverNames, sumDecimals, summariseWeek, type Giver,
@@ -97,13 +96,7 @@ describe('the weekly report is read from its definition', () => {
   });
 });
 
-describe('workspace rows and targets', () => {
-  it('spreads figure maps into columns and hides ids', () => {
-    const { columns, rows } = rowsOf({ data: [{ church: { id: 1, name: 'A' }, church_id: 1, totals: { tithe: '1.0000' } }] });
-    expect(columns).toEqual(['church', 'tithe']);
-    expect(rows[0].tithe).toBe('1.0000');
-    expect(rowsOf(undefined)).toEqual({ columns: [], rows: [] });
-  });
+describe('targets', () => {
   it('offers only columns prefilled from a target', () => {
     const definition = { sections: [{ key: 's', layout: 'church_table', columns: [{ key: 'x', prefill: 'target' }, { key: 'y' }] }, { key: 'f', layout: 'table', columns: [{ key: 'z', prefill: 'target' }] }] } as unknown as FormDefinition;
     expect(targetColumns(definition).map((c) => c.key)).toEqual(['x']);
