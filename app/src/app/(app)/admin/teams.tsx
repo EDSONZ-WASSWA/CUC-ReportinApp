@@ -11,6 +11,7 @@ import { DepartmentsTab } from '../../../features/admin/DepartmentsTab';
 import { UserPicker, type PickedUser } from '../../../features/admin/UserPicker';
 import { delegationBody, EMPTY_DELEGATION, firstExpiry, scopeText, type DelegationInput } from '../../../features/admin/delegations';
 import { zoneLabel, zoneOptions } from '../../../features/accounts/model';
+import { rowState, type RowState } from '../../../features/confirmations/model';
 import { useFormChoices } from '../../../features/settings/api';
 import { useTerms } from '../../../i18n/useTerms';
 import { useConfDate } from '../../../lib/useConfDate';
@@ -30,6 +31,10 @@ import { errorField, retiredErrorKey } from '../../../features/structure/model';
 import { withReference } from '../../../lib/requestRef';
 
 const DELEGATION_ERRORS = ['delegation_to_self', 'it_admin_role_conflict', 'user_not_approved', 'district_required', 'unknown_form', 'requested_by_not_officer'];
+const STATE_TEXT: Record<RowState, string> = {
+  waiting: 'admin.waiting_for_officer', declined: 'admin.officer_declined', lapsed: 'admin.confirmation_lapsed',
+  revoked: 'admin.revoked', live: 'admin.live', expired: 'admin.expired',
+};
 
 /** Server error code -> translated message; anything else keeps the server text. */
 export function delegationError(e: unknown, t: (k: string) => string): string {
@@ -154,6 +159,27 @@ function ZoneLeadersTab() {
   );
 }
 
+/** Only approved (active) officers, every page of each role. */
+function OfficerChips({ label, value, onChange }: { label: string; value: number | null; onChange: (id: number) => void }) {
+  const { theme } = useTheme();
+  const presidents = useAllAdminUsers({ role: 'president', status: 'approved' }).data ?? [];
+  const secretaries = useAllAdminUsers({ role: 'executive_secretary', status: 'approved' }).data ?? [];
+  const treasurers = useAllAdminUsers({ role: 'executive_treasurer', status: 'approved' }).data ?? [];
+  const officers = [...presidents, ...secretaries, ...treasurers].filter((u, i, all) => u.status === 'approved' && all.findIndex((x) => x.id === u.id) === i);
+  return (
+    <>
+      <Text style={[styles.meta, { color: theme.textSoft, marginTop: 8 }]}>{label}</Text>
+      <View style={styles.chips}>
+        {officers.map((o) => (
+          <Pressable key={o.id} onPress={() => onChange(o.id)} style={[styles.chip, { borderColor: theme.glassBorder }, value === o.id && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: value === o.id }}>
+            <Text style={[styles.chipText, { color: theme.textSoft }, value === o.id && { color: theme.accent }]}>{o.name}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </>
+  );
+}
+
 function AssistantsTab() {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -161,7 +187,8 @@ function AssistantsTab() {
   const [person, setPerson] = useState<PickedUser | null>(null);
   const [perms, setPerms] = useState<string[]>(['reports.view.all', 'reports.export']);
   const grantable = ['reports.view.all', 'reports.export'];
-  const add = useAdminMutation((b: { user_id: number; permissions: string[] }) => api('admin/assistants', { method: 'POST', body: b }), ['admin-assistants']);
+  const [officerId, setOfficerId] = useState<number | null>(null);
+  const add = useAdminMutation((b: { user_id: number; officer_user_id: number; permissions: string[] }) => api('admin/assistants', { method: 'POST', body: b }), ['admin-assistants']);
   const revoke = useAdminMutation((id: number) => api(`admin/assistants/${id}`, { method: 'DELETE' }), ['admin-assistants']);
   const [err, setErr] = useState<string | null>(null);
 
@@ -170,7 +197,7 @@ function AssistantsTab() {
     <>
       <Text style={[styles.section, { color: theme.text }]}>{t('admin.add_assistant')}</Text>
       <UserPicker label={t('admin.person')} value={person} onChange={setPerson} />
-      <NeuButton title={t('common.add')} disabled={!person} onPress={() => { setErr(null); if (person) add.mutateAsync({ user_id: person.id, permissions: perms }).then(() => setPerson(null)).catch((e) => setErr(e.message)); }} />
+      <OfficerChips label={t('admin.assistant_officer')} value={officerId} onChange={setOfficerId} />
       <View style={styles.chips}>
         {grantable.map((p) => (
           <Pressable key={p} onPress={() => setPerms((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]))} style={[styles.chip, { borderColor: theme.glassBorder }, perms.includes(p) && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: perms.includes(p) }}>
@@ -178,6 +205,13 @@ function AssistantsTab() {
           </Pressable>
         ))}
       </View>
+      <Text style={[styles.meta, { color: theme.textSoft, marginBottom: 8 }]}>{t('admin.confirmation_hint')}</Text>
+      <NeuButton title={t('common.add')} disabled={!person || officerId === null} loading={add.isPending} onPress={() => {
+        if (!person || officerId === null) return;
+        setErr(null);
+        add.mutateAsync({ user_id: person.id, officer_user_id: officerId, permissions: perms })
+          .then(() => { setPerson(null); setOfficerId(null); }).catch((e) => setErr(e.message));
+      }} />
       {err ? <Text accessibilityRole="alert" style={[styles.meta, { color: theme.danger }]}>{err}</Text> : null}
       {isLoading ? <SkeletonBlock lines={3} /> : null}
       {(data ?? []).map((a) => (
@@ -185,9 +219,10 @@ function AssistantsTab() {
           <View style={{ flex: 1 }}>
             <Text style={[styles.name, { color: theme.text }]}>{a.assistant.name}</Text>
             <Text style={[styles.meta, { color: theme.textSoft }]}>{t('admin.via_officer', { name: a.officer.name })} · {a.permissions.join(', ')}</Text>
+            {rowState(a) !== 'live' ? <Text style={[styles.meta, { color: theme.warnText }]}>{t(STATE_TEXT[rowState(a)])}</Text> : null}
           </View>
-          <Pressable onPress={() => revoke.mutateAsync(a.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('common.revoke')} style={styles.tap}>
-            <Text style={[styles.action, { color: theme.danger }]}>{t('common.revoke')}</Text>
+          <Pressable onPress={() => revoke.mutateAsync(a.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={rowState(a) === 'waiting' ? t('admin.withdraw') : t('common.revoke')} style={styles.tap}>
+            <Text style={[styles.action, { color: theme.danger }]}>{rowState(a) === 'waiting' ? t('admin.withdraw') : t('common.revoke')}</Text>
           </Pressable>
         </GlassCard>
       ))}
@@ -203,11 +238,6 @@ function DelegationsTab() {
   const terms = useTerms();
   const today = useConfDate().today();
   const forms = useFormChoices().data ?? [];
-  // Only approved (active) officers, every page of each role.
-  const presidents = useAllAdminUsers({ role: 'president', status: 'approved' }).data ?? [];
-  const secretaries = useAllAdminUsers({ role: 'executive_secretary', status: 'approved' }).data ?? [];
-  const treasurers = useAllAdminUsers({ role: 'executive_treasurer', status: 'approved' }).data ?? [];
-  const officers = [...presidents, ...secretaries, ...treasurers].filter((u, i, all) => u.status === 'approved' && all.findIndex((x) => x.id === u.id) === i);
   const [delegate, setDelegate] = useState<PickedUser | null>(null);
   const [zoneId, setZoneId] = useState<number | null>(null);
   const [draft, setDraft] = useState(EMPTY_DELEGATION);
@@ -222,14 +252,7 @@ function DelegationsTab() {
     <>
       <Text style={[styles.section, { color: theme.text }]}>{t('admin.new_delegation')}</Text>
       <UserPicker label={t('admin.delegation_delegate')} value={delegate} onChange={setDelegate} />
-      <Text style={[styles.meta, { color: theme.textSoft, marginTop: 8 }]}>{t('admin.delegation_requested_by')}</Text>
-      <View style={styles.chips}>
-        {officers.map((o) => (
-          <Pressable key={o.id} onPress={() => set({ requested_by: o.id })} style={[styles.chip, { borderColor: theme.glassBorder }, draft.requested_by === o.id && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: draft.requested_by === o.id }}>
-            <Text style={[styles.chipText, { color: theme.textSoft }, draft.requested_by === o.id && { color: theme.accent }]}>{o.name}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <OfficerChips label={t('admin.delegation_requested_by')} value={draft.requested_by} onChange={(requested_by) => set({ requested_by })} />
       <Combobox
         label={zoneLabel(zones, terms.level('zone'), terms.level('station'))}
         value={zoneId === null ? null : String(zoneId)}
@@ -251,6 +274,7 @@ function DelegationsTab() {
         onChange={(form_key) => set({ form_key })}
       />
       <DatePicker label={t('admin.delegation_until')} value={draft.expires_on} onChange={(expires_on) => set({ expires_on })} min={firstExpiry(today)} />
+      <Text style={[styles.meta, { color: theme.textSoft, marginBottom: 8 }]}>{t('admin.confirmation_hint')}</Text>
       <NeuButton title={t('common.grant')} disabled={!body} loading={create.isPending} onPress={() => {
         if (!body) return;
         setErr(null);
@@ -267,12 +291,12 @@ function DelegationsTab() {
             <Text style={[styles.meta, { color: theme.textSoft }]}>
               {d.form?.key ?? t('admin.all_forms')} · {scopeText(d, zones, t(`common.${d.scope_type}`, d.scope_type))}
               {d.expires_on ? ` · ${t('admin.expires_on', { date: d.expires_on })}` : ''}
-              {d.revoked ? ` · ${t('admin.revoked')}` : d.live ? ` · ${t('admin.live')}` : ` · ${t('admin.expired')}`}
+              {` · ${t(STATE_TEXT[rowState(d)])}`}
             </Text>
           </View>
-          {d.live ? (
-            <Pressable onPress={() => revoke.mutateAsync(d.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('common.revoke')} style={styles.tap}>
-              <Text style={[styles.action, { color: theme.danger }]}>{t('common.revoke')}</Text>
+          {d.live || rowState(d) === 'waiting' ? (
+            <Pressable onPress={() => revoke.mutateAsync(d.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={d.live ? t('common.revoke') : t('admin.withdraw')} style={styles.tap}>
+              <Text style={[styles.action, { color: theme.danger }]}>{d.live ? t('common.revoke') : t('admin.withdraw')}</Text>
             </Pressable>
           ) : null}
         </GlassCard>

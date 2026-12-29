@@ -528,6 +528,22 @@ The review found 2 major and 14 minor findings. These are the decisions on each.
    - publishing without the approval;
    - an intervention on a draft;
    - the officer's confirmation of seats and delegations, and their place in the feed.
+8. **Approving a registration is announced like any account the IT admin opens (the re-review's N1, major).**
+   - The reviewer found that `ApprovalService::approve` activated the claimed posting, granted its role and told nobody. So an IT admin could register an account under a mailbox they control, approve it, and read a district's reports and giving.
+   - D37 says the IT admin approves every account except treasurers, so the approval stays theirs. The fix is the one L241.2 already applies when the IT admin creates or posts a content account: nothing is opened in silence.
+     - An approval goes onto the officers' "Account changes" feed as `registration_approved`, with the posting.
+     - The zone-leadership posting's notice is turned on.
+     - The district pastor and the associates of the district are told in the app when an account is approved into their district. They know their colleagues, and an unknown name reaches the officers at once.
+   - A confirmation step before access, like the one for treasurers (D37) and seats (L265.2), would change who approves pastors. That is the owner's choice. It is listed for the owner, with the same question for an account the IT admin creates or posts. The owner's answer is no (D95).
+9. **Minor findings of the re-review.**
+   - A publish sending `approval: {}` answers `422`, not `500`.
+   - Publishing writes a form-level due rule only when `FormImpact::dueRule()` says it changes, reusing that result. It never writes over an existing row's approval.
+   - `GET /me/confirmations` writes nothing. It leaves out pending rows that are past their 7 days, and lapsing stays with the hourly command and the answer routes.
+   - A delegation lapses by the conference's date (`ConferenceClock::today()`), not by UTC.
+   - Two doc comments are moved back above their functions.
+   - `GET /staff/account-changes` returns `confirmed_by`, so the officers see which officer confirmed.
+10. **The same rule for auditors (phase 11).** An auditor assignment made by the IT admin opens giving by name, so it waits for the Executive Treasurer's confirmation, as seats do here (`docs/p11/DESIGN.md` L310.2).
+11. **Withdrawn (D95).** A second person's confirmation of postings that read giving by name was decided on 29 December 2026 and withdrawn by the owner the same day, before any of it was built. Approvals stay as D37 says, announced as in 8 above.
 
 ## 4. Work order
 

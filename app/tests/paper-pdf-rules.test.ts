@@ -140,6 +140,12 @@ describe('QR in the footer (D86)', () => {
     expect(crispQr(out)).toBe(out);
   });
 
+  it('the SVG loses its class names, which React refuses on an element', () => {
+    const out = crispQr('<svg class="qr-svg qrcode" viewBox="0 0 29 29"><path class="qr-4 dark" d="M2 2h1v1H2z"/></svg>');
+    expect(out).not.toContain('class=');
+    expect(out).toContain('<path d="M2 2h1v1H2z"/>');
+  });
+
   it('the footer text shows the QR link; without a QR it falls back to the verify path', () => {
     const t = (k: string, o?: Record<string, unknown>) => (k === 'paper.verify_at' ? `Verify at ${o?.url}` : k === 'paper.reference' ? 'Reference' : k);
     const footer = { reference_no: 'R1', version: null, verify: { code: 'abc', path: '/v/abc' }, edited: null, text: null };

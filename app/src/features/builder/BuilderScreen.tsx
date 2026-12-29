@@ -52,6 +52,7 @@ import { SettingsTab } from './SettingsTab';
 import { setProp } from './setProp';
 import { StateBadge } from './StateBadge';
 import { withReference } from '../../lib/requestRef';
+import type { Approval as PolicyApproval } from '../reporting/model';
 
 /** Editing needs this width (L153); narrower windows are read-only. */
 export const EDIT_MIN_WIDTH = 1024;
@@ -198,7 +199,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
     }
   };
 
-  const run = async (kind: 'submit' | 'withdraw' | 'publish' | 'discard') => {
+  const run = async (kind: 'submit' | 'withdraw' | 'publish' | 'discard', policy?: PolicyApproval) => {
     setConfirm(null);
     try {
       if (kind === 'submit') {
@@ -212,7 +213,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
         await qc.refetchQueries({ queryKey: ['design-form', formKey] });
         toast.success(t('admin.draft_discarded')); onDiscarded?.(); }
       if (kind === 'publish') {
-        const res = await actionsApi.publish.mutateAsync();
+        const res = await actionsApi.publish.mutateAsync(policy ? { approval: policy } : {});
         toast.success(t('admin.published_version', { v: res.version, extra: res.applies_to ? ` — ${t('admin.applies_from', { label: res.applies_to.label })}` : '' }));
       }
       setDirty(false);
@@ -220,6 +221,11 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
       const found = issuesFromError(e);
       if (found) showRefusal(found);
       if (found?.[0]?.code === 'display_name_taken') return;
+      // L265.1: the rule in force changed since the dialog read it; ask again, with the approval boxes.
+      if (e instanceof ApiError && e.code === 'policy_approval_required') {
+        void qc.invalidateQueries({ queryKey: ['design-impact', formKey] });
+        setConfirm('publish');
+      }
       setNotice(e instanceof ApiError ? withReference(t(`builder.err.${e.code}`, { defaultValue: e.message }), e) : e instanceof Error ? e.message : t('admin.publish_failed'));
     }
   };
@@ -388,7 +394,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
         version={detail.draft?.version ?? null}
         approval={approval}
         busy={actionsApi.publish.isPending}
-        onPublish={() => void run('publish')}
+        onPublish={(policy) => void run('publish', policy)}
       />
       {more ? <FormActions detail={detail} visible onClose={() => setMore(false)} /> : null}
       <Modal visible={confirm === 'discard'} onClose={() => setConfirm(null)} title={t('admin.discard_draft')}>

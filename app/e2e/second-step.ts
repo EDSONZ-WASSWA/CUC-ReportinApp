@@ -78,12 +78,13 @@ const storedToken = (page: Page) => page.evaluate(() => window.localStorage.getI
 
 /** Fills in the sign-in screen that is open, and the second step if it follows. Returns once a token is stored. */
 export async function signInHere(page: Page, identifier: string, password: string): Promise<void> {
-  const name = page.getByLabel(/Email or phone/i);
+  // A sign-in screen left underneath by an earlier sign-in stays mounted, hidden: only the one on show counts.
+  const name = page.getByLabel(/Email or phone/i).filter({ visible: true });
   // Metro can take more than 30 s to serve a cold web bundle.
   await name.waitFor({ state: 'visible', timeout: 90_000 });
   await name.fill(identifier);
-  await page.getByLabel(/^Password/i).fill(password);
-  await page.getByRole('button', { name: /^Sign in$/ }).click();
+  await page.getByLabel(/^Password/i).filter({ visible: true }).fill(password);
+  await page.getByRole('button', { name: /^Sign in$/ }).filter({ visible: true }).click();
 
   const code = page.getByLabel('6-digit code');
   await expect.poll(async () => /\/second-step/.test(page.url()) || !!(await storedToken(page)), { timeout: 240_000 }).toBe(true);

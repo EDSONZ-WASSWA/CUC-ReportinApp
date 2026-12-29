@@ -9,6 +9,7 @@ import { api } from '../../lib/api';
 import type { FormDefinition } from '../forms/types';
 import { toV2 } from '../forms/upgrade';
 import type { PaperModel } from '../forms/paper/types';
+import type { Approval as PolicyApproval } from '../reporting/model';
 
 export type Unit = { key: string; name: string; kind?: 'department' | 'office' | string };
 export type UserRef = { id: number; name: string };
@@ -174,8 +175,9 @@ export function useDesignActions(key: string) {
       onSuccess: done,
     }),
     publish: useMutation({
-      mutationFn: () =>
-        api<{ version: number; applies_from: string | null; applies_to: DesignFormDetail['applies_to']; applies_to_current_period: boolean; moved_drafts: number }>(`design/forms/${key}/publish`, { method: 'POST' }),
+      // L265.1: the policy approval goes along when the version changes when the report is due.
+      mutationFn: (body: { approval?: PolicyApproval } = {}) =>
+        api<{ version: number; applies_from: string | null; applies_to: DesignFormDetail['applies_to']; applies_to_current_period: boolean; moved_drafts: number }>(`design/forms/${key}/publish`, { method: 'POST', body }),
       onSuccess: done,
     }),
     discardDraft: useMutation({
@@ -253,6 +255,8 @@ export type Impact = {
   first_version: boolean;
   current_period: PeriodRef | null;
   next_period: PeriodRef | null;
+  due_rule_changes?: boolean;
+  due_rule?: { in_force: { type: string; days: number } | null; version: { type: string; days: number }; effective_from: string } | null;
   choices: {
     next_period: { drafts_moved: number; drafts_stay: number; reports_unchanged: number };
     current_period: { drafts_moved: number; returned_stay: number; reports_unchanged: number };
@@ -264,6 +268,7 @@ export function useImpact(key: string, enabled: boolean, version?: number) {
     queryKey: ['design-impact', key, version ?? null],
     enabled,
     queryFn: () => api<Impact>(`design/forms/${key}/impact${version ? `?version=${version}` : ''}`),
+    refetchOnMount: 'always',
   });
 }
 

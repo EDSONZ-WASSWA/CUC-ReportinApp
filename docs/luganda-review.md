@@ -295,7 +295,7 @@ The API side added 7 messages in `api/lang/en/cuc.php`:
 
 ## Phase 9 strings awaiting translation (English placeholders in `lg.json`, 29 Dec 2026)
 
-Phase 9 added 930 keys to `en.json`, for the IT admin console. All of them are in `lg.json` with their English text, so the parity test passes.
+Phase 9 added 968 keys to `en.json`, for the IT admin console. All of them are in `lg.json` with their English text, so the parity test passes.
 
 To find them, look for the keys in these areas whose `lg.json` text is the same as their `en.json` text.
 
@@ -323,18 +323,20 @@ To find them, look for the keys in these areas whose `lg.json` text is the same 
 - **settings** (29)
 - **support** (37)
 - **system_status** (53)
+- **confirmations** (21): the officer's card for confirming or declining an assistant's seat or a delegation (L265.2). Only officers see it.
+- **admin** (6 more), **account_changes** (4 more) and **builder** (3 more): the waiting, declined and lapsed seats, the feed's new changes and "Confirmed by", and the publish dialog's approval step.
 
 Three existing keys changed their English text: `auth.position_treasurer_hint`, `auth.position_assistant_treasurer_hint` (they no longer point to a part of the form that has moved) and `backups.empty_hint`. None of them had a Luganda text.
 
 75 keys were removed with the screens they served: the old admin dashboard's attention items and shortcut chips, the menu items Admin, Approvals and Backups (now inside the console), and the settings `backups.retention` and `session.idle_timeout_minutes`. Two of them had a Luganda text: `auth.claim_station_director` and `auth.claim_zone_leader`. Registration now picks the role from a fixed list.
 
-The API side added 127 messages: 126 in `api/lang/en/cuc.php` and 1 in `api/lang/en/validation.php`. None were removed or changed. `api/lang/lg/` does not exist yet, so they show in English (D43).
+The API side added 133 messages: 132 in `api/lang/en/cuc.php` and 1 in `api/lang/en/validation.php`. None were removed or changed. `api/lang/lg/` does not exist yet, so they show in English (D43).
 
 **Translate these first.** Everyone with an account receives them:
 - **Sign-in and account errors** (`cuc.errors`, 12): `account_suspended`, `account_suspended_until`, `second_step_enrolment_required`, `second_step_required`, `second_step_challenge_expired`, `second_step_code_invalid`, `second_step_method_unavailable`, `second_step_locked`, `second_step_no_pending`, `second_step_not_enabled`, `mail_unavailable`, `deletion_request_pending`.
 - **Security emails** (`cuc.mail`, 23): `security.*` (3), `security_new_device.*` (2), `security_second_step_changed.*` (2), `sign_in_code.*` (4), `account_changed_by_admin.*` (2), `email_changed.*` (3), `account_deletion_closed.*` (3), `account_deletion_refused.*` (3) and `account_deletion_note`.
-- **In-app notices** (`cuc.notifications`, 10): `security_new_device`, `security_second_step_changed`, `account_changed_by_admin`, `edit_grant_ended` and `account_deletion_decided`, each with a `title` and a `body`.
-- **Words put into those messages** (24): `cuc.security.client.*` (web, ios, android), `cuc.security.second_step_change.*` (4), `cuc.accounts.change.*` (9), `cuc.confirmation.kind.*` (assistant_seat, delegation) and `cuc.support.category.*` (6), the categories of a support issue.
+- **In-app notices** (`cuc.notifications`, 12): `security_new_device`, `security_second_step_changed`, `account_changed_by_admin`, `edit_grant_ended`, `account_deletion_decided` and `registration_approved_in_district` (to the district's pastors, L265.8), each with a `title` and a `body`.
+- **Words put into those messages** (28): `cuc.security.client.*` (web, ios, android), `cuc.security.second_step_change.*` (4), `cuc.accounts.change.*` (10, with `registration_approved`), `cuc.accounts.role.*` (district_pastor, associate_pastor), `cuc.accounts.in_church`, `cuc.confirmation.kind.*` (assistant_seat, delegation) and `cuc.support.category.*` (6), the categories of a support issue.
 - **The password rule** (1): `validation.cuc_password_breached`.
 
 **Then these.** Only officers, the IT admin and the system owners see them:

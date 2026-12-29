@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useOrgDirectory } from '../../features/admin/api';
+import { ConfirmationsCard } from '../../features/confirmations/ConfirmationsCard';
 import { AccountChanges } from '../../features/staff/AccountChanges';
 import { telHref, useStaff, type StaffMember } from '../../features/staff/api';
 import { postingPlace, STAFF_ROLES, staffZone, type StaffFilters } from '../../features/staff/model';
@@ -72,6 +73,7 @@ export default function StaffScreen() {
   return (
     <Screen>
       <PageHeader title={t('staff.title')} description={t('staff.description')} />
+      <ConfirmationsCard />
       {can('account_changes.view') ? (
         <View style={styles.tabs}>
           <SegmentedControl semantics="tabs" options={[{ value: 'directory', label: t('account_changes.directory') }, { value: 'changes', label: t('account_changes.title') }]} value={tab} onChange={setTab} />

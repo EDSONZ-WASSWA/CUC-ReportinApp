@@ -1078,7 +1078,13 @@
     "person": "Person",
     "posting_moved": "Posting saved.",
     "delegation_form": "Form (leave empty for all forms)",
-    "delegation_until": "Expires on"
+    "delegation_until": "Expires on",
+    "assistant_officer": "Officer the assistant works for",
+    "confirmation_hint": "Nothing is granted until the officer confirms. A request lapses after 7 days.",
+    "waiting_for_officer": "Waiting for the officer",
+    "officer_declined": "Declined by the officer",
+    "confirmation_lapsed": "Lapsed, not confirmed in time",
+    "withdraw": "Withdraw"
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",
@@ -2216,7 +2222,8 @@
       "unknown_form": "That form does not exist.",
       "permission_denied": "The camera is not allowed.",
       "too_many_requests": "Too many uploads in a minute. Wait a moment and add the file again.",
-      "display_name_taken": "Another form already lists under this name. Choose another."
+      "display_name_taken": "Another form already lists under this name. Choose another.",
+      "policy_approval_required": "This version changes when the report is due. Give the approval, then publish."
     },
     "prop": {
       "schema_version": "Schema version",
@@ -2435,7 +2442,9 @@
       "impact_failed": "The counts could not be loaded.",
       "owner_chose_current": "The owner chose to apply this version to the current period.",
       "owner_chose_next": "The owner chose to apply this version from the next period (the default).",
-      "never_deleted": "No report or answer is deleted. A published version is never changed."
+      "never_deleted": "No report or answer is deleted. A published version is never changed.",
+      "due_changes": "This version changes when the report is due: from {{from}} to {{to}} days after the period ends.",
+      "due_from": "The change applies from {{date}}."
     },
     "hist": {
       "versions": "Versions",
@@ -3133,8 +3142,12 @@
       "second_step_reset": "Second step reset",
       "email_changed": "Email changed",
       "posting_changed": "Posting changed",
-      "reactivated": "Account reactivated"
-    }
+      "reactivated": "Account reactivated",
+      "assistant_seated": "Made an officer assistant",
+      "delegation_granted": "Given a delegation",
+      "registration_approved": "Registration approved"
+    },
+    "confirmed_by": "Confirmed by {{name}}"
   },
   "console": {
     "sections": "Sections",
@@ -3773,5 +3786,32 @@
     "switch_required": "Your account must use the app lock.",
     "signed_out_failed": "You were signed out after too many failed attempts to unlock the app.",
     "signed_out_no_lock": "You were signed out. Set up a screen lock on this phone, then sign in again."
+  },
+  "confirmations": {
+    "title": "Waiting for your confirmation",
+    "seat": "{{name}} as your officer assistant.",
+    "delegation": "{{name}} to fill reports for {{district}} ({{form}}).",
+    "prepared_by": "Prepared by {{name}}",
+    "lapses": "Lapses on {{date}}",
+    "confirm": "Confirm",
+    "decline": "Decline",
+    "confirm_title": "Confirm this request?",
+    "confirm_body": "It takes effect as soon as you confirm.",
+    "decline_title": "Decline this request?",
+    "decline_body": "Nothing is granted, and the person who prepared it is told.",
+    "done_confirm": "Confirmed for {{name}}.",
+    "done_decline": "Declined for {{name}}.",
+    "permission": {
+      "reports_view_all": "Sees all reports",
+      "reports_export": "Exports reports"
+    },
+    "error": {
+      "not_found": "This request is no longer there. It may have been withdrawn.",
+      "forbidden": "Only an officer can answer this request.",
+      "not_pending": "This request is no longer waiting. It was already answered or it lapsed.",
+      "user_not_approved": "This account is no longer approved, so it cannot be confirmed. You can decline the request.",
+      "it_admin_role_conflict": "This account now holds an admin role, so it cannot be confirmed. You can decline the request."
+    },
+    "until": "Until {{date}}"
   }
 }

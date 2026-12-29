@@ -123,14 +123,16 @@ final class FormImpact
         ];
     }
 
-    /** Effective date of a form's own rule when it has no reports yet: it applies to every period. */
+    /** Effective date of a new form's own rule (POST /design/forms): it applies to every period. */
     public const FROM_START = '2000-01-01';
 
     /**
      * L265.1, D33: what publishing the version does to the form's due rule. Null when the definition
-     * has none. "In force" is the rule that would govern the periods the change reaches: for a form
-     * with reports, on the day the change would take effect (the next period of the version's cycle);
-     * for one with none, today. The form's own row, else the cycle's, else the default.
+     * has none. "In force" is the rule that would govern the periods the change reaches, on the day
+     * the change would take effect: for a form with reports, the first day of the next period of the
+     * version's cycle; for one with none, the first day of the current period (today when there is
+     * none), so the new rule governs today even when the form has an own row already in force. The
+     * form's own row, else the cycle's, else the default.
      *
      * @return array{changes: bool, in_force: mixed, version: array{type: string, days: int}, effective_from: string, has_reports: bool}|null
      */
@@ -143,8 +145,9 @@ final class FormImpact
         $value = ['type' => 'days_after_end', 'days' => (int) $days];
         $cycle = self::cycleOf($version, $form);
         $hasReports = Submission::query()->where('form_id', $form->id)->exists();
-        $from = $hasReports ? ReportingRules::nextEffectiveFrom($cycle) : self::FROM_START;
-        $on = $hasReports ? $from : ConferenceClock::today($form->conference_id);
+        $from = $hasReports ? ReportingRules::nextEffectiveFrom($cycle)
+            : (self::currentPeriod($cycle, (int) $form->conference_id)?->starts_on?->toDateString() ?? ConferenceClock::today($form->conference_id));
+        $on = $from;
         $own = ReportingPolicy::query()->where('scope', 'form')->where('form_id', $form->id)->where('key', 'due_rule')
             ->where('effective_from', '<=', $on)->orderByDesc('effective_from')->orderByDesc('id')->first();
         $inForce = $own?->value ?? ReportingRules::cycleValue((int) $form->conference_id, $cycle, $on, 'due_rule');
