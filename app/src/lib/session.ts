@@ -5,7 +5,7 @@
 
 /** The fields of the signed-in user that decide where the app opens. */
 export type SessionUser = {
-  status: 'pending' | 'approved' | 'rejected' | 'deactivated';
+  status: 'pending' | 'approved' | 'rejected' | 'deactivated' | 'suspended';
   must_change_password: boolean;
   /** L238: absent on the stored user of an older build. */
   second_step?: { required: boolean; enabled: boolean; enrolment_required: boolean };
@@ -65,18 +65,18 @@ export function emitSecondStepEnrolmentRequired(): void {
   for (const listener of [...enrolListeners]) listener();
 }
 
-const closedListeners = new Set<Listener>();
+const closedListeners = new Set<(code?: string) => void>();
 
 /** Subscribe to "this account is no longer active" (L207.1); returns the unsubscribe. */
-export function onAccountClosed(listener: Listener): () => void {
+export function onAccountClosed(listener: (code?: string) => void): () => void {
   closedListeners.add(listener);
   return () => {
     closedListeners.delete(listener);
   };
 }
 
-export function emitAccountClosed(): void {
-  for (const listener of [...closedListeners]) listener();
+export function emitAccountClosed(code?: string): void {
+  for (const listener of [...closedListeners]) listener(code);
 }
 
 const leaveListeners = new Set<() => Promise<void>>();

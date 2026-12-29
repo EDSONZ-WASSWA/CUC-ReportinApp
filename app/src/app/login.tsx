@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts } from '../constants/theme';
 import { ApiError } from '../lib/api';
+import { shortDate } from '../lib/calendar';
 import { useAuth } from '../lib/auth';
 import { useConfig } from '../lib/ConfigProvider';
 import { takeReturnTo } from '../lib/return-to';
@@ -20,7 +21,7 @@ import { Screen } from '../ui/Screen';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
 export default function Login() {
-  const { signIn, user: signedIn, offline, serverDown, closed } = useAuth();
+  const { signIn, user: signedIn, offline, serverDown, closed, suspended } = useAuth();
   // L205: opened with no connection and no stored user; if `/me` answers later, the app opens by itself.
   const [openedOffline] = useState(offline);
   // L206: whose unsent changes are waiting on this device.
@@ -29,7 +30,7 @@ export default function Login() {
     void waitingPeople().then(setWaiting);
   }, [closed]);
   const { reset, expired } = useLocalSearchParams<{ reset?: string; expired?: string }>();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { appName, config } = useConfig();
   const { theme } = useTheme();
   const [identifier, setIdentifier] = useState('');
@@ -81,8 +82,13 @@ export default function Login() {
         {expired === '1' && !error ? <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{t('second_step.error.challenge_expired')}</Text> : null}
         {offline && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t(serverDown ? 'auth.server_unavailable' : 'auth.no_connection')}</Text> : null}
         {waiting.map(({ id, name }) => <Text key={id} style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.unsent_waiting', { name })}</Text>)}
-        {closed ? <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{t('auth.account_closed')}</Text> : null}
-        {error && !closed ? <Text style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{error}</Text> : null}
+        {suspended ? (
+          <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>
+            {suspended.until ? t('auth.account_suspended_until', { date: shortDate(suspended.until.slice(0, 10), i18n.language) }) : t('auth.account_suspended')}
+          </Text>
+        ) : null}
+        {closed && !suspended ? <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{t('auth.account_closed')}</Text> : null}
+        {error && !closed && !suspended ? <Text style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{error}</Text> : null}
         <NeuInput
           label={t('auth.identifier_label')}
           placeholder={t('auth.identifier_placeholder')}

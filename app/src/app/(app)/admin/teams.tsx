@@ -70,7 +70,7 @@ function DepartmentsTab() {
   const { data: members } = useDepartmentMembers(membersOf);
   const [key, setKey] = useState('');
   const [name, setName] = useState('');
-  const [userId, setUserId] = useState('');
+  const [person, setPerson] = useState<PickedUser | null>(null);
   const create = useAdminMutation((b: { key: string; name: string }) => api('admin/departments', { method: 'POST', body: b }), ['admin-departments']);
   const addMember = useAdminMutation((b: { id: number; user_id: number }) => api(`admin/departments/${b.id}/members`, { method: 'POST', body: { user_id: b.user_id } }), ['admin-dept-members']);
   const removeMember = useAdminMutation((b: { id: number; user_id: number }) => api(`admin/departments/${b.id}/members/${b.user_id}`, { method: 'DELETE' }), ['admin-dept-members']);
@@ -96,10 +96,9 @@ function DepartmentsTab() {
         </Pressable>
       ))}
       <Modal visible={membersOf !== null} title={t('admin.members')} onClose={() => setMembersOf(null)}>
-        <View style={styles.inline}>
-          <TextInput value={userId} onChangeText={setUserId} placeholder={t('admin.user_id')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1 }]} keyboardType="number-pad" accessibilityLabel={t('admin.user_id')} />
-          <NeuButton title={t('admin.add_member')} onPress={() => membersOf && userId && addMember.mutateAsync({ id: membersOf, user_id: Number(userId) }).then(() => setUserId('')).catch((e) => setErr(e.message))} />
-        </View>
+        <UserPicker label={t('admin.add_member')} value={person} onChange={setPerson} />
+        <NeuButton title={t('admin.add_member')} disabled={!person} onPress={() => membersOf && person && addMember.mutateAsync({ id: membersOf, user_id: person.id }).then(() => setPerson(null)).catch((e) => setErr(e.message))} />
+        {err ? <Text accessibilityRole="alert" style={styles.error}>{err}</Text> : null}
         {(members ?? []).map((m) => (
           <View key={m.id} style={styles.memberRow}>
             <Text style={[styles.name, { color: theme.text }]}>{m.name}</Text>
@@ -119,7 +118,7 @@ function ZoneLeadersTab() {
   const { data, isLoading } = useZoneLeaders();
   const zones = useOrgDirectory().data ?? [];
   const [zoneId, setZoneId] = useState(0);
-  const [userId, setUserId] = useState('');
+  const [person, setPerson] = useState<PickedUser | null>(null);
   const [districtId, setDistrictId] = useState(0);
   const assign = useAdminMutation((b: { zone_id: number; user_id: number; district_id?: number; acknowledge_warnings?: boolean }) => api('admin/zone-leaders', { method: 'POST', body: b }), ['admin-zone-leaders']);
   const end = useAdminMutation((id: number) => api(`admin/zone-leaders/${id}/end`, { method: 'POST' }), ['admin-zone-leaders']);
@@ -133,7 +132,7 @@ function ZoneLeadersTab() {
     setErr(null);
     setErrAt(null);
     assign.mutateAsync(acknowledge ? { ...body, acknowledge_warnings: true } : body)
-      .then(() => { setUserId(''); setDistrictId(0); setWarn(null); })
+      .then(() => { setPerson(null); setDistrictId(0); setWarn(null); })
       .catch((e) => {
         if (e instanceof ApiError && e.status === 409 && e.code === 'posting_warnings') {
           setWarn({ codes: (e.details as { warnings?: string[] } | undefined)?.warnings ?? [], body });
@@ -146,7 +145,6 @@ function ZoneLeadersTab() {
       });
   };
 
-  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
 
   return (
     <>
@@ -176,10 +174,8 @@ function ZoneLeadersTab() {
           </View>
         </>
       ) : null}
-      <View style={styles.inline}>
-        <TextInput value={userId} onChangeText={setUserId} placeholder={t('admin.user_id')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1 }]} keyboardType="number-pad" accessibilityLabel={t('admin.user_id')} />
-        <NeuButton title={t('common.assign')} disabled={!zoneId || !userId} onPress={() => doAssign({ zone_id: zoneId, user_id: Number(userId), district_id: districtId || undefined }, false)} />
-      </View>
+      <UserPicker label={t('admin.person')} value={person} onChange={setPerson} />
+      <NeuButton title={t('common.assign')} disabled={!zoneId || !person} onPress={() => person && doAssign({ zone_id: zoneId, user_id: person.id, district_id: districtId || undefined }, false)} />
       {err ? <Text style={styles.error}>{err}</Text> : null}
       <Text style={[styles.section, { color: theme.text }]}>{t('admin.current_past_leaders')}</Text>
       {isLoading ? <SkeletonBlock lines={3} /> : null}
@@ -206,22 +202,19 @@ function AssistantsTab() {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const { data, isLoading } = useAssistants();
-  const [userId, setUserId] = useState('');
+  const [person, setPerson] = useState<PickedUser | null>(null);
   const [perms, setPerms] = useState<string[]>(['reports.view.all', 'reports.export']);
   const grantable = ['reports.view.all', 'reports.export'];
   const add = useAdminMutation((b: { user_id: number; permissions: string[] }) => api('admin/assistants', { method: 'POST', body: b }), ['admin-assistants']);
   const revoke = useAdminMutation((id: number) => api(`admin/assistants/${id}`, { method: 'DELETE' }), ['admin-assistants']);
   const [err, setErr] = useState<string | null>(null);
 
-  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
 
   return (
     <>
       <Text style={[styles.section, { color: theme.text }]}>{t('admin.add_assistant')}</Text>
-      <View style={styles.inline}>
-        <TextInput value={userId} onChangeText={setUserId} placeholder={t('admin.user_id')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1 }]} keyboardType="number-pad" accessibilityLabel={t('admin.user_id')} />
-        <NeuButton title={t('common.add')} disabled={!userId} onPress={() => { setErr(null); add.mutateAsync({ user_id: Number(userId), permissions: perms }).then(() => setUserId('')).catch((e) => setErr(e.message)); }} />
-      </View>
+      <UserPicker label={t('admin.person')} value={person} onChange={setPerson} />
+      <NeuButton title={t('common.add')} disabled={!person} onPress={() => { setErr(null); if (person) add.mutateAsync({ user_id: person.id, permissions: perms }).then(() => setPerson(null)).catch((e) => setErr(e.message)); }} />
       <View style={styles.chips}>
         {grantable.map((p) => (
           <Pressable key={p} onPress={() => setPerms((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]))} style={[styles.chip, { borderColor: theme.glassBorder }, perms.includes(p) && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: perms.includes(p) }}>

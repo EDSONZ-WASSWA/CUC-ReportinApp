@@ -13,7 +13,7 @@ import type { MyFormItem } from '../src/features/forms/types';
 import { sendQueued, type QueuedPut } from '../src/offline/send';
 import { storage } from '../src/offline/storage';
 
-type U = { id: number; status: 'approved' | 'pending' | 'rejected' | 'deactivated'; must_change_password: boolean; name?: string; email?: string; phone?: string; views?: string[] };
+type U = { id: number; status: 'approved' | 'pending' | 'rejected' | 'deactivated' | 'suspended'; must_change_password: boolean; name?: string; email?: string; phone?: string; views?: string[] };
 
 const pastor: U = { id: 7, name: 'Paul Pastor', email: 'Paul@Example.test', phone: '+256700123456', status: 'approved', must_change_password: false, views: ['district', 'department'] };
 const offline = () => Promise.reject(Object.assign(new Error('network'), { status: 0 }));
@@ -82,7 +82,7 @@ describe('what ends the stored session', () => {
     await endSession(tokens);
     expect([token, await storedUser()]).toEqual([null, null]);
   });
-  it.each(['deactivated', 'rejected'] as const)('a %s account clears both', async (status) => {
+  it.each(['deactivated', 'rejected', 'suspended'] as const)('a %s account clears both', async (status) => {
     const result = await load(async () => ({ ...pastor, status }));
     expect(result?.user?.status).toBe(status);
     expect([token, await storedUser()]).toEqual([null, null]);
@@ -201,7 +201,7 @@ describe('the offline store belongs to one person (L206)', () => {
     await sendQueued(pastor.id, async () => { await enqueue(3, batch('a.a4', 1)); });
     expect(await unsentCount(pastor.id)).toBe(3);
   });
-  it.each(['deactivated', 'rejected'] as const)('a %s account is wiped, the queue included', async (status) => {
+  it.each(['deactivated', 'rejected', 'suspended'] as const)('a %s account is wiped, the queue included', async (status) => {
     await load(async () => ({ ...pastor, status }));
     expect((await storage.keys()).filter((k) => k.startsWith('offline:u7:'))).toEqual([]);
   });
@@ -244,7 +244,7 @@ const refused = (code: string) => () => Promise.reject(Object.assign(new Error('
 describe('a closed account leaves the device (L207.1)', () => {
   beforeEach(pastorWorks);
 
-  it.each(['account_deactivated', 'account_rejected'])('a 401 %s wipes, ends the session and says so', async (code) => {
+  it.each(['account_deactivated', 'account_rejected', 'account_suspended'])('a 401 %s wipes, ends the session and says so', async (code) => {
     let told = 0;
     const off = onAccountClosed(() => { told += 1; });
     await refuseToken(tokens, 'token', code);

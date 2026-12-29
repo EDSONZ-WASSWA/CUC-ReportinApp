@@ -125,6 +125,15 @@ test.describe('p9 sign-in and security', () => {
     });
   }
 
+  test('the failure that locks says so at once, with no tries left (L258.2)', async ({ page }) => {
+    await mockP9(page, 'challenge');
+    await signIn(page);
+    await page.getByLabel('6-digit code').fill('999999');
+    await button(page, 'Verify and sign in').click();
+    await expect(page.getByText(/Too many wrong codes. Wait 1[45] minutes/)).toBeVisible();
+    await expect(page.getByText(/tries left|try left/)).toHaveCount(0);
+  });
+
   test('a temporary password is changed before enrolling (D76 first)', async ({ page }) => {
     await mockP9(page, 'temporary');
     await signIn(page);
@@ -208,6 +217,7 @@ test.describe('p9 interventions', () => {
       const { requests } = await mockInterventions(page, 'recipient');
       await page.goto('/reports');
       await expect(page.getByText('1 request waits for your decision')).toBeVisible();
+      await expect(page.getByText('1 grant is open on your reports')).toBeVisible();
       await shot(page, size, scheme, 'access-card');
       await page.getByText('1 request waits for your decision').click();
       await expect(page).toHaveURL(/\/access-requests$/);

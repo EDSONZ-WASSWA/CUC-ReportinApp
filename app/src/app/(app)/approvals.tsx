@@ -4,11 +4,15 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts, Radius, statusTone } from '../../constants/theme';
+import { textReady } from '../../features/accounts/model';
 import { useAuth } from '../../lib/auth';
 import { mayOpen } from '../../lib/adminAccess';
 import { api, ApiError } from '../../lib/api';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
+import { Modal } from '../../ui/Modal';
+import { NeuButton } from '../../ui/NeuButton';
+import { NeuInput } from '../../ui/NeuInput';
 import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
 
@@ -57,18 +61,22 @@ function PendingList() {
     load();
   }, [load]);
 
-  async function decide(id: number, action: 'approve' | 'reject') {
+  // L246.7: a rejection says why, 3 to 500 characters.
+  const [rejecting, setRejecting] = useState<PendingRegistration | null>(null);
+  const [reason, setReason] = useState('');
+
+  async function decide(id: number, action: 'approve' | 'reject', why?: string) {
     setBusyId(id);
     try {
       if (action === 'approve') {
         await api(`registrations/${id}/approve`, { method: 'POST' });
       } else {
-        await api(`registrations/${id}/reject`, { method: 'POST', body: {} });
+        await api(`registrations/${id}/reject`, { method: 'POST', body: { reason: why } });
       }
       setRows((current) => current.filter((r) => r.id !== id));
     } catch (e) {
       const message = e instanceof ApiError ? e.message : t('approvals.action_failed');
-      if (typeof Alert !== 'undefined' && Alert.alert) Alert.alert('Registration', message);
+      if (typeof Alert !== 'undefined' && Alert.alert) Alert.alert(t('approvals.heading'), message);
       setError(message);
       await load();
     } finally {
@@ -117,7 +125,7 @@ function PendingList() {
               <Pressable
                 accessibilityRole="button"
                 disabled={busyId === r.id}
-                onPress={() => decide(r.id, 'reject')}
+                onPress={() => { setReason(''); setRejecting(r); }}
                 style={[styles.actionButton, styles.rejectButton]}
               >
                 <Text style={styles.actionTextLight}>{t('approvals.reject')}</Text>
@@ -126,6 +134,20 @@ function PendingList() {
           </GlassCard>
         ))}
       </View>
+      <Modal visible={rejecting !== null} title={t('approvals.reject')} onClose={() => setRejecting(null)}>
+        <Text style={[styles.detail, { color: theme.text }]}>{t('approvals.reject_body', { name: rejecting?.name ?? '' })}</Text>
+        <NeuInput label={t('accounts.reason')} variant="multiline" value={reason} onChangeText={setReason} maxLength={500} />
+        <NeuButton
+          title={t('approvals.reject')}
+          variant="danger"
+          disabled={!textReady(reason, 3)}
+          onPress={() => {
+            const id = rejecting!.id;
+            setRejecting(null);
+            void decide(id, 'reject', reason.trim());
+          }}
+        />
+      </Modal>
     </Screen>
   );
 }

@@ -24,6 +24,8 @@ export function notificationHref(n: Pick<AppNotification, 'type' | 'data'>): str
     const decided = type === 'intervention_decided' || (!type && n.data?.decision !== undefined);
     return decided ? `/(app)/admin/interventions?id=${iid}` : `/(app)/access-requests?id=${iid}`;
   }
+  // L247: the IT admin's notice names the request, not the report.
+  if (Number.isInteger(n.data?.edit_request_id)) return '/(app)/admin/edit-requests';
   const sid = n.data?.submission_id;
   if (Number.isInteger(sid)) return `/(app)/reports/${sid}`;
   const aid = n.data?.announcement_id;

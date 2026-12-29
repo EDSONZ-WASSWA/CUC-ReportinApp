@@ -94,7 +94,7 @@ export default function AdminIndex() {
       chips: [
         ...(can('users.approve') ? [{ label: t('admin.chip_pending_approvals'), href: '/(app)/approvals' }] : []),
         ...(can('users.manage') ? [{ label: t('admin.chip_reset_password'), href: '/(app)/admin/users' }] : []),
-        ...(can('users.manage') ? [{ label: t('admin.chip_postings'), href: '/(app)/admin/users' }] : []),
+        ...(can('postings.manage') ? [{ label: t('admin.chip_postings'), href: '/(app)/admin/postings' }] : []),
       ],
     },
     {
@@ -146,6 +146,12 @@ export default function AdminIndex() {
         { label: t('admin.chip_drafts'), href: '/(app)/admin/forms' },
         { label: t('admin.chip_templates'), href: '/(app)/admin/forms' },
       ],
+    },
+    {
+      key: 'edit-requests', glyph: '✎', title: t('edit_requests.title'), hint: t('edit_requests.card_hint'),
+      stat: null,
+      show: can('edit_requests.decide'),
+      chips: [{ label: t('edit_requests.card_open'), href: '/(app)/admin/edit-requests' }],
     },
     {
       key: 'interventions', glyph: '🔑', title: t('access.title'), hint: t('access.card_hint'),

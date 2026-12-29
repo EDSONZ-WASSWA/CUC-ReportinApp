@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { api } from '../../lib/api';
 import type { PaperModel } from '../forms/paper/types';
-import type { Intervention } from './model';
+import { stateOf, type Intervention } from './model';
 
 export type ReportRow = {
   id: number;
@@ -40,14 +40,22 @@ export function useInterventions(params: { scope: 'mine' | 'to_decide'; status?:
   });
 }
 
-/** The card's count of requests waiting for the caller's decision. */
-export function useWaitingCount(enabled: boolean) {
-  return useQuery({
+/** The card's counts (L258.1): requests waiting for the caller, and grants still open on their reports. */
+export function useCardCounts(enabled: boolean) {
+  const waiting = useQuery({
     queryKey: ['interventions', 'waiting-count'],
     enabled,
     queryFn: () => api<Page>('interventions?scope=to_decide&status=pending&per_page=1'),
     select: (d) => d.meta?.total ?? 0,
   });
+  // "approved" still lists a grant that ran out until the nightly task marks it, so the rows are counted.
+  const live = useQuery({
+    queryKey: ['interventions', 'live-count'],
+    enabled,
+    queryFn: () => api<Page>('interventions?scope=to_decide&status=approved'),
+    select: (d) => d.data.filter((i) => stateOf(i) === 'live').length,
+  });
+  return { waiting: waiting.data ?? 0, live: live.data ?? 0 };
 }
 
 export function useIntervention(id: number | null, everyMs?: number) {

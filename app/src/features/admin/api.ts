@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
 import { useConfig } from '../../lib/ConfigProvider';
+import { pageOf, type Paged } from '../accounts/model';
 import { todayIn } from '../structure/model';
 import { withoutRetired, type OrgZone } from './orgFilter';
 
@@ -10,15 +11,7 @@ import { withoutRetired, type OrgZone } from './orgFilter';
 export type AdminUser = {
   id: number; name: string; email: string; phone: string | null; status: string;
   roles: string[]; district: string | null; zone: string | null; last_login_at: string | null;
-  must_change_password?: boolean;
-  /** ISO time the temporary password (D76) stops working; null when none is pending. */
-  password_temporary_until?: string | null;
-  postings?: { id: number; district: string | null; zone: string | null; church: string | null; church_id: number | null; position: string; status: string; starts_on: string | null; ends_on: string | null }[];
-  departments?: { key: string; name: string }[];
 };
-
-/** Answer of create / reset-password (D76): shown once to the IT admin. */
-export type TemporaryPassword = { temporary_password: string; temporary_password_expires_at: string };
 
 export function useAdminUsers(params: { search?: string; status?: string; role?: string; district?: number; page?: number }) {
   const qs = new URLSearchParams();
@@ -29,7 +22,7 @@ export function useAdminUsers(params: { search?: string; status?: string; role?:
   qs.set('page', String(params.page ?? 1));
   return useQuery({
     queryKey: ['admin-users', params],
-    queryFn: () => api<{ data: AdminUser[]; meta: { last_page: number; total: number } }>(`admin/users?${qs}`),
+    queryFn: () => api<Paged<AdminUser>>(`admin/users?${qs}`),
   });
 }
 
@@ -45,56 +38,14 @@ export function useAllAdminUsers(params: { role?: string; status?: string }) {
         q.set('page', String(page));
         return q;
       };
-      const first = await api<{ data: AdminUser[]; meta: { last_page: number } }>(`admin/users?${qs(1)}`);
+      const first = await api<Paged<AdminUser>>(`admin/users?${qs(1)}`);
       const rest = await Promise.all(
-        Array.from({ length: Math.max(0, first.meta.last_page - 1) }, (_, i) =>
+        Array.from({ length: Math.max(0, pageOf(first).last - 1) }, (_, i) =>
           api<{ data: AdminUser[] }>(`admin/users?${qs(i + 2)}`)),
       );
       return [first.data, ...rest.map((r) => r.data)].flat();
     },
   });
-}
-
-export function useAdminUser(id: number | null) {
-  return useQuery({
-    queryKey: ['admin-user', id],
-    enabled: id !== null,
-    queryFn: () => api<{ user: AdminUser }>(`admin/users/${id}`),
-    select: (d) => d.user,
-  });
-}
-
-export function useUserAction() {
-  const qc = useQueryClient();
-  const done = () => {
-    void qc.invalidateQueries({ queryKey: ['admin-users'] });
-    void qc.invalidateQueries({ queryKey: ['admin-user'] });
-  };
-  return {
-    create: useMutation({
-      mutationFn: (body: Record<string, unknown>) => api<TemporaryPassword & { user: AdminUser }>('admin/users', { method: 'POST', body }),
-      onSuccess: done,
-    }),
-    update: useMutation({
-      mutationFn: ({ id, ...body }: { id: number } & Record<string, unknown>) => api(`admin/users/${id}`, { method: 'PUT', body }),
-      onSuccess: done,
-    }),
-    posting: useMutation({
-      mutationFn: ({ id, ...body }: { id: number; district_id: number; position: string; starts_on?: string; church_id?: number | null }) =>
-        api(`admin/users/${id}/posting`, { method: 'POST', body }),
-      onSuccess: done,
-    }),
-    act: useMutation({
-      mutationFn: ({ id, action }: { id: number; action: 'deactivate' | 'reactivate' }) =>
-        api(`admin/users/${id}/${action}`, { method: 'POST' }),
-      onSuccess: done,
-    }),
-    resetPassword: useMutation({
-      mutationFn: ({ id, password }: { id: number; password?: string }) =>
-        api<TemporaryPassword>(`admin/users/${id}/reset-password`, { method: 'POST', body: password ? { password } : {} }),
-      onSuccess: done,
-    }),
-  };
 }
 
 export type { OrgDistrict, OrgZone } from './orgFilter';

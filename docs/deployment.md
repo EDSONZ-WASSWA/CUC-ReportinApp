@@ -48,6 +48,21 @@ In cPanel → **Select PHP Version** / **MultiPHP INI Editor**:
   default). Check it in cPanel → phpMyAdmin → SQL:
   `SELECT @@innodb_buffer_pool_size / 1024 / 1024 AS mb;`. On shared hosting
   the pool is the host's: if it is below 128 MB, ask the host (L214).
+- **MariaDB version and timestamps.** MariaDB 10.4 or later, or MySQL 8. Check the
+  version in phpMyAdmin → SQL with `SELECT VERSION(), @@explicit_defaults_for_timestamp;`
+  and write it in the release notes. Either value of the setting works, because every
+  migration defines its timestamps in full (L257.5).
+- **Security headers (L240.3).** The package's `public_html/.htaccess` sends
+  `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: no-referrer`, HSTS (over HTTPS only), and this content security
+  policy:
+  `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; media-src 'self' blob:; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`.
+  - Styles are allowed inline because React Native Web writes them at run time. Scripts
+    are not.
+  - When the package is built with `--api-url` on another origin, that origin is added to
+    `connect-src` and `img-src`.
+  - Answers under `/api` carry Laravel's own headers and no policy.
+  - The host needs `mod_headers`. It is on by default on cPanel hosts.
 
 ## 3. Upload
 
@@ -237,5 +252,9 @@ timezone, translations) is a setting the IT admin edits in the app, with no buil
 - [ ] `php artisan schedule:list` shows the four scheduled commands
 - [ ] Submit a test report as a pastor → officer can review it
 - [ ] `SELECT @@innodb_buffer_pool_size / 1024 / 1024;` shows 128 or more (L214)
+- [ ] `curl -sI https://your-domain/` shows `Content-Security-Policy` and
+      `Strict-Transport-Security` (L240.3)
+- [ ] Sign in as an officer: the second step is asked for, and the
+      authenticator app enrols (L238)
 - [ ] A director's Home opens in under 2 seconds after the first visit
 - [ ] Admin → Settings → **Reporting starts on** is set to the go-live date, so earlier periods are not counted as missing (L215.2)

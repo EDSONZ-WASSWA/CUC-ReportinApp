@@ -20,7 +20,7 @@ export type User = {
   name: string;
   email: string;
   phone: string;
-  status: 'pending' | 'approved' | 'rejected' | 'deactivated';
+  status: 'pending' | 'approved' | 'rejected' | 'deactivated' | 'suspended';
   must_change_password: boolean;
   /** When the temporary password set by the IT admin stops working (D76); null otherwise. */
   password_temporary_until?: string | null;
@@ -52,6 +52,8 @@ type AuthState = {
   serverDown: boolean;
   /** L207.1: the account was found deactivated or rejected and its data has left the device. */
   closed: boolean;
+  /** L246.4: the account is suspended; `until` is the last day, when the sign-in named it. */
+  suspended: { until: string | null } | null;
   /** The signed-in user; null when a second step is asked first (`challenge`). */
   signIn: (identifier: string, password: string) => Promise<User | null>;
   /** L238.3: the second step waited for. In memory only; there is no token yet. */
@@ -85,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [offline, setOffline] = useState(false);
   const [serverDown, setServerDown] = useState(false);
   const [closed, setClosed] = useState(false);
+  const [suspended, setSuspended] = useState<{ until: string | null } | null>(null);
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   // Whose challenge it is, for an account closed between the two steps.
   const identifierRef = useRef('');
@@ -109,8 +112,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Before the first refresh, so a refusal at start is heard.
   useEffect(
     () =>
-      onAccountClosed(() => {
+      onAccountClosed((code) => {
         setClosed(true);
+        if (code === 'account_suspended') setSuspended({ until: null });
         show(null);
       }),
     [show],
@@ -140,6 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (!answer) return userRef.current;
     if (answer.closed) setClosed(true);
+    if (answer.suspended) setSuspended({ until: null });
     heldRef.current = answer.closed || !answer.user ? null : sent;
     show(answer.closed ? null : answer.user);
     setOffline(answer.stale);
@@ -221,6 +226,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const refused = useCallback(async (identifier: string, error: unknown) => {
+    if (error instanceof ApiError && error.code === 'account_suspended') {
+      const until = (error.details as { until?: unknown } | undefined)?.until;
+      setSuspended({ until: typeof until === 'string' ? until : null });
+    }
     if (error instanceof ApiError && await closeRefusedSignIn({ getToken, clearToken }, identifier, error)) {
       setClosed(true);
     }
@@ -242,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (identifier: string, password: string) => {
     setClosed(false);
+    setSuspended(null);
     setChallenge(null);
     let data: { token: string; user: User };
     try {
@@ -315,8 +325,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const can = useCallback((permission: string) => user?.permissions.includes(permission) ?? false, [user]);
 
   const value = useMemo(
-    () => ({ user, loading, offline, serverDown, closed, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can }),
-    [user, loading, offline, serverDown, closed, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can],
+    () => ({ user, loading, offline, serverDown, closed, suspended, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can }),
+    [user, loading, offline, serverDown, closed, suspended, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

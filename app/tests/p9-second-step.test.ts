@@ -128,7 +128,10 @@ describe('refusals', () => {
 
   it('words the others', () => {
     expect(of(401, 'second_step_challenge_expired').restart).toBe(true);
-    expect(of(429, 'second_step_locked', { minutes: 15 })).toEqual({ key: 'locked', params: { count: 15 } });
+    expect(of(429, 'second_step_locked', { minutes: 15 })).toEqual({ key: 'locked', params: { count: 15 }, locked: true });
+    // L258.2: the failure that locks says so at once, with no tries left to count.
+    const locking = { status: 422, code: 'second_step_code_invalid', details: { attempts_left: 0, locked_until: '2026-12-28T10:15:00Z' } };
+    expect(refusal(locking, Date.parse('2026-12-28T10:00:00Z'))).toEqual({ key: 'locked', params: { count: 15 }, locked: true });
     expect(of(422, 'second_step_method_unavailable', { reason: 'email_recently_changed', until: '2026-12-31' })).toEqual({ key: 'email_recently_changed', params: {}, until: '2026-12-31' });
     expect(of(503, 'mail_unavailable').key).toBe('mail_unavailable');
     expect(of(0, 'network').key).toBe('no_connection');
