@@ -66,10 +66,12 @@ it('sweeps every GET page of the owner portal as a system owner and finds neithe
         'payload' => json_encode(['uuid' => $uuid, 'displayName' => 'App\\Jobs\\SendReceipt', 'data' => ['commandName' => 'App\\Jobs\\SendReceipt',
             'command' => serialize((object) ['note' => SENTINEL_MEMBER.' '.SENTINEL_AMOUNT])]]),
         'exception' => 'RuntimeException: receipt for '.SENTINEL_AMOUNT." failed\n#0 {main}", 'failed_at' => now()]);
-    // L283.1: error lines that name the member in quotes, with a 5-digit amount, and a database error with its bound values.
+    // L283.1, L284.3: error lines that name the member in quotes and without them, with a 5-digit amount, and a
+    // database error with its bound values.
     $quoted = (string) Str::uuid();
     $sql = (string) Str::uuid();
-    foreach ([$quoted => "RuntimeException: Mail to member '".SENTINEL_MEMBER."' failed for 73409 in D:\\app\\Jobs\\SendReceipt.php:12\n#0 {main}",
+    $plain = (string) Str::uuid();
+    foreach ([$plain => 'RuntimeException: Mail to member '.SENTINEL_MEMBER." failed for 73409\n#0 {main}", $quoted => "RuntimeException: Mail to member '".SENTINEL_MEMBER."' failed for 73409 in D:\\app\\Jobs\\SendReceipt.php:12\n#0 {main}",
         $sql => "Illuminate\\Database\\QueryException: SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '".SENTINEL_MEMBER
             ."' for key 'x' (Connection: mysql, SQL: insert into givers values ('".SENTINEL_MEMBER."', 73409))\n#0 {main}"] as $id => $exception) {
         DB::table('failed_jobs')->insert(['uuid' => $id, 'connection' => 'database', 'queue' => 'default',
@@ -82,7 +84,7 @@ it('sweeps every GET page of the owner portal as a system owner and finds neithe
 
     $privileged = User::query()->whereIn('id', [$officer->id, $admin->id, $owner->id])->pluck('id')->all();
     $values = [
-        'incident' => [$incident->id], 'backup' => [$backup->id], 'user' => [$pastor->id, $officer->id, $admin->id], 'uuid' => [$uuid, $quoted, $sql],
+        'incident' => [$incident->id], 'backup' => [$backup->id], 'user' => [$pastor->id, $officer->id, $admin->id], 'uuid' => [$uuid, $quoted, $sql, $plain],
         'account' => $privileged, 'action' => ['reset-password', 'suspend', 'post', 'email', 'reset-second-step'],
     ];
     $uris = [];
@@ -129,9 +131,10 @@ it('sweeps every GET page of the owner portal as a system owner and finds neithe
         expect($statuses[$uri] ?? null)->toBe(200, "GET {$uri}");
     }
     expect(count($statuses))->toBeGreaterThan(40);
-    // The job pages show neither the quoted member nor the 5-digit amount (L283.1).
-    foreach (['/jobs', "/jobs/{$quoted}/confirm?action=retry", "/jobs/{$sql}/confirm?action=forget"] as $uri) {
+    // The job pages show neither the member, quoted or not, nor the 5-digit amount, nor any other word of the message (L283.1, L284.3).
+    foreach (['/jobs', "/jobs/{$quoted}/confirm?action=retry", "/jobs/{$sql}/confirm?action=forget", "/jobs/{$plain}/confirm?action=retry"] as $uri) {
         $body = p10nBody(p10Get($uri)->assertOk());
-        expect(p10nLeaks($body))->toBe([], "GET {$uri}")->and($body)->not->toContain('73409', "GET {$uri}");
+        expect(p10nLeaks($body))->toBe([], "GET {$uri}")->and($body)->not->toContain('73409', "GET {$uri}")
+            ->and($body)->not->toContain('Mail to member', "GET {$uri}")->and($body)->not->toContain('Okwonga', "GET {$uri}");
     }
 });

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Owner\JobsController;
 use App\Models\Incident;
 use App\Models\IncidentStep;
 use App\Models\SecurityFinding;
@@ -131,6 +132,21 @@ it('records a restore test and hands out only an encrypted backup, both audited 
     expect(p10Audits('backup.download'))->toHaveCount(1);
 });
 
+it('summarises a failed job\'s error as its class only, with the SQLSTATE and driver code of a database error (L283.1, L284.3)', function () {
+    expect(JobsController::summary("RuntimeException: Mail to member 'Zebedee Quillfeather-Okwonga' failed for 73409 in D:\\app\\Jobs\\SendReceipt.php:12"))
+        ->toBe('RuntimeException')
+        ->and(JobsController::summary('RuntimeException: Mail to member Zebedee Quillfeather-Okwonga failed for 73409'))->toBe('RuntimeException')
+        ->and(JobsController::summary('Illuminate\\Database\\QueryException: SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '
+            ."'Zebedee' for key 'users_email_unique' (Connection: mysql, SQL: insert into users values ('Zebedee', 73409))"))
+        ->toBe('Illuminate\\Database\\QueryException: SQLSTATE[23000] driver code 1062')
+        ->and(JobsController::summary('PDOException: SQLSTATE[HY000] [2002] Connection refused'))->toBe('PDOException: SQLSTATE[HY000] driver code 2002')
+        ->and(JobsController::summary('\\App\\Exceptions\\AppException: Zebedee'))->toBe('App\\Exceptions\\AppException')
+        // A first word that is not a class is never shown: a name could start the line.
+        ->and(JobsController::summary('Zebedee Quillfeather failed for 73409'))->toBe('(unknown)')
+        ->and(JobsController::summary('Zebedee: failed'))->toBe('(unknown)')
+        ->and(JobsController::summary(''))->toBe('(unknown)');
+});
+
 it('shows failed jobs without their payload, and retries or forgets one after a confirm page (L274.2)', function () {
     /** @var TestCase $this */
     $uuid = (string) Str::uuid();
@@ -145,8 +161,9 @@ it('shows failed jobs without their payload, and retries or forgets one after a 
             'failed_at' => now(),
         ]);
     }
-    $page = p10Get('/jobs')->assertOk()->assertSee('App\\Jobs\\SendReceipt');
-    expect((string) $page->getContent())->not->toContain('7340921')->not->toContain('treasurer@example.org')->not->toContain('Zebedee');
+    $page = p10Get('/jobs')->assertOk()->assertSee('App\\Jobs\\SendReceipt')->assertSee('RuntimeException');
+    expect((string) $page->getContent())->not->toContain('7340921')->not->toContain('treasurer@example.org')->not->toContain('Zebedee')
+        ->not->toContain('Mail to');
 
     p10Get("/jobs/{$uuid}/confirm?action=retry")->assertOk()->assertSee($uuid);
     // L283.8: the confirm page is a read too, recorded with its action only.

@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Owner;
 
 use App\Services\AuditLogger;
-use App\Support\Logging\MaskSensitive;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -83,29 +82,24 @@ final class JobsController extends OwnerController
     }
 
     /**
-     * L283.1: an error's first line without its values, whatever the pattern mask would miss. A
-     * database error reads as its class, SQLSTATE and driver code; any other line keeps its class
-     * and words, with every quoted literal replaced by `[value]` and its ` in <path>:<line>` tail
-     * removed. The mask runs after that.
+     * L284.3 (after L283.1): a failed job's error without any of its message, quoted or not: the
+     * exception's class only, and for a database error its SQLSTATE and driver code. A first word
+     * counts as the class only when it reads as one (namespaced, or a name ending in Exception or
+     * Error, followed by a colon or the end of the line), so a name at the start of a line never
+     * shows; anything else reads as `(unknown)`.
      */
     public static function summary(string $line): string
     {
         $line = trim($line);
-        $class = preg_match('/^([A-Za-z_\\\\][A-Za-z0-9_\\\\]*)(?::|\s|$)/', $line, $m) === 1 ? $m[1] : '';
-        if (str_contains($line, 'SQLSTATE[')) {
-            $state = preg_match('/SQLSTATE\[([0-9A-Za-z]{1,5})\]/', $line, $s) === 1 ? $s[1] : '-';
+        $class = preg_match('/^\\\\?([A-Za-z_][A-Za-z0-9_]*(?:\\\\[A-Za-z_][A-Za-z0-9_]*)*)(?::|$)/', $line, $m) === 1
+            && (str_contains($m[1], '\\') || preg_match('/(?:Exception|Error)$/', $m[1]) === 1) ? $m[1] : null;
+        if (preg_match('/SQLSTATE\[([0-9A-Za-z]{1,5})\]/', $line, $s) === 1) {
             // `SQLSTATE[23000]: Integrity constraint violation: 1062 …` or `SQLSTATE[HY000] [2002] …`.
             $driver = preg_match('/SQLSTATE\[[0-9A-Za-z]{1,5}\](?::[^:]*:\s*|\s*\[)(\d{1,6})\b/', $line, $d) === 1 ? $d[1] : '-';
 
-            return trim(($class !== '' ? $class.': ' : '').'SQLSTATE['.$state.'] driver code '.$driver);
+            return ($class !== null ? $class.': ' : '').'SQLSTATE['.$s[1].'] driver code '.$driver;
         }
-        // PHP's `Class: message in /path/File.php:12` (or `in D:\path\File.php:12`).
-        $line = (string) preg_replace('/\s+in\s+(?:[A-Za-z]:)?[\\\\\/].*:\d+\s*$/', '', $line);
-        $line = (string) preg_replace(['/\'(?:[^\'\\\\]|\\\\.)*\'/s', '/"(?:[^"\\\\]|\\\\.)*"/s'], '[value]', $line);
-        // A number of three digits or more among the words is a value too: an amount the mask,
-        // which hides runs of six digits or more, would let through.
-        $line = (string) preg_replace('/(?<![\w.])\d{3,}(?:[.,]\d+)*(?!\w)/', '[value]', $line);
 
-        return MaskSensitive::text($line);
+        return $class ?? '(unknown)';
     }
 }

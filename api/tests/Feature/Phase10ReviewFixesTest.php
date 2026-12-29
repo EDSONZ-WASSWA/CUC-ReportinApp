@@ -2,7 +2,6 @@
 
 use App\Exceptions\AppException;
 use App\Http\Controllers\Owner\AccountsController;
-use App\Http\Controllers\Owner\JobsController;
 use App\Http\Middleware\Owner\OwnerPortalGate;
 use App\Models\AuditLog;
 use App\Models\RequestSample;
@@ -37,7 +36,7 @@ require_once __DIR__.'/Phase10Helpers.php';
 
 /*
  * L283 (after the independent review of phase 10) and L283.16 (the screenshots): refusals are not
- * reported, a job's error line without its values, a system owner's change to a content account
+ * reported (a job's error summary is in Phase10PortalPagesTest), a system owner's change to a content account
  * on the officers' feed and told to the other owners, the sixth security rule, masking of amounts,
  * maintenance answers out of the error spike and samples, the aggregator in batches, the portal's
  * permission check, confirm pages audited, partial version saves and the minor fixes.
@@ -67,16 +66,6 @@ it('never reports a refusal or the maintenance answer, and reports every other s
         ->and($handler->shouldReport(new AppException(500, 'server_error')))->toBeTrue()
         ->and($handler->shouldReport(new AppException(503, 'backup_unavailable')))->toBeTrue()
         ->and($handler->shouldReport(new RuntimeException('boom')))->toBeTrue();
-});
-
-it('summarises a failed job\'s error without its values (L283.1)', function () {
-    expect(JobsController::summary("RuntimeException: Mail to member 'Zebedee Quillfeather-Okwonga' failed for 73409 in D:\\app\\Jobs\\SendReceipt.php:12"))
-        ->toBe('RuntimeException: Mail to member [value] failed for [value]')
-        ->and(JobsController::summary('Illuminate\\Database\\QueryException: SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry '
-            ."'Zebedee' for key 'users_email_unique' (Connection: mysql, SQL: insert into users values ('Zebedee', 73409))"))
-        ->toBe('Illuminate\\Database\\QueryException: SQLSTATE[23000] driver code 1062')
-        ->and(JobsController::summary('PDOException: SQLSTATE[HY000] [2002] Connection refused'))->toBe('PDOException: SQLSTATE[HY000] driver code 2002')
-        ->and(JobsController::summary('Error: "Zebedee" has 12 items'))->toBe('Error: [value] has 12 items');
 });
 
 it('lists a system owner\'s change to a content account for the officers and tells the other owners, never the IT admins (L283.3)', function () {
