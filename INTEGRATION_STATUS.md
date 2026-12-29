@@ -121,7 +121,7 @@ The phase closes the gap maps' faults G1–G14 (DESIGN section 2).
 ### Open (for the owner; DESIGN section 6)
 - **Libraries:**
   - Approved by D90: Sentry, `expo-application` and `expo-local-authentication`, for phase 10.
-  - **A confirmation step for registrations and postings (L265.8).** Should an associate, or any account that reads giving by name, wait for a second person's confirmation, as treasurers and officer seats do? Today the IT admin approves them, as D37 says, and every approval is announced.
+  - **Answered: no confirmation step for registrations and postings (D95).** The IT admin approves them, as D37 says, and every approval is announced (L265.8).
   - Passkeys wait for a 1.0 release.
 - **Hosting and backups:**
   - who holds the cPanel and database passwords (the system owners are recommended);

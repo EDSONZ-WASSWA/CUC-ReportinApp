@@ -211,7 +211,7 @@ Copy these into `DECISIONS.md` in phase 0 as D1 to D14. Do not ask them again. A
   - Reviewers read the code, and run a test only to prove a finding. They do not repeat the engineer's runs.
   - Mock e2e: only the phase's new specs, plus an older spec only when its screen was changed. One real-API check per phase, on the new flows.
   - The full run of every suite (D85), after the last phase and before the final pull request, catches the rest. Its failures are fixed before that pull request.
-- **D95 (29 December 2026, the confirmation step of L265.8). A second person confirms before access to giving by name opens.** The owner said: "let a second person confirm before its active". When the IT admin approves a registration, opens an account, adds a posting or moves one, and that posting reads members' giving by name (D2), the posting waits until a second person confirms it. Until then it grants nothing. Ending or reducing access never waits. Who confirms, the waiting state and the lapse are Lead decision L265.11 in `docs/p9/DESIGN.md`.
+- **D95 (29 December 2026, the confirmation step of L265.8). No second confirmation: the IT admin's approval stands.** The owner first answered "let a second person confirm before its active", and then withdrew it the same day: "no leave out the confirmation, please". So the IT admin approves accounts and postings as D37 says (a treasurer's registration stays with the district's pastor or associate), and every approval is announced as L265.8 built it: on the officers' "Account changes" feed and to the district's pastors. L265.11 (aeac1af) is withdrawn and was not built. Answers the question of L265.8.
 
 ## Lead decisions (D84), pending the owner's review
 
