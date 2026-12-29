@@ -342,3 +342,14 @@ The API side added 127 messages: 126 in `api/lang/en/cuc.php` and 1 in `api/lang
 - **The IT admin's errors** (`cuc.errors`, 28): `self_action`, `grant_not_live`, `department_in_use`, `office_not_retirable`, `default_currency_required`, `target_field_unknown`, `target_scope_mismatch`, `target_scope_unknown`, `currency_unknown`, `target_exists`, `no_email`, `mail_failed`, `resolution_required`, `policy_approval_required`, `report_not_sent`, `invalid_status`, `privileged_account`, `not_privileged`, `last_system_owner`, `email_taken`, `target_required`, `ambiguous_target`, `office_not_found`, `backup_running`, `backup_not_encrypted`, `backup_key_missing`, `encryption_unavailable`, `backup_failed`. Seven of them (`not_privileged` to `office_not_found`) appear only at the server's console (`users:privileged`).
 - **The owners' emails** (`cuc.mail`, 15): `backup_failed.*` (4), `mail_test.*` (3), `support_escalated.*` (4) and `account_deletion_requested.*` (4).
 - **The owners' in-app notices** (`cuc.notifications`, 4): `account_deletion_requested` and `backup_failed`.
+
+## Phase 10 API messages awaiting translation (29 Dec 2026)
+
+The API side added 15 messages in `api/lang/en/cuc.php`. None were removed or changed. `api/lang/lg/` does not exist yet, so they show in English (D43). The owner portal's own texts (`api/lang/en/owner.php`) are English only: only the system owners read them (L266).
+
+**Translate these first.** Everyone with an account may receive them:
+- **The maintenance and update answers** (`cuc.errors`, 2): `maintenance` (shown when the owners have written no message of their own) and `update_required`.
+
+**Then these.** Only the IT admins and the system owners see them:
+- **The IT admins' in-app notices** (`cuc.notifications`, 4): `maintenance_started` and `maintenance_ended`, each with a `title` and a `body`, and the word put into the first, `cuc.maintenance.no_end` (1).
+- **The owners' emails** (`cuc.mail`, 8): `error_spike.*` (4) and `disk_nearly_full.*` (4).

@@ -97,9 +97,12 @@ echo "==> Writing api/release.json"
 RELEASE_VERSION="$(php -r '$p = json_decode((string) @file_get_contents($argv[1]), true); echo is_array($p) ? (string) ($p["version"] ?? "") : "";' app/package.json)"
 RELEASE_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || true)"
 RELEASE_BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-php -r 'echo json_encode(["version" => $argv[1] !== "" ? $argv[1] : null, "commit" => $argv[2] !== "" ? $argv[2] : null, "built_at" => $argv[3]], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";' \
-  "$RELEASE_VERSION" "$RELEASE_COMMIT" "$RELEASE_BUILT_AT" > "$PKG_API/release.json"
-echo "    version ${RELEASE_VERSION:-?}, commit ${RELEASE_COMMIT:-none}, built ${RELEASE_BUILT_AT}"
+# Phase 10 (L272.1): the Expo SDK the web build was made with, for the owner portal's Platform
+# page: the installed expo package's version, else the range app/package.json asks for.
+RELEASE_EXPO_SDK="$(php -r '$i = json_decode((string) @file_get_contents($argv[1]), true); $p = json_decode((string) @file_get_contents($argv[2]), true); echo is_array($i) && isset($i["version"]) ? (string) $i["version"] : (is_array($p) ? (string) ($p["dependencies"]["expo"] ?? "") : "");' app/node_modules/expo/package.json app/package.json)"
+php -r 'echo json_encode(["version" => $argv[1] !== "" ? $argv[1] : null, "commit" => $argv[2] !== "" ? $argv[2] : null, "built_at" => $argv[3], "expo_sdk" => $argv[4] !== "" ? $argv[4] : null], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), "\n";' \
+  "$RELEASE_VERSION" "$RELEASE_COMMIT" "$RELEASE_BUILT_AT" "$RELEASE_EXPO_SDK" > "$PKG_API/release.json"
+echo "    version ${RELEASE_VERSION:-?}, commit ${RELEASE_COMMIT:-none}, built ${RELEASE_BUILT_AT}, Expo ${RELEASE_EXPO_SDK:-?}"
 
 # storage/ skeleton: directories + .gitignore placeholders only — no logs,
 # sessions, cached exports, uploaded files or backup dumps.

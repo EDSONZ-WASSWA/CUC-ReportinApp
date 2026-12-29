@@ -209,7 +209,7 @@ The app lock (L279) is in place, so `native` sessions now end after `session.pho
 ### Notifications (new)
 | Type | To | Params | `data` | Email |
 |---|---|---|---|---|
-| *new* `maintenance_started` | every IT admin | `message` (English), `until` (the expected end, or empty) | `{}` | no |
+| *new* `maintenance_started` | every IT admin | `message` (English), `until` (the expected end in the conference's time, `YYYY-MM-DD HH:MM`, or "not set" when no end was given; as built) | `{}` | no |
 | *new* `maintenance_ended` | every IT admin | (none) | `{}` | no |
 
 ### Owner alerts (L276)
