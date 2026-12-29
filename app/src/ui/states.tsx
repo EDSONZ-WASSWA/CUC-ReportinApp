@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View, type DimensionValue, type StyleProp, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { loadState, screenState, unanswered, type Loadable } from '../lib/loadState';
+import { withReference } from '../lib/requestRef';
 import { deviceOnline } from '../lib/deviceOnline';
 
 import { FontSize, Fonts, Radius, statusTone } from '../constants/theme';
@@ -139,7 +140,7 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   return (
     <View style={styles.empty}>
       <Text style={[styles.emptyTitle, { color: theme.danger }]}>{t('common.error_generic')}</Text>
-      <Text style={[styles.emptyHint, { color: theme.textSoft }]}>{message}</Text>
+      <Text selectable style={[styles.emptyHint, { color: theme.textSoft }]}>{message}</Text>
       {onRetry ? <NeuButton title={t('states.try_again')} variant="secondary" onPress={onRetry} /> : null}
     </View>
   );
@@ -159,7 +160,7 @@ export function LoadNotice({ of, message }: { of: NoticeQuery | NoticeQuery[]; m
   if (!query) return null;
   const retry = () => queries.filter((q) => loadState(q) === state).forEach((q) => void q.refetch());
   const failure = unanswered(query.error) ? t('auth.server_unavailable') : message ?? (query.error as Error | null)?.message;
-  return <ErrorState message={state === 'not_stored' ? t('states.page_not_stored') : failure!} onRetry={retry} />;
+  return <ErrorState message={state === 'not_stored' ? t('states.page_not_stored') : withReference(failure!, query.error)} onRetry={retry} />;
 }
 
 /** True under a shell that already shows the banner: a screen then adds none (L213.4). */

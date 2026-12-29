@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import { errorKey, leftParts, timeLeftMs } from './model';
+import { withReference } from '../../lib/requestRef';
 
 /** The words of an intervention: the time a grant has left, and a refusal. */
 export function useInterventionText() {
@@ -12,7 +13,7 @@ export function useInterventionText() {
     },
     refusal: (error: unknown): string => {
       const key = errorKey(error);
-      return key ? t(`access.error.${key}`) : error instanceof Error ? error.message : t('common.error_generic');
+      return key ? withReference(t(`access.error.${key}`), error) : error instanceof Error ? error.message : t('common.error_generic');
     },
   };
 }

@@ -95,7 +95,7 @@ export async function runLeaveDevice(): Promise<void> {
 }
 
 /** L239, L262.3: why the server ended the last session; the sign-in screen says so until someone signs in. */
-export type SessionEnd = 'idle' | 'ended' | null;
+export type SessionEnd = 'idle' | 'ended' | 'lock_failed' | 'no_screen_lock' | null;
 let sessionEnd: SessionEnd = null;
 export const noteSessionEnd = (end: SessionEnd): void => {
   sessionEnd = end;

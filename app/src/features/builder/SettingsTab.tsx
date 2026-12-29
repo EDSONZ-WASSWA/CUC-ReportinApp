@@ -26,6 +26,7 @@ import { PropertyField, type FieldContext } from './PropertyField';
 import { DOCUMENT_PROPS } from './properties';
 import { setProp } from './setProp';
 import { compact, lockedViewers, rowsToTicks, ticksToRows, withLocked, ZONE_LEADERS, type Ticks } from './ticks';
+import { withReference } from '../../lib/requestRef';
 
 type Props = {
   formKey: string;
@@ -95,7 +96,7 @@ export function SettingsTab({ formKey, detail, definition, onChange, readOnly, d
     const change = choice === STAGE ? ({ ...body, stage: true } as const) : ({ ...body, request_id: Number(choice) } as const);
     save.mutate(change, {
       onSuccess: () => { setEdits(null); toast.success(t('builder.ticks_saved')); },
-      onError: (e) => setError(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : String(e)),
+      onError: (e) => setError(e instanceof ApiError ? withReference(t(`builder.err.${e.code}`, { defaultValue: e.message }), e) : String(e)),
     });
   };
 

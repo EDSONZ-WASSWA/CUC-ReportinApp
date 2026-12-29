@@ -36,6 +36,7 @@ import { useTerms } from '../../../../i18n/useTerms';
 import { ApiError } from '../../../../lib/api';
 import { mergeRemoteAnswers } from '../../../../offline/merge';
 import { clearQueue, collapseQueue, getQueue } from '../../../../offline/queue';
+import { settleQueue } from '../../../../offline/syncHealth';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
@@ -210,7 +211,7 @@ export default function FillScreen() {
           const nextNa = { ...serverMarks, ...naTouchedRef.current };
           naFlagsRef.current = nextNa;
           setNaFlags(nextNa);
-          if (asked.owner !== null) void clearQueue(id, asked.owner);
+          if (asked.owner !== null) void settleQueue(id, asked.owner);
           setPendingCount(dirty.length);
           const merged: Answers = JSON.parse(JSON.stringify(server));
           for (const p of split.kept) {

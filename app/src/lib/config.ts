@@ -1,4 +1,5 @@
 import { cacheGet, cachePut } from '../offline/cache';
+import type { GateConfig } from './appGate';
 
 /**
  * Public and signed-in configuration of the organisation (`GET /config`, API_CONTRACT).
@@ -15,7 +16,12 @@ export type AppConfig = {
   };
   languages: { enabled: string[]; default: string };
   translations_version: string | null;
+  /** L274.4 and L274.3; missing from a server or a copy before phase 10. */
+  app?: GateConfig['app'];
+  maintenance?: GateConfig['maintenance'];
   signed_in?: {
+    /** L279.1: minutes in the background before the app locks. */
+    app_lock_minutes?: number;
     currency: Currency;
     /** Note and coin values per currency code, highest first (settings money.denominations, L5). */
     denominations?: Record<string, number[]>;

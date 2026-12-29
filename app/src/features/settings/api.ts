@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { API_BASE, ApiError, api, tokenRefused, transfer, assertSameSession } from '../../lib/api';
+import { API_BASE, ApiError, api, refusedError, tokenRefused, transfer, assertSameSession } from '../../lib/api';
+import { appHeaders } from '../../lib/appHeaders';
 import { getToken } from '../../lib/storage';
 import { getOwner } from '../../offline/owner';
 import { MAX_ENTRIES, type Batch, type Namespace, type SettingGroup, type TranslationRow } from './model';
@@ -58,7 +59,7 @@ export function useUploadLogo() {
       const { res, json } = await transfer(async (signal) => {
         const res = await fetch(`${API_BASE}/admin/settings/logo`, {
           method: 'POST',
-          headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+          headers: { Accept: 'application/json', ...appHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           body,
           signal,
         });
@@ -67,7 +68,7 @@ export function useUploadLogo() {
       if (res.status === 401 && token) await tokenRefused(token, json.error?.code, sender);
       if (!res.ok) {
         const detail = json.error?.details?.map((d) => d.message).join(' ');
-        throw new ApiError(res.status, json.error?.code ?? 'upload_failed', detail || json.error?.message || `Upload failed (${res.status})`);
+        throw refusedError(res.status, { ...json.error, ...(detail ? { message: detail } : {}) }, res.headers, 'upload_failed', `Upload failed (${res.status})`);
       }
       await assertSameSession(token, sender);
       return json.logo_url ?? null;

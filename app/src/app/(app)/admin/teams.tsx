@@ -27,13 +27,14 @@ import { Screen } from '../../../ui/Screen';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { SkeletonBlock } from '../../../ui/states';
 import { errorField, retiredErrorKey } from '../../../features/structure/model';
+import { withReference } from '../../../lib/requestRef';
 
 const DELEGATION_ERRORS = ['delegation_to_self', 'it_admin_role_conflict', 'user_not_approved', 'district_required', 'unknown_form', 'requested_by_not_officer'];
 
 /** Server error code -> translated message; anything else keeps the server text. */
 export function delegationError(e: unknown, t: (k: string) => string): string {
   const code = e instanceof ApiError ? e.code : undefined;
-  if (code && DELEGATION_ERRORS.includes(code)) return t(`admin.delegation_error.${code}`);
+  if (code && DELEGATION_ERRORS.includes(code)) return withReference(t(`admin.delegation_error.${code}`), e);
   return e instanceof Error ? e.message : String(e);
 }
 

@@ -19,6 +19,7 @@ import { NeuButton } from '../ui/NeuButton';
 import { NeuInput } from '../ui/NeuInput';
 import { Screen } from '../ui/Screen';
 import { ThemeToggle } from '../ui/ThemeToggle';
+import { withReference } from '../lib/requestRef';
 
 /** Server codes this screen words itself (so Luganda works); anything else shows the server message. */
 const KNOWN_ERRORS = ['current_password_wrong', 'password_unchanged', 'too_many_requests'] as const;
@@ -60,7 +61,7 @@ export default function ChangePasswordScreen() {
     } catch (e) {
       if (e instanceof ApiError) {
         const known = KNOWN_ERRORS.find((code) => code === e.code);
-        setError(known ? t(`auth.change_password_error.${known}`) : e.message);
+        setError(known ? withReference(t(`auth.change_password_error.${known}`), e) : e.message);
         if (e.fields) setFieldErrors(e.fields);
       } else {
         setError(t('common.error_generic'));

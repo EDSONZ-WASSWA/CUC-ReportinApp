@@ -6,17 +6,25 @@ import {
 } from '@expo-google-fonts/plus-jakarta-sans';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 
+// First: the request headers and the crash reporter are in place before anything asks or fails.
+import '../lib/appInfo';
+import { initSentry, noteScreen, setSentryPerson } from '../lib/sentry';
+import { AppGate } from '../features/gate/AppGate';
 import i18n from '../i18n';
+import { setScreen } from '../lib/appHeaders';
+import { screenPattern } from '../lib/appVersion';
 import { AuthProvider, useAuth } from '../lib/auth';
 import { ConfigProvider } from '../lib/ConfigProvider';
 import { getLocalPreferences } from '../lib/preferences';
 import { ThemeProvider, useTheme } from '../lib/theme';
 import { ToastProvider } from '../ui/ToastProvider';
 import { WebGlobalStyles } from '../ui/WebGlobalStyles';
+
+initSentry();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -38,6 +46,23 @@ function LanguageSync() {
   useEffect(() => {
     if (user?.language) void i18n.changeLanguage(user.language);
   }, [user?.language]);
+  return null;
+}
+
+/**
+ * L270.5: the route pattern of the shown screen, for `X-App-Screen` and the crash breadcrumbs. A layout effect,
+ * so it is set before the screen's own requests (made in passive effects) go out.
+ */
+function ScreenTracker() {
+  const pattern = screenPattern(useSegments());
+  const { user } = useAuth();
+  useLayoutEffect(() => {
+    setScreen(pattern);
+    noteScreen(pattern);
+  }, [pattern]);
+  useLayoutEffect(() => {
+    setSentryPerson(user);
+  }, [user]);
   return null;
 }
 
@@ -69,6 +94,7 @@ export default function RootLayout() {
           <LanguageSync />
           <WebGlobalStyles />
           <ToastProvider>
+          <ScreenTracker />
           <ThemedStatusBar />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
             <Stack.Screen name="index" />
@@ -85,6 +111,7 @@ export default function RootLayout() {
             <Stack.Screen name="enrol-second-step" options={{ gestureEnabled: false }} />
             <Stack.Screen name="(app)" />
           </Stack>
+          <AppGate />
           </ToastProvider>
         </ThemeProvider>
         </ConfigProvider>

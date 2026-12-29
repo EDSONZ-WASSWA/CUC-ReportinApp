@@ -2,7 +2,8 @@ import { Alert, Platform } from 'react-native';
 
 import i18n from '../../i18n';
 
-import { API_BASE, ApiError, assertSameSession, tokenRefused, transfer } from '../../lib/api';
+import { API_BASE, ApiError, assertSameSession, refusedError, tokenRefused, transfer } from '../../lib/api';
+import { appHeaders } from '../../lib/appHeaders';
 import { compressPhoto } from '../../lib/image';
 import { getToken } from '../../lib/storage';
 import { getOwner } from '../../offline/owner';
@@ -86,7 +87,7 @@ async function upload(
   const { res, json } = await transfer(async (signal) => {
     const res = await fetch(`${API_BASE}/submissions/${submissionId}/attachments`, {
       method: 'POST',
-      headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { Accept: 'application/json', ...appHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body,
       signal,
     });
@@ -94,7 +95,7 @@ async function upload(
   });
   if (res.status === 401 && token) await tokenRefused(token, json?.error?.code, sender);
   if (!res.ok) {
-    throw new ApiError(res.status, json?.error?.code ?? 'upload_failed', json?.error?.message ?? `Upload failed (${res.status})`);
+    throw refusedError(res.status, json?.error, res.headers, 'upload_failed', `Upload failed (${res.status})`);
   }
   await assertSameSession(token, sender);
   return json.attachment;

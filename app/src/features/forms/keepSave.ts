@@ -10,7 +10,8 @@ import { wasWiped } from '../../offline/person';
 import { storage } from '../../offline/storage';
 import { enqueue, isRefusal, markRefused, type QueuedBatch } from '../../offline/queue';
 
-export const serverCannotAnswer = (status: number): boolean => status === 0 || status >= 500;
+// 426: an old build's save waits on the device until the app is updated (L274.4).
+export const serverCannotAnswer = (status: number): boolean => status === 0 || status === 426 || status >= 500;
 
 export async function keepFailedSave(
   asked: AskedSession,
@@ -28,6 +29,6 @@ export async function keepFailedSave(
     await storage.set(userKey(owner, 'me'), asked.who);
   }
   // L207.3: what was queued and is now refused says so in My Forms and on Home.
-  if (isRefusal(status)) await markRefused(submissionId, owner);
+  if (isRefusal(status)) await markRefused(submissionId, owner, code);
   return { mine, queue };
 }

@@ -26,6 +26,7 @@ import { NeuToggle } from '../../../../ui/NeuToggle';
 import { Screen } from '../../../../ui/Screen';
 import { SegmentedControl } from '../../../../ui/SegmentedControl';
 import { EmptyState, ErrorState, SkeletonBlock } from '../../../../ui/states';
+import { withReference } from '../../../../lib/requestRef';
 
 type Tab = 'summary' | 'preview' | 'home';
 
@@ -44,7 +45,7 @@ export default function ReviewScreen() {
   if (review.isLoading) return <Screen><SkeletonBlock lines={6} /></Screen>;
   if (review.isError || !review.data) {
     const gone = review.error instanceof ApiError && (review.error.status === 404 || review.error.status === 403);
-    return <Screen>{gone ? <EmptyState title={t('builder.review.unavailable')} hint={t('builder.review.unavailable_hint')} /> : <ErrorState message={t('builder.req.load_failed')} onRetry={() => review.refetch()} />}</Screen>;
+    return <Screen>{gone ? <EmptyState title={t('builder.review.unavailable')} hint={t('builder.review.unavailable_hint')} /> : <ErrorState message={withReference(t('builder.req.load_failed'), review.error)} onRetry={() => review.refetch()} />}</Screen>;
   }
   return <ReviewBody versionId={id} review={review.data} />;
 }
@@ -75,7 +76,7 @@ function ReviewBody({ versionId, review }: { versionId: number; review: Review }
   const now = { recipients: review.audiences.recipients, viewers: review.audiences.viewers };
   const nobody = t('builder.review.nobody');
 
-  const fail = (e: unknown) => setError(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : t('builder.actions.failed'));
+  const fail = (e: unknown) => setError(e instanceof ApiError ? withReference(t(`builder.err.${e.code}`, { defaultValue: e.message }), e) : t('builder.actions.failed'));
   const doApprove = () => {
     setError(null);
     approve.mutate(

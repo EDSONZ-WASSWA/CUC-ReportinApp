@@ -28,6 +28,7 @@ import { Screen } from '../../../../ui/Screen';
 import { SegmentedControl } from '../../../../ui/SegmentedControl';
 import { EmptyState, ErrorState, SkeletonBlock } from '../../../../ui/states';
 import { formName } from '../../../../lib/formName';
+import { withReference } from '../../../../lib/requestRef';
 
 type Filter = 'all' | 'draft' | 'in_review' | 'published' | 'retired';
 
@@ -86,7 +87,7 @@ export default function DesignForms() {
       setCreating(false);
       router.push(`/(app)/admin/forms/${detail.key}` as never);
     } catch (e) {
-      setError(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : e instanceof Error ? e.message : t('admin.create_form_failed'));
+      setError(e instanceof ApiError ? withReference(t(`builder.err.${e.code}`, { defaultValue: e.message }), e) : e instanceof Error ? e.message : t('admin.create_form_failed'));
     }
   };
 
@@ -138,7 +139,7 @@ export default function DesignForms() {
       <SegmentedControl options={filters} value={filter} onChange={(v) => setFilter(v as Filter)} accessibilityLabel={t('builder.filter_state')} />
       <View style={{ height: 12 }} />
       {forms.isLoading ? <SkeletonBlock lines={4} /> : null}
-      {forms.isError ? <ErrorState message={t('admin.load_forms_failed')} onRetry={() => forms.refetch()} /> : null}
+      {forms.isError ? <ErrorState message={withReference(t('admin.load_forms_failed'), forms.error)} onRetry={() => forms.refetch()} /> : null}
       {forms.data && shown.length === 0 ? <EmptyState title={t('admin.no_designable_forms')} /> : null}
       {shown.map((f: DesignFormSummary) => (
         <Link key={f.key} href={`/(app)/admin/forms/${f.key}` as never} asChild>
@@ -203,7 +204,7 @@ export default function DesignForms() {
       <Modal visible={declining !== null} onClose={() => setDeclining(null)} title={t('builder.req.decline')}>
         <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.req.decline_hint')}</Text>
         <NeuInput label={t('builder.req.decline_note')} variant="multiline" value={note} onChangeText={setNote} maxLength={2000} />
-        {decision.decline.isError ? <InlineMessage kind="error">{t('builder.actions.failed')}</InlineMessage> : null}
+        {decision.decline.isError ? <InlineMessage kind="error">{withReference(t('builder.actions.failed'), decision.decline.error)}</InlineMessage> : null}
         <NeuButton title={t('builder.req.decline')} variant="danger" onPress={decline} loading={decision.decline.isPending} disabled={note.trim() === ''} />
       </Modal>
 

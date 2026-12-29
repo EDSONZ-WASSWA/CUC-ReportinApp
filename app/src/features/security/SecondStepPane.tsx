@@ -18,6 +18,7 @@ import { newRecoveryCodes, turnOffSecondStep, useSecondStepState } from './api';
 import { Enrolment } from './Enrolment';
 import { RecoveryCodes } from './RecoveryCodes';
 import { useRefusalText } from './useRefusalText';
+import { withReference } from '../../lib/requestRef';
 
 type Action = 'enrol' | 'replace' | 'codes' | 'off';
 
@@ -47,7 +48,7 @@ export function SecondStepPane() {
     <View>
       <Text accessibilityRole="header" style={[styles.label, { color: theme.text }]}>{t('second_step.title')}</Text>
       {state.isPending ? <SkeletonBlock lines={2} /> : null}
-      {state.isError && !data ? <ErrorState message={t('second_step.load_failed')} onRetry={() => void state.refetch()} /> : null}
+      {state.isError && !data ? <ErrorState message={withReference(t('second_step.load_failed'), state.error)} onRetry={() => void state.refetch()} /> : null}
       {data ? (
         <>
           <Text style={[styles.hint, { color: theme.textSoft }]}>

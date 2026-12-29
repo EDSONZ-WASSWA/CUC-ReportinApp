@@ -12,6 +12,7 @@ import { NeuButton } from '../../ui/NeuButton';
 import { StatusPill } from '../../ui/StatusBadge';
 import { ErrorState, SkeletonBlock } from '../../ui/states';
 import { useSessions, useSignOutDevices, type Session } from './api';
+import { withReference } from '../../lib/requestRef';
 
 /** Profile › Security: where the account is signed in (L239.3). This device is signed out with "Sign out". */
 export function DevicesPane() {
@@ -37,7 +38,7 @@ export function DevicesPane() {
       <Text accessibilityRole="header" style={[styles.label, { color: theme.text }]}>{t('devices.title')}</Text>
       <Text style={[styles.meta, { color: theme.textSoft }]}>{t('devices.hint')}</Text>
       {sessions.isPending ? <SkeletonBlock lines={3} /> : null}
-      {sessions.isError && !list ? <ErrorState message={t('devices.load_failed')} onRetry={() => void sessions.refetch()} /> : null}
+      {sessions.isError && !list ? <ErrorState message={withReference(t('devices.load_failed'), sessions.error)} onRetry={() => void sessions.refetch()} /> : null}
       {(list ?? []).map((s) => (
         <View key={s.id} style={[styles.item, { borderBottomColor: theme.border }]}>
           <View style={styles.text}>

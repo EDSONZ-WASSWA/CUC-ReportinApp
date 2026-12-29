@@ -4,6 +4,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { deviceOnline } from '../lib/deviceOnline';
+import { captureError } from '../lib/sentry';
 import { useTheme } from '../lib/theme';
 import { NeuButton } from './NeuButton';
 import { ErrorState } from './states';
@@ -18,6 +19,11 @@ export function RouteErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   const pathname = usePathname();
   const [failedAt] = useState(pathname);
   const script = error.name === 'AsyncRequireError';
+
+  // A boundary swallows the error, so the crash reporter is told here. A script that was not fetched is not a bug.
+  useEffect(() => {
+    if (!script) captureError(error);
+  }, [error, script]);
 
   // Leaving the screen (Back, or Home below) clears the error.
   useEffect(() => {

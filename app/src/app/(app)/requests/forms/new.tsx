@@ -20,6 +20,7 @@ import { NeuSelect } from '../../../../ui/NeuSelect';
 import { PageHeader } from '../../../../ui/PageHeader';
 import { Screen } from '../../../../ui/Screen';
 import { EmptyState } from '../../../../ui/states';
+import { withReference } from '../../../../lib/requestRef';
 
 const KINDS: RequestKind[] = ['new', 'change', 'retire', 'settings'];
 
@@ -64,7 +65,7 @@ export default function NewFormRequest() {
   const needsForm = kind !== 'new';
   const ready = unit !== null && title.trim() !== '' && details.trim() !== '' && (!needsForm || formKey !== null);
 
-  const fail = (e: unknown) => setError(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : t('builder.actions.failed'));
+  const fail = (e: unknown) => setError(e instanceof ApiError ? withReference(t(`builder.err.${e.code}`, { defaultValue: e.message }), e) : t('builder.actions.failed'));
 
   /** The request first, then the scans (the server needs the request's id). A failed scan leaves the request made. */
   const submit = async () => {

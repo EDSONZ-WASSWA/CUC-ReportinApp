@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 
-import { API_BASE, ApiError, assertSameSession, tokenRefused, transfer } from '../../lib/api';
+import { API_BASE, assertSameSession, refusedError, tokenRefused, transfer } from '../../lib/api';
+import { appHeaders } from '../../lib/appHeaders';
 import { getToken } from '../../lib/storage';
 import { getOwner } from '../../offline/owner';
 
@@ -15,7 +16,7 @@ export async function postFile<T>(path: string, field: string, file: File | { ur
   const { res, json } = await transfer(async (signal) => {
     const res = await fetch(`${API_BASE}/${path}`, {
       method: 'POST',
-      headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { Accept: 'application/json', ...appHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body,
       signal,
     });
@@ -23,7 +24,7 @@ export async function postFile<T>(path: string, field: string, file: File | { ur
   });
   if (res.status === 401 && token) await tokenRefused(token, json?.error?.code, sender);
   if (!res.ok) {
-    throw new ApiError(res.status, json?.error?.code ?? 'upload_failed', json?.error?.message ?? `Upload failed (${res.status})`);
+    throw refusedError(res.status, json?.error, res.headers, 'upload_failed', `Upload failed (${res.status})`);
   }
   await assertSameSession(token, sender);
   return json as T;

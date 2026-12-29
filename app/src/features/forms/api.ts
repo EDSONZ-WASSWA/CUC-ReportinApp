@@ -1,7 +1,8 @@
 /** Server-state hooks for the reporting flow (react-query). */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api, API_BASE, ApiError, tokenRefused } from '../../lib/api';
+import { api, API_BASE, ApiError, refusedError, tokenRefused } from '../../lib/api';
+import { appHeaders } from '../../lib/appHeaders';
 import { askSession, readThrough } from '../../lib/askSession';
 import { getToken } from '../../lib/storage';
 import { REQUEST_MS, withTimeLimit } from '../../lib/timeLimit';
@@ -60,24 +61,26 @@ export type PollResult =
 export async function pollSubmission(id: number, etag: string | null): Promise<PollResult> {
   const key = cacheKeys.submission(id);
   const asked = await askSession(getToken);
-  let answer: { res: Response; body: { submission: Submission } | null; code?: string };
+  let answer: { res: Response; body: { submission: Submission } | null; refusal?: { code?: string; message?: string; details?: unknown } };
   try {
     answer = await withTimeLimit(REQUEST_MS, async (signal) => {
       const res = await fetch(`${API_BASE}/submissions/${id}`, {
         headers: {
           Accept: 'application/json',
+          ...appHeaders(),
           ...(asked.token ? { Authorization: `Bearer ${asked.token}` } : {}),
           ...(etag ? { 'If-None-Match': etag } : {}),
         },
         signal,
       });
-      const code = res.status === 401 ? ((await res.json().catch(() => null)) as { error?: { code?: string } } | null)?.error?.code : undefined;
-      return { res, body: res.ok ? ((await res.json()) as { submission: Submission }) : null, code };
+      const refusal = res.ok || res.status === 304 ? undefined : ((await res.json().catch(() => null)) as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
+      return { res, body: res.ok ? ((await res.json()) as { submission: Submission }) : null, refusal };
     });
   } catch {
     throw new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.');
   }
-  const { res, body, code } = answer;
+  const { res, body, refusal } = answer;
+  const code = refusal?.code;
   if (res.status === 401 && asked.token) {
     await tokenRefused(asked.token, code, asked.owner);
     throw new ApiError(401, code ?? 'unauthenticated', 'Please sign in again.');
@@ -85,7 +88,7 @@ export async function pollSubmission(id: number, etag: string | null): Promise<P
   // L216.5: an answer for a session that is gone is not handed to the screen.
   if (!(await asked.unchanged())) throw new ApiError(0, 'session_changed', 'Cannot reach the server. Check your connection and try again.');
   if (res.status === 304) return { notModified: true };
-  if (!body) throw new ApiError(res.status, 'poll_failed', `Poll failed (${res.status})`);
+  if (!body) throw refusedError(res.status, refusal, res.headers, 'poll_failed', `Poll failed (${res.status})`);
   void cachePut(key, body);
   return { notModified: false, submission: upgradeSubmission(body.submission), etag: res.headers.get('ETag') };
 }

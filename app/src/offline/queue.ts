@@ -15,6 +15,8 @@ export type QueuedBatch = {
   /** D45, P5R-03: the form version (number) the edits were made against; the server re-keys them when the form moved on. */
   form_version?: number;
   queued_at: string;
+  /** When the oldest change in this batch was queued; `queued_at` moves with each merge (L270.6). */
+  since?: string;
 };
 
 /**
@@ -53,13 +55,17 @@ export async function queueStates(): Promise<QueueStates> {
 }
 
 /** A conflict, a closed edit window or a validation error: any answer that sending again will not change. */
-export const isRefusal = (status: number): boolean => status >= 400 && status < 500 && ![401, 408, 429].includes(status);
+export const isRefusal = (status: number): boolean => status >= 400 && status < 500 && ![401, 408, 426, 429].includes(status);
+
+/** What the refused mark holds: the server's error code and when, for the sync health report (L270.6). */
+export const refusedMark = (code: string | undefined): true | { code: string; at: string } =>
+  code ? { code, at: new Date().toISOString() } : true;
 
 /** Marks a queued report as refused by the server; nothing to mark without a queue. */
-export async function markRefused(submissionId: number, owner: number | null = getOwner()): Promise<void> {
+export async function markRefused(submissionId: number, owner: number | null = getOwner(), code?: string): Promise<void> {
   const key = keyFor(owner, `refused:${submissionId}`);
   if (key === null || (await getQueue(submissionId, owner)).length === 0) return;
-  await storage.set(key, true);
+  await storage.set(key, refusedMark(code));
   queueChanged();
 }
 
@@ -82,9 +88,11 @@ export async function enqueue(submissionId: number, batch: Omit<QueuedBatch, 'qu
       else delete last.values[p];
     }
     last.na_flags = batch.na_flags || last.na_flags ? { ...last.na_flags, ...batch.na_flags } : undefined;
+    last.since ??= last.queued_at;
     last.queued_at = new Date().toISOString();
   } else {
-    queue.push({ ...batch, queued_at: new Date().toISOString() });
+    const now = new Date().toISOString();
+    queue.push({ ...batch, queued_at: now, since: now });
   }
   await storage.set(key, queue);
   queueChanged();

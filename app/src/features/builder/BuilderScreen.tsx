@@ -51,6 +51,7 @@ import { DOCUMENT_PROPS } from './properties';
 import { SettingsTab } from './SettingsTab';
 import { setProp } from './setProp';
 import { StateBadge } from './StateBadge';
+import { withReference } from '../../lib/requestRef';
 
 /** Editing needs this width (L153); narrower windows are read-only. */
 export const EDIT_MIN_WIDTH = 1024;
@@ -193,7 +194,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
       if (found) showRefusal(found);
       // A taken name is said by the problems list and under its field, not a third time here.
       if (found?.[0]?.code === 'display_name_taken') return;
-      setNotice(e instanceof ApiError && e.code === 'draft_in_review' ? t('builder.err.draft_in_review') : e instanceof Error ? e.message : t('admin.save_failed'));
+      setNotice(e instanceof ApiError && e.code === 'draft_in_review' ? withReference(t('builder.err.draft_in_review'), e) : e instanceof Error ? e.message : t('admin.save_failed'));
     }
   };
 
@@ -219,7 +220,7 @@ export function BuilderScreen({ formKey, detail, initial, onDiscarded }: { formK
       const found = issuesFromError(e);
       if (found) showRefusal(found);
       if (found?.[0]?.code === 'display_name_taken') return;
-      setNotice(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : e instanceof Error ? e.message : t('admin.publish_failed'));
+      setNotice(e instanceof ApiError ? withReference(t(`builder.err.${e.code}`, { defaultValue: e.message }), e) : e instanceof Error ? e.message : t('admin.publish_failed'));
     }
   };
 
