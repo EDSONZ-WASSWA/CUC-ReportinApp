@@ -381,6 +381,17 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - it says what `409 assignment_closed`, `409 weeks_open` and `409 period_audited` mean, in words, on every action that can get them;
    - the end date of an assignment cannot be later than the current end;
    - the form builder keeps `label_template` and `title_template` when it saves a definition.
+**L318. Giving by name in the offline store (L220.4, D2).**
+1. **Treasury reports stay in the store.** The treasurer fills the week at church on the Sabbath, often with no connection. Leaving the weekly report out of the store would break the entry that phase 11 exists for. So the store keeps treasury reports, as it keeps every other form.
+   - It still takes only drafts and returned reports from the person's own My Forms (L219.2). For a weekly report, that means the church's treasurer and assistant only.
+   - A pastor's reports waiting for confirmation are not in My Forms, so they are never stored ahead.
+2. **A read made to fill the store is audited as one.** The store asks with `?for=offline` on `GET /submissions/{id}`.
+   - When that answer shows giving, the API writes `giving.view` with context `offline_store`, not `show`.
+   - The audit therefore says "stored for offline", not "viewed".
+   - Opening the stored copy later, offline, writes nothing, because the store's read was already recorded.
+   - The parameter changes only the audit context. It never widens who may read (D2).
+3. **A stored copy is the person's alone.** It is kept under the person who asked and cleared at sign-out (L206, L210.1). The giving answer stays `no-store` for the browser's HTTP cache.
+4. **The audit screens name the context.** `offline_store` reads "Stored for offline" wherever a giving read's context is shown.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
