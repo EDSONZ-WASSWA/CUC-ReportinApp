@@ -4,6 +4,7 @@ use App\Models\Form;
 use App\Models\Period;
 use App\Models\Submission;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
@@ -69,13 +70,13 @@ it('denies upload and download outside the data scope', function () {
         'field_key' => 'x',
     ], $this->tokenHeaders($outsider))->assertForbidden();
 
-    \Illuminate\Support\Facades\Auth::forgetGuards();
+    Auth::forgetGuards();
     $id = $this->post("/api/v1/submissions/{$submission->id}/attachments", [
         'file' => UploadedFile::fake()->image('page.jpg'),
         'field_key' => 'x',
     ], $this->tokenHeaders($pastor))->assertCreated()->json('attachment.id');
 
-    \Illuminate\Support\Facades\Auth::forgetGuards();
+    Auth::forgetGuards();
     $this->get("/api/v1/attachments/{$id}", $this->tokenHeaders($outsider))->assertForbidden();
 });
 

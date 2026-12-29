@@ -26,6 +26,7 @@ $mk = function (string $email, string $name, string $password, string $role): Us
     if (! $user->hasRole($role)) {
         $user->assignRole($role);
     }
+
     return $user;
 };
 
