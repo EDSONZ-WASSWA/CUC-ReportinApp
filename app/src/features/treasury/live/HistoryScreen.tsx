@@ -1,10 +1,10 @@
-import { Redirect, router } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { mayOpen } from '../../../lib/adminAccess';
-import { mayOpenRegister } from './model';
+import { mayOpenRegister, treasurerChurch } from './model';
 import { useAuth } from '../../../lib/auth';
 import { useConfDate } from '../../../lib/useConfDate';
 import { GlassCard } from '../../../ui/GlassCard';
@@ -15,7 +15,7 @@ import { StatusBadge } from '../../../ui/StatusBadge';
 import { EmptyState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { useMyForms } from '../../forms/api';
 import { useSubmissions } from '../../reports/api';
-import { Line } from './parts';
+import { Line, NoAccess } from './parts';
 import { Pager } from './WeeklyLists';
 
 /** History (L311): the church's weeks, newest first; each opens as the paper (the report page). */
@@ -28,7 +28,7 @@ export function HistoryScreen() {
   const form = mine.data?.find((i) => i.form.cycle === 'weekly')?.form.key;
   const [page, setPage] = useState(1);
   const list = useSubmissions({ form }, page, form !== undefined);
-  if (!mayOpen('/treasury', can)) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/treasury', can) || !treasurerChurch(user)) return <NoAccess />;
   const weeks = list.data?.data ?? [];
   return (
     <Screen>

@@ -30,6 +30,8 @@ export type User = {
   conference: { id: number; name: string; slug: string; logo_url?: string | null } | null;
   roles: string[];
   permissions: string[];
+  /** L315.5.10: what the server will answer for this account. */
+  abilities?: { treasury_analysis?: boolean };
   postings: { position: string; district: { id: number; name: string }; zone: { id: number; name: string } }[];
   /** `type` tells a zone leader from a station director (API_CONTRACT Phase 6, L177). */
   zone_leaderships?: { zone: { id: number; code: string; name: string }; type?: 'zone' | 'station' }[];

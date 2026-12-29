@@ -1,8 +1,9 @@
-import { Redirect, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { mayOpenAnalysis } from '../../../lib/adminAccess';
 import { useAuth } from '../../../lib/auth';
 import { useConfig } from '../../../lib/ConfigProvider';
 import { todayIn } from '../../../lib/calendar';
@@ -16,7 +17,7 @@ import { downloadExport } from '../../reports/download';
 import { useDerived } from './api';
 import { DocView } from './DocView';
 import { mayOpenRegister, treasurerChurch } from './model';
-import { Line, useErrorText } from './parts';
+import { Line, useErrorText, NoAccess } from './parts';
 import { PeriodSelect, PlacePicker, type Place } from './pickers';
 
 /** The tithe and offering register (#19): members' giving by name, so only D2 and assigned auditors (the API decides which church). */
@@ -27,7 +28,7 @@ export function RegisterScreen() {
   const own = treasurerChurch(user)?.id;
   const [place, setPlace] = useState<Place>({ district: null, church: null });
   const [period, setPeriod] = useState<string | null>(params.period ?? null);
-  if (!user || !mayOpenRegister(user.roles, can)) return <Redirect href="/(app)/dashboard" />;
+  if (!user || !mayOpenRegister(user.roles, can)) return <NoAccess />;
   const fixed = Number(params.church) || own;
   const church = fixed ?? (place.church ? Number(place.church) : undefined);
 
@@ -43,7 +44,7 @@ export function RegisterScreen() {
 
 /** The Sabbath collections analysis (#20): one district for a fiscal year, no names. */
 export function AnalysisScreen() {
-  const { can, user } = useAuth();
+  const { user } = useAuth();
   const { t } = useTranslation();
   const { calendar } = useConfig();
   const zones = useOrgDirectory().data;
@@ -54,7 +55,7 @@ export function AnalysisScreen() {
   const years = [0, 1, 2, 3, 4].map((i) => ({ value: String(thisYear - i), label: String(thisYear - i) }));
   const [district, setDistrict] = useState<string | null>(null);
   const [year, setYear] = useState<string>(String(thisYear));
-  if (!user || !(can('treasury.workspace') || can('givers.view') || can('treasurers.approve') || can('audit.periods.mark'))) return <Redirect href="/(app)/dashboard" />;
+  if (!user || !mayOpenAnalysis(user)) return <NoAccess />;
   const own = user.postings[0]?.district.id;
   const chosen = district ?? (districts.length === 1 ? districts[0].value : own ? String(own) : null);
 

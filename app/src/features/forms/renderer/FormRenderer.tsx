@@ -22,6 +22,7 @@ import { confirmationText, type Confirmations } from '../signOff';
 import { sectionHeadingText } from '../sectionLabel';
 import { label, type Answers, type FieldDef, type FormDefinition, type RowDef, type SectionDef } from '../types';
 import type { Replaced, Rollups } from '../rollups';
+import { churchWeeks } from '../rollups';
 import { FieldControl } from './FieldControl';
 import { useAuth } from '../../../lib/auth';
 import { CashBookPhone } from '../../treasury/live/CashBookPhone';
@@ -570,6 +571,10 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
     data?.[rk], columns, rk, props.churchRows, (props.pendingPaths?.() ?? []).some((p) => p.startsWith(`${prefix}.${rk}.`) || p === `${prefix}.${rk}`),
   )])) as Record<string, ChurchStatus>;
   const summary = summaryOf(rowKeys.map((rk) => statuses[rk]));
+  // L316.3.1: a church whose figures come from its weekly reports says so, not "Not started".
+  const weeklyOf = (rk: string) => (statuses[rk] === 'needs_correction' ? null : churchWeeks(props.rollups, `${prefix}.${rk}`, columns));
+  const activeWeeks = activeRow ? weeklyOf(activeRow) : null;
+  const weeksText = (w: { confirmed: number; expected: number }) => t('forms.weeks_confirmed', w);
 
   const grid = (
     <ScrollView horizontal>
@@ -637,8 +642,9 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
       </Pressable>
       <View style={styles.churchHead}>
         <Text style={[styles.churchTitle, { color: theme.text }]} numberOfLines={2}>{churchName(activeRow)}</Text>
-        <StatusPill status={statuses[activeRow]} />
+        <StatusPill status={activeWeeks ? 'from_weekly' : statuses[activeRow]} />
       </View>
+      {activeWeeks ? <Text style={[styles.churchCount, { color: theme.textSoft }]}>{weeksText(activeWeeks)}</Text> : null}
       <Text style={[styles.churchCount, { color: theme.textSoft }]}>
         {t('forms.church_n_of_m', { index: activeIdx + 1, total: rowKeys.length })}
       </Text>
@@ -682,19 +688,26 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
       <Text style={[styles.churchSummary, { color: theme.textSoft }]}>
         {t('forms.churches_filled', { filled: summary.filled, total: summary.total, count: summary.total })}
       </Text>
-      {rowKeys.map((rk) => (
-        <Pressable
-          key={rk}
-          accessibilityRole="button"
-          accessibilityLabel={`${churchName(rk)}: ${t(`forms.church_status_${statuses[rk]}`)}`}
-          onPress={() => setSelectedRow(rk)}
-          style={({ pressed }) => [styles.churchRow, { borderColor: theme.border, backgroundColor: pressed ? theme.hover : theme.surface1 }]}
-        >
-          <Text style={[styles.churchRowName, { color: theme.text }]} numberOfLines={2}>{churchName(rk)}</Text>
-          <StatusPill status={statuses[rk]} />
-          <Icon name="chevron-right" size={18} color={theme.textSoft} />
-        </Pressable>
-      ))}
+      {rowKeys.map((rk) => {
+        const weeks = weeklyOf(rk);
+        const status = weeks ? 'from_weekly' : statuses[rk];
+        return (
+          <Pressable
+            key={rk}
+            accessibilityRole="button"
+            accessibilityLabel={`${churchName(rk)}: ${t(`forms.church_status_${status}`)}${weeks ? `, ${weeksText(weeks)}` : ''}`}
+            onPress={() => setSelectedRow(rk)}
+            style={({ pressed }) => [styles.churchRow, { borderColor: theme.border, backgroundColor: pressed ? theme.hover : theme.surface1 }]}
+          >
+            <View style={styles.churchRowName}>
+              <Text style={[styles.churchRowText, { color: theme.text }]} numberOfLines={2}>{churchName(rk)}</Text>
+              {weeks ? <Text style={[styles.churchRowWeeks, { color: theme.textSoft }]}>{weeksText(weeks)}</Text> : null}
+            </View>
+            <StatusPill status={status} />
+            <Icon name="chevron-right" size={18} color={theme.textSoft} />
+          </Pressable>
+        );
+      })}
     </View>
   );
 
@@ -706,13 +719,13 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
 }
 
 /** A church's status: a word and a mark, never colour alone (L174). */
-function StatusPill({ status }: { status: ChurchStatus }) {
+function StatusPill({ status }: { status: ChurchStatus | 'from_weekly' }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const tint = status === 'filled' ? theme.report.pillGood : status === 'started' ? theme.report.pillWarn : status === 'needs_correction' ? theme.report.pillBad : { bg: theme.hover, fg: theme.textSoft };
+  const tint = status === 'filled' || status === 'from_weekly' ? theme.report.pillGood : status === 'started' ? theme.report.pillWarn : status === 'needs_correction' ? theme.report.pillBad : { bg: theme.hover, fg: theme.textSoft };
   return (
     <View style={[styles.statusPill, { backgroundColor: tint.bg }]}>
-      {status === 'filled' ? <Icon name="check" size={13} color={tint.fg} /> : null}
+      {status === 'filled' || status === 'from_weekly' ? <Icon name="check" size={13} color={tint.fg} /> : null}
       {status === 'needs_correction' ? <Icon name="alert" size={13} color={tint.fg} /> : null}
       <Text style={[styles.statusPillText, { color: tint.fg }]}>{t(`forms.church_status_${status}`)}</Text>
     </View>
@@ -937,7 +950,9 @@ const styles = StyleSheet.create({
   churchTitle: { flex: 1, fontSize: FontSize.lg, fontWeight: '700' },
   churchSummary: { fontSize: FontSize.sm, marginBottom: 10 },
   churchRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: Radius.control, paddingHorizontal: 14, paddingVertical: 8, marginBottom: 8 },
-  churchRowName: { flex: 1, fontSize: FontSize.base, fontWeight: '600' },
+  churchRowName: { flex: 1 },
+  churchRowText: { fontSize: FontSize.base, fontWeight: '600' },
+  churchRowWeeks: { fontSize: FontSize.xs, marginTop: 2 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.pill },
   statusPillText: { fontSize: FontSize.xs, fontWeight: '600' },
   churchCount: { fontSize: FontSize.xs, marginTop: -6, marginBottom: 10 },

@@ -1,4 +1,3 @@
-import { Redirect } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -20,14 +19,14 @@ import { useAllAdminUsers } from '../../admin/api';
 import { useStaff } from '../../staff/api';
 import { useAssign, useAssignmentAction, useAssignments, type Assignment } from './api';
 import { AUDITOR_ROLE } from './model';
-import { Line, Panel, Pill, useErrorText } from './parts';
+import { Line, Panel, Pill, useErrorText, NoAccess } from './parts';
 import { dateParam, PlacePicker, type Place } from './pickers';
 
 /** Auditor assignments (L310.2): for the IT admin and the Executive Treasurer. Names of people and places only. */
 export function AuditorsScreen() {
   const { can } = useAuth();
   const { t } = useTranslation();
-  if (!mayOpen('/auditors', can)) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/auditors', can)) return <NoAccess />;
   return (
     <Screen>
       <PageHeader title={t('p11.auditors.title')} description={t('p11.auditors.subtitle')} />

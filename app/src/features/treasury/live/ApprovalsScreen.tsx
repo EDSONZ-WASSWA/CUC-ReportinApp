@@ -1,4 +1,3 @@
-import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +18,7 @@ import {
 import { FindingsList } from './FindingsList';
 import { MergeList } from './MergeList';
 import { mayDecideMerges, type LocalFund } from './model';
-import { Line, Panel, ReasonDialog, useErrorText } from './parts';
+import { Line, Panel, ReasonDialog, useErrorText, NoAccess } from './parts';
 
 /**
  * The district pastorate's "Treasurer approvals" (L301, D37): registrations of treasurers and assistants, and the
@@ -33,7 +32,7 @@ export function ApprovalsScreen() {
   const merges = useMerges({ status: 'pending' }, decides);
   const findings = useFindings({}, can('audit.findings.confirm'));
   const churches = useChurches(undefined, { enabled: can('reports.sign_off') });
-  if (!mayOpen('/treasurer-approvals', can)) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/treasurer-approvals', can)) return <NoAccess />;
 
   const rows = list.data ?? [];
   const waiting = (findings.data ?? []).filter((f) => f.status === 'accepted' || f.status === 'disputed');

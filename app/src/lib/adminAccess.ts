@@ -48,6 +48,9 @@ const OTHERS: Record<string, readonly string[]> = {
   treasury: ['givers.view', 'reports.fill.church'],
 };
 
+/** The analysis (#20, L315.5.10): the server says who may read it, on `/me`. */
+export const mayOpenAnalysis = (user: { abilities?: { treasury_analysis?: boolean } } | null | undefined): boolean => user?.abilities?.treasury_analysis === true;
+
 /** True for a path that is not an admin page. A path may carry the `(app)` group and a query. */
 export function mayOpen(path: string, can: Can): boolean {
   const [first, second] = path.split('?')[0]!.split('/').filter((s) => s !== '' && s !== '(app)');

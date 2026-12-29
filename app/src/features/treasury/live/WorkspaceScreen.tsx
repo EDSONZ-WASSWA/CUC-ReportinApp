@@ -1,9 +1,9 @@
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { mayOpen } from '../../../lib/adminAccess';
+import { mayOpen, mayOpenAnalysis } from '../../../lib/adminAccess';
 import { useAuth } from '../../../lib/auth';
 import { useConfDate } from '../../../lib/useConfDate';
 import { DatePicker } from '../../../ui/DatePicker';
@@ -17,7 +17,7 @@ import { useDistrictPage } from '../../churches/api';
 import { downloadExport } from '../../reports/download';
 import { useSetLiveFrom, useWorkspace, type Statement } from './api';
 import { AssignmentsList } from './AuditorsScreen';
-import { Line, Panel, useErrorText } from './parts';
+import { Line, Panel, useErrorText, NoAccess } from './parts';
 import { DateRange, dateParam, PeriodSelect, PlacePicker, type Dates, type Place } from './pickers';
 import { DocView } from './DocView';
 import { ExceptionsList, WeeklyList } from './WeeklyLists';
@@ -28,7 +28,7 @@ type Tab = (typeof TABS)[number];
 
 /** The Executive Treasurer's workspace (L309): read-only, plus the church start dates and the auditors she confirms. */
 export function WorkspaceScreen() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { t } = useTranslation();
   const params = useLocalSearchParams<{ tab?: string }>();
   const tabs = TABS.filter((v) => (v === 'auditors' ? can('auditors.assign') : true));
@@ -36,7 +36,7 @@ export function WorkspaceScreen() {
   const [place, setPlace] = useState<Place>({ district: null, church: null });
   const [dates, setDates] = useState<Dates>({ from: '', to: '' });
   const [period, setPeriod] = useState<string | null>(null);
-  if (!mayOpen('/workspace', can)) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/workspace', can)) return <NoAccess />;
 
   const range = { district: place.district ? Number(place.district) : undefined, church: place.church ? Number(place.church) : undefined, from: dateParam(dates.from), to: dateParam(dates.to) };
   const filtered = tab !== 'auditors' && tab !== 'start_dates';
@@ -45,7 +45,7 @@ export function WorkspaceScreen() {
       <PageHeader
         title={t('p11.workspace.title')}
         description={t('p11.workspace.subtitle')}
-        actions={<NeuButton title={t('p11.analysis.title')} size="sm" variant="secondary" onPress={() => router.push('/(app)/treasury/analysis' as never)} />}
+        actions={mayOpenAnalysis(user) ? <NeuButton title={t('p11.analysis.title')} size="sm" variant="secondary" onPress={() => router.push('/(app)/treasury/analysis' as never)} /> : undefined}
       />
       <View style={styles.tabs}>
         <SegmentedControl semantics="tabs" accessibilityLabel={t('p11.workspace.title')} value={tab} onChange={(v) => router.setParams({ tab: v })} options={tabs.map((v) => ({ value: v, label: t(`p11.workspace.${v}`) }))} />

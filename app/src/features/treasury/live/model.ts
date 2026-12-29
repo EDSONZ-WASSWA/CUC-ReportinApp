@@ -2,6 +2,7 @@
  * Phase 11 treasury rules (pure, L300 to L312). Everything that depends on the weekly report's columns reads the
  * published definition: fund names and columns are never written here.
  */
+import type { PaperModel, SectionTitleBlock } from '../../forms/paper/types';
 import type { Answers, ColumnDef, FormDefinition, Label, SectionDef } from '../../forms/types';
 
 type Can = (permission: string) => boolean;
@@ -219,4 +220,29 @@ export const isUnsent = (displayStatus: string): boolean => ['not_started', 'dra
 /** An answer path as words, for a list that has no definition to name it: "statement · cash in hand". */
 export function pathWords(path: string): string {
   return path.split('.').map((part) => (/^\d+$/.test(part) ? String(Number(part) + 1) : part.replace(/_/g, ' '))).join(' · ');
+}
+
+/** The open proposal for these two names, in either direction (one per pair, `409 merge_pending`). */
+export function pendingMerge<T extends { status: string; keep?: { id: number } | null; merge?: { id: number } | null }>(merges: readonly T[] | undefined, a: number, b: number): T | undefined {
+  return merges?.find((m) => m.status === 'pending' && [m.keep?.id, m.merge?.id].includes(a) && [m.keep?.id, m.merge?.id].includes(b));
+}
+
+/**
+ * The cash declaration alone on screen, as its PDF (`?part=declaration`, B5): the blocks from the declaration's page on,
+ * its title as the document's, the cash book's title block left out, portrait. Null when the paper has no such page.
+ */
+export function declarationPaper(paper: PaperModel): PaperModel | null {
+  const titled = (test: (b: SectionTitleBlock) => boolean) => paper.blocks.findIndex((b) => b.kind === 'section_title' && test(b));
+  let at = titled((b) => !!b.letterhead);
+  if (at < 0) at = titled((b) => !!b.page_break_before);
+  if (at < 0) return null;
+  const head = paper.blocks[at] as SectionTitleBlock;
+  const { page } = paper;
+  return {
+    ...paper,
+    title: head.title,
+    title_block: [],
+    page: page.orientation === 'portrait' ? page : { ...page, orientation: 'portrait', width_mm: page.height_mm, height_mm: page.width_mm },
+    blocks: [...(head.instructions ? [{ kind: 'note' as const, role: 'instructions' as const, text: head.instructions }] : []), ...paper.blocks.slice(at + 1)],
+  };
 }

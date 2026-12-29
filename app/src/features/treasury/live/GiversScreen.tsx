@@ -1,4 +1,3 @@
-import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -14,12 +13,12 @@ import { NeuInput } from '../../../ui/NeuInput';
 import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
-import { EmptyState, LoadNotice, SkeletonBlock } from '../../../ui/states';
+import { LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { useGivers, useLocalFunds, useMerges, useProposeLocalFund, useProposeMerge, useRenameLocalFund, useDecideLocalFund, useUpdateGiver } from './api';
 import { AddGiverForm } from './GiverDialogs';
 import { MergeList } from './MergeList';
-import { maySeeGiverNames, mayProposeMerges, treasurerChurch, type Giver, type LocalFund } from './model';
-import { Line, Panel, Pill, useErrorText } from './parts';
+import { maySeeGiverNames, mayProposeMerges, treasurerChurch, pendingMerge, type Giver, type LocalFund } from './model';
+import { Line, Panel, Pill, useErrorText, NoAccess } from './parts';
 
 /** Givers (L303): the church's list, new givers with the notice, corrections, merge proposals and the church's local funds. */
 export function GiversScreen() {
@@ -37,7 +36,7 @@ export function GiversScreen() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Giver | null>(null);
   const [merging, setMerging] = useState(false);
-  if (!allowed) return <Redirect href="/(app)/dashboard" />;
+  if (!allowed || !church) return <NoAccess />;
 
   const givers = list.data?.data ?? [];
   const meta = list.data?.meta;
@@ -61,7 +60,6 @@ export function GiversScreen() {
           </>
         ) : undefined}
       />
-      {!church ? <EmptyState title={t('p11.givers.no_church')} /> : null}
       <NeuInput label={t('p11.givers.search_label')} value={text} onChangeText={(v) => { setText(v); setPage(1); }} autoCorrect={false} />
       <NeuCheckbox label={t('p11.givers.show_merged')} value={merged} onChange={setMerged} />
       <LoadNotice of={list} />
@@ -123,6 +121,9 @@ function ProposeMerge({ church, onDone }: { church: number; onDone: () => void }
   const [keep, setKeep] = useState<string | null>(null);
   const [drop, setDrop] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const merges = useMerges({ church }, true);
+  // After a refusal or no answer the list is read again; a proposal that is there is shown, not sent twice.
+  const waiting = propose.error && keep && drop ? pendingMerge(merges.data, Number(keep), Number(drop)) : undefined;
   const options = (all.data?.data ?? []).filter((g) => !g.anonymised).map((g) => ({ value: String(g.id), label: g.name }));
   return (
     <View>
@@ -130,8 +131,13 @@ function ProposeMerge({ church, onDone }: { church: number; onDone: () => void }
       <Combobox label={t('p11.merge.keep')} options={options} value={keep} onChange={setKeep} />
       <Combobox label={t('p11.merge.duplicate')} options={options.filter((o) => o.value !== keep)} value={drop} onChange={setDrop} />
       <NeuInput label={t('p11.common.note_optional')} value={note} onChangeText={setNote} />
-      {propose.error ? <Line>{errorText(propose.error)}</Line> : null}
-      <NeuButton title={t('p11.merge.send')} loading={propose.isPending} disabled={!keep || !drop || keep === drop} onPress={() => propose.mutate({ keep_id: Number(keep), merge_id: Number(drop), note: note.trim() || undefined }, { onSuccess: onDone })} />
+      {waiting ? (
+        <View>
+          <Line>{t('p11.merge.already_waiting')}</Line>
+          <MergeList merges={[waiting]} />
+        </View>
+      ) : propose.error ? <Line>{errorText(propose.error)}</Line> : null}
+      <NeuButton title={t('p11.merge.send')} loading={propose.isPending} disabled={!keep || !drop || keep === drop || !!waiting} onPress={() => propose.mutate({ keep_id: Number(keep), merge_id: Number(drop), note: note.trim() || undefined }, { onSuccess: onDone })} />
     </View>
   );
 }

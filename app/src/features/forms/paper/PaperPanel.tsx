@@ -9,12 +9,15 @@ import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { ErrorState, OfflineBanner, SkeletonBlock } from '../../../ui/states';
 import { usePaper } from './api';
 import { PaperViewer } from './PaperViewer';
+import type { PaperModel } from './types';
 
 /**
  * A report shown as the paper (D30): the paper view by default for every role, with one tap to the structured
  * details view. `details` is the existing read-only form render; `actions` sit beside the zoom buttons.
  */
-export function PaperPanel({ submissionId, locale, details, actions }: {
+export function PaperPanel({ submissionId, locale, details, actions, cut }: {
+  /** Shows a part of the paper; the whole of it when it answers null. */
+  cut?: (paper: PaperModel) => PaperModel | null;
   submissionId: number;
   locale?: string;
   details: ReactNode;
@@ -43,7 +46,7 @@ export function PaperPanel({ submissionId, locale, details, actions }: {
       ) : paper.error ? (
         <ErrorState message={paper.error instanceof ApiError && paper.error.status === 0 ? t('auth.server_unavailable') : paper.error.message} onRetry={() => void paper.refetch()} />
       ) : paper.data ? (
-        <PaperViewer paper={paper.data} actions={actions} />
+        <PaperViewer paper={cut?.(paper.data) ?? paper.data} actions={actions} />
       ) : null}
     </View>
   );

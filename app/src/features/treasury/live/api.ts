@@ -1,7 +1,7 @@
 /** Server calls of phase 11 (API_CONTRACT "Phase 11"). Givers are never written to the device: memory only. */
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 
-import { api } from '../../../lib/api';
+import { api, ApiError } from '../../../lib/api';
 import type { Submission } from '../../forms/types';
 import type { Giver, LocalFund, MergeProposal, Person, TreasuryExceptionType } from './model';
 
@@ -13,10 +13,14 @@ const query = (params: Record<string, string | number | boolean | null | undefin
 };
 
 /** A write that refreshes the named lists. */
-function useWrite<TVars, TOut = unknown>(run: (vars: TVars) => Promise<TOut>, keys: QueryKey[]) {
+function useWrite<TVars, TOut = unknown>(run: (vars: TVars) => Promise<TOut>, keys: QueryKey[], readAgain?: (error: unknown) => boolean) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: run, onSuccess: () => Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey }))) });
+  const reload = () => Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
+  return useMutation({ mutationFn: run, onSuccess: reload, onError: (error) => (readAgain?.(error) ? reload() : undefined) });
 }
+
+/** L316.3.3: the server may hold the write already (no answer in time), or says one is waiting: read the list again. */
+const mayHaveArrived = (error: unknown): boolean => error instanceof ApiError && (error.status === 0 || error.code === 'merge_pending');
 
 // ---- treasurer registrations (D37, L301)
 
@@ -57,7 +61,7 @@ export const useUpdateGiver = (church: number | undefined) =>
 export const useMerges = (params: { status?: string; church?: number }, enabled = true) =>
   useQuery({ queryKey: ['giver-merges', params], enabled, gcTime: 60_000, retry: false, queryFn: () => api<{ data: MergeProposal[] }>(`giver-merges${query(params)}`), select: (d) => d.data });
 export const useProposeMerge = (church: number | undefined) =>
-  useWrite((body: { keep_id: number; merge_id: number; note?: string }) => api(`churches/${church}/giver-merges`, { method: 'POST', body }), [['giver-merges']]);
+  useWrite((body: { keep_id: number; merge_id: number; note?: string }) => api(`churches/${church}/giver-merges`, { method: 'POST', body }), [['giver-merges']], mayHaveArrived);
 export const useDecideMerge = () =>
   useWrite(({ id, action, note }: { id: number; action: 'confirm' | 'refuse' | 'withdraw'; note?: string }) =>
     api(`giver-merges/${id}/${action}`, { method: 'POST', body: note ? { note } : {} }), [['giver-merges'], ['givers']]);

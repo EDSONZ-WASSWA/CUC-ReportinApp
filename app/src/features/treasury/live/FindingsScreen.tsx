@@ -1,4 +1,3 @@
-import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +10,7 @@ import { Screen } from '../../../ui/Screen';
 import { EmptyState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { useFindings } from './api';
 import { FindingsList } from './FindingsList';
+import { NoAccess } from './parts';
 
 /** Every finding the caller may see (L310.4). */
 export function FindingsScreen() {
@@ -18,7 +18,7 @@ export function FindingsScreen() {
   const { t } = useTranslation();
   const [status, setStatus] = useState<string | null>(null);
   const list = useFindings({ status: status ?? undefined });
-  if (!mayOpen('/audit/findings', can)) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/audit/findings', can)) return <NoAccess />;
   return (
     <Screen>
       <PageHeader title={t('p11.findings.title')} />

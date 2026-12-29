@@ -1,4 +1,3 @@
-import { Redirect } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -20,7 +19,7 @@ import { Screen } from '../../../ui/Screen';
 import { LoadNotice, SkeletonTable } from '../../../ui/states';
 import { usePublishedForms } from '../../reports/api';
 import { label, type FormDefinition } from '../../forms/types';
-import { Line, useAmount, useErrorText } from './parts';
+import { Line, useAmount, useErrorText, NoAccess } from './parts';
 import { PlacePicker, type Place } from './pickers';
 import { Pager } from './WeeklyLists';
 import { targetColumns, validAmount, type Target } from './targets';
@@ -38,7 +37,7 @@ export function TargetsScreen() {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Target | 'new' | null>(null);
   const list = useQuery({ queryKey: ['targets', year, page], queryFn: () => api<TargetPage>(`admin/targets?year=${year}&page=${page}`) });
-  if (!mayOpen('/targets', can)) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/targets', can)) return <NoAccess />;
 
   const columns: DataColumn<Target>[] = [
     { key: 'place', label: terms.level('church'), value: (r) => r.scope_name ?? '', flex: 1.5 },

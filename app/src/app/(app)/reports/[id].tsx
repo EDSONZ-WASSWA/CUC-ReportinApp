@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +24,7 @@ import { useAuth } from '../../../lib/auth';
 import { useConfig } from '../../../lib/ConfigProvider';
 import { useTheme } from '../../../lib/theme';
 import { TreasuryProvider } from '../../../features/treasury/live/context';
-import { giverText, isTreasuryDefinition } from '../../../features/treasury/live/model';
+import { declarationPaper, definitionPart, giverText, isTreasuryDefinition } from '../../../features/treasury/live/model';
 import { ReportExtras } from '../../../features/treasury/live/ReportExtras';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Modal } from '../../../ui/Modal';
@@ -37,7 +37,7 @@ import { ErrorState, SkeletonBlock } from '../../../ui/states';
 
 /** Report detail — paper-mode render, revisions timeline, workflow actions. */
 export default function ReportDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, part } = useLocalSearchParams<{ id: string; part?: string }>();
   const numId = Number(id);
   const { can } = useAuth();
   const { t, i18n } = useTranslation();
@@ -112,6 +112,31 @@ export default function ReportDetailScreen() {
   };
 
   const treasury = isTreasuryDefinition(submission.definition);
+
+  // L316.2.3: the declaration alone, as its PDF, with the way to the whole report above it.
+  if (treasury && part === 'declaration') {
+    return (
+      <TreasuryProvider submission={submission} editable={false}>
+        <Screen>
+          <View style={styles.actions}>
+            <NeuButton title={t('p11.common.whole_report')} variant="secondary" onPress={() => router.setParams({ part: undefined })} />
+            {canExport ? <NeuButton title={t('p11.register.declaration_pdf')} variant="secondary" onPress={() => void exportDeclaration()} /> : null}
+          </View>
+          {actionError ? <ErrorState message={actionError} /> : null}
+          <PaperPanel
+            submissionId={numId}
+            locale={exportLocale}
+            cut={declarationPaper}
+            details={(
+              <GlassCard>
+                <FormRenderer definition={definitionPart(screenDefinition!, 2)} answers={submission.answers ?? {}} readOnly confirmations={signOffConfirmations(submission)} autoValues={submission.auto_values} />
+              </GlassCard>
+            )}
+          />
+        </Screen>
+      </TreasuryProvider>
+    );
+  }
 
   return (
     <TreasuryProvider submission={submission} editable={false}>

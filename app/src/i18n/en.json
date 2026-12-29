@@ -440,6 +440,8 @@
     "church_status_not_started": "Not started",
     "church_status_started": "Started",
     "church_status_filled": "Filled",
+    "church_status_from_weekly": "From weekly reports",
+    "weeks_confirmed": "{{confirmed}} of {{expected}} Sabbaths confirmed",
     "entry_mode_hint": "Both ways fill the same report. Choose the one that suits the figures you have.",
     "n_forms_one": "{{count}} form",
     "n_forms_other": "{{count}} forms",
@@ -3803,6 +3805,7 @@
       "ignored_offline": "{{count}} figure(s) you typed were not kept: the weekly reports fill those fields."
     },
     "common": {
+      "whole_report": "Show the whole report",
       "reason": "Reason",
       "page": "Page {{page}} of {{pages}}",
       "note_optional": "Note (optional)",
@@ -3827,7 +3830,8 @@
       "hint": "Use this when one person is on the list twice. The district pastor confirms it.",
       "keep": "Keep this name",
       "duplicate": "Duplicate to merge into it",
-      "send": "Send to the pastor"
+      "send": "Send to the pastor",
+      "already_waiting": "A merge of these two is already waiting."
     },
     "funds": {
       "waiting": "Local funds proposed by {{church}}",
@@ -3891,7 +3895,6 @@
       "add": "Add giver",
       "choose": "Choose a giver",
       "private_note": "Names and giving are seen only by those allowed to. Every view is recorded.",
-      "no_church": "No church is linked to your account.",
       "show_merged": "Show merged names",
       "empty": "No givers yet",
       "merged_into": "Merged into",
