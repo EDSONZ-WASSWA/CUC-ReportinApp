@@ -48,6 +48,7 @@ class SubmissionContext implements Context
     /**
      * L325: the tables of these sections (repeating table, matrix, church table) with their
      * column keys, so a row reads only its own row and the field search never enters a table.
+     * L330.5: a `blocks` section's own tables are listed as `<blocks>.*.<table>` (any block).
      *
      * @param  list<array<string, mixed>>  $sections
      * @return array<string, list<string>>
@@ -56,12 +57,35 @@ class SubmissionContext implements Context
     {
         $out = [];
         foreach ($sections as $section) {
-            if (! is_array($section) || ! is_string($section['key'] ?? null)
-                || ! in_array($section['layout'] ?? null, ['matrix', 'church_table', 'repeating_table'], true)) {
+            if (! is_array($section) || ! is_string($section['key'] ?? null)) {
+                continue;
+            }
+            if (($section['layout'] ?? null) === 'blocks') {
+                foreach (self::tablesOf(is_array($section['block_sections'] ?? null) ? $section['block_sections'] : []) as $inner => $columns) {
+                    $out[$section['key'].'.*.'.$inner] = $columns;
+                }
+
+                continue;
+            }
+            if (! in_array($section['layout'] ?? null, ['matrix', 'church_table', 'repeating_table'], true)) {
                 continue;
             }
             $out[$section['key']] = array_values(array_filter(array_map(
                 fn ($c) => is_array($c) && is_string($c['key'] ?? null) ? $c['key'] : null, $section['columns'] ?? [])));
+        }
+
+        return $out;
+    }
+
+    /** L330.5: the tables inside each block of a `blocks` section, by that section's key. @return array<string, array<string, true>> */
+    private function blockTables(): array
+    {
+        $out = [];
+        foreach (array_keys($this->tables) as $name) {
+            $parts = explode('.*.', (string) $name, 2);
+            if (count($parts) === 2) {
+                $out[$parts[0]][$parts[1]] = true;
+            }
         }
 
         return $out;
@@ -189,21 +213,37 @@ class SubmissionContext implements Context
      * list a list-valued field holds (checkbox_group, multi_choice: the ticked values, L121). A
      * list of row maps is a repeating table, not a field, and its cells are never searched.
      * L325: nor are a table's of the definition, nor a stored table's (rows keyed with `_totals`).
+     * L330.5: nor a table inside a block of a `blocks` section, with or without `_totals`.
+     *
+     * @param  array<array-key, mixed>|null  $skip  the keys at this level that are tables (null: the top)
      */
-    private function findScalar(array $answers, string $key, bool $top = true): mixed
+    private function findScalar(array $answers, string $key, ?array $skip = null): mixed
     {
+        $top = $skip === null;
+        $skip ??= $this->tables;
         foreach ($answers as $k => $value) {
             if ($k === $key && (! is_array($value) || self::isValueList($value))) {
                 return $value;
             }
         }
+        $blocks = $top ? $this->blockTables() : [];
         foreach ($answers as $k => $value) {
             if (is_array($value)) {
                 // Repeating-table row lists are numerically indexed; their cells are not scalar fields.
-                if (array_is_list($value) || array_key_exists('_totals', $value) || ($top && isset($this->tables[$k]))) {
+                if (array_is_list($value) || array_key_exists('_totals', $value) || isset($skip[$k])) {
                     continue;
                 }
-                $found = $this->findScalar($value, $key, false);
+                if (isset($blocks[$k])) {
+                    foreach ($value as $block) {
+                        $found = is_array($block) ? $this->findScalar($block, $key, $blocks[$k]) : null;
+                        if ($found !== null) {
+                            return $found;
+                        }
+                    }
+
+                    continue;
+                }
+                $found = $this->findScalar($value, $key, []);
                 if ($found !== null) {
                     return $found;
                 }

@@ -11,7 +11,8 @@ use Illuminate\Support\Arr;
  * after the table is recalculated, wherever it sits.
  *
  * The cases are the shared fixture tests/row-calc-vectors.json at the repository root, which Vitest
- * runs through the app's calculator. `expect` lists dotted paths into the recalculated answers.
+ * runs through the app's calculator. `expect` lists dotted paths into the recalculated answers;
+ * "absent" means the key must not exist.
  */
 
 /** @return array{definition: array<string, mixed>, cases: list<array<string, mixed>>} */
@@ -40,6 +41,12 @@ foreach (rowCalcVectors()['cases'] as $case) {
 
         expect($case['expect'])->not->toBeEmpty();
         foreach ($case['expect'] as $path => $expected) {
+            // "absent" means the key must not exist (a column with no figure has no total, L330.3).
+            if ($expected === 'absent') {
+                expect(Arr::has($out, $path))->toBeFalse("{$path} must not exist");
+
+                continue;
+            }
             expect(Arr::has($out, $path))->toBeTrue("{$path} must exist");
             $actual = Arr::get($out, $path);
             // JSON has one number type: 50 and 50.0 are the same figure, a string is not.
@@ -49,3 +56,23 @@ foreach (rowCalcVectors()['cases'] as $case) {
         }
     });
 }
+
+// The server's own case (L330.5): the field search never enters a table inside a block.
+test('a one-name reference outside the blocks never reads a table inside a block, with or without _totals (L330.5)', function () {
+    $definition = new Definition([
+        'schema_version' => 2, 'key' => 'block_calc', 'title' => ['en' => 'BLOCK CALC'],
+        'cycle' => 'quarterly', 'subject_level' => 'district', 'entry_mode' => 'district',
+        'sections' => [
+            ['key' => 'main', 'layout' => 'fields', 'fields' => [['key' => 'outer', 'type' => 'calculated', 'calc' => '$m1', 'blank_as_zero' => true]]],
+            ['key' => 'church', 'layout' => 'blocks', 'block_sections' => [
+                ['key' => 'grid', 'layout' => 'matrix', 'columns' => [['key' => 'm1', 'type' => 'integer', 'total' => 'sum']], 'rows' => [['key' => 'r1']]],
+            ]],
+        ],
+    ]);
+
+    foreach ([['r1' => ['m1' => 5]], ['r1' => ['m1' => 5], '_totals' => ['m1' => 5]]] as $grid) {
+        $out = Calculator::recalculate($definition, ['church' => ['church_1' => ['grid' => $grid]]]);
+        expect($out['main']['outer'])->toBe(0)
+            ->and($out['church']['church_1']['grid']['_totals']['m1'])->toBe(5);
+    }
+});

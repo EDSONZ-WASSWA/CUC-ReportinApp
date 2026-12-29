@@ -554,9 +554,12 @@ final class SubmissionService
                 $conflicts = self::guardConflictGiving($submission, $editor, $conflicts);
             }
 
-            $sanitised = self::applyPaths($submission, $clientAnswers, $changedPaths);
+            $moved = [];
+            $sanitised = self::applyPaths($submission, $clientAnswers, $changedPaths, $moved);
             if ($changedPaths !== null && $editor) {
-                foreach ($changedPaths as $path) {
+                // L330.1 (D66): the rows a dropped blank row moved count as changed by this save, so
+                // a concurrent edit naming one of them is a conflict, not a stray part-row.
+                foreach (array_values(array_unique([...$changedPaths, ...$moved])) as $path) {
                     DraftFieldEdit::create([
                         'conference_id' => $submission->conference_id,
                         'submission_id' => $submission->id,
@@ -723,8 +726,9 @@ final class SubmissionService
      * without paths, otherwise only the listed paths. Server-owned structure survives.
      *
      * @param  list<string>|null  $changedPaths
+     * @param  list<string>  $moved  set to the row paths that dropping blank rows moved or removed (L330.1)
      */
-    public static function applyPaths(Submission $submission, array $clientAnswers, ?array $changedPaths): array
+    public static function applyPaths(Submission $submission, array $clientAnswers, ?array $changedPaths, array &$moved = []): array
     {
         $definition = new Definition($submission->formVersion->definition);
         // L327.2: with paths, the client's rows keep their keys and a cleared row stays (blank), so
@@ -744,7 +748,7 @@ final class SubmissionService
                     self::removePath($base, (string) $path);
                 }
             }
-            $sanitised = self::dropBlankRows($definition, $base);
+            $sanitised = self::dropBlankRows($definition, $base, $moved);
         }
 
         // Structural rows the server owns (church register rows) survive every save.
@@ -1146,9 +1150,12 @@ final class SubmissionService
      * rows after it keep their own figures. A row is blank when none of its input cells holds a
      * value (calculated and read-only cells do not count). Seeded rows keep their places, and a
      * derived table's rows are renumbered but never dropped; `_totals` stays (the calculator writes
-     * it again).
+     * it again). L330.1: `$moved` gets the path of every row whose place changed or that was
+     * dropped, from the first such row to the table's old end.
+     *
+     * @param  list<string>  $moved
      */
-    private static function dropBlankRows(Definition $definition, array $answers): array
+    private static function dropBlankRows(Definition $definition, array $answers, array &$moved = [], string $prefix = ''): array
     {
         foreach ($definition->sections() as $section) {
             $key = $section['key'];
@@ -1156,10 +1163,11 @@ final class SubmissionService
                 continue;
             }
             if ($section['layout'] === 'blocks') {
+                // L330.4: every block is cleaned, `_district` included; only `_meta` and `_totals` are not blocks.
                 $inner = $definition->blockDefinition($section);
                 foreach ($answers[$key] as $blockKey => $block) {
-                    if (is_array($block) && ! str_starts_with((string) $blockKey, '_')) {
-                        $answers[$key][$blockKey] = self::dropBlankRows($inner, $block);
+                    if (is_array($block) && ! in_array((string) $blockKey, ['_meta', '_totals'], true)) {
+                        $answers[$key][$blockKey] = self::dropBlankRows($inner, $block, $moved, "{$prefix}{$key}.{$blockKey}.");
                     }
                 }
 
@@ -1179,6 +1187,8 @@ final class SubmissionService
             $rows = [];
             $extra = [];
             $index = -1;
+            $shifted = false;
+            $touched = [];
             foreach ($answers[$key] as $rowKey => $row) {
                 if (is_string($rowKey) && str_starts_with($rowKey, '_')) {
                     $extra[$rowKey] = $row;
@@ -1197,9 +1207,20 @@ final class SubmissionService
                         break;
                     }
                 }
+                // From the first row dropped or moved, every old and new place is a changed row.
+                $shifted = $shifted || ! $filled || (string) $rowKey !== (string) count($rows);
+                if ($shifted) {
+                    $touched[(string) $rowKey] = true;
+                    if ($filled) {
+                        $touched[(string) count($rows)] = true;
+                    }
+                }
                 if ($filled) {
                     $rows[] = $row;
                 }
+            }
+            foreach (array_keys($touched) as $place) {
+                $moved[] = "{$prefix}{$key}.{$place}";
             }
             $answers[$key] = $extra === [] ? $rows : $rows + $extra;
         }
@@ -1879,9 +1900,10 @@ final class SubmissionService
     }
 
     /** The answers as a save keeps them for the definition (undeclared, calculated and read-only values dropped). */
-    public static function sanitiseAnswers(Definition $definition, array $clientAnswers, Submission $submission): array
+    /** @param  bool  $asSent  the client's rows keep their keys and blank rows stay (a save with changed paths, L327.2) */
+    public static function sanitiseAnswers(Definition $definition, array $clientAnswers, Submission $submission, bool $asSent = false): array
     {
-        return self::sanitise($definition, $clientAnswers, $submission);
+        return self::sanitise($definition, $clientAnswers, $submission, $asSent);
     }
 
     /**
