@@ -191,7 +191,7 @@ The notice the treasurer reads to a new giver (D47): `200 {version: 2, text: "â€
 
 The placeholder notice (English; Luganda left for the translation screen): "Your name, your gender and what you give are recorded by the church treasurer to keep the church's accounts. They are seen only by the church treasurer, the district pastor, the conference officers and the church auditors. They are kept for 7 years after the year of the gift, then your name is removed. (To be replaced by the conference's approved text.)"
 
-New group `treasury` in `GET /admin/settings`.
+New group `treasury` in `GET /admin/settings`, listed before `privacy`, which stays the last group.
 
 ### Church local funds (L304.2, P49)
 
