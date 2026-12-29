@@ -152,7 +152,7 @@ test.describe('p11 treasury', () => {
       await mockP11(page, 'pastor');
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
       await page.route(/submissions\/901$/, (route) => (route.request().method() === 'GET'
-        ? route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ submission: fillSubmission }) })
+        ? route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ submission: { ...fillSubmission, church_rows: [{ church_id: 4, name: 'Mulago', status: 'not_started', weekly: { weeks_final: 3, weeks_expected: 4 } }] } }) })
         : route.fallback()));
       const button = page.getByRole('button', { name: 'Sabbath collections analysis' });
       await page.goto('/treasurer-approvals');
