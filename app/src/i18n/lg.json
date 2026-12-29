@@ -3354,7 +3354,9 @@
     "note_optional": "Note (optional)",
     "refuse_reason": "Reason",
     "closed_done": "Account closed.",
-    "refused_done": "Request refused."
+    "refused_done": "Request refused.",
+    "was_refused": "Your request was refused on {{date}}.",
+    "refused_note": "The reason given: {{note}}"
   },
   "audit": {
     "title": "Audit log",

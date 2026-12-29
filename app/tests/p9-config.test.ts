@@ -132,6 +132,8 @@ describe('privacy, help and account deletion (L254, L255)', () => {
     expect(privacyText({ text: { en: 'Notice', lg: 'Ekirango' }, updated_at: null }, 'lg')).toBe('Ekirango');
     expect(privacyText({ text: null, updated_at: null }, 'en')).toBeNull();
     expect(privacyText(undefined, 'en')).toBeNull();
+    // The API's shape when no Luganda text is written (L263.4).
+    expect(privacyText({ text: { en: 'Notice', lg: null }, updated_at: null }, 'lg')).toBe('Notice');
   });
 
   it('lists only the help details that are set', () => {

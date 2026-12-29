@@ -46,8 +46,9 @@ const SECURITY = (locked: boolean) => ({
   ],
 });
 
+const CAN = { end: true, transfer: true };
 const posting = (id: number, user: { id: number; name: string }, position: string, post_type: string, extra: Record<string, unknown> = {}) => ({
-  id, user, post_type, position, district: named(7, 'Makerere'), church: null, zone: null, unit: null, status: 'active', starts_on: '2025-01-01', ends_on: null, handover_from_id: null, end_reason: null, ...extra,
+  id, user, post_type, position, district: named(7, 'Makerere'), church: null, zone: null, unit: null, status: 'active', starts_on: '2025-01-01', ends_on: null, handover_from_id: null, end_reason: null, can: CAN, ...extra,
 });
 const POSTINGS = [
   posting(1, named(31, 'Pr. John Ssali'), 'district_pastor', 'district'),
@@ -57,10 +58,10 @@ const POSTINGS = [
 const TO_FIX = [
   { post_type: 'district', target: named(8, 'Nsambya'), position: 'district_pastor', holders: 0, expected: 1, code: 'post_vacant', postings: [] },
   { post_type: 'district', target: named(7, 'Makerere'), position: 'district_pastor', holders: 2, expected: 1, code: 'post_over_filled', postings: [
-    { id: 1, user: { id: 31, name: 'Pr. John Ssali', status: 'approved' }, starts_on: '2025-01-01' },
-    { id: 4, user: { id: 33, name: 'Pr. Sam Kato', status: 'approved' }, starts_on: '2026-10-01' },
+    { id: 1, user: { id: 31, name: 'Pr. John Ssali', status: 'approved' }, starts_on: '2025-01-01', can: CAN },
+    { id: 4, user: { id: 33, name: 'Pr. Sam Kato', status: 'approved' }, starts_on: '2026-10-01', can: CAN },
   ] },
-  { post_type: 'church', target: named(91, 'Wandegeya'), position: 'church_treasurer', holders: 0, expected: 1, code: 'post_vacant', postings: [{ id: 3, user: { id: 52, name: 'Mary Nakato', status: 'suspended' }, starts_on: '2025-01-01' }] },
+  { post_type: 'church', target: named(91, 'Wandegeya'), position: 'church_treasurer', holders: 0, expected: 1, code: 'post_vacant', postings: [{ id: 3, user: { id: 52, name: 'Mary Nakato', status: 'suspended' }, starts_on: '2025-01-01', can: CAN }] },
 ];
 
 const request = (id: number, status: string, extra: Record<string, unknown> = {}) => ({
@@ -109,10 +110,15 @@ export async function mockAccounts(page: Page, side: 'admin' | 'officer' = 'admi
     if (user) {
       const found = USERS.find((u) => u.id === Number(user[1])) ?? USERS[0]!;
       if (user[3] === 'security') return json(SECURITY(found.locked));
-      if (!get) return json(user[3] === 'sign-out' ? { revoked: 2 } : user[3] === 'reset-password' ? { temporary_password: 'Kampala-4821-qzr', temporary_password_expires_at: at(3) } : { user: found });
+      if (!get) {
+        if (user[3] === 'sign-out') return json({ revoked: 2 });
+        if (user[3] === 'unlock') return json({ ok: true });
+        if (user[3] === 'reset-password') return json({ temporary_password: 'Kampala-4821-qzr', temporary_password_expires_at: at(3) });
+        return json(user[3] === 'posting' ? { user: found, warnings: [] } : { user: found });
+      }
       return json({ user: { ...found, suspension_reason: found.status === 'suspended' ? 'On study leave' : null, departments: [], postings: [{ id: 1, post_type: 'district', district: 'Makerere', zone: 'Central Kampala Zone', church: null, position: 'district_pastor', status: 'active', starts_on: '2025-01-01', ends_on: null }] } });
     }
-    if (p === 'admin/departments') return json({ data: [{ id: 4, key: 'youth', name: 'Youth Ministries', members: 1, kind: 'department' }] });
+    if (p === 'admin/departments') return json({ data: [{ id: 4, key: 'youth', name: 'Youth Ministries', members: 1, kind: 'department', sort: 4, retired_on: null }] });
     if (p === 'admin/departments/4/members') return get ? json({ data: [{ id: 9, user_id: 60, name: 'Dan Director', email: 'dan@example.test' }] }) : json({ ok: true });
     if (p === 'admin/postings/to-fix') return json({ data: TO_FIX });
     if (p === 'admin/postings' && get) {

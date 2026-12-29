@@ -25,7 +25,7 @@ function item(side: Side, id: number, status: State, extra: Record<string, unkno
       period: 'November 2026', period_id: 5, subject: { type: 'district', ...named(7, ['Makerere', 'Nsambya', 'Rubaga', 'Seeta'][id % 4]!) },
       district: named(7, ['Makerere', 'Nsambya', 'Rubaga', 'Seeta'][id % 4]!), zone: named(1, 'Central Kampala Zone'),
     },
-    requester: named(1, 'Ivy Admin'),
+    requester: named(1, 'Ivy Admin'), requester_kind: 'it_admin',
     reason: 'The pastor says the total in section B prints wrongly. I need to see the layout.',
     requested_at: later(-600),
     decided_at: decided ? later(-500) : null,
@@ -101,7 +101,7 @@ export async function mockInterventions(page: Page, side: Side, opts: { empty?: 
     const found = list.find((i) => i.id === Number(id));
     if (!found) return json({ error: { code: 'not_found', message: 'Not found.' } }, 404);
     if (!action) return json({ intervention: state.revoked ? { ...found, status: 'revoked' } : found });
-    if (action === 'paper') return json({ paper: paper(), expires_at: found.expires_at });
+    if (action === 'paper') return json({ paper: { ...paper(), expires_at: found.expires_at } });
     if (action === 'views') return json({ data: [{ at: later(-30), by: named(1, 'Ivy Admin'), format: 'paper' }, { at: later(-200), by: named(1, 'Ivy Admin'), format: 'report' }] });
     const next: Record<string, State> = { approve: 'approved', refuse: 'refused', revoke: 'revoked', withdraw: 'withdrawn' };
     list[list.indexOf(found)] = item(side, found.id, next[action]!, action === 'refuse' ? { decision_note: body.note } : {});

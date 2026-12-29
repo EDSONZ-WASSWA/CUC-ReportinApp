@@ -1,5 +1,5 @@
 /** The privacy notice, the help contact and account deletion (L254, L255), pure. */
-export type Privacy = { text: { en?: string; lg?: string } | null; updated_at: string | null };
+export type Privacy = { text: { en?: string; lg?: string | null } | null; updated_at: string | null };
 
 /** The notice in the app's language, else in English (never translated here); null while none is set. */
 export function privacyText(privacy: Privacy | undefined, language: string): string | null {
@@ -20,14 +20,20 @@ export function helpLines(help: HelpContact | undefined): HelpLine[] {
   return out;
 }
 
-export type DeletionRequest = { id: number; status: 'pending' | 'closed' | 'refused' | 'withdrawn'; requested_at: string };
+export type DeletionRequest = {
+  id: number;
+  status: 'pending' | 'closed' | 'refused' | 'withdrawn';
+  requested_at: string;
+  /** In `GET /me/deletion-request` and the admin's list; the answer to asking has neither. */
+  decided_at?: string | null;
+  /** The IT admin's words on a refusal or a close. */
+  note?: string | null;
+};
 
 export type AdminDeletionRequest = DeletionRequest & {
   account: { id: number; name: string; roles: string[] };
   reason: string;
-  decided_at: string | null;
   decided_by: { id: number; name: string } | null;
-  note: string | null;
 };
 
 export const lengthOk = (text: string, min: number, max: number): boolean => text.trim().length >= min && text.trim().length <= max;

@@ -154,6 +154,18 @@ test.describe('p9 console and configuration', () => {
       await shot(page, size, scheme, 'profile-security');
       await button(page, 'Withdraw the request').click();
       await expect(button(page, 'Ask to delete my account')).toBeVisible();
+
+      // A refused request says why (L263.4).
+      await page.route('**/api/v1/me/deletion-request', (route) => route.request().method() === 'OPTIONS' ? route.fallback() : route.fulfill({
+        status: 200, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json',
+        body: JSON.stringify({ deletion_request: { id: 7, status: 'refused', requested_at: '2026-12-20T09:00:00+03:00', decided_at: '2026-12-22T09:00:00+03:00', note: 'Hand over the church books first.' } }),
+      }));
+      await page.reload();
+      await expect(page.getByText('The reason given: Hand over the church books first.')).toBeVisible();
+      await expect(page.getByText(/^Your request was refused on/)).toBeVisible();
+      await expect(button(page, 'Ask to delete my account')).toBeVisible();
+      await page.getByText('The reason given:', { exact: false }).scrollIntoViewIfNeeded();
+      await shot(page, size, scheme, 'deletion-refused');
     });
 
     test(`the public pages ${size} ${scheme}`, async ({ page }) => {

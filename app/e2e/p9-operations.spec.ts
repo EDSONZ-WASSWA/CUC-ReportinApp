@@ -163,7 +163,10 @@ test.describe('p9 operations', () => {
         permissions: ['audit.view', 'interventions.request', 'it_admins.manage', 'conferences.manage', 'demo.manage', 'system.portal', 'accounts.privileged.manage'],
       });
       await page.goto('/admin');
-      await page.getByRole('link', { name: 'Backups', exact: true }).first().click();
+      // L263.1: the queue is theirs too, and leads to Backups.
+      await expect(page.getByRole('link', { name: 'Backups', exact: true }).first()).toBeVisible();
+      await shot(page, size, scheme, 'owner-console');
+      await page.getByRole('link', { name: 'No restore has been tested in 90 days' }).click();
       await expect(page).toHaveURL(/\/admin\/backups$/);
       await expect(page.getByRole('button', { name: 'Back up now', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: /^Record a restore test cuc-backup-20261223/ }).click();
