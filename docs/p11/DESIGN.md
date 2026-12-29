@@ -543,6 +543,29 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - Vitest runs `district_monthly`'s `e_not_submitted` and one `land_q` default as the fill screen calls them.
    - Vitest saves with a calculated path that differs from the answer, and nothing more is saved.
    - A real test on the district pastor's `district_monthly` types in section E, saves, then types elsewhere, and exactly one save follows.
+**L332. The final review of L330 (59cfc1d, 6d8c0fa, 63ed1a2, 30 December 2026): approve with nits.** The three traces asked for came out safe:
+- a moved-row range never names a row that is not there;
+- carry() keeping row keys leaves a save without paths unchanged;
+- every published definition reaches its final values within the app's first pass, so the 10-pass limit only stops a formula that reads itself.
+
+Two older faults and five nits were found. All but N5 are fixed with L331, because they are in the same code and each is small.
+1. **Add row and a pause saves every 1.5 s (minor 1).** Add row sends a blank row, the server drops it (L327.2), and the app kept the path dirty because `{}` is not `null`. So it saved again every 1.5 s until the user typed. A treasurer looking for the receipt book for two minutes would make about 80 saves, 80 version bumps and 80 edit rows.
+   - The rule: after a save, a local row that is blank (no input cell filled), where the server has no row, is no longer dirty. It stays on the screen, so the row does not vanish as the user starts to type in it.
+   - The next real keystroke in it makes it dirty again.
+   - This joins L331.3: a value the server is bound to answer differently is never kept as changed.
+2. **The `_district` block is recalculated live (minor 2).** The app skipped every block key starting with `_`. The server recalculates `_district` (L330.4), so a district-scope `stewardship_q` showed a stale percentage and TOTAL row until the save came back, and offline until the phone reconnected.
+   - The rule: the app skips only `_meta` and `_totals`, as the server does.
+3. **Nits:**
+   - **N1:** `VersionMove::carry` writes its two identical branches once.
+   - **N2:** a draft moving version renumbers its repeating rows. Only older data can have gaps, but the move is the place to close them.
+   - **N3:** the app builds what other sections hold once per pass, not once per section. It is serialised once per pass for the stop test.
+   - **N4:** the app's search for a plain name blanks hidden fields and reaches fields inside blocks, as the server's `findScalar` does. This is part of L331.2, so the app and the server search the same places.
+   - **N5 is kept:** after a moved-row conflict, "keep mine" can still write a part-row at the old index. Paths name rows by index, so only row ids would end it. That is a change of protocol for every form, and it is not worth making for a conflict between two people editing one draft at the same moment. It is recorded so that it is known.
+4. **Proof:**
+   - Vitest: Add row, a save in which the server drops the row, and no further save; the row is still on the screen, and typing in it saves once.
+   - Vitest: `_district` recalculates live.
+   - The real L331 test also taps Add row, waits 5 s and counts no save.
+   - The backend's N1 and N2: the draft-move file and the L322 file.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
