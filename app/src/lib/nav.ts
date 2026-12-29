@@ -8,6 +8,7 @@
  * permission, the role only chooses the layout).
  */
 import type { IconName } from '../ui/Icon';
+import { isAuditorHome, isTreasurerHome } from '../features/treasury/live/model';
 import { ADMIN_PERMISSIONS } from './adminAccess';
 
 export type NavItem = { href: string; labelKey: string; icon: IconName };
@@ -39,6 +40,18 @@ const ANNOUNCEMENTS: NavItem = { href: '/(app)/announcements', labelKey: 'nav.an
 /** L250: the console is the IT admin's Home. */
 const CONSOLE: NavItem = { href: '/(app)/admin', labelKey: 'nav.home', icon: 'home' };
 const SIGN_OFF: NavItem = { href: '/(app)/sign-off', labelKey: 'nav.sign_off', icon: 'approvals' };
+/** Phase 11 (L301, L309, L310, L311). */
+const APPROVALS: NavItem = { href: '/(app)/treasurer-approvals', labelKey: 'nav.treasurer_approvals', icon: 'approvals' };
+const TREASURER_MENU: NavItem[] = [
+  { href: '/(app)/treasury/sabbath', labelKey: 'nav.this_sabbath', icon: 'forms' },
+  { href: '/(app)/treasury/declaration', labelKey: 'nav.declaration', icon: 'approvals' },
+  { href: '/(app)/treasury/givers', labelKey: 'nav.givers', icon: 'user' },
+  { href: '/(app)/treasury/history', labelKey: 'nav.history', icon: 'reports' },
+];
+const WORKSPACE: NavItem = { href: '/(app)/workspace', labelKey: 'nav.treasury', icon: 'union' };
+const AUDIT_FINDINGS: NavItem = { href: '/(app)/audit/findings', labelKey: 'nav.findings', icon: 'reports' };
+const AUDITORS: NavItem = { href: '/(app)/auditors', labelKey: 'nav.auditors', icon: 'user' };
+const TARGETS: NavItem = { href: '/(app)/targets', labelKey: 'nav.targets', icon: 'forms' };
 
 /** Any permission that lets the account see or fill a report; Reports stays out of the menu without one. */
 const REPORT_PERMISSIONS = [
@@ -66,17 +79,25 @@ export function navFor({ roles, can, view = 'district', station = false, signOff
     if (can('structure.rename')) out.push(CHURCHES);
     if (can('staff.view')) out.push(STAFF);
     if (canAnnounce) out.push(ANNOUNCEMENTS);
+    if (can('auditors.assign')) out.push(AUDITORS);
+    if (can('targets.manage')) out.push(TARGETS);
     return out;
   }
 
   if (isOfficer) {
     // L23: no Approvals, no Admin, whatever else the account holds.
     if (canReports) out.push(MY_REPORTS);
+    if (can('treasury.workspace')) out.push(WORKSPACE);
     if (can('structure.rename')) out.push(CHURCHES);
     if (can('staff.view')) out.push(STAFF);
     if (canAnnounce) out.push(ANNOUNCEMENTS);
+    if (can('targets.manage')) out.push(TARGETS);
     return out;
   }
+
+  // L311: a treasurer (or assistant) with no other post has the treasurer's menu; L310: an auditor's Home is the visit list.
+  if (isTreasurerHome(roles)) return [HOME, ...TREASURER_MENU];
+  if (isAuditorHome(roles)) return [HOME, AUDIT_FINDINGS];
 
   // L198: a director who also pastors or leads a zone sees that menu in the district or zone view.
   const otherPost = has('district_pastor') || has('associate_pastor') || has('zone_leader');
@@ -95,12 +116,12 @@ export function navFor({ roles, can, view = 'district', station = false, signOff
   }
 
   // Pastors, associates, zone leaders, delegated users: fill forms, see reports, their churches.
-  // Church treasurers have no menu of their own until D39's sample screens are approved: Home and Reports.
   // L177, L185: the zone view fills zone-level reports only, so My Forms shows there only when one is listed.
   if (canFill && (view === 'district' || zoneForms)) out.push(MY_FORMS);
   if (signOffPending && (has('district_pastor') || has('associate_pastor')) && view === 'district') out.push(SIGN_OFF);
   if (canReports) out.push(REPORTS);
   if (can('reports.fill.district') || can('structure.rename')) out.push(CHURCHES);
+  if (can('treasurers.approve') && view === 'district') out.push(APPROVALS);
   if (can('staff.view')) out.push(STAFF);
   if (canAnnounce) out.push(ANNOUNCEMENTS);
   return out;

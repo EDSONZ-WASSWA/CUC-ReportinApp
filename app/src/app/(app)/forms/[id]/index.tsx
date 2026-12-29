@@ -51,8 +51,13 @@ import { useCachedSubmission } from '../../../../features/forms/useCachedSubmiss
 import { askSession, type AskedSession } from '../../../../lib/askSession';
 import { getToken } from '../../../../lib/storage';
 import { useQueuedBatches } from '../../../../features/forms/useQueuedBatches';
+import { TreasuryProvider } from '../../../../features/treasury/live/context';
+import { definitionPart } from '../../../../features/treasury/live/model';
 
 type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
+
+/** A treasury report's totals read other sections on the device too (L302). */
+const acrossHost = (definition: { filler?: string }) => (definition.filler === 'treasury' ? { across: {} } : {});
 
 /**
  * Fill screen — shared draft editor (spec 3, 9.9). Autosaves 1.5s after the last
@@ -60,7 +65,7 @@ type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
  * answers replace local values after each save.
  */
 export default function FillScreen() {
-  const params = useLocalSearchParams<{ id: string; form?: string; period?: string; edit?: string }>();
+  const params = useLocalSearchParams<{ id: string; form?: string; period?: string; edit?: string; part?: string }>();
   const editMode = params.edit === '1'; // L176: editing a sent report inside its window
   const { t } = useTranslation();
   const terms = useTerms();
@@ -374,7 +379,7 @@ export default function FillScreen() {
       setDraftAnswers((current) => {
         const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
         writePath(next, path, value);
-        if (definition) recalculate(definition.sections, next); // instant feedback
+        if (definition) recalculate(definition.sections, next, acrossHost(definition)); // instant feedback
         if (baselineRef.current) {
           changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
         }
@@ -393,7 +398,7 @@ export default function FillScreen() {
         const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
         // Re-check at apply time: a cell the filler typed meanwhile is left alone.
         for (const cell of planSuggestions(next, cells).apply) writePath(next, cell.path, cell.value);
-        if (definition) recalculate(definition.sections, next);
+        if (definition) recalculate(definition.sections, next, acrossHost(definition));
         if (baselineRef.current) {
           changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
         }
@@ -455,7 +460,7 @@ export default function FillScreen() {
         setDraftAnswers((current) => {
           const answers: Answers = JSON.parse(JSON.stringify(current ?? {}));
           removePath(answers, path);
-          if (definition) recalculate(definition.sections, answers);
+          if (definition) recalculate(definition.sections, answers, acrossHost(definition));
           if (baselineRef.current) changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, answers)])];
           answersRef.current = answers;
           return answers;
@@ -747,9 +752,10 @@ export default function FillScreen() {
         onConfirm={confirmEdit}
         onClose={() => { setReview(null); setEditError(null); }}
       />
+      <TreasuryProvider submission={submission} editable={!!editable}>
       <FillStepper
         variant={phone ? 'phone' : wide ? 'wide' : 'stepper'}
-        definition={definition}
+        definition={params.part === '1' || params.part === '2' ? definitionPart(definition, params.part === '2' ? 2 : 1) : definition}
         answers={shownAnswers}
         editable={!!editable}
         renderer={{
@@ -779,6 +785,7 @@ export default function FillScreen() {
         noFinish={!offersFinish(submission.status, editMode && !!editable)}
         onFinish={() => { if (editMode) { void saveEdit(); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
       />
+      </TreasuryProvider>
     </>
   );
 }

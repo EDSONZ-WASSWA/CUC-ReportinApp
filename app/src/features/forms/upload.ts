@@ -14,10 +14,17 @@ import { getOwner } from '../../offline/owner';
  * Uploads are online-only — callers gate with isOnline().
  */
 export async function pickAndUploadAttachment(submissionId: number, fieldKey: string): Promise<{ id: number }> {
+  return uploadAttachment(submissionId, fieldKey, await pickAttachmentFile());
+}
+
+export type PickedFile = File | { uri: string; name: string; type: string };
+
+/** The file to send: a photo or PDF on web, a compressed photo (camera or library) on a device. */
+export async function pickAttachmentFile(): Promise<PickedFile> {
   if (Platform.OS === 'web') {
     const file = await pickFileWeb();
     if (!file) throw new ApiError(0, 'cancelled', 'No file chosen');
-    return upload(submissionId, fieldKey, file);
+    return file;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -41,7 +48,7 @@ export async function pickAndUploadAttachment(submissionId: number, fieldKey: st
 
   const uri = compressed.uri;
   const name = uri.split('/').pop() ?? 'photo.jpg';
-  return upload(submissionId, fieldKey, { uri, name, type: 'image/jpeg' });
+  return { uri, name, type: 'image/jpeg' };
 }
 
 /** "Camera or library?" chooser before the native picker opens. */
@@ -71,15 +78,18 @@ function pickFileWeb(): Promise<File | null> {
   });
 }
 
-async function upload(
+/** Sends a picked file. `extra` are more multipart fields (a deposit slip's banking date and amount). */
+export async function uploadAttachment(
   submissionId: number,
   fieldKey: string,
-  file: File | { uri: string; name: string; type: string },
+  file: PickedFile,
+  extra: Record<string, string> = {},
 ): Promise<{ id: number }> {
   const sender = getOwner();
   const token = await getToken();
   const body = new FormData();
   body.append('field_key', fieldKey);
+  for (const [name, value] of Object.entries(extra)) body.append(name, value);
   // RN FormData accepts {uri,name,type}; web accepts a real File.
   body.append('file', file as unknown as Blob);
 

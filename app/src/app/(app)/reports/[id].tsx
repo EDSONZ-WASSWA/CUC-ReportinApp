@@ -22,6 +22,9 @@ import { ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useConfig } from '../../../lib/ConfigProvider';
 import { useTheme } from '../../../lib/theme';
+import { TreasuryProvider } from '../../../features/treasury/live/context';
+import { giverText, isTreasuryDefinition } from '../../../features/treasury/live/model';
+import { ReportExtras } from '../../../features/treasury/live/ReportExtras';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Modal } from '../../../ui/Modal';
 import { NeuButton } from '../../../ui/NeuButton';
@@ -96,7 +99,10 @@ export default function ReportDetailScreen() {
     });
   };
 
+  const treasury = isTreasuryDefinition(submission.definition);
+
   return (
+    <TreasuryProvider submission={submission} editable={false}>
     <Screen>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
@@ -156,7 +162,11 @@ export default function ReportDetailScreen() {
           disabled={confirmSignOff.isPending}
           onPress={() => confirmSignOff.mutate(numId, {
             onSuccess: () => { setConfirmOpen(false); setConfirmed(true); setActionError(null); },
-            onError: (e) => { setConfirmOpen(false); setActionError(e.message); },
+            // L305.2, L310.5: say what is missing, in words.
+            onError: (e) => {
+              setConfirmOpen(false);
+              setActionError(e instanceof ApiError && e.code === 'deposit_slip_required' ? t('p11.slip.required_to_confirm') : e.message);
+            },
           })}
         />
       </Modal>
@@ -184,6 +194,8 @@ export default function ReportDetailScreen() {
           ) : null}
         </View>
       ) : null}
+
+      {treasury ? <ReportExtras submission={submission} /> : null}
 
       <PaperPanel
         submissionId={numId}
@@ -247,6 +259,7 @@ export default function ReportDetailScreen() {
         />
       </Modal>
     </Screen>
+    </TreasuryProvider>
   );
 }
 
@@ -256,7 +269,8 @@ function ChangeRow({ c, definition, names }: { c: FieldChange; definition: Submi
   const { theme } = useTheme();
   const { config } = useConfig();
   const line = changeLine(definition, { path: c.field_path, old: c.old_value, new: c.new_value }, names, t);
-  const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  const words = { loose: t('p11.givers.loose'), removed: t('p11.givers.removed') };
+  const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : giverText(v, words) ?? (typeof v === 'object' ? JSON.stringify(v) : String(v)));
   return (
     <View style={{ paddingVertical: 6, paddingLeft: 10 }}>
       <Text style={[styles.revMeta, { color: theme.text, fontFamily: Fonts.bodySemi }]}>{line.title}</Text>

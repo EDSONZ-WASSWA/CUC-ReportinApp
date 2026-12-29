@@ -1,0 +1,41 @@
+import { Redirect, router } from 'expo-router';
+import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { useAuth } from '../../../lib/auth';
+import { mayOpen } from '../../../lib/adminAccess';
+import { Screen } from '../../../ui/Screen';
+import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../../ui/states';
+import { useDraft } from '../../forms/api';
+import { startFailText } from '../../structure/model';
+import { useWeekReport } from './useWeek';
+
+/**
+ * "This Sabbath" and "Declaration" (L311): the current week's report in the fill screen, at its part (the cash book,
+ * or the declaration that starts on the next paper page). A week not yet started is started here.
+ */
+export function OpenWeek({ part }: { part: 1 | 2 }) {
+  const { can } = useAuth();
+  const { t } = useTranslation();
+  const { list, week } = useWeekReport();
+  const draft = useDraft();
+  const open = (id: number) => router.replace(`/(app)/forms/${id}?part=${part}` as never);
+
+  useEffect(() => {
+    if (!week) return;
+    if (week.submission_id) open(week.submission_id);
+    else if (!draft.isPending && !draft.isSuccess && !draft.isError) {
+      draft.mutate({ formKey: week.form.key, periodId: week.period.id }, { onSuccess: (d) => open(d.submission.id) });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [week?.submission_id, week?.period.id]);
+
+  if (!mayOpen('/treasury', can)) return <Redirect href="/(app)/dashboard" />;
+  return (
+    <Screen>
+      <LoadNotice of={list} />
+      {draft.error ? <ErrorState message={startFailText(draft.error, (k) => t(k), t('fill.start_failed'))} /> : null}
+      {!list.isLoading && !week ? <EmptyState title={t('p11.home.no_week_title')} hint={t('p11.home.no_week_hint')} /> : <SkeletonBlock height={220} />}
+    </Screen>
+  );
+}

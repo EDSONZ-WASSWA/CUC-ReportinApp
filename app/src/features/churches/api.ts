@@ -18,6 +18,8 @@ export type Church = {
   active: boolean;
   retired_on?: string | null;
   sort: number;
+  /** Phase 11 (L307.4): the date the church's weekly reports feed the roll-ups from. */
+  treasury_live_from?: string | null;
 };
 
 export type TypeMeta = { key: string; name: string; retired_on: string | null };

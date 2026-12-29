@@ -2,7 +2,7 @@
  * Who may open the admin pages (G8, L228), pure: the permission the screen needs, the same check the menu and
  * the console's cards use. Anyone else is sent to Home, so typing the address shows nothing.
  *
- * `targets.manage` alone opens nothing: officers hold it, and their targets screen comes in phase 11 (L249).
+ * Phase 11: the pages outside the console (pastors' approvals, the treasury workspace, auditors, targets).
  */
 type Can = (permission: string) => boolean;
 
@@ -39,6 +39,13 @@ const OTHERS: Record<string, readonly string[]> = {
   backups: ['backups.manage', 'system.portal'],
   // L245.4: the recipients' side, outside the console.
   'access-requests': ['interventions.decide'],
+  // Phase 11.
+  'treasurer-approvals': ['treasurers.approve'],
+  workspace: ['treasury.workspace'],
+  audit: ['audit.findings.raise', 'audit.periods.mark'],
+  auditors: ['auditors.assign'],
+  targets: ['targets.manage'],
+  treasury: ['givers.view', 'reports.fill.church'],
 };
 
 /** True for a path that is not an admin page. A path may carry the `(app)` group and a query. */

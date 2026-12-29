@@ -120,6 +120,8 @@ export function useGroupedSubmissions(filters: ReportFilters, enabled = true) {
 }
 
 export type PublishedForm = {
+  /** The listing name (L215.1), when the API sends it. */
+  display_name?: string;
   key: string;
   name: string;
   cycle: Cycle | string;

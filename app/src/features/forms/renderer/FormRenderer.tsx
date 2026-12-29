@@ -22,6 +22,12 @@ import { confirmationText, type Confirmations } from '../signOff';
 import { sectionHeadingText } from '../sectionLabel';
 import { label, type Answers, type FieldDef, type FormDefinition, type RowDef, type SectionDef } from '../types';
 import { FieldControl } from './FieldControl';
+import { useAuth } from '../../../lib/auth';
+import { CashBookPhone } from '../../treasury/live/CashBookPhone';
+import { useTreasuryForm } from '../../treasury/live/context';
+import { DepositSlips } from '../../treasury/live/DepositSlips';
+import { giverColumn, localColumnLabel, localSlot } from '../../treasury/live/model';
+import { OfficialUse } from '../../treasury/live/Receipt';
 
 export type RendererProps = {
   definition: FormDefinition;
@@ -143,8 +149,11 @@ function Field({
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
+  const { can } = useAuth();
+  const treasury = useTreasuryForm();
   const fieldLabel = label(field.label);
   const required = field.required === true;
+  const slips = field.type === 'attachment' && treasury?.submission.definition?.sign_off_requires?.includes(`attachment:${field.key}`);
   const isMissing = missing?.has(`${prefix}.${field.key}`) === true;
   return (
     <View style={[styles.field, isNew && [styles.newField, { borderLeftColor: theme.accent, backgroundColor: theme.infoBg }]]}>
@@ -157,18 +166,22 @@ function Field({
           {isNew ? <NewMark /> : null}
         </View>
       ) : null}
-      <FieldControl
-        field={field}
-        value={value}
-        onChange={onChange}
-        readOnly={readOnly}
-        locked={locked}
-        na={na}
-        onToggleNa={onToggleNa}
-        error={errors?.[`${prefix}.${field.key}`] ?? (isMissing ? t('common.required') : undefined)}
-        compact={compact}
-        hint={hint}
-      />
+      {slips && treasury ? (
+        <DepositSlips submission={treasury.submission} fieldKey={field.key} mayFill={can('reports.fill.church')} />
+      ) : (
+        <FieldControl
+          field={field}
+          value={value}
+          onChange={onChange}
+          readOnly={readOnly}
+          locked={locked}
+          na={na}
+          onToggleNa={onToggleNa}
+          error={errors?.[`${prefix}.${field.key}`] ?? (isMissing ? t('common.required') : undefined)}
+          compact={compact}
+          hint={hint}
+        />
+      )}
     </View>
   );
 }
@@ -282,15 +295,20 @@ function SignOff({ section, confirmations }: { section: SectionDef; confirmation
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const { config } = useConfig();
+  const treasury = useTreasuryForm();
   const timeZone = config.signed_in?.calendar.timezone;
   return (
     <View>
       {(section.entries ?? []).map((e) => (
         <View key={e.role} style={[styles.signRow, { borderColor: theme.border }]}>
           <Text style={[styles.fieldLabel, { color: theme.textSoft }]}>{label(e.label) || e.role}</Text>
-          <Text style={[styles.signValue, { color: theme.text }]}>
-            {confirmationText(confirmations?.[e.role], (iso) => formatDateTime(iso, i18n.language, timeZone)) ?? t('forms.not_confirmed')}
-          </Text>
+          {e.role === 'conference_receipt' && treasury ? (
+            <OfficialUse submission={treasury.submission} />
+          ) : (
+            <Text style={[styles.signValue, { color: theme.text }]}>
+              {confirmationText(confirmations?.[e.role], (iso) => formatDateTime(iso, i18n.language, timeZone)) ?? t('forms.not_confirmed')}
+            </Text>
+          )}
         </View>
       ))}
     </View>
@@ -683,12 +701,31 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
   const { t } = useTranslation();
   const { theme } = useTheme();
   const headColor = theme.accent;
-  const columns = visibleItems(section.columns ?? [], undefined, props.answers);
+  const treasury = useTreasuryForm();
   const rows: any[] = Array.isArray(data) ? data : [];
-  const printed = section.printed_rows ?? 0;
+  const book = giverColumn(section) !== undefined;
+  // A church's own local columns show their approved names; one with no fund and no amount is left out on screen.
+  const columns = visibleItems(section.columns ?? [], undefined, props.answers)
+    .filter((c) => !book || localSlot(c.key) === null || treasury?.funds?.some((f) => f.slot === localSlot(c.key) && f.status === 'approved') || rows.some((r) => r?.[c.key] != null && r[c.key] !== ''))
+    .map((c) => (book ? localColumnLabel(c, treasury?.funds) : c));
+  const printed = book ? 0 : section.printed_rows ?? 0;
   const shown = Math.max(rows.length, Math.min(printed, 1)); // at least one editable row
   const list = rows.length >= shown ? rows : [...rows, ...Array.from({ length: shown - rows.length }, () => ({}))];
   const phone = usePhone();
+
+  if (phone && book) {
+    return (
+      <CashBookPhone
+        section={section}
+        rows={rows}
+        readOnly={props.readOnly}
+        errors={props.errors}
+        onChange={(path, value) => props.onChange?.(path, value)}
+        onAddRow={() => props.onAddRow?.(section.key)}
+        onRemoveRow={(i) => props.onRemoveRow?.(section.key, i)}
+      />
+    );
+  }
 
   if (phone) {
     return (
@@ -735,7 +772,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
           <View style={styles.gridRow}>
             <Text style={[styles.gridHead, { width: 40, color: headColor, borderBottomColor: theme.border }]}>{t('forms.col_no')}</Text>
             {columns.map((c) => (
-              <Text key={c.key} style={[styles.gridHead, { color: headColor, borderBottomColor: theme.border }]}>{newLabel(label(c.label), isNewPath(props.newFields, `${prefix}.${c.key}`), t)}</Text>
+              <Text key={c.key} style={[styles.gridHead, c.type === 'giver' && styles.giverCell, { color: headColor, borderBottomColor: theme.border }]}>{newLabel(label(c.label), isNewPath(props.newFields, `${prefix}.${c.key}`), t)}</Text>
             ))}
             {!props.readOnly ? <View style={{ width: 44 }} /> : null}
           </View>
@@ -743,7 +780,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
             <View key={i} style={styles.gridRow}>
               <Text style={[styles.gridCell, { width: 40, color: theme.text }]}>{i + 1}</Text>
               {columns.map((c) => (
-                <View key={c.key} style={styles.gridCellWrap}>
+                <View key={c.key} style={[styles.gridCellWrap, c.type === 'giver' && styles.giverCell]}>
                   <FieldControl
                     field={c}
                     value={row?.[c.key]}
@@ -860,6 +897,7 @@ const styles = StyleSheet.create({
   gridCell: { fontSize: FontSize.sm, padding: 6, paddingLeft: 0 },
   gridCellWrap: { width: 110, padding: 2 },
   totalText: { fontWeight: '800', fontSize: FontSize.sm, padding: 6 },
+  giverCell: { width: 220 },
   removeRow: {
     width: 44,
     minHeight: 44,

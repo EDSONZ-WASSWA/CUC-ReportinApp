@@ -33,6 +33,10 @@ import { currencyKey } from '../../lib/config';
 import { useConfig } from '../../lib/ConfigProvider';
 import { notStored } from '../../lib/loadState';
 import { isConsoleUser } from '../../lib/nav';
+import { ApprovalsCard } from '../../features/treasury/live/ApprovalsCard';
+import { AuditorHome } from '../../features/treasury/live/AuditorHome';
+import { isAuditorHome, isTreasurerHome } from '../../features/treasury/live/model';
+import { TreasurerHome } from '../../features/treasury/live/TreasurerHome';
 import { MILLION, toMillions } from '../../lib/money';
 import { useTheme } from '../../lib/theme';
 import { ChartCard } from '../../ui/ChartCard';
@@ -65,8 +69,13 @@ export default function DashboardRoute() {
 
 function Dashboard() {
   const { can } = useAuth();
+  const { user } = useAuth();
   // L222: the officers have their own Home, with one filter bar.
-  return can('reports.view.all') ? <OfficerHome /> : <UnitHome />;
+  if (can('reports.view.all')) return <OfficerHome />;
+  // L311, L310: the church treasurer's and the auditor's own Home.
+  if (user && isTreasurerHome(user.roles)) return <TreasurerHome />;
+  if (user && isAuditorHome(user.roles)) return <AuditorHome />;
+  return <UnitHome />;
 }
 
 /** The Home of a district, a zone, a department or a delegate. */
@@ -337,6 +346,7 @@ function UnitHome() {
     <>
       <RemindersCard items={itemsForView(myForms ?? [], { station, scope })} listed={myForms ? itemsForView(myForms, { station, scope }) : myFormsFailed ? NO_FORMS : undefined} onOpen={openDueNow} onOpenReport={(id) => router.push(`/(app)/forms/${id}` as never)} busy={draft.isPending} onSeeAll={() => router.push('/(app)/forms' as never)} />
       {draft.error ? <Text accessibilityRole="alert" style={[styles.dueError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
+      <ApprovalsCard />
 
       {kpiRow}
 

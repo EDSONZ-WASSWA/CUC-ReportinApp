@@ -13,6 +13,7 @@ import { choiceMode, displayNumber, fieldIssue, maskMonth, normType, orderedSele
 import { fillLayout } from '../fillLayout';
 import { groupDigits } from '../numberFormat';
 import { label, type FieldDef } from '../types';
+import { GiverCell } from '../../treasury/live/GiverCell';
 
 export type ControlProps = {
   field: FieldDef;
@@ -74,6 +75,14 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
           {showValue ? t('forms.photo_attached') : t('forms.attach_hint')}
         </Text>
         {shownError ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.danger }]}>{shownError}</Text> : null}
+      </View>
+    );
+  }
+
+  if (type === 'giver') {
+    return (
+      <View style={styles.wrap}>
+        <GiverCell value={value} onChange={onChange} readOnly={readOnly || locked} label={label(field.label) || field.key} error={error} />
       </View>
     );
   }

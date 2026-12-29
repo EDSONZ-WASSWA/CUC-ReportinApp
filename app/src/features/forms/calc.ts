@@ -14,7 +14,26 @@ type Host = {
   monthlySums?: Record<string, unknown>;
   /** Hidden items (L122): they read as blank in every calculation; their stored values are kept (D45). */
   hidden?: HiddenItems | null;
+  /** Phase 11: a treasury report's totals read other sections (`$cash.amount`, `$total_remitted`): all answers, flattened. */
+  across?: Record<string, unknown> | null;
 };
+
+/**
+ * Every section's scalars by their own key, and every table as `section.column` rows, so a formula that reads another
+ * section works on the device as it does on the server. A giver cell reads as the giver id, or null (L302.5).
+ */
+export function acrossSections(answers: Answers): Record<string, unknown> {
+  const cell = (v: unknown) => (v && typeof v === 'object' && ('giver_id' in v || 'loose' in v) ? (v as { giver_id?: number }).giver_id ?? null : v);
+  const out: Record<string, unknown> = {};
+  for (const [key, data] of Object.entries(answers)) {
+    if (Array.isArray(data)) {
+      out[key] = Object.fromEntries(data.map((row, i) => [String(i), Object.fromEntries(Object.entries((row ?? {}) as Record<string, unknown>).map(([k, v]) => [k, cell(v)]))]));
+    } else if (data && typeof data === 'object') {
+      for (const [k, v] of Object.entries(data)) if (!(k in out) && (v === null || typeof v !== 'object')) out[k] = v;
+    }
+  }
+  return out;
+}
 
 function contextFor(values: Record<string, unknown>, host: Host, blankAsZero = false): FormulaContext {
   return createArrayContext(
@@ -115,7 +134,8 @@ function recalcScalars(
   host: Host,
 ): void {
   for (const field of fields) {
-    const ctx = contextFor(maskedScalars(data, section, host), host, field.blank_as_zero === true);
+    const scalars = maskedScalars(data, section, host);
+    const ctx = contextFor(host.across ? { ...host.across, ...scalars } : scalars, host, field.blank_as_zero === true);
     if (field.calc) {
       const value = evalSafe(field.calc, ctx);
       data[field.key] = isBlank(value) ? null : value;
@@ -183,7 +203,7 @@ export function recalculate(sections: SectionDef[], answers: Answers, host: Host
   for (const section of sections) {
     if (section.review_panel) continue;
     if (hostMasked.hidden?.sections.has(section.key)) continue;
-    recalcSection(section, answers, hostMasked);
+    recalcSection(section, answers, host.across ? { ...hostMasked, across: acrossSections(answers) } : hostMasked);
   }
   return answers;
 }

@@ -22,6 +22,7 @@ export type FieldType =
   | 'calculated'
   | 'declaration'
   | 'auto'
+  | 'giver'
   | 'heading'
   | 'blank'
   | 'attachment';
@@ -41,6 +42,8 @@ export type FieldDef = {
   prefill?: string;
   read_only?: boolean;
   carry_forward?: boolean;
+  /** Phase 11 (L302.5): a giver column's second paper heading. */
+  gender_label?: Label;
   options?: { value: string; label: Label }[];
   column?: 'left' | 'right';
   min?: number;
@@ -116,6 +119,9 @@ export type SectionDef = {
   require_church_rows?: boolean;
   row_checks?: unknown[];
   block_checks?: unknown[];
+  /** Phase 11: the expansion key a generated table keeps for the builder (L302.5). */
+  rows_from?: unknown;
+  columns_from?: unknown;
   _notes?: string;
 };
 
@@ -143,6 +149,8 @@ export type FormDefinition = {
   due_rule?: { offset_days?: number } | null;
   requires_sign_off?: boolean;
   filler?: 'pastorate' | 'treasury';
+  /** Phase 11: what the pastor's confirmation needs, e.g. `attachment:deposit_slips` (L305.2). */
+  sign_off_requires?: string[];
   row_statuses?: boolean;
   header?: FieldDef[];
   _notes?: string;
@@ -188,7 +196,7 @@ export type Submission = {
   definition?: FormDefinition;
   pastors?: { name: string; phone: string | null; email: string | null }[];
   last_edit?: { user_name: string | null; at: string } | null;
-  attachments?: { id: number; field_key: string; mime: string; size: number }[];
+  attachments?: { id: number; field_key: string; mime: string; size: number; banking_date?: string | null; amount?: string | null; currency?: string | null }[];
   recipients?: { label: string; tag: string }[];
   /** Phase 1: what the caller may do with this report (server-decided). */
   can?: { edit?: boolean; request_edit?: boolean; return?: boolean; receive?: boolean; waive?: boolean; sign_off?: boolean; review?: boolean };
@@ -208,8 +216,18 @@ export type Submission = {
   edit_request?: { status: 'pending' | 'granted' | 'refused' | string; requested_at: string; grant_ends_at?: string | null } | null;
   /** Who filled it, per paper row of the list (L176). */
   filled_by?: { id?: number; name: string }[];
-  /** D3: the treasurer and pastor confirmations of a treasury report. */
-  sign_off?: { treasurer?: { by: string | null; at: string | null } | null; pastor?: { by: string | null; at: string | null } | null; finalised_at?: string | null } | null;
+  /** D3: the treasurer and pastor confirmations of a treasury report; phase 11 adds the slip, the receipt and "Audited". */
+  sign_off?: {
+    treasurer?: { by: string | null; at: string | null } | null;
+    pastor?: { by: string | null; at: string | null } | null;
+    finalised_at?: string | null;
+    requires?: { condition: string; met: boolean }[];
+    deposit_slip_missing?: boolean;
+    conference_receipt?: { received_by: string | null; date: string | null; receipt_no: string | null; recorded_by?: { id: number; name: string } | null; recorded_at?: string | null } | null;
+    audited?: { by: string | null; at: string | null; period: string | null } | null;
+  } | null;
+  /** L307.4: the figures the server fills from the treasurer's weekly reports, by answer path. */
+  rollups?: Record<string, { value: string | null; currency?: string; weeks_final: number; weeks_expected: number; locked?: boolean }>;
 };
 
 export type DisplayStatus =
