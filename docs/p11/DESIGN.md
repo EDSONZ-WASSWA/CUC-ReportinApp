@@ -504,6 +504,11 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - `upgradeSubmission` keeps `answers: null` as null;
    - the L324 test adds "10" against "2";
    - `noteStarted` matches the subject too, not only the form and period.
+**L328. L325 to L327.2 as built (1ac7e2b, 44c510e, 29 December 2026).**
+1. **The shared row cases use the schema's money type, `currency`.** The fixture first said `money`, which is not a field type. The type does not enter the calculation, so no expectation changes, and the Pest runner's mapping from `money` to `currency` is no longer needed.
+2. **Accepted: removed rows are renumbered once, after all the paths are applied.** Renumbering inside `removePath` would shift the rows that later paths in the same save name. Removing rows 2 and 3 of four would then keep the wrong row. The final renumbering ignores `_totals`, so no gap is left.
+3. **Accepted: the server's order was already right.** `Calculator::recalculate` clears every calculated target, then repeats passes until nothing changes, so a field before a table reads the recalculated table. The app now recalculates tables before fields (L326.3), and both give 41,001 on the shared stored case.
+4. **A calculated money column without `blank_as_zero` stays blank in a row with nothing to add up.** For example, `combined_lcb` on a tithe-only row is blank, not 0. This matches the paper, where an empty cell is blank.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 

@@ -17,8 +17,8 @@
                 "min_rows": 0,
                 "columns": [
                     { "key": "name", "type": "text" },
-                    { "key": "a", "type": "money", "total": "sum" },
-                    { "key": "b", "type": "money", "total": "sum" },
+                    { "key": "a", "type": "currency", "total": "sum" },
+                    { "key": "b", "type": "currency", "total": "sum" },
                     { "key": "row_total", "type": "calculated", "calc": "$a + $b", "blank_as_zero": true, "total": "sum" }
                 ]
             },
