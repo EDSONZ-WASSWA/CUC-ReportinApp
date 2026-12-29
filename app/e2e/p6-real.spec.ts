@@ -9,7 +9,9 @@ import { apiToken } from './second-step';
  * Phase 6 against a real API and a scratch database (no mocks). Skipped unless P6_E2E=1.
  *   P6_E2E=1 E2E_BASE_URL=http://127.0.0.1:8132 E2E_API_BASE_URL=http://127.0.0.1:8131/api/v1 \
  *     npx playwright test e2e/p6-real.spec.ts --project=desktop
- * The scratch database holds the demo seed (password demo123) and the e2e users of api/provision-e2e.php.
+ * The scratch database holds the demo seed (password demo123) and the e2e users of api/provision-e2e.php. The seed
+ * sends the December church report of Kampala B and of Kireka's district: set both back to draft before the run
+ * (status 'draft'; the sent times, sender and edit window empty), besides the setup written at tests 6, 7 and 8.
  * Tests run in order and share state (a draft started in one is sent in the next).
  * Output: P6_REAL_DIR (default design/p6/real, gitignored).
  */
@@ -125,12 +127,12 @@ async function fillChurchRows(request: APIRequestContext, token: string, id: num
   return (await put.json()).submission;
 }
 
-/** A church_monthly draft of the open quarter with every church filled and two warnings (the pastor ekz: nothing sent yet). */
+/** A church_monthly draft of the open month with every church filled and two warnings (the pastor ekz: nothing sent yet). */
 async function readyChurchDraft(request: APIRequestContext, who: string): Promise<number> {
   const token = await tokenFor(request, who);
   const items = (await get(request, token, '/my/forms')).data as Json[];
-  const item = items.find((i) => i.form.key === 'church_monthly' && i.period.label === 'Q4 2026')!;
-  expect(item, `${who} has a Q4 church_monthly item`).toBeTruthy();
+  const item = items.find((i) => i.form.key === 'church_monthly' && i.period.label === 'December 2026')!;
+  expect(item, `${who} has a December church_monthly item`).toBeTruthy();
   let id = item.submission_id as number | null;
   if (!id) {
     const res = await request.post(`${API}/forms/church_monthly/periods/${item.period.id}/draft`, { headers: auth(token), data: {} });
@@ -186,7 +188,8 @@ test.describe('p6 real API', () => {
     const earlier = list.find((i) => i.form.key === 'district_monthly' && i.period.label === 'November 2026')!;
     expect(earlier, 'the default list carries the earlier unsent report').toBeTruthy();
     expect(earlier.days_left).toBeLessThan(0);
-    expect(dueDec.days_left).toBeGreaterThan(7);
+    // How many days are left depends on the day of the run; the colour below follows the count.
+    expect(dueDec.days_left).toBeGreaterThanOrEqual(0);
 
     await openAs(page, request, PASTOR, '/forms');
     await expect(page.getByText('NEXT TO FINISH', { exact: false }).first()).toBeVisible({ timeout: 120_000 });
@@ -227,10 +230,10 @@ test.describe('p6 real API', () => {
   test('3. fill church_monthly church by church, then Preview & submit and send', async ({ page, request }) => {
     test.setTimeout(900_000);
     const token = await openAs(page, request, FILLER, '/forms');
-    // the quarterly church report: its own row under Quarterly (the old monthly draft of December stays where it is)
-    await page.getByRole('tab', { name: /^Quarterly/ }).click({ timeout: 120_000 });
-    await openCard(page, 'Officers', /^MONTHLY REPORT TO THE OFFICE[^\n]*· Q4 2026$/);
-    await rowButton(page, /^MONTHLY REPORT TO THE OFFICE[^\n]*· Q4 2026$/).click();
+    // the church report is monthly: its December row
+    await page.getByRole('tab', { name: /^Monthly/ }).click({ timeout: 120_000 });
+    await openCard(page, 'Officers', /^MONTHLY REPORT TO THE OFFICE[^\n]*· December 2026$/);
+    await rowButton(page, /^MONTHLY REPORT TO THE OFFICE[^\n]*· December 2026$/).click();
     await page.waitForURL(/\/forms\/\d+$/, { timeout: 60_000 });
     state.fillId = Number(page.url().split('/').pop());
     console.log('FILL ID', state.fillId, page.url());

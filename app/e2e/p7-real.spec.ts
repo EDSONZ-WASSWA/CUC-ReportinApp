@@ -42,9 +42,10 @@ async function expectNoHScroll(page: Page, what: string) {
   if (found.box) expect(found.box.over, `${what}: a scroll box overflows (${found.box.what})`).toBeLessThanOrEqual(3);
 }
 
+// The Ministerial director had no form in the demo data of phase 7; one is routed to that office now.
 const SCREENS: { who: string; route: string; name: string; ready: RegExp }[] = [
   { who: 'youth@cuc.org', route: '/dashboard', name: 'f1-home-director', ready: /Adventurer investiture|Reports submitted|submitted/i },
-  { who: 'ministerial@cuc.org', route: '/dashboard', name: 'f1-home-director-empty', ready: /No forms are set up/i },
+  { who: 'ministerial@cuc.org', route: '/dashboard', name: 'f1-home-director-empty', ready: /No forms are set up|Submission status/i },
   { who: 'youth@cuc.org', route: '/reports', name: 'f2-my-reports', ready: /\d+ \/ \d+ submitted/i },
   { who: 'president@cuc.org', route: '/union-reports', name: 'f3-4-union', ready: /Download PDF/i },
   { who: 'president@cuc.org', route: '/announcements', name: 'f5-announcements-president', ready: /Inbox/i },
@@ -236,7 +237,7 @@ test.describe('phase 7 real API', () => {
     const rows = (found.data ?? found.users ?? found) as { id: number; email: string }[];
     const uid = rows.find((u) => u.email === 'ministerial@cuc.org')!.id;
     await openAs(page, request, 'ministerial@cuc.org', '/dashboard');
-    await expect(page.getByText(/No forms are set up/i)).toBeVisible({ timeout: 240_000 });
+    await expect(page.getByText(/No forms are set up|Submission status/i).first()).toBeVisible({ timeout: 240_000 });
     await page.waitForTimeout(3000);
     const keysOf = () => page.evaluate(() => Object.keys(window.localStorage).filter((k) => k !== 'api_base').length + ' keys, db: ' + ((indexedDB as any).databases ? 'n/a' : 'n/a'));
     facts.localBefore = await keysOf();
