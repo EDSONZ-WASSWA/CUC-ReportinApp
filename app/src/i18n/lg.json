@@ -3356,7 +3356,9 @@
     "closed_done": "Account closed.",
     "refused_done": "Request refused.",
     "was_refused": "Your request was refused on {{date}}.",
-    "refused_note": "The reason given: {{note}}"
+    "refused_note": "The reason given: {{note}}",
+    "former_user": "Former user #{{id}}",
+    "unknown_user": "User #{{id}}"
   },
   "audit": {
     "title": "Audit log",

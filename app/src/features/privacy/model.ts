@@ -31,9 +31,22 @@ export type DeletionRequest = {
 };
 
 export type AdminDeletionRequest = DeletionRequest & {
-  account: { id: number; name: string; roles: string[] };
+  account: { id: number; name: string; roles: string[] } | null;
+  /** The account's id beside the object, for a row whose account could not be loaded. */
+  account_id?: number | null;
   reason: string;
   decided_by: { id: number; name: string } | null;
 };
+
+/**
+ * Whose request a row is: the account's name; without the account, "Former user #<account id>", or
+ * "User #<request id>" when the row names no account id at all.
+ */
+export function requesterName(
+  row: Pick<AdminDeletionRequest, 'id' | 'account' | 'account_id'>, former: (id: number) => string, unknown: (id: number) => string,
+): string {
+  if (row.account) return row.account.name;
+  return row.account_id ? former(row.account_id) : unknown(row.id);
+}
 
 export const lengthOk = (text: string, min: number, max: number): boolean => text.trim().length >= min && text.trim().length <= max;

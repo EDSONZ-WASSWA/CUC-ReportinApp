@@ -4,7 +4,7 @@ import { currencyBody, currencyErrorKey, currencyReady, EMPTY_CURRENCY } from '.
 import { changeLines, departmentActions, inUseOf } from '../src/features/admin/departments';
 import { controlFor, historyText, localizedOf, localizedValue } from '../src/features/settings/model';
 import { notificationHref } from '../src/features/notifications/href';
-import { helpLines, lengthOk, privacyText } from '../src/features/privacy/model';
+import { helpLines, lengthOk, privacyText, requesterName } from '../src/features/privacy/model';
 import { REGISTER_ROLES, registerPosition } from '../src/lib/registration';
 import { approvalBody, approvalReady, draftOf, inForce, pendingRows, policyBody, valueOf, type Policies, type PolicyRow } from '../src/features/reporting/model';
 
@@ -126,6 +126,13 @@ describe('settings (L248.3, L254.1, L257.6)', () => {
 });
 
 describe('privacy, help and account deletion (L254, L255)', () => {
+  it('names a request whose account is gone', () => {
+    const name = (row: Parameters<typeof requesterName>[0]) => requesterName(row, (id) => `Former user #${id}`, (id) => `User #${id}`);
+    expect(name({ id: 7, account: { id: 52, name: 'Mary Nakato', roles: [] } })).toBe('Mary Nakato');
+    expect(name({ id: 7, account: null, account_id: 52 })).toBe('Former user #52');
+    expect(name({ id: 7, account: null })).toBe('User #7');
+  });
+
   it('shows the notice in the language, else English, else nothing', () => {
     const privacy = { text: { en: 'Notice' }, updated_at: null };
     expect(privacyText(privacy, 'lg')).toBe('Notice');
