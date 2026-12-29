@@ -219,7 +219,7 @@ L-numbers L300 onwards are kept for phase 11. L266–L299 are phase 10's, which 
   - weeks not sent;
 - trends against the same period last year;
 - statements per church and period, in PDF and Excel;
-- the targets screen (L249's API, for the officers and the IT admin).
+- the targets screen (L249's API). Only the officers set targets; the IT admin does not (L249, L313.8).
 
 She never edits a church's record. A correction goes to the treasurer as a finding, as auditors do (L310). Her views of giving by name are audited (D2).
 
@@ -261,6 +261,29 @@ She never edits a church's record. A correction goes to the treasurer as a findi
 - **Offline.** Entry works offline and sends later, as all forms do.
 
 **L312. Other currencies on the declaration (Q48, P56).** The declaration records foreign money in its own currency (code, denomination, quantity, amount), and also the UGX amount the bank credited for it. The system keeps no exchange rate, because the bank's rate on the day is the true one, and the slip shows it. The checks use the UGX amount. This is the Lead's choice until P56 is answered.
+
+**L313. The backend's build choices, and its open points (29 December 2026).**
+1. **B1 to B9 are accepted as written** at the end of the contract's "Phase 11" section.
+2. **B10 to B14 are accepted.** The schema doc (`docs/form-definition-v2.md` §6.4, §6.5, §8.2 and §8.4) now holds them, with the B3 and B4 key shapes:
+   - B10: a titled page after the first prints the letterhead and its title.
+   - B11: `totals_label` also works on repeating tables.
+   - B12: a giver prints as two columns, the name and the gender.
+   - B13: paper totals count a blank line as 0, and TOTAL BANKINGS is `sum(…, 0)`.
+   - B14: the treasury settings group comes before privacy.
+3. **An audited period is closed.**
+   - An audit adjustment on an audited month or quarter is refused with `409 period_audited`, even for a finding accepted before.
+   - Marking a period "Audited" is refused with `409 findings_open` while any finding in it is not yet settled (still raised, disputed, or accepted but not applied). So the auditor settles the findings first, and nothing changes after the mark.
+4. **The auditor's views accept either permission,** as the contract says. The code follows the contract.
+5. **The analysis's title takes the conference's short name** from `org.short_name`, through a label token `{org_short_name}`, never "CUC" written into the form (rule 10, D29).
+6. **Treasury figures on dashboards are summed** as L307 says: a figure with `source: treasury` reads the final week totals of the churches in scope.
+7. **Shared forms fill from the weekly totals (approved by the Lead).**
+   - The four shared forms (`church_tithe_q`, `stewardship_q`, `church_monthly`, `monthly_financial`) get new versions in which `rollup` is added only to a field whose paper label names exactly one fund, kind or group of the fund list (for example "Tithe").
+   - Any field whose meaning is not clear stays typed, and is listed in the design for the owner.
+   - Nothing else changes: not the labels, the layout, the checks or the order. `tools/verify_forms.py` and the PDF previews prove it.
+   - A church is affected only from its `treasury_live_from`, which no church has yet.
+8. **Targets stay with the officers (L249).** The design's line that named the IT admin is corrected.
+9. **The register (#19) and the analysis (#20) follow D91 as built:** every active fund is its own column or row. The paper's single "Combined Offering" column and its eight categories stay the owner's questions P61 to P67.
+10. **No formula vectors are added.** The engine did not change: the new totals are written with the existing `sum`, `sumcol` and `round`.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
