@@ -328,4 +328,17 @@ Three existing keys changed their English text: `auth.position_treasurer_hint`, 
 
 75 keys were removed with the screens they served: the old admin dashboard's attention items and shortcut chips, the menu items Admin, Approvals and Backups (now inside the console), and the settings `backups.retention` and `session.idle_timeout_minutes`. Two of them had a Luganda text: `auth.claim_station_director` and `auth.claim_zone_leader`. Registration now picks the role from a fixed list.
 
-The API's new messages in `api/lang/en/cuc.php` will be listed here at the end of phase 9.
+The API side added 127 messages: 126 in `api/lang/en/cuc.php` and 1 in `api/lang/en/validation.php`. None were removed or changed. `api/lang/lg/` does not exist yet, so they show in English (D43).
+
+**Translate these first.** Everyone with an account receives them:
+- **Sign-in and account errors** (`cuc.errors`, 12): `account_suspended`, `account_suspended_until`, `second_step_enrolment_required`, `second_step_required`, `second_step_challenge_expired`, `second_step_code_invalid`, `second_step_method_unavailable`, `second_step_locked`, `second_step_no_pending`, `second_step_not_enabled`, `mail_unavailable`, `deletion_request_pending`.
+- **Security emails** (`cuc.mail`, 23): `security.*` (3), `security_new_device.*` (2), `security_second_step_changed.*` (2), `sign_in_code.*` (4), `account_changed_by_admin.*` (2), `email_changed.*` (3), `account_deletion_closed.*` (3), `account_deletion_refused.*` (3) and `account_deletion_note`.
+- **In-app notices** (`cuc.notifications`, 10): `security_new_device`, `security_second_step_changed`, `account_changed_by_admin`, `edit_grant_ended` and `account_deletion_decided`, each with a `title` and a `body`.
+- **Words put into those messages** (24): `cuc.security.client.*` (web, ios, android), `cuc.security.second_step_change.*` (4), `cuc.accounts.change.*` (9), `cuc.confirmation.kind.*` (assistant_seat, delegation) and `cuc.support.category.*` (6), the categories of a support issue.
+- **The password rule** (1): `validation.cuc_password_breached`.
+
+**Then these.** Only officers, the IT admin and the system owners see them:
+- **Confirmations and edit requests** (`cuc.notifications`, 10): `delegation_requested` and `assistant_seat_requested` (to the officer named), `confirmation_declined` and `confirmation_lapsed` (to the IT admin), and `edit_request_made` (to the holders of `edit_requests.decide`).
+- **The IT admin's errors** (`cuc.errors`, 28): `self_action`, `grant_not_live`, `department_in_use`, `office_not_retirable`, `default_currency_required`, `target_field_unknown`, `target_scope_mismatch`, `target_scope_unknown`, `currency_unknown`, `target_exists`, `no_email`, `mail_failed`, `resolution_required`, `policy_approval_required`, `report_not_sent`, `invalid_status`, `privileged_account`, `not_privileged`, `last_system_owner`, `email_taken`, `target_required`, `ambiguous_target`, `office_not_found`, `backup_running`, `backup_not_encrypted`, `backup_key_missing`, `encryption_unavailable`, `backup_failed`. Seven of them (`not_privileged` to `office_not_found`) appear only at the server's console (`users:privileged`).
+- **The owners' emails** (`cuc.mail`, 15): `backup_failed.*` (4), `mail_test.*` (3), `support_escalated.*` (4) and `account_deletion_requested.*` (4).
+- **The owners' in-app notices** (`cuc.notifications`, 4): `account_deletion_requested` and `backup_failed`.
