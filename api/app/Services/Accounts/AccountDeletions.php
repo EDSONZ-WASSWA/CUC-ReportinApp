@@ -54,10 +54,9 @@ final class AccountDeletions
 
         if (AccountControl::isPrivileged($user)) {
             // A privileged account is closed by a system owner (L241.1): they are emailed, the IT admins are not told.
-            $owners = OwnerAlerts::configured();
-            if ($owners !== []) {
-                Notification::route('mail', $owners)->notify(new SystemAlertNotification('account_deletion_requested', ['name' => $user->name]));
-            }
+            // OWNER_ALERT_EMAILS, else the system owners' own accounts (L264.1 without its last level: the IT
+            // admins may not close such an account, so they are never its fallback).
+            OwnerAlerts::send(new SystemAlertNotification('account_deletion_requested', ['name' => $user->name]), null);
         } elseif ($user->conference_id !== null) {
             $admins = array_values(array_diff(PermissionHolders::ids((int) $user->conference_id, 'users.manage'), [$user->id]));
             NotificationService::notify($admins, (int) $user->conference_id, 'account_deletion_requested',

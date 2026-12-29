@@ -10,6 +10,7 @@ use App\Models\SignInDevice;
 use App\Models\User;
 use App\Notifications\AccountDeletionNotification;
 use App\Notifications\SystemAlertNotification;
+use App\Services\OwnerAlerts;
 use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -165,4 +166,27 @@ it('keeps each conference\'s requests to itself and refuses the IT admin\'s own'
     $this->postJson("/api/v1/admin/deletion-requests/{$mine}/close", [], p9dH($this->admin))->assertUnprocessable()->assertJsonPath('error.code', 'self_action');
     expect($this->getJson('/api/v1/admin/overview', p9dH($this->admin))->json('queues.deletion_requests'))->toBe(2);
     $this->getJson('/api/v1/admin/deletion-requests', p9dH($this->pastor))->assertForbidden();
+});
+
+it('emails the system owners\' own accounts for a privileged account\'s request when OWNER_ALERT_EMAILS is empty, never the IT admins', function () {
+    /** @var TestCase $this */
+    config(['backup.owner_alert_emails' => '']);
+    $owner = $this->makeUser('system_owner');
+    p9dAsk($this->makeUser('executive_treasurer', attributes: ['email' => 'p9d.treasurer@example.test']))->assertCreated();
+    $owners = OwnerAlerts::systemOwners();
+    expect($owners->pluck('id'))->toContain($owner->id);
+    foreach ($owners as $each) {
+        Notification::assertSentToTimes($each, SystemAlertNotification::class, 1);
+    }
+    Notification::assertSentTo($owner, SystemAlertNotification::class, fn (SystemAlertNotification $n) => $n->type === 'account_deletion_requested');
+    Notification::assertSentOnDemandTimes(SystemAlertNotification::class, 0);
+    Notification::assertNotSentTo($this->admin, SystemAlertNotification::class);
+
+    // With no system owner either, nobody is emailed: the IT admins are never the fallback here.
+    User::query()->whereIn('id', $owners->pluck('id'))->update(['status' => 'deactivated']);
+    expect(OwnerAlerts::systemOwners())->toHaveCount(0);
+    p9dAsk($this->makeUser('president', attributes: ['email' => 'p9d.president@example.test']))->assertCreated();
+    Notification::assertSentToTimes($owner, SystemAlertNotification::class, 1);
+    Notification::assertNotSentTo($this->admin, SystemAlertNotification::class);
+    expect(AppNotification::withoutGlobalScope('conference')->where('type', 'account_deletion_requested')->count())->toBe(0);
 });

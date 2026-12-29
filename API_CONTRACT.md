@@ -60,6 +60,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-29 | p9 | new `GET /admin/security/summary`, `GET /admin/security/events`, `GET /admin/roles`, `GET /admin/system/status`, `GET /admin/system/releases`, `POST /admin/system/mail-test`, `GET/POST /admin/support-issues`, `GET/PUT /admin/support-issues/{id}`, `GET /admin/overview` (`queues.support_issues`), new command `release:record` | Phase 9 part 7 (operations) built as the sections "Security page", "System status, mail test and releases" and "Support log" say. New permission `support.manage` (IT admin). Migrations `2026_12_29_970001` to `970003`. | L251, L252, L253, L256.19 |
 | 2026-12-29 | p9 | `GET /admin/system/status` (`warnings`), `PUT /admin/support-issues/{id}` and the backup-failure alert (who is emailed when `OWNER_ALERT_EMAILS` is empty) | L264.1: with no valid `OWNER_ALERT_EMAILS`, the owner alerts go to the system owners' own accounts, else to the IT admins; the status answer adds `warnings: ["owner_alert_emails_missing"]`. Additive. | L264 |
 | 2026-12-29 | p9 | `GET /design/forms/{key}/impact` (`due_rule_changes`, `due_rule`), `POST /design/forms/{key}/publish` (`approval`, `422 policy_approval_required`), `POST/GET /admin/assistants` and `POST/GET /admin/delegations` (`confirmation`, `lapses_at`, `decided_at`), new `GET /me/confirmations`, new `POST /assistant-seats/{id}/confirm|decline` and `POST /delegations/{id}/confirm|decline`, `GET /staff/account-changes` (two new `change` values), `POST /interventions` (`422 report_not_sent`), `POST/DELETE /me/second-step*` (the lock), new command `confirmations:lapse`, new `users:privileged email` | After the API review (see "After the API review (L265)"): publishing a version that changes the due rule needs the policy approval; a seat or a delegation is pending until the officer named confirms, and lapses after 7 days; the client claim named as a known limit; minor fixes. No field removed or renamed. | L265 |
+| 2026-12-29 | p9 | `POST /me/deletion-request` (who is emailed for a privileged account) | After L265 (the Lead's decision): with no valid `OWNER_ALERT_EMAILS`, a privileged account's deletion request emails the system owners' own accounts, as L264.1 does; never the IT admins. No shape change. | L264.1 |
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
@@ -401,7 +402,7 @@ The panel's actions:
   - `reason`: 5–1000 characters.
   - Errors: `422 current_password_wrong` (field `password`); `409 deletion_request_pending`.
   - Audit `account.deletion_requested`.
-  - Tells the IT admins with `account_deletion_requested`. For a privileged account, the system owners are emailed instead (`OWNER_ALERT_EMAILS`).
+  - Tells the IT admins with `account_deletion_requested`. For a privileged account, the system owners are emailed instead (`OWNER_ALERT_EMAILS`; *changed* after L265: else the system owners' own accounts).
 - **`GET /me/deletion-request`** → `{deletion_request}`, or `{deletion_request: null}`.
 - **`DELETE /me/deletion-request`** withdraws a pending request. Audit `account.deletion_withdrawn`.
 - **Built (part 6).** Details:
@@ -409,7 +410,7 @@ The panel's actions:
   - `POST` checks the fields, then the password, then the pending request. `reason` is trimmed. The wrong password is `422 current_password_wrong` with `details {field: "password"}`, the shape of the other current-password checks.
   - The person's `deletion_request` is `{id, status, requested_at, decided_at, note}`: `GET` gives the account's newest request, whatever its status (`note` is the IT admin's note on a refusal or a close).
   - `DELETE` answers `{ok: true}`; with no pending request, `409 not_pending`.
-  - A privileged account's request emails the addresses of `OWNER_ALERT_EMAILS` (the name and a link only, never the reason); no IT admin is told. Any other request tells the conference's holders of `users.manage`.
+  - A privileged account's request emails the addresses of `OWNER_ALERT_EMAILS` (the name and a link only, never the reason); no IT admin is told. *changed* after L265: with no valid address there, it emails the system owners' own accounts instead (levels 1 and 2 of "Owner alerts", never level 3); with none, nobody is emailed and the request stays pending. Any other request tells the conference's holders of `users.manage`.
   - Audit `account.deletion_requested {deletion_request_id}` and `account.deletion_withdrawn {deletion_request_id}`; the reason is never logged.
 
 **The IT admin's side (`users.manage`):**
@@ -831,7 +832,7 @@ The form's warning ("Do not copy report figures or members' names here.") is the
 2. else the system owners' own accounts: `approved`, not deleted, holding `system_owner`, with an email address;
 3. else, for an escalation, the IT admins of the issue's conference (`approved`, with an email address). For a failed backup this level adds nothing: the IT admins are emailed anyway.
 
-With nobody at any level, nothing is sent and the issue is still `escalated`. The privileged account's deletion request (above) still emails `OWNER_ALERT_EMAILS` only.
+With nobody at any level, nothing is sent and the issue is still `escalated`. A privileged account's deletion request (above) uses levels 1 and 2 only (*changed* after L265): the IT admins may not close such an account, so they are never its fallback.
 
 ### Privacy notice and help contact (L254.1, L255)
 - **`GET /privacy`** (new, public, throttle `config`) → `{text: {en: "…", lg: "…"}|null, updated_at}`. It is `null` until the owner's approved text is set, and the app then shows "The privacy notice will be published here."
