@@ -286,6 +286,43 @@ These are system settings, editable in the portal only, except `app.store_url.*`
    - The claim itself still cannot be proved without the stores' device attestation, which would need a further library. It stays listed as a known limit.
 6. **Encrypted local drafts (L237.3) stay deferred.** A phone has no built-in AES. `expo-crypto` offers only digests and random bytes, so encrypting drafts on a phone needs a further library and the owner's yes. Until then, the drafts rely on the app lock and the device's own encryption. This is listed for the owner.
 
+**L280. The backend's build choices, accepted (its report B1–B23, 29 December 2026).**
+- **Routes and the guard:**
+  - The owner routes load first, and with `OWNER_PORTAL_HOST` empty no portal route exists.
+  - `api/*` on the owner host answers a 404 page.
+  - The portal's sign-in challenge lives only in the server session, so it can never become an API token.
+  - `not_owner` counts towards the password lock.
+  - A fingerprint of password, status, second step and deletion ends a portal session when any of them changes.
+- **Settings and health:**
+  - System settings are stored once, on the home conference, each with who may edit it.
+  - The health ranges are an hour, a day and a month, and the percentiles are the histogram's bucket bounds.
+  - One request in 20 is sampled, plus every 4xx, 5xx and slow one.
+  - `/health` writes no request line.
+  - Security findings are kept once an hour (once a day for the giving rule) and never lock an account.
+- **The portal pages:**
+  - Times typed in portal forms are conference-local and stored in UTC.
+  - Restore tests and downloads made from the portal are audited with `via: portal`.
+  - The portal creates only IT admins and officers.
+  - The environment page lists the template's keys with their values hidden.
+  - `/users` finds an account by id, email or phone, never by name.
+  - `owner.php` is English only.
+- **The build:**
+  - The build exports the web app afresh, unless `--reuse-dist` is given and the export was built from the same commit.
+  - The Expo SDK version is read from the installed package.
+
+**L281. What a portal page records of its search box.**
+- `portal.view` records the filters of a page, but never free text, because a search can hold a member's name, an email or a phone number. The audit log must not become a copy of the personal data it guards.
+- **On `/users`,** the search is recorded as the ids of the accounts it found, so each lookup can still be traced to the people it touched.
+- **On `/logs`, `/requests` and any other page with a text box,** the entry records only that a text search was made, with its length.
+- **Other filters** (dates, levels, routes, ids) are recorded as typed.
+
+**L282. Reusing a migrated test database while building (with D94).**
+- Every `php artisan test` rebuilds its test database, and on this machine a rebuild took up to an hour. While building, `CUC_TEST_REUSE_DB=1` lets a run reuse a test database that is already migrated and seeded.
+- It takes effect only when the `migrations` table lists exactly the migration files in the tree. If any differ, the run rebuilds as usual.
+- Each test still runs in its own rolled-back transaction.
+- It is off by default. The final full run of every suite, and any run before a pull request's proof, rebuilds from scratch.
+- `TestCase` documents it, and so does `CLAUDE.md`'s command list.
+
 ## 3. Contract and data changes (for `API_CONTRACT.md`, `DATABASE_SCHEMA.md`, `RBAC_MATRIX.md`)
 
 **New tables**, each with `conference_id` where it holds tenant rows:
