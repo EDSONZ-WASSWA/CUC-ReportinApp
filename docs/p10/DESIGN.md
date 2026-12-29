@@ -217,7 +217,7 @@ L-numbers L266–L299 are kept for phase 10. Phase 11 uses L300 onwards, so the 
 **L275. Privileged accounts in the portal (Q2's second half, D37).**
 1. **What it does.** The portal does what `users:privileged` does, for IT admins, officers and other system owners:
    - create (IT admins and officers only);
-   - approve a pending IT admin registration;
+   - ~~approve a pending IT admin registration~~ (struck out by L283.11: IT admins never register themselves);
    - reset to a temporary password (D76) and reset the second step;
    - suspend and unsuspend, deactivate and reactivate;
    - post and end a posting;
@@ -322,6 +322,64 @@ These are system settings, editable in the portal only, except `app.store_url.*`
 - Each test still runs in its own rolled-back transaction.
 - It is off by default. The final full run of every suite, and any run before a pull request's proof, rebuilds from scratch.
 - `TestCase` documents it, and so does `CLAUDE.md`'s command list.
+
+**L283. After the independent review (technical-reviewer, 29 December 2026: 3 major, 10 minor, nits).**
+1. **A failed job shows no value from its error (M1, L277).**
+   - The jobs page's summary does not rely on the pattern mask:
+     - an error line holding `SQLSTATE[` shows only the exception class, the SQLSTATE and the driver code;
+     - any other line shows the class, with every quoted literal (`'…'`, `"…"`) replaced by `[value]` and the ` in <path>:<line>` tail removed;
+     - the mask still runs after that.
+   - The no-content sweep adds a failed job whose error line holds the sentinel member name and a 5-digit amount.
+2. **An expected refusal is not an error (M2, L269, L270).**
+   - An `AppException` below 500, and the 503 `maintenance` answer, are never reported: not to the log at error level, and not to Sentry.
+   - Any other 5xx `AppException` is still reported, because it is a fault.
+   - This keeps Sentry's free tier for real errors and keeps `/logs` readable.
+3. **What a system owner does to a content account is shown (M3). L275.2 holds and the contract follows it.**
+   - When an owner changes a content account in the portal or at the console, the officers' "Account changes" feed gets an `account_changed_by_owner` entry with the owner's name. A content account is an officer, an officer assistant, or anyone who reads reports or giving. The changes covered are:
+     - the email;
+     - a temporary password;
+     - a second-step reset;
+     - an officer posting;
+     - reactivation.
+   - The other system owners are told through `OwnerAlerts`, and the holder is emailed as today. One owner alone cannot quietly take over an officer's account and read reports, which is the same rule phase 9 set for the IT admin (L241).
+   - `security:scan` gets a sixth rule: one person changes the email or password of an account and also resets its second step within 24 hours. A finding is raised to the owners.
+4. **The mask also hides amounts (minor 1, D49).**
+   - Numbers with thousands separators (`250,000`) are masked, and so are decimals with 2 to 4 places (`45000.0000`).
+   - The structured fields that the request line writes itself (status, duration, ids) are kept.
+   - The backup failure log passes the exception itself, so it goes through the QueryException rule.
+5. **Maintenance answers are not server errors (minor 2).** The error-spike count and the request samples leave out lines whose `error_code` is `maintenance`.
+6. **The aggregator works in batches (minor 3).**
+   - Each `requests:aggregate` run reads at most 20,000 lines or 8 MB, and saves its offset after each batch.
+   - A long cron outage is caught up over several runs, within shared hosting's memory limit.
+7. **The portal checks the permission (minor 4).** `AccountsController` checks `accounts.privileged.manage` (team 0) on every action, as the contract and RBAC_MATRIX say.
+8. **Confirm pages are audited (minor 5).** Every confirm page writes `portal.view`, as L267.5 says for every page read.
+9. **A required account on a phone with no screen lock is signed out (minor 6).**
+   - L279.3 holds. The app shows why ("Set up a screen lock on this phone, then sign in again") and signs out, without waiting for a tap.
+   - No screen behind it renders or fetches.
+10. **A new web release does not interrupt work (minor 7).**
+    - On the web, a new release shows a banner: "A new version is ready", with a Reload button.
+    - The app reloads by itself only at a cold start, or when the user next goes to Home.
+    - A forced update (426) still blocks at once (L274).
+11. **There is no "approve an IT admin registration" (minor 8).** IT admins never register themselves: the system owners create them (D37). L275.1's line "approve a pending IT admin registration" is struck out, and the contract stands.
+12. **Saving app versions keeps the fields not sent (minor 9).** Only the keys present in the form are saved.
+13. **Test reuse is safer (minor 10, L282).**
+    - The reuse check also compares a hash of `database/seeders` and `database/forms`, and each migration file's content, not only its name.
+    - Any difference rebuilds the test database.
+    - `CLAUDE.md` documents the switch.
+14. **Nits, fixed:**
+    - `/health` checks the database before the throttle, so a database that is down answers 503, as the contract says.
+    - The allow-list treats only a missing table as "no list"; any other error fails closed with a 500.
+    - The IT admins receive alerts without portal links they cannot open.
+    - `Maintenance::on()` is removed if unused.
+    - The exception's driver code is logged under `driver_code`, since `code` stays a denied key for sign-in codes.
+    - `/owner.css` is served without a session, and may be cached.
+    - The disk walk of `ServerSampler` is cached for an hour.
+    - An incident's `conference_id` must exist.
+    - `ReverseLines` reads CRLF files correctly.
+15. **Nits, kept as they are:**
+    - The migration dates (`2026_12_30_1xxxxx`) are the phase order of the parallel branches, not the calendar.
+    - During maintenance, a sign-in POST is refused before the 426 check; both answers stop it.
+    - The phone's app-switcher snapshot stays an owner item (`expo-screen-capture`, a library).
 
 ## 3. Contract and data changes (for `API_CONTRACT.md`, `DATABASE_SCHEMA.md`, `RBAC_MATRIX.md`)
 
