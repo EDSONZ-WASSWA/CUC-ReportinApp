@@ -194,6 +194,8 @@ final class AccountDeletions
         return [
             'id' => $r->id,
             'status' => $r->status,
+            // L263: the id beside the account, so a request is always named ("Former user #id").
+            'account_id' => (int) $r->user_id,
             'account' => $account ? [
                 'id' => $account->id, 'name' => $account->name,
                 'roles' => $account->relationLoaded('roles') ? $account->roles->pluck('name')->values()->all() : [],

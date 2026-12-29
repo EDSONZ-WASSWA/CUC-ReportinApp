@@ -13,7 +13,6 @@ use App\Services\Postings\PostingService;
 use App\Support\Like;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 
 /** D31, D40: every post (district, church, zone, unit) is a posting with dates (postings.manage). */
@@ -57,7 +56,7 @@ class PostingAdminController extends Controller
             ->orderByDesc('starts_on')->orderByDesc('id')
             ->paginate((int) ($input['per_page'] ?? 50));
 
-        $can = self::can($request->user(), $page->getCollection());
+        $can = AccountControl::postingRights($request->user(), $page->getCollection());
 
         return response()->json([
             'data' => $page->getCollection()->map(fn (Posting $p) => self::present($p) + ['can' => $can[$p->id]])->values(),
@@ -81,7 +80,7 @@ class PostingAdminController extends Controller
         ]);
         $posting = PostingService::open($input, $request->user(), $request->boolean('acknowledge_warnings'));
 
-        return response()->json(['posting' => self::present($posting->load(['user', 'district', 'church', 'zone', 'unit'])), 'warnings' => $posting->warnings], 201);
+        return response()->json(['posting' => self::answer($request, $posting), 'warnings' => $posting->warnings], 201);
     }
 
     public function end(Request $request, Posting $posting): JsonResponse
@@ -90,7 +89,7 @@ class PostingAdminController extends Controller
         $posting = PostingService::end($posting, $input['ends_on'] ?? null, $request->user(), $input['reason'] ?? null);
 
         return response()->json([
-            'posting' => self::present($posting->load(['user', 'district', 'church', 'zone', 'unit'])),
+            'posting' => self::answer($request, $posting),
             'warnings' => $posting->warnings,
         ]);
     }
@@ -109,7 +108,7 @@ class PostingAdminController extends Controller
         $from = Posting::query()->findOrFail($input['posting_id']);
         $to = PostingService::transfer($from, $input, $request->user(), $request->boolean('acknowledge_warnings'));
 
-        return response()->json(['posting' => self::present($to->load(['user', 'district', 'church', 'zone', 'unit'])), 'warnings' => $to->warnings], 201);
+        return response()->json(['posting' => self::answer($request, $to), 'warnings' => $to->warnings], 201);
     }
 
     /** Every row's `postings` carry `can {end, transfer}` too (L262.5), for the transfer tool. */
@@ -117,7 +116,7 @@ class PostingAdminController extends Controller
     {
         $rows = PostingRules::toFix();
         $ids = collect($rows)->flatMap(fn (array $row) => array_column($row['postings'], 'id'))->unique()->values()->all();
-        $can = self::can($request->user(), Posting::query()->whereIn('id', $ids)->get());
+        $can = AccountControl::postingRights($request->user(), Posting::query()->whereIn('id', $ids)->get());
         foreach ($rows as $r => $row) {
             foreach ($row['postings'] as $i => $brief) {
                 $rows[$r]['postings'][$i]['can'] = $can[$brief['id']] ?? ['end' => false, 'transfer' => false];
@@ -127,25 +126,12 @@ class PostingAdminController extends Controller
         return response()->json(['data' => $rows]);
     }
 
-    /**
-     * L262.5: what the caller may do with each posting, as PostingService::end and transfer decide
-     * (AccountControl::assertCanPost): without `accounts.privileged.manage`, nothing on an office
-     * posting or a privileged holder's posting. The holders are read in full once, for their roles.
-     *
-     * @param  Collection<int, Posting>  $postings
-     * @return array<int, array{end: bool, transfer: bool}>
-     */
-    private static function can(User $actor, Collection $postings): array
+    /** L263.2: an answer's posting carries `can` like the list's rows, so the app updates the row in place. */
+    private static function answer(Request $request, Posting $posting): array
     {
-        $rights = AccountControl::canManagePrivileged($actor);
-        $privilegedHolders = $rights ? [] : User::query()->whereIn('id', $postings->pluck('user_id')->unique()->values()->all())->get()
-            ->filter(fn (User $u) => AccountControl::isPrivileged($u))->pluck('id')->flip()->all();
+        $posting->load(['user', 'district', 'church', 'zone', 'unit']);
 
-        return $postings->mapWithKeys(function (Posting $p) use ($rights, $privilegedHolders) {
-            $allowed = $rights || (! AccountControl::isPrivilegedPosting($p) && ! isset($privilegedHolders[$p->user_id]));
-
-            return [$p->id => ['end' => $allowed, 'transfer' => $allowed]];
-        })->all();
+        return self::present($posting) + ['can' => AccountControl::postingRights($request->user(), [$posting])[$posting->id]];
     }
 
     /** @return array<string, mixed> */

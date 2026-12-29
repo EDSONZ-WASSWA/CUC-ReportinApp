@@ -101,6 +101,12 @@ it('closes an account: anonymised, deactivated, signed out, postings ended, the 
     expect($row)->toMatchArray(['status' => 'closed', 'note' => 'Handed over to the new pastor.', 'decided_by' => ['id' => $this->admin->id, 'name' => $this->admin->name]])
         ->and($row['account']['name'])->toBe("Former user #{$closed->id}");
     $this->postJson("/api/v1/admin/deletion-requests/{$id}/close", [], p9dH($this->admin))->assertStatus(409)->assertJsonPath('error.code', 'not_pending');
+
+    // A soft-deleted account is still named: the queue never answers `account: null`.
+    $closed->delete();
+    $again = $this->getJson('/api/v1/admin/deletion-requests?status=closed', p9dH($this->admin))->json('data.0');
+    expect($again['account'])->toMatchArray(['id' => $closed->id, 'name' => "Former user #{$closed->id}"])
+        ->and($again['account_id'])->toBe($closed->id);
 });
 
 it('refuses with a note, tells the person, and keeps privileged accounts for the console', function () {

@@ -3,6 +3,7 @@
 use App\Models\AppNotification;
 use App\Models\AuditLog;
 use App\Models\Church;
+use App\Models\Department;
 use App\Models\EditRequest;
 use App\Models\Form;
 use App\Models\Period;
@@ -184,6 +185,50 @@ it('moves the role with the post on a transfer, each change audited (L246.5)', f
     $registrar->setPermissionsTeamId(null);
     expect(AuditLog::query()->where('action', 'role.revoke')->where('subject_id', (string) $this->pastor->id)->sole()->meta)->toMatchArray(['role' => Access::DISTRICT_PASTOR, 'via' => 'posting'])
         ->and(AuditLog::query()->where('action', 'role.grant')->where('subject_id', (string) $next->id)->where('meta->role', Access::DISTRICT_PASTOR)->sole()->meta)->toMatchArray(['via' => 'posting']);
+});
+
+it('answers create (the "To fix" Assign), end and transfer with the posting\'s can, by the list\'s rule (L263.2)', function () {
+    /** @var TestCase $this */
+    $today = ConferenceClock::today();
+    $masaka = $this->district('Masaka');
+    $person = $this->makeUser('district_pastor', attributes: ['name' => 'P9E New Holder']);
+    $made = $this->postJson('/api/v1/admin/postings', [
+        'user_id' => $person->id, 'post_type' => 'district', 'position' => 'district_pastor', 'district_id' => $masaka->id,
+        'starts_on' => $today, 'acknowledge_warnings' => true,
+    ], p9eH($this->admin))->assertCreated();
+    expect($made->json('posting.can'))->toBe(['end' => true, 'transfer' => true]);
+
+    $next = $this->makeUser('district_pastor', attributes: ['name' => 'P9E Next Holder']);
+    $moved = $this->postJson('/api/v1/admin/postings/transfer', [
+        'posting_id' => $made->json('posting.id'), 'ends_on' => $today, 'to_user_id' => $next->id, 'starts_on' => $today, 'acknowledge_warnings' => true,
+    ], p9eH($this->admin))->assertCreated();
+    expect($moved->json('posting.can'))->toBe(['end' => true, 'transfer' => true])
+        ->and($moved->json('posting.user.id'))->toBe($next->id);
+
+    $ended = $this->postJson('/api/v1/admin/postings/'.$moved->json('posting.id').'/end', [], p9eH($this->admin))->assertOk();
+    expect($ended->json('posting.can'))->toBe(['end' => true, 'transfer' => true]);
+
+    // The same rule as the list: the answer's flags match the row's.
+    $row = collect($this->getJson('/api/v1/admin/postings?user_id='.$next->id, p9eH($this->admin))->assertOk()->json('data'))
+        ->firstWhere('id', $ended->json('posting.id'));
+    expect($row['can'])->toBe($ended->json('posting.can'));
+
+    // A system owner with postings.manage opens an office posting: theirs to end and transfer.
+    $owner = $this->makeUser('system_owner');
+    app(PermissionRegistrar::class)->setPermissionsTeamId($owner->conference_id);
+    $owner->givePermissionTo('postings.manage');
+    app(PermissionRegistrar::class)->setPermissionsTeamId(null);
+    $treasurerOffice = p9eWithin(fn () => Department::query()->where('key', 'executive_treasurer')->value('id'));
+    $officer = $this->makeUser('district_pastor', attributes: ['name' => 'P9E Office Holder']);
+    $office = $this->postJson('/api/v1/admin/postings', [
+        'user_id' => $officer->id, 'post_type' => 'unit', 'position' => 'holder', 'department_id' => $treasurerOffice,
+        'starts_on' => $today, 'acknowledge_warnings' => true,
+    ], p9eH($owner))->assertCreated();
+    expect($office->json('posting.can'))->toBe(['end' => true, 'transfer' => true]);
+    // ... which the IT admin's list marks as not theirs.
+    $asAdmin = collect($this->getJson('/api/v1/admin/postings?user_id='.$officer->id, p9eH($this->admin))->assertOk()->json('data'))
+        ->firstWhere('id', $office->json('posting.id'));
+    expect($asAdmin['can'])->toBe(['end' => false, 'transfer' => false]);
 });
 
 // ---------------------------------------------------------------- edit requests (L247.2)

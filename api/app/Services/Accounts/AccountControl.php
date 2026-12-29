@@ -145,6 +145,29 @@ final class AccountControl
         }
     }
 
+    /**
+     * L262.5, L263.2: what the caller may do with each posting, as PostingService::end and transfer
+     * decide (assertCanPost): without `accounts.privileged.manage`, nothing on an office posting or a
+     * privileged holder's posting. The holders are read in full once, for their roles. Used by the
+     * postings lists and by every answer that returns a posting.
+     *
+     * @param  iterable<Posting>  $postings
+     * @return array<int, array{end: bool, transfer: bool}>
+     */
+    public static function postingRights(User $actor, iterable $postings): array
+    {
+        $postings = collect($postings);
+        $rights = self::canManagePrivileged($actor);
+        $privilegedHolders = $rights ? [] : User::query()->whereIn('id', $postings->pluck('user_id')->unique()->values()->all())->get()
+            ->filter(fn (User $u) => self::isPrivileged($u))->pluck('id')->flip()->all();
+
+        return $postings->mapWithKeys(function (Posting $p) use ($rights, $privilegedHolders) {
+            $allowed = $rights || (! self::isPrivilegedPosting($p) && ! isset($privilegedHolders[$p->user_id]));
+
+            return [$p->id => ['end' => $allowed, 'transfer' => $allowed]];
+        })->all();
+    }
+
     /** @return array{post_type: string, position: string, target: ?int} */
     public static function postingBrief(Posting $posting): array
     {
