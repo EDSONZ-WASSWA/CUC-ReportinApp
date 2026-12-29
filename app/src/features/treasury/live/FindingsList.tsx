@@ -7,7 +7,7 @@ import { useAuth } from '../../../lib/auth';
 import { useConfDate } from '../../../lib/useConfDate';
 import { NeuButton } from '../../../ui/NeuButton';
 import { useFindingAction, type Finding } from './api';
-import { Line, Panel, Pill, ReasonDialog, useErrorText } from './parts';
+import { Line, Panel, Pill, ReasonDialog, useAmount, useErrorText } from './parts';
 import { giverText } from './model';
 
 /**
@@ -32,7 +32,13 @@ function FindingCard({ finding: f, openReport }: { finding: Finding; openReport?
   const action = useFindingAction();
   const [asking, setAsking] = useState<'accept' | 'dispute' | 'confirm' | null>(null);
   const words = { loose: t('p11.givers.loose'), removed: t('p11.givers.removed') };
-  const value = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : giverText(v, words) ?? (typeof v === 'object' ? JSON.stringify(v) : String(v)));
+  const { amount } = useAmount();
+  // A cash book cell reads as its row and column; another path is shown as it is.
+  const cell = (path: string) => {
+    const m = /^cash_book\.(\d+)\.(.+)$/.exec(path);
+    return m ? t('p11.findings.cell_name', { row: Number(m[1]) + 1, column: m[2].replace(/^fund_/, '').replace(/_/g, ' ') }) : path;
+  };
+  const value = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : giverText(v, words) ?? (typeof v === 'object' ? JSON.stringify(v) : typeof v === 'number' ? amount(v) : String(v)));
 
   const answer = f.status === 'open' && can('audit.findings.answer');
   const confirm = (f.status === 'accepted' || f.status === 'disputed') && can('audit.findings.confirm');
@@ -46,7 +52,7 @@ function FindingCard({ finding: f, openReport }: { finding: Finding; openReport?
     <Panel title={f.church?.name} testID={`finding-${f.id}`}>
       <Pill tone={TONE[f.status]} label={t(`p11.findings.status_${f.status}`)} />
       <Line>{f.note}</Line>
-      {f.correction ? <Line soft>{t('p11.findings.correction', { path: f.correction.path, from: value(f.correction.old), to: value(f.correction.new) })}</Line> : null}
+      {f.correction ? <Line soft>{t('p11.findings.correction', { path: cell(f.correction.path), from: value(f.correction.old), to: value(f.correction.new) })}</Line> : null}
       <Line soft>{t('p11.findings.raised_by', { name: f.raised_by?.name ?? '', date: cd.dateTime(f.raised_at) })}</Line>
       {f.answer ? <Line soft>{t(`p11.findings.answered_${f.answer.response}`, { name: f.answer.by?.name ?? '', note: f.answer.note })}</Line> : null}
       {f.confirmed ? <Line soft>{t(f.outcome === 'applied' ? 'p11.findings.applied' : 'p11.findings.not_applied', { name: f.confirmed.by?.name ?? '' })}</Line> : null}

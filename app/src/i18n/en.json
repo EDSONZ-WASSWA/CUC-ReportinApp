@@ -3791,6 +3791,7 @@
       "status_accepted": "Accepted",
       "status_disputed": "Disputed",
       "status_closed": "Closed",
+      "cell_name": "cash book row {{row}}, {{column}}",
       "correction": "Proposed correction for {{path}}: {{from}} to {{to}}",
       "raised_by": "Raised by {{name}}, {{date}}",
       "answered_accept": "Accepted by {{name}}: {{note}}",
@@ -3973,6 +3974,11 @@
       "start_hint": "From this date a church's weekly reports fill its monthly and quarterly figures.",
       "live_from": "Starts {{date}}",
       "not_live": "Not started"
+    },
+    "kind": {
+      "trust": "Trust",
+      "local": "Local",
+      "combined": "Combined"
     },
     "columns": {
       "church": "Church",

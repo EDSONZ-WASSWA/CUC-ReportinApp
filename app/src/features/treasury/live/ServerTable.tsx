@@ -27,7 +27,7 @@ export function ServerTable({ data, emptyTitle, onRowPress }: { data: unknown; e
   const columns: DataColumn<Record<string, unknown>>[] = keys.map((k) => ({
     key: k,
     label: i18n.exists(`p11.columns.${k}`) ? t(`p11.columns.${k}`) : k.replace(/_/g, ' '),
-    value: (r) => show(r[k]),
+    value: (r) => (k === 'kind' && i18n.exists(`p11.kind.${r[k]}`) ? t(`p11.kind.${r[k]}`) : show(r[k])),
     numeric: rows.some((r) => typeof r[k] === 'number' || (typeof r[k] === 'string' && /^-?\d+\.\d{4}$/.test(r[k] as string))),
   }));
   return <DataTable columns={columns} rows={rows.map((r, i) => ({ ...r, _key: i }))} rowKey={(r) => r._key as number} onRowPress={onRowPress} sortable={false} emptyTitle={emptyTitle} />;

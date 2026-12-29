@@ -707,7 +707,8 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
   // A church's own local columns show their approved names; one with no fund and no amount is left out on screen.
   const columns = visibleItems(section.columns ?? [], undefined, props.answers)
     .filter((c) => !book || localSlot(c.key) === null || treasury?.funds?.some((f) => f.slot === localSlot(c.key) && f.status === 'approved') || rows.some((r) => r?.[c.key] != null && r[c.key] !== ''))
-    .map((c) => (book ? localColumnLabel(c, treasury?.funds) : c));
+    .map((c) => (book ? localColumnLabel(c, treasury?.funds) : c))
+    .map((c) => (section.seed_rows_from && c.read_only ? { ...c, seeded: true } : c));
   const printed = book ? 0 : section.printed_rows ?? 0;
   const shown = Math.max(rows.length, Math.min(printed, 1)); // at least one editable row
   const list = rows.length >= shown ? rows : [...rows, ...Array.from({ length: shown - rows.length }, () => ({}))];

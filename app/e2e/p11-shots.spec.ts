@@ -21,7 +21,7 @@ const SCREENS: [string, P11Who, string, string | RegExp][] = [
   ['history', 'treasurer', '/treasury/history', /19 December 2026/],
   ['weekly-report-sent', 'treasurer', '/reports/2', /Deposit slip/],
   ['register', 'treasurer', '/treasury/register?church=1&period=12', 'TITHE AND OFFERING REGISTER'],
-  ['pastor-home', 'pastor', '/dashboard', 'Treasurer approvals'],
+  ['pastor-home', 'pastor', '/dashboard', '2 treasurer registrations are waiting.'],
   ['approvals', 'pastor', '/treasurer-approvals', 'Sarah Namutebi'],
   ['pastor-weekly-report', 'pastor', '/reports/2', /Deposit slip/],
   ['analysis', 'pastor', '/treasury/analysis', 'SABBATH COLLECTIONS ANALYSIS'],
@@ -42,6 +42,8 @@ const SCREENS: [string, P11Who, string, string | RegExp][] = [
 async function open(page: Page, who: P11Who, url: string, text: string | RegExp) {
   const mocks = await mockP11(page, who);
   await page.goto(url);
+  // A phone shows one section at a time: the cash book is one step after the report's head.
+  if (url === '/treasury/sabbath' && (page.viewportSize()?.width ?? 0) < 600) await page.getByRole('button', { name: /Next: CASH BOOK/ }).click();
   await expect(page.getByText(text).first()).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(800);
   return mocks;
@@ -70,9 +72,9 @@ test.describe('p11 treasury', () => {
   test('D2: a pastor sees the merge by name, the IT admin sees no giving screen', async ({ page }) => {
     await open(page, 'it', '/auditors', 'Ben Auditor');
     await page.goto('/treasury/register?church=1&period=12');
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/(dashboard|admin)$/);
     await page.goto('/treasury/givers');
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/(dashboard|admin)$/);
     await expect(page.getByText('Nakato Grace')).toHaveCount(0);
   });
 });

@@ -186,7 +186,7 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
           </Text>
         </View>
         {hint ? <Text style={[styles.lockHint, { color: theme.textSoft }]}>{hint}</Text> : null}
-        {locked ? <Text style={[styles.lockHint, { color: theme.textSoft }]}>{t('forms.carried_forward')}</Text> : null}
+        {locked && !field.seeded ? <Text style={[styles.lockHint, { color: theme.textSoft }]}>{t('forms.carried_forward')}</Text> : null}
       </View>
     );
   }

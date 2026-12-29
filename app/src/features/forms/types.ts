@@ -42,6 +42,8 @@ export type FieldDef = {
   prefill?: string;
   read_only?: boolean;
   carry_forward?: boolean;
+  /** Set on screen for a fixed column of seeded rows (denominations): it was not carried forward. */
+  seeded?: boolean;
   /** Phase 11 (L302.5): a giver column's second paper heading. */
   gender_label?: Label;
   options?: { value: string; label: Label }[];
@@ -74,6 +76,8 @@ export type ColumnDef = FieldDef;
 export type RowDef = { key: string; no?: string; label?: Label; type?: FieldType } & FieldDef;
 
 export type SectionDef = {
+  /** v2: rows filled from a setting (the cash denominations). */
+  seed_rows_from?: unknown;
   id?: string;
   key: string;
   title?: Label;

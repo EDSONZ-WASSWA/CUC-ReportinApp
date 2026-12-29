@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { USER } from './p2-mocks';
+import { mockP6 } from './p6-mocks';
 import { API, mockP8 } from './p8-mocks';
 
 /**
@@ -147,7 +148,10 @@ const USERS: Record<P11Who, Obj> = {
 };
 
 export async function mockP11(page: Page, who: P11Who) {
-  const { requests } = await mockP8(page);
+  // The pastor's Home is the district view, which the phase 6 mocks answer.
+  const requests: { method: string; path: string; search: string; body: unknown }[] = [];
+  if (who === 'pastor') await mockP6(page, 'pastor');
+  else await mockP8(page);
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fallback();
