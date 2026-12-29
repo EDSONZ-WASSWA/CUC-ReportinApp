@@ -1,0 +1,373 @@
+# Phase 11 design: the church treasurer's weekly flow and roll-ups
+
+The goal (`docs/AGENT_PROMPT.md`, phase 11): the church treasurer's weekly entry becomes the single source of tithe and offerings on every report and dashboard.
+
+The gap map of 29 December 2026 (read-only, on `p9/admin-console`) found what exists:
+- the treasurer role, registration and the pastors' approval API (D37);
+- sign-off (D3), the giving guard and its audit (D2), weekly periods, and Friday and Saturday reminders;
+- the targets API, attachments with checksums, warnings acknowledged by id, and `prev()` and `countdistinct()` in the formula language;
+- the `metrics` table with `DECIMAL(20,4)` and a currency;
+- the phase 3 sample treasurer screens.
+
+It found what is missing:
+- the weekly form definitions and the givers list;
+- the deposit slip rule, the cross-checks and the roll-ups;
+- the Executive Treasurer's workspace, the auditor role and the targets screen;
+- the app screen for treasurer approvals, which has the API but no screen.
+
+The "Ask first" items:
+- **Q6:** answered by D63 (one treasurer and one assistant).
+- **Q15:** answered by D59 (annual is a real cycle).
+- **Q20:** answered by D91 and D92 (every fund, switchable; half the combined offering stays).
+- **Q36:** answered by D93 (name and gender; the treasurer proposes a merge, the pastor confirms; history stays with the church).
+- **D1, the weekly form contents:** **not answered.** D1 says to ask the owner and "never copy them from the photos alone". D89 leaves paper-form content with the owner. L300 sets out how phase 11 is built without guessing them.
+- **Q29, the legal advice on giving data:** not answered. D47's provisional defaults are built as settings, and nothing is anonymised until the owner confirms (L303.6).
+
+L-numbers L300 onwards are kept for phase 11. L266–L299 are phase 10's, which is built at the same time.
+
+## 1. What exists and what changes
+
+| Duty | What exists | What phase 11 adds |
+|---|---|---|
+| Treasurer accounts | Role, self-registration, the pastors' approval API (D37) | The pastors' "Treasurer approvals" screen (L301) |
+| Weekly forms | Weekly periods, church subjects, `filler: treasury`, `requires_sign_off` | A proposed weekly report with cash book, statements, cash declaration and deposit slips, published only on the owner's word (L300, L302) |
+| Givers | Sample code only | The givers list with consent, merge and rights (L303) |
+| Funds | `money.fund_columns`, empty | Every fund on the papers, each switchable, with its kind and the 50% rule (L304) |
+| Sign-off | Treasurer on send, pastor confirms | The D63 send lock, the deposit slip before the pastor confirms, and the Official Use block (L305) |
+| Cross-checks | Formula warnings acknowledged by id | Declaration against cash book, receipt sequence, usual range, statement balance (L306) |
+| Roll-ups | `metrics`, same-period suggestions (D72) | Final weekly totals, read by monthly, quarterly and annual forms and dashboards, from a church's start date (L307) |
+| Derived reports | None | The tithe and offering register (#19) and the Sabbath collections analysis (#20), generated from the weekly data (L308) |
+| Executive Treasurer | A sample view | Her workspace: ledgers, trust and local, remittances, reconciliation, exceptions, trends, statements, exports, targets (L309) |
+| Auditors | None | The auditor role, assignments, findings, corrections, "Audited", the audit report and the visit list (L310) |
+| Privacy | `privacy.policy` | The D47 notice, consent, retention settings and the giver rights flow (L303) |
+
+## 2. Lead decisions (D89: decided by the Lead, for the owner's review)
+
+**L300. How phase 11 is built without the owner's weekly contents (D1).**
+1. **The forms are a proposal, not a release.** The weekly report is written as a proposed definition, `church_weekly`, transcribed from the cash book (#17) and the cash declaration (#18) as INVENTORY reads them, with every open P-question marked in the definition and in section 3 below.
+   - It lives in `api/database/forms/proposed/church_weekly.json`.
+   - `FormSeeder` does not publish it.
+   - A separate `ProposedFormsSeeder` loads it into test databases and screenshot databases only. It refuses to run in production, and refuses a live database name, as the e2e fixture does.
+2. **What waits for the owner.** When the owner and the Executive Treasurer have worked through section 3, the Lead updates the definition. Publishing it is then one step: the definition moves to `api/database/forms/` and `FormSeeder` publishes it, or the IT admin imports it in the builder. Until then, no church can fill a weekly report in production.
+3. **Everything else is built for real.** That covers the givers list, funds, sign-off rules, cross-checks, roll-ups, derived reports, the Executive Treasurer's workspace, auditors and the screens. None of it depends on the cells that are still open: they read the definition, not hard-coded columns (CLAUDE.md: forms are data).
+4. **Tests.** The tests run on the proposed definition. A change to it after the owner's answers re-runs them.
+
+**L301. The pastors' "Treasurer approvals" screen (D37).**
+1. **Who sees it.** District pastors and associates see the pending treasurer and assistant treasurer registrations for their own district's churches, through the existing `/treasurer-registrations` API. They can approve or refuse, with a reason on a refusal.
+2. **Where it is.** A card on the pastor's Home while any registration is pending, and an entry in the pastor's menu.
+3. **Rules.** D63's limit (one treasurer and one assistant per church) is enforced by the API. A second treasurer for a church is refused with `treasurer_seat_taken`, and the screen says who holds the seat.
+
+**L302. The weekly report: one form per church per Sabbath, in four parts.**
+1. **One report.** The cash book, the local funds statement, the cash declaration and the deposit slips are one weekly report, not separate forms.
+   - The papers are separate sheets, but they describe the same Sabbath's money.
+   - As one report, the cross-checks between them are ordinary checks, the treasurer sends once, the pastor confirms once (D3), and the Executive Treasurer reads one record.
+   - The print keeps the papers' shape: the cash book is a landscape A4 page, and the declaration a portrait A4 page (D44), each as on paper, with "Confirmed by … on …" in place of the signatures (D3).
+2. **The cycle.** Weekly: one period per Sabbath (`PeriodService`), with `calendar.week_start` as set.
+3. **Subject and filler.** The church is the subject, the filler is treasury, and the report requires sign-off.
+   - The treasurer and the assistant both fill it (D63).
+   - The district pastor and the associates read it.
+4. **Members' giving.** The cash book section is marked `personal_data: "giving"`, so GivingAccess guards and audits it (D2), and the IT admin's intervention view masks names (D69).
+5. **New field types for the definition schema** (written into `docs/form-definition-v2.md` by the Lead):
+   - **`giver`:** a table column whose value is `{giver_id, name, gender}`, picked from the church's givers list (L303). The name and gender are stored with the row, so a later correction or merge never rewrites a sent report. A row can instead be marked "Loose cash", meaning money given with no name (the paper's sample has this).
+   - **`columns_from: "money.fund_columns"`:** a table's money columns come from the fund list. They are expanded into real columns when the version is published, so a published version never changes when the setting changes. A fund switched on or off appears in the next published version (D45: no data is lost).
+   - **`sign_off_requires`:** a list of conditions the pastor's confirmation needs, starting with `attachment:deposit_slip` (L305.2).
+   - **`checks[].server`:** a check the server runs at the dry run and at send, for the two checks a formula cannot express (L306).
+   - **`source.rollup`:** a number field filled from the treasury totals (L307).
+
+**L303. The givers list (D32, D93, D47).**
+1. **What is kept.** Each giver row holds:
+   - the church;
+   - name and gender (D93) only;
+   - a normalised name for search;
+   - the notice version and the time the giver was told and agreed (D47);
+   - who added it;
+   - `merged_into_id`;
+   - `anonymised_at`.
+
+   No phone and no age group are kept. The table has `conference_id`, its global scope and soft deletes.
+2. **Adding and finding a giver.**
+   - The treasurer types and the church's matching givers appear (type-ahead).
+   - "New giver" first lists similar names: the same normalised name, or a small edit distance, as the sample's `similarNames` does. It then asks the treasurer to confirm that the giver was told the notice and agreed. The notice text is shown in the app language.
+   - A giver is never shared between churches.
+3. **Who sees the list.** The D2 roles for that church: its treasurer and assistant, the district's pastor and associates, the officers, and auditors assigned to the church (D51).
+   - Every list or export view is audited as `givers.view`.
+   - Type-ahead searches are audited once per person, church and hour, so a typing treasurer does not write one row per key.
+4. **Duplicates (D93).**
+   - The treasurer proposes a merge (keep A, merge B into A).
+   - The district pastor or an associate confirms or refuses it.
+   - On confirmation, B points to A, and the list and future picks show A.
+   - Sent reports keep the name they were sent with. The ledgers and the register (#19) count B's past rows under A.
+   - Every step is audited.
+5. **A giver who moves church (D93).** Their history stays with the old church. The new church adds them as a new giver. There is no transfer function.
+6. **Privacy rights and retention (D47, provisional).**
+   - **The notice.** The setting `privacy.giver_notice` holds the notice in English and Luganda. It starts as a neutral placeholder that names what is kept, why, who sees it and for how long, marked "to be replaced by the owner's approved text" (Q29). Each change makes a new notice version.
+   - **Access and correction requests.** D47 names the IT admin, but D2 says the IT admin never sees giving by name. D2 wins.
+     - The IT admin logs the request: the giver's name and church as the requester gives them, and the type, access or correction.
+     - The church's district pastor, or an officer, carries it out: an export of everything held about that giver (their list entry and every row of theirs, with dates and amounts) as PDF and Excel, or a correction of the list entry.
+     - Each step is audited.
+     - This conflict is listed for the owner.
+   - **Retention.** The setting `privacy.retention` holds one value per record type. The default is `giving_rows`: 7 years after the year they belong to, then anonymised (the name removed, the amounts kept in the totals).
+     - The monthly job `privacy:retention` reports what it would anonymise and does nothing until the setting `privacy.retention_confirmed` is true, which only a system owner can set (D47: "nothing is anonymised until the owner confirms").
+
+**L304. The fund list (D91, D92).**
+1. **The seeded funds.** `money.fund_columns` is seeded with every fund on any paper, in the cash book's order first, each active:
+
+   | Key | Label | Kind | Group | From |
+   |---|---|---|---|---|
+   | `tithe` | Tithe | trust | | #17, #19, #20, `monthly_financial` |
+   | `camp_meeting_offering` | Camp Meeting Offering | trust | | #17, #19, #20 |
+   | `sabbath_school` | Sabbath School | combined | combined_offering | #17, #19 |
+   | `birthday_thanks` | Birthday Thanks | combined | combined_offering | #17 |
+   | `divine_offering` | Divine Offering | combined | combined_offering | #17 |
+   | `thirteenth_sabbath` | 13th Sabbath | trust | | #17, #19, #20 |
+   | `gc_session` | GC Session | trust | | #17 |
+   | `kireka_hospital` | Kireka Adventist Hospital (Eddwaliro) | trust | | #17, #19 (KAH), #20 |
+   | `prime_radio` | Prime Radio | trust | | #17, #19, #20 |
+   | `camp_meeting_expense` | Camp Meeting Expense | local | | #17, #19 |
+   | `hope_channel` | Hope Channel | trust | | #19 ("Hope Cha") |
+   | `hope_tv` | Hope TV | trust | | #20, `monthly_financial` |
+   | `cuc_media_center` | CUC Media Center | trust | | #20 |
+   | `adra` | ADRA | trust | | `monthly_financial` |
+   | `local_offering` | Local Offering | local | | #19 |
+
+   - "Hope Channel" and "Hope TV" are probably one fund. Both are seeded, so nothing is lost, and the IT admin switches one off once CUC confirms (D91).
+   - The kind of the last five is the Lead's reading and needs the owner's check, because #17's "Trust Funds Remitted" block does not list them.
+2. **Local columns.** The cash book's blank columns (P49) are local funds a church adds itself. The setting `treasury.local_columns_max` (default 4) allows that many church-defined local funds, each named by the treasurer and approved by the pastor. Their totals are local, never remitted.
+3. **The 50% rule (D92).** The combined offering is the sum of the `combined` funds.
+   - The setting `money.combined_local_pct` (default 50) is the share that stays in the local church budget (LCB). It is shown as "Combined Offering (LCB) 50%", as on the paper.
+   - The rest goes into "Trust Funds Remitted" as "Combined Offerings − 50%".
+   - Sums use brick/math with `DECIMAL(20,4)`.
+   - If the split leaves a remainder at the fourth decimal, the remitted share is rounded half up and the local share is the rest, so the two always add up to the whole.
+4. **Labels.** Labels are settings, with their Luganda in the translation overlay (D43). Nothing names a fund in code.
+
+**L305. Sign-off and the send lock (D3, D63, D13).**
+1. **The D63 send lock.** When the treasurer or the assistant has sent the week's report, the other can no longer send it (`409 already_sent`, naming who sent it). Both can still edit it in the edit window. The report records who filled, sent and edited it (D24 as built).
+2. **The deposit slip.** The treasurer may send without a slip, because the bank may be reached on Monday. The report then shows "Deposit slip missing".
+   - The pastor's confirmation is refused until at least one slip is attached (`409 deposit_slip_required`). This follows the paper's note: "should sign after the deposit slip is attached".
+   - Each slip holds a photo or PDF (the existing attachment rules: 5 MB, a checksum), the banking date and the amount.
+   - Several slips are allowed.
+3. **Final.** A report is final only when both have confirmed (`finalised_at`). Only final reports feed the roll-ups (L307).
+   - An edit clears the confirmations, as built, so the week drops out of the roll-up until it is confirmed again.
+4. **The Official Use block.** The cash book's "Received by … Date … Receipt No." is filled by the Executive Treasurer's office, as a record that the conference received the remittance. It is not a payment (D12).
+   - It is stored on the report as `conference_receipt` (by, date, receipt number). It is printed in that block.
+   - It never re-opens the report or clears its confirmations.
+5. **Late banking.** If no slip is attached within `treasury.banking_days` days of the Sabbath (default 3), the week appears on the exceptions list (L309) as late banking. Prints and exports never say "late" (D53).
+
+**L306. The cross-checks (D13).** Every check is a warning that must be acknowledged with a note before sending (the existing warning ids). A failed check also appears on the exceptions list for the Executive Treasurer and the auditors.
+- Warnings, not refusals, because a treasurer who finds a counting difference on Saturday night must still be able to send it, and say why.
+- The checks:
+  1. **Declaration against cash book.** The cash book's total equals the declaration's total cash, plus other currencies in UGX, plus cheques, EFT and mobile money. A formula check.
+  2. **Total bankings.** Total bankings equals total trust funds plus total local funds, as the paper prints. A formula check (P58).
+  3. **Receipts.** Every receipt number in the week is distinct (`count = countdistinct`). The lowest follows on from last week's highest (`min = prev(max) + 1`).
+     - A new receipt book breaks the run. The treasurer then acknowledges the warning with the note "new book", and the next week checks from there.
+     - Formula checks, written in the shared vectors.
+  4. **The statement.** Balance brought forward is last week's balance at the end of the week (`prev`). The end balance equals cash in hand plus cash at bank.
+     - In a church's first week, brought forward is typed. That is the opening balance (Q41's part for balances).
+     - Formula checks.
+  5. **The usual range.** A server check. For each fund's week total, the median and the median absolute deviation over the church's last 12 final weeks are worked out.
+     - A total outside the median ± 4 × MAD, and also more than double or less than half of the median, gives a warning.
+     - It needs at least 6 past weeks, and otherwise stays silent.
+     - The 12, 6, 4 and the halving and doubling are settings (`treasury.usual_range.*`).
+     - The app shows this warning at the dry run before sending, because a phone offline has no history.
+
+**L307. Roll-ups: weekly into monthly, quarterly and annual.**
+1. **When it is written.** When a weekly report becomes final, its per-fund totals are written to `treasury_week_totals`. Each row holds the church, the Sabbath date, the fund key, the kind, the amount as `DECIMAL(20,4)`, the currency, the submission id and the version.
+   - When an edit clears the confirmations, its rows are marked not final.
+   - A new confirmation writes them again.
+   - Nothing is summed in floating point.
+2. **Monthly, quarterly and annual figures** are sums over the final weeks whose Sabbath falls in the period, by the fiscal calendar, in one query. A weekly total is never summed twice, and no scheduled job is needed.
+   - A Sabbath is counted in the month in which it falls.
+3. **Which forms are filled.** A number field marked `source.rollup` (a fund or kind, an aggregate and a period part) is filled by the server from those sums:
+   - `church_tithe_q` `m1_remitted`–`m3_remitted`;
+   - `stewardship_q` tithe and offering;
+   - `church_monthly` year-to-date columns;
+   - `monthly_financial`;
+   - the dashboard figures (D81's setting, which gains `treasury.*` sources).
+4. **A per-church start date.**
+   - The field is filled and locked only for a church whose `treasury_live_from` date has passed. The IT admin or the Executive Treasurer sets that date per church, and it is empty by default.
+   - Before that date, the figures are typed as today. Churches start one by one, and a pilot does not change anything for the others.
+   - When a period starts on or after the date, the field shows "from the treasurer's weekly reports: 3 of 4 Sabbaths confirmed" until every week is final. The report can still be sent with a note.
+   - The changed definitions take the new `source` keys as a new version, which their owner units approve in the builder (L162).
+5. **Acceptance.** Tests sum known weeks into months, quarters and years exactly, in two currencies. They cover a Sabbath on the 1st and on the 31st, a fiscal year that does not start in January, an edit taking a week out of a sum, and the prefilled fields of each downstream form.
+
+**L308. The register (#19) and the analysis (#20) are generated from the weekly data, not filled.**
+1. **The register (#19).** The tithe and offering register is a per-member report. It has one row per giver (merged givers counted once), with their totals per fund for the period. It is read-only, from the final weekly reports, under the D2 guard and the giving audit.
+   - It prints as the paper does, with the giver's gender in "Sex".
+   - "Age" stays blank, because D93 keeps no age group (P64 is moot).
+   - Its cycle and header follow P61 and P62 when the owner answers. Until then it is offered for a month and for a quarter.
+2. **The analysis (#20).** The Sabbath collections analysis is a district report:
+   - one block per church, with month columns and a total;
+   - an amount row and a month-on-month variance row for each fund;
+   - a blank in place of −100.00 where a month has no data;
+   - the totals on the amount rows (P67).
+
+   It holds no names, so its audiences are the officers, the district's pastors and the Treasury department.
+3. **Outputs.** Both have a paper view, PDF and Excel from the shared paper model, like every report.
+
+**L309. The Executive Treasurer's workspace (D39).** These screens are read-only for her office (the officer post, D40):
+- every church's weekly reports, in paper view;
+- ledgers by fund and by church;
+- trust against local;
+- remittances due (the trust funds of final weeks) against those received (the Official Use records, L305.4);
+- the reconciliation of cash book, declaration and slips;
+- the exceptions list, which can be sorted and filtered:
+  - missing receipt numbers and repeated ones;
+  - a declaration that differs from the cash book;
+  - a missing slip;
+  - late banking;
+  - unusual amounts;
+  - weeks not sent;
+- trends against the same period last year;
+- statements per church and period, in PDF and Excel;
+- the targets screen (L249's API, for the officers and the IT admin).
+
+She never edits a church's record. A correction goes to the treasurer as a finding, as auditors do (L310). Her views of giving by name are audited (D2).
+
+**L310. Church auditors (D51).**
+1. **The role.** A new role, `church_auditor`. Its accounts are created by the IT admin: auditors do not register themselves, and their names are entered in the app, never in code (Q37).
+   - The second sign-in step is required, because auditors see giving (D46).
+2. **Assignments.** An auditor is assigned to churches or districts, with start and end dates, by the IT admin or the Executive Treasurer.
+   - **An assignment the IT admin makes waits for the Executive Treasurer (L265.10).** It is `pending` and grants nothing until the Executive Treasurer, or whoever holds her office, confirms it in the app. It lapses after 7 days, as officer seats do (L265.2). An assignment she makes herself takes effect at once. This way, the IT admin alone can never open members' giving by name (D2).
+   - The IT admin assigns without seeing giving.
+   - Assignments are audited.
+   - An assignment to a district covers its churches as they are on each day.
+3. **What an auditor sees.** For assigned churches only, read-only:
+   - the weekly reports and their cash books;
+   - declarations, slip photos and givers;
+   - the full change history;
+   - the exceptions list.
+
+   Every view is audited.
+4. **Findings and corrections.**
+   - An auditor raises a finding on a report or a row, with a note. It may carry a proposed correction (field, old value, new value).
+   - The treasurer accepts or disputes each one, with a note. The district pastor or an associate confirms the outcome.
+   - An accepted correction is applied as an audit adjustment: a new revision under the report's same reference, which keeps the auditor, the reason and the old and new values. It shows as "Edited" (D50), and the week's roll-up rows are written again.
+   - It does not reset the report's status.
+5. **"Audited".** When the auditor marks a church's period (a month or a quarter) "Audited", the reports of that period show "Audited by … on …" on screen and on their PDF.
+   - From then, an edit in the window or by a granted request is refused (`409 period_audited`). The only change is a new finding.
+   - This answers Q45 for audited periods. A year-end lock beyond that stays the owner's question.
+6. **The audit report and the visit list.** The audit report (PDF) lists a church's period, its exceptions, the findings and their outcomes. The visit list ranks the assigned churches by open exceptions, so that physical visits go where they are needed.
+
+**L311. The treasurer's screens (D39, from the phase 3 samples).**
+- **The menu:** Home, This Sabbath, Declaration, Givers and History, with Notifications and Profile in the top bar.
+- **The screens** are the phase 3 samples, wired to the API in place of `sample.ts`:
+  - Home: this week's status, totals by fund, reminders and sign-off status;
+  - This Sabbath: the cash book with the givers type-ahead;
+  - Declaration: denominations, other currencies, cheques, EFT and mobile money;
+  - Givers;
+  - History, in paper view.
+- **The slip** is taken with the camera or picked from files (`expo-image-picker`, installed).
+- **On a phone,** the cash book is entered row by row ("add a giver"), not as the full-width paper table. The paper view shows the table.
+- **Offline.** Entry works offline and sends later, as all forms do.
+
+**L312. Other currencies on the declaration (Q48, P56).** The declaration records foreign money in its own currency (code, denomination, quantity, amount), and also the UGX amount the bank credited for it. The system keeps no exchange rate, because the bank's rate on the day is the true one, and the slip shows it. The checks use the UGX amount. This is the Lead's choice until P56 is answered.
+
+## 3. The proposal for the owner and the Executive Treasurer (D1)
+
+The proposed `church_weekly` follows INVENTORY #17 and #18. These are the choices that stand in for the open questions. Each is marked in the definition as `"proposal": "Pnn"`:
+
+| Question | What the proposal does until answered |
+|---|---|
+| P45 | A4: the cash book landscape, the declaration portrait (D44) |
+| P46 | One report per Sabbath (the brief's "per Sabbath"; the statement block says "for the week") |
+| P47, P54 | Title "Church Treasurer's Cash Book" and "Local Church Treasury Cash Declaration Form", under the conference letterhead setting |
+| P48 | "B No." kept as an optional text field, "Book no." |
+| P49 | Up to 4 church-defined local columns (L304.2) |
+| P50 | Answered by D92 |
+| P51 | A row number is printed |
+| P52 | No fixed row count: as many rows as givers, plus a total row; the print repeats the header on each page |
+| P53 | D3's "Confirmed by … on …" for the treasurer and the pastor. The paper's District Treasurer and Conference Auditor lines become the Official Use record (L305.4) and the auditor's "Audited" mark (L310.5) |
+| P55 | DATE, CHURCH and DISTRICT, filled from the report's subject and period |
+| P56 | L312 |
+| P57 | Cheques, EFT and mobile money as rows with three columns: kind, reference, amount. The second "TOTAL CASH" reads "TOTAL CHEQUES/EFT/MOMO" |
+| P58 | Both checks of L306.1 and L306.2 |
+| P59 | The treasury team lines are not kept (D3 removed them) |
+| P60 | Nothing below Note 2 |
+| Stamp | No digital stamp; D3's confirmation stands in for it, and Note 1 is not printed |
+| P61–P65 | L308.1 |
+| P67, P68 | L308.2 and D91 |
+
+**Also for the owner** (written into the phase 11 report):
+- the church may need to register as a data controller with the Personal Data Protection Office (D47; the Lead does not decide legal questions);
+- the giver notice text and the 7-year retention (Q29);
+- the D2 and D47 conflict on access requests (L303.6);
+- the kinds of the last five funds (L304.1);
+- importing past figures and givers lists from Excel (Q41), which is not built: opening balances are typed in the first week.
+
+## 4. Contract and data changes
+
+**New tables**, each with `conference_id`, its scope and soft deletes, except where a row is a log:
+- `givers`;
+- `giver_merge_proposals`;
+- `giver_rights_requests`;
+- `church_local_funds`;
+- `treasury_week_totals`;
+- `auditor_assignments`;
+- `audit_findings`;
+- `audited_periods`.
+
+**Changed tables:**
+- `churches` gains `treasury_live_from`.
+- Submissions gain `conference_receipt` (by, date, number).
+
+**New settings:**
+- `money.combined_local_pct`;
+- `treasury.local_columns_max`, `treasury.banking_days` and `treasury.usual_range.*`;
+- `privacy.giver_notice`, `privacy.retention` and `privacy.retention_confirmed`;
+- the seeded `money.fund_columns`.
+
+**New permissions:**
+- `givers.view`, `givers.manage` and `givers.merge.confirm`;
+- `treasury.workspace` (the Executive Treasurer's office and the officers);
+- `auditors.assign` (the IT admin and the Executive Treasurer);
+- `audit.findings.raise` (auditors), `audit.findings.answer` (treasurers) and `audit.findings.confirm` (pastors);
+- `audit.periods.mark` (auditors).
+
+These go into `RBAC_MATRIX.md`. `ChurchPolicy::viewGiving` and `AccountControl::CONTENT_ROLES` gain the auditor.
+
+**Routes:** all under `/api/v1`, written into `API_CONTRACT.md` by the backend before building, as in every phase.
+
+## 5. Who builds what
+
+**Branch:** `p11/treasury`, in its own worktree, from the end of phase 9, with its own test database, `cuc_v3_testing_p11`.
+
+**Lead:**
+- the schema additions in `docs/form-definition-v2.md` (L302.5) and the church subject level;
+- the new formula vectors for the receipt and statement checks;
+- this design;
+- the phase report.
+
+**backend-engineer (p11):**
+- the proposed `church_weekly` definition and its seeder (L300);
+- the giver field type and the expansion of fund columns at publish;
+- the givers API, merge, rights and retention;
+- the fund list;
+- the send lock, the slip rule and the Official Use record;
+- the server checks;
+- the week totals and roll-ups with `source.rollup` and `treasury_live_from`;
+- the derived #19 and #20 with PDF and Excel;
+- the workspace APIs;
+- the auditor role, assignments, findings, audit adjustments and "Audited" with the period lock;
+- the tests.
+
+Order: contract first, then givers and the weekly definition, then sign-off and checks, then roll-ups, then the workspace and auditors.
+
+**frontend-engineer (p11):**
+- the pastors' "Treasurer approvals" screen;
+- the treasurer's menu and screens wired to the API;
+- the givers type-ahead, the "new giver" step with the notice, and merge proposals and confirmations;
+- slip capture;
+- the warnings at send;
+- the paper views of the weekly report, #19 and #20;
+- the Executive Treasurer's workspace;
+- the auditors' screens;
+- the targets screen.
+
+**technical-reviewer:** an independent review of each side, with D2 and tenant isolation first, then a re-check of the fixes.
+
+**Proof (D85):**
+- the Pest files that changed, run on `cuc_v3_testing_p11`;
+- `tsc`, lint and Vitest;
+- screenshots at 1440 px and 390 px, light and dark;
+- PDF previews of the weekly report, #19 and #20;
+- a real-API check of a week from entry to final, its roll-up into a quarterly form, an auditor's finding and the "Audited" mark.

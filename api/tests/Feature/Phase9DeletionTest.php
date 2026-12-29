@@ -168,7 +168,7 @@ it('keeps each conference\'s requests to itself and refuses the IT admin\'s own'
     $this->getJson('/api/v1/admin/deletion-requests', p9dH($this->pastor))->assertForbidden();
 });
 
-it('emails the system owners\' own accounts for a privileged account\'s request when OWNER_ALERT_EMAILS is empty, never the IT admins', function () {
+it('emails the system owners\' own accounts for a privileged account\'s request when OWNER_ALERT_EMAILS is empty, but not the owner who asked, and never the IT admins', function () {
     /** @var TestCase $this */
     config(['backup.owner_alert_emails' => '']);
     $owner = $this->makeUser('system_owner');
@@ -182,11 +182,30 @@ it('emails the system owners\' own accounts for a privileged account\'s request 
     Notification::assertSentOnDemandTimes(SystemAlertNotification::class, 0);
     Notification::assertNotSentTo($this->admin, SystemAlertNotification::class);
 
-    // With no system owner either, nobody is emailed: the IT admins are never the fallback here.
-    User::query()->whereIn('id', $owners->pluck('id'))->update(['status' => 'deactivated']);
+    // A system owner asks: the other owners are emailed, the one who asked is not.
+    $asker = $this->makeUser('system_owner', attributes: ['email' => 'p9d.asker@example.test']);
+    p9dAsk($asker)->assertCreated();
+    Notification::assertNotSentTo($asker, SystemAlertNotification::class);
+    foreach ($owners as $each) {
+        Notification::assertSentToTimes($each, SystemAlertNotification::class, 2);
+    }
+
+    // With no system owner, or none but the one who asked, nobody is emailed: the IT admins are never the fallback here.
+    User::query()->whereIn('id', OwnerAlerts::systemOwners()->pluck('id'))->update(['status' => 'deactivated']);
     expect(OwnerAlerts::systemOwners())->toHaveCount(0);
     p9dAsk($this->makeUser('president', attributes: ['email' => 'p9d.president@example.test']))->assertCreated();
-    Notification::assertSentToTimes($owner, SystemAlertNotification::class, 1);
+    $alone = $this->makeUser('system_owner', attributes: ['email' => 'p9d.alone@example.test']);
+    p9dAsk($alone)->assertCreated();
+    Notification::assertNotSentTo($alone, SystemAlertNotification::class);
+    Notification::assertSentToTimes($owner, SystemAlertNotification::class, 2);
+    Notification::assertSentOnDemandTimes(SystemAlertNotification::class, 0);
     Notification::assertNotSentTo($this->admin, SystemAlertNotification::class);
-    expect(AppNotification::withoutGlobalScope('conference')->where('type', 'account_deletion_requested')->count())->toBe(0);
+    expect(AppNotification::withoutGlobalScope('conference')->where('type', 'account_deletion_requested')->count())->toBe(0)
+        ->and(AccountDeletionRequest::withoutGlobalScope('conference')->where('user_id', $alone->id)->value('status'))->toBe('pending');
+
+    // OWNER_ALERT_EMAILS is sent as it is, even when it lists the address of the owner who asked.
+    config(['backup.owner_alert_emails' => 'p9d.listed@example.test']);
+    p9dAsk($this->makeUser('system_owner', attributes: ['email' => 'p9d.listed@example.test']))->assertCreated();
+    Notification::assertSentOnDemand(SystemAlertNotification::class,
+        fn (SystemAlertNotification $n, array $c, AnonymousNotifiable $to) => $n->type === 'account_deletion_requested' && $to->routes['mail'] === ['p9d.listed@example.test']);
 });

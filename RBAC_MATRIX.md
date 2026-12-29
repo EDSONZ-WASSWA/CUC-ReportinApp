@@ -20,10 +20,12 @@ Two parts: **today** (phase 0, read from `api/app/Support/Access.php`) and **tar
 | 2026-12-29 | p9 | No new permission (L263.2): the answers of `POST /admin/postings`, `…/{id}/end` and `…/transfer` carry `can {end, transfer}` by the list's rule. | L263 |
 | 2026-12-29 | p9 | One new permission in part 7 (migration `2026_12_29_970003`, and `Access` for new conferences): `support.manage` (`it_admin`): `GET/POST /admin/support-issues`, `GET/PUT /admin/support-issues/{id}`, and `queues.support_issues` on the overview. **Security page** (`audit.view`): new `GET /admin/security/summary`, `GET /admin/security/events` and `GET /admin/roles`, scoped as the audit log (system owners: every conference). **System** (`settings.manage`, L256.19): new `GET /admin/system/status`, `GET /admin/system/releases` and `POST /admin/system/mail-test` (to the caller's own address, 3 an hour). None of them carries report content; the support log's text is the IT admin's own, and its audit entries hold no free text. | L251, L252, L253, L256.19 |
 | 2026-12-29 | p9 | No new permission (L265). **Seats and delegations (L265.2):** `POST /admin/assistants` (`users.manage`) and `POST /admin/delegations` (`delegations.manage`) now only prepare a `pending` row, which grants nothing; the role and the access come when the officer named in it confirms. `GET /me/confirmations` lists what waits for the caller; `POST /assistant-seats/{id}/confirm|decline` and `POST /delegations/{id}/confirm|decline` are open only to that officer (the seat's `officer_user_id`, the delegation's `requested_by`) while they hold an officer's role; anyone else gets `404`. **Publishing (L265.1):** `POST /design/forms/{key}/publish` (`forms.design`) needs `approval` when the version changes the due rule in force, as every policy route does. **Sessions (L265.3):** the `client` a sign-in claims sets the session class; a known limit until the app lock. | L265 |
+| 2026-12-30 | p11 | `auditors.assign` (changed before build, L310.2): an assignment the IT admin makes is pending and grants the auditor nothing until a holder of the `executive_treasurer` role confirms it (`POST /auditor-assignments/{id}/confirm`); it lapses after 7 days. One the Executive Treasurer makes applies at once. So the IT admin alone never opens giving by name. | D2, D51, L310.2, L265.10 |
+| 2026-12-30 | p11 | New role `church_auditor` (created by the IT admin only, never self-registered; second step required; a content role) and twelve permissions (migration `2026_12_30_200006`, and `Access` for new conferences): `givers.view` (treasurer, pastors, officers, auditor), `givers.manage` (treasurer), `givers.merge.confirm` (pastors), `givers.rights.log` (IT admin), `givers.rights.carry_out` (pastors, officers), `treasury.workspace` (officers), `treasury.manage` (Executive Treasurer), `auditors.assign` (IT admin, Executive Treasurer), `audit.findings.raise` (auditor, Executive Treasurer), `audit.findings.answer` (treasurer), `audit.findings.confirm` (pastors), `audit.periods.mark` (auditor). The auditor also holds `giving.view` and `reports.export`. **Scope:** an auditor reads only the treasury reports of the churches of their live assignments (a district assignment covers its churches on each day); `ChurchPolicy::viewGiving` and the givers list allow them there, and every read is audited. The givers list follows D2 exactly as giving does. The IT admin logs giver rights requests and assigns auditors but never sees a giver's record, rows or amounts (D2 over D47, B1). Local church funds: the church's treasurer proposes (`reports.fill.church` plus the church posting), a pastor of the district approves (`reports.sign_off`). | D2, D39, D46, D47, D51, D93, L303, L304, L305, L309, L310 |
 
 ## Phase 1 grant table (implemented)
 
-SO system owner · IT it admin · Off President, Executive Secretary, Executive Treasurer (identical) · OA officer assistant · DD departmental director · ZL zone leader / station director · Pa district pastor and associate · Tr church treasurer and assistant. "Rec" = also requires being a recipient of the form.
+SO system owner · IT it admin · Off President, Executive Secretary, Executive Treasurer (identical, except the rows marked ET: the Executive Treasurer only) · OA officer assistant · DD departmental director · ZL zone leader / station director · Pa district pastor and associate · Tr church treasurer and assistant · Au church auditor (p11; its own column below). "Rec" = also requires being a recipient of the form.
 
 | Permission | SO | IT | Off | OA | DD | ZL | Pa | Tr |
 |---|---|---|---|---|---|---|---|---|
@@ -54,6 +56,18 @@ SO system owner · IT it admin · Off President, Executive Secretary, Executive 
 | it_admins.manage, conferences.manage, demo.manage, system.portal | ✓ | | | | | | | |
 | accounts.privileged.manage (p9) | ✓ | | | | | | | |
 | account_changes.view (p9) | | | ✓ | | | | | |
+| givers.view (p11) | | | ✓ | | | | ✓ | ✓ |
+| givers.manage (p11) | | | | | | | | ✓ |
+| givers.merge.confirm, audit.findings.confirm (p11) | | | | | | | ✓ | |
+| givers.rights.log (p11) | | ✓ | | | | | | |
+| givers.rights.carry_out (p11) | | | ✓ | | | | ✓ | |
+| treasury.workspace (p11) | | | ✓ | | | | | |
+| treasury.manage (p11) | | | ET | | | | | |
+| auditors.assign (p11; the IT admin's wait for the ET's confirmation, L310.2) | | ✓ | ET | | | | | |
+| audit.findings.raise (p11) | | | ET | | | | | |
+| audit.findings.answer (p11) | | | | | | | | ✓ |
+
+**Church auditor (p11):** `giving.view`, `reports.export`, `givers.view`, `audit.findings.raise`, `audit.periods.mark`, within the churches of their live assignments only.
 
 OA grants are a ceiling: each live `officer_assistants` row narrows them to its `permissions` JSON, and without a live row (never seated through `/admin/assistants`, or revoked) the OA role grants nothing (fail closed). `officer_assistant` and `delegated_user` are never assigned through `POST /admin/users`; seats come only from `/admin/assistants` and `/admin/delegations`.
 

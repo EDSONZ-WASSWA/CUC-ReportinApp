@@ -52,9 +52,11 @@ final class OwnerAlerts
      * Sends the alert to the first level that has someone.
      *
      * @param  Collection<int, User>|null  $itAdmins  the last level; null when the IT admins are told another way already
+     * @param  list<int>  $exceptOwners  system owners left out of the second level (one who asked knows already); the
+     *                                   OWNER_ALERT_EMAILS addresses are never filtered
      * @return string the level used: CONFIGURED, SYSTEM_OWNERS, IT_ADMINS or NONE
      */
-    public static function send(BaseNotification $notification, ?Collection $itAdmins): string
+    public static function send(BaseNotification $notification, ?Collection $itAdmins, array $exceptOwners = []): string
     {
         $configured = self::configured();
         if ($configured !== []) {
@@ -62,7 +64,7 @@ final class OwnerAlerts
 
             return self::CONFIGURED;
         }
-        $owners = self::systemOwners();
+        $owners = self::systemOwners()->reject(fn (User $u) => in_array($u->id, $exceptOwners, true))->values();
         if ($owners->isNotEmpty()) {
             Notification::send($owners, $notification);
 
