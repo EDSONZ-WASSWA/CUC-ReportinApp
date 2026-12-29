@@ -32,12 +32,13 @@ A label is a text or an object `{"en": "...", "lg": "..."}` with English require
 | `display_name` | string\|null | no | A shorter listing name. |
 | `subtitle`, `description`, `instruction`, `instructions`, `notes` | label or string | no | Printed or shown text. |
 | `cycle` | `weekly`, `monthly`, `quarterly`, `biannual`, `annual` | yes | The reporting cycle. |
-| `subject_level` | `district`, `zone` | yes | Who a report is about. |
+| `subject_level` | `district`, `zone`, `church` | yes | Who a report is about. `church` (phase 11, already read by `SubmissionService`): with `filler: "treasury"` the subject is one of the treasurer's churches, otherwise one of the pastor's district churches. |
 | `entry_mode` | `district`, `per_church`, `both` | yes | Section 4. |
 | `owner_department` | department key\|null | no | The owning unit. |
 | `applies_from` | `YYYY-MM-DD`\|null | no | The first period this version governs. |
 | `due_rule` | `{offset_days}` | no | Seeded into a reporting policy (D33). |
 | `requires_sign_off`, `filler` | bool, string | no | Read by `Form::attributesFromDefinition` (D3, D24). |
+| `sign_off_requires` | list of strings | no | **Phase 11 (L305.2).** Conditions the pastor's confirmation needs. The only one so far is `attachment:<field key>`: that attachment field holds at least one file. Refused at confirmation with `409 deposit_slip_required` (the code names the condition's field). An unknown condition is `invalid_sign_off_requires`. |
 | `row_statuses` | bool | no | Per-church rows must each be marked filled before sending. |
 | `header` | list of elements | no | Report header items (district, period, pastor). They print in the title block. |
 | `sections` | list of sections | yes | Section 5. |
@@ -146,6 +147,7 @@ Layouts and their answers (`answers[section]`):
 | `rating` | number | **v2.** On the scale and on a step, else `invalid_rating` on submit. Prints as "4 / 5". |
 | `static_text` | none | **v2.** Printed text with no answer. It cannot be `required` (`invalid_static_text`) or a column type (`invalid_column_type`). Anything sent for it is dropped on save. |
 | `attachment` | file reference | Prints as "Attached: <file name>". |
+| `giver` | `{giver_id, name, gender}` or `{loose: true}` | **Phase 11 (L302.5, L303).** A column of a `repeating_table` in a section marked `personal_data: "giving"` only (`invalid_giver_column` elsewhere). The value is picked from the subject church's givers list; name and gender are stored with the row, so a later correction or merge never rewrites a sent report. `{loose: true}` is money given with no name ("Loose cash"). In formulas the cell reads as the giver id, or null for loose cash, so `count` counts named rows and `countdistinct` counts givers. It prints as two paper columns, the name and the gender, headed by the column's `label` and `gender_label`. |
 | `auto` | server value | From `source`. |
 | `calculated` | number | From `calc`. |
 | `heading`, `blank` | none | Row markers inside `rows`, `fields`, `items`: a heading row, or an empty paper row. They have no key. |
@@ -163,6 +165,23 @@ Choice values on a draft: any text value is kept on save (an offline draft is ne
 - `GET /submissions/{id}/suggestions` lists the suggestions for the cells that are blank now; the app fills a cell only while it is still blank, and it stays editable. Nothing is locked or overwritten.
 - It is read by the suggestions endpoint only; the engine, the checks and the print ignore it. A malformed value is ignored (it is not a validation error yet).
 - In use: `church_monthly` columns `memberships` (`secretary_stats_q` `stats.3c`), `baptisms_ytd` (`stats.4a`) and `tithe_ytd` (`church_tithe_q` `tithe.total_received`).
+
+### 6.4 `columns_from` and `rows_from`: the fund list (phase 11, L302.5, L304)
+
+`"columns_from": {"setting": "money.fund_columns"}` on a `repeating_table`, and `"rows_from": {"setting": "money.fund_columns", "kind": ["trust"]}` on a `table`, take their money columns or rows from the fund list.
+
+- **When:** they are expanded when a version is published, and in the draft preview. A published version holds real columns and rows and never changes when the setting changes. A fund switched on or off shows in the next published version (D45: answers are never deleted).
+- **Columns:** one `currency` column per active fund, in the setting's order, with the key `fund_<key>`, the fund's label, and `fund: {key, kind, group}`. The expansion adds `local_1` … `local_N` (N is `treasury.local_columns_max` at publish), whose label is the church's own local fund name (`church_local_funds`) when the report is shown, or blank.
+- **Rows:** one `calculated` row per fund of the kinds listed, `calc: sumcol($<table>.fund_<key>)` on the table named by `"of"`. A `combined` group adds one row, "Combined Offerings − <100 − pct>%", whose `calc` is the group's sum times the remitted share; `pct` is `money.combined_local_pct` at publish (D92). The local share is `"combined_local": true` on a row or column, calculated as the group's sum minus the remitted share, so the two always add up to the whole (L304.3).
+- **Validation:** `invalid_columns_from` (not a repeating table, an unknown setting) and `invalid_rows_from` (not a table, an unknown kind, a missing `of`).
+
+### 6.5 `rollup`: a figure from the treasurer's weekly reports (phase 11, L307)
+
+`"rollup": {"fund": "tithe", "measure": "total", "part": "month_1"}` on a `currency` or `integer` field, or on a church-table column.
+
+- **What it reads:** the final weekly totals (`treasury_week_totals`) of the subject church, or of the church row's `_church_id`, for the Sabbaths falling in the period part. Instead of `fund`, `kind` (`trust`, `local`) or `group` (`combined_offering`) sums several funds. `measure` is `total`, `remitted` (the trust funds and the remitted share of the combined offering) or `local`. `part` is `period`, `month_1`, `month_2`, `month_3` or `ytd` (the fiscal year to the period's end).
+- **When it applies:** only for a church whose `treasury_live_from` is on or before the period's start. There the server fills the value and it is read-only, with the note "from the treasurer's weekly reports: n of m Sabbaths confirmed". Before that date the field is typed as before. A district scalar field is filled only when every church of the district is live.
+- **Validation:** `invalid_rollup` (an unknown key, fund, kind, measure or part, or a field type other than `currency` or `integer`).
 
 ## 7. Rules
 
@@ -195,6 +214,8 @@ Choice values on a draft: any text value is kept on save (an offline draft is ne
 ### 7.3 Checks
 
 `{id, severity: error|warning, expr, message: label}`. The expression is the violation condition (formula spec, "Checks"). Form checks sit in `checks`, per-row checks in a section's `row_checks`, and per-block checks in `block_checks`. Errors stop a send; warnings must be acknowledged by `id`. These are unchanged from v1.
+
+**Server checks (phase 11, L306.5).** A check with `server` in place of `expr` is run by the server only, at the dry run and at send, because it reads history that a phone offline does not have: `{id, severity: "warning", server: "usual_range", params: {"of": "<table>", "lookback": 12, "min_weeks": 6, "mad": 4}, message}`. `usual_range` compares each fund's week total with the church's last final weeks (median and median absolute deviation, plus the halving and doubling rule; the parameters fall back to `treasury.usual_range.*`). The app shows a server warning when the dry run returns it. An unknown `server` value, or a check with both `server` and `expr`, is `invalid_server_check`.
 
 ### 7.4 `zero: "not_allowed"` (v2 enforcement)
 
@@ -318,6 +339,7 @@ The document's `instructions` (or `instruction`) print under the title block, an
 - `role` is one of:
   - `submitter`: who sent the report;
   - `treasurer`, `pastor`: the treasury sign-off sides;
+  - `conference_receipt` (phase 11, L305.4): prints the Executive Treasurer's office's "Received by … Date … Receipt No." record, or dotted lines;
   - `receiver`: who marked it received.
 - Each entry needs `role` and `label` (`missing_sign_off_entries`, `invalid_sign_off_entry`, `invalid_sign_off_role`).
 - The generic "Signature / Date / Official stamp" block is removed from every print (L107).
@@ -496,6 +518,8 @@ Runners: `api/tests/Unit/DefinitionVectorsTest.php` (Pest) and the app's Vitest 
   - `zero: "not_allowed"` is enforced as the warning `zero_not_allowed.<path>`.
   - `visible_if` semantics (section 7.2).
 - Validation codes (section 10) on every issue; `PUT /design/forms/{key}/draft` details carry `code`.
+
+- **Phase 11 (L302.5):** `subject_level: "church"` written down; document key `sign_off_requires`; field type `giver`; `columns_from` and `rows_from` (section 6.4); `rollup` (section 6.5); server checks (section 7.3); sign-off role `conference_receipt`. New codes: `invalid_sign_off_requires`, `invalid_giver_column`, `invalid_columns_from`, `invalid_rows_from`, `invalid_rollup`, `invalid_server_check`.
 
 ### Changed
 - `choice` (client-only) becomes `single_choice`.
