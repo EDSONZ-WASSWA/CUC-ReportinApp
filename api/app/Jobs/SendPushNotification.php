@@ -8,8 +8,11 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Minishlink\WebPush\Subscription;
+use Minishlink\WebPush\WebPush;
 
 /**
  * Push fan-out for one notification to one user. Expo push (native) and Web Push
@@ -25,8 +28,7 @@ class SendPushNotification implements ShouldQueue
         public string $title,
         public string $body,
         public array $data = [],
-    ) {
-    }
+    ) {}
 
     public function handle(): void
     {
@@ -46,7 +48,7 @@ class SendPushNotification implements ShouldQueue
         }
     }
 
-    /** @param \Illuminate\Support\Collection<int, DeviceToken> $tokens */
+    /** @param Collection<int, DeviceToken> $tokens */
     private function sendExpo($tokens): void
     {
         $messages = $tokens->map(fn (DeviceToken $t) => [
@@ -63,6 +65,7 @@ class SendPushNotification implements ShouldQueue
                 ->post(config('push.expo.endpoint'), $chunk->values()->all());
             if (! $response->successful()) {
                 Log::warning('Expo push failed', ['status' => $response->status()]);
+
                 continue;
             }
             foreach ((array) ($response->json('data') ?? []) as $i => $ticket) {
@@ -73,15 +76,16 @@ class SendPushNotification implements ShouldQueue
         }
     }
 
-    /** @param \Illuminate\Support\Collection<int, DeviceToken> $tokens */
+    /** @param Collection<int, DeviceToken> $tokens */
     private function sendWebPush($tokens): void
     {
         static $warned = false;
-        if (! extension_loaded('gmp') || ! class_exists(\Minishlink\WebPush\WebPush::class)) {
+        if (! extension_loaded('gmp') || ! class_exists(WebPush::class)) {
             if (! $warned) {
                 $warned = true;
                 Log::info('Web Push disabled: gmp extension or minishlink/web-push missing.');
             }
+
             return;
         }
         $vapid = config('push.vapid');
@@ -90,10 +94,11 @@ class SendPushNotification implements ShouldQueue
                 $warned = true;
                 Log::info('Web Push disabled: VAPID keys not configured.');
             }
+
             return;
         }
 
-        $push = new \Minishlink\WebPush\WebPush(['VAPID' => [
+        $push = new WebPush(['VAPID' => [
             'subject' => $vapid['subject'],
             'publicKey' => $vapid['public_key'],
             'privateKey' => $vapid['private_key'],
@@ -102,7 +107,7 @@ class SendPushNotification implements ShouldQueue
 
         foreach ($tokens as $token) {
             $keys = $token->keys ?? [];
-            $subscription = \Minishlink\WebPush\Subscription::create([
+            $subscription = Subscription::create([
                 'endpoint' => $token->token,
                 'publicKey' => $keys['p256dh'] ?? null,
                 'authToken' => $keys['auth'] ?? null,

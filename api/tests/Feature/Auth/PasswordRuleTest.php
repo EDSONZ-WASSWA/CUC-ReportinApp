@@ -42,7 +42,8 @@ beforeEach(function () {
             ]),
             'change' => $this->postJson('/api/v1/auth/password', ['current_password' => D79_EXISTING, ...$confirmed], $this->tokenHeaders($this->pastor)),
             'admin create' => $this->postJson('/api/v1/admin/users', [
-                'name' => 'Rule Secretary', 'email' => 'rule.secretary@example.test', 'role' => Access::EXECUTIVE_SECRETARY, 'password' => $password,
+                // A content account: an officer's account is the system owners' to create (L256).
+                'name' => 'Rule Director', 'email' => 'rule.secretary@example.test', 'role' => Access::DEPARTMENTAL_DIRECTOR, 'password' => $password,
             ], $this->tokenHeaders($this->admin)),
             'admin reset' => $this->postJson("/api/v1/admin/users/{$this->pastor->id}/reset-password", ['password' => $password], $this->tokenHeaders($this->admin)),
         };

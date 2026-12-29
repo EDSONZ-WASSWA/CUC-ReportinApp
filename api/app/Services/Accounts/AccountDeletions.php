@@ -54,10 +54,9 @@ final class AccountDeletions
 
         if (AccountControl::isPrivileged($user)) {
             // A privileged account is closed by a system owner (L241.1): they are emailed, the IT admins are not told.
-            $owners = OwnerAlerts::configured();
-            if ($owners !== []) {
-                Notification::route('mail', $owners)->notify(new SystemAlertNotification('account_deletion_requested', ['name' => $user->name]));
-            }
+            // OWNER_ALERT_EMAILS, else the system owners' own accounts (L264.1 without its last level: the IT
+            // admins may not close such an account, so they are never its fallback).
+            OwnerAlerts::send(new SystemAlertNotification('account_deletion_requested', ['name' => $user->name]), null);
         } elseif ($user->conference_id !== null) {
             $admins = array_values(array_diff(PermissionHolders::ids((int) $user->conference_id, 'users.manage'), [$user->id]));
             NotificationService::notify($admins, (int) $user->conference_id, 'account_deletion_requested',
@@ -101,11 +100,12 @@ final class AccountDeletions
                 throw AppException::conflict('not_pending');
             }
             $today = ConferenceClock::today($account->conference_id);
+            // L265.6: the cascade's `posting.end` and `role.revoke` entries name who closed the account.
             Posting::withoutGlobalScope('conference')->where('user_id', $account->id)
                 ->whereIn('status', ['active', 'pending'])
                 ->where(fn (Builder $q) => $q->whereNull('ends_on')->orWhere('ends_on', '>=', $today))
                 ->get()
-                ->each(fn (Posting $p) => PostingService::end($p, $today, null, 'account_closed', false));
+                ->each(fn (Posting $p) => PostingService::end($p, $today, $by, 'account_closed', false, authorise: false));
 
             Suspensions::clearOnDeactivate($account);
             $account->forceFill([

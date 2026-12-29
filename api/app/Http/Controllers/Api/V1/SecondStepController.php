@@ -46,10 +46,9 @@ class SecondStepController extends Controller
         $user = $request->user();
         SecondStep::assertPassword($user, $input['current_password']);
         if (SecondStep::enabled($user)) {
-            // Someone who lost the phone and the codes goes through the IT admin's reset.
-            if (blank($input['code'] ?? null) || ! SecondStep::checkTotpOrRecovery($user, (string) $input['code'])) {
-                throw SecondStep::codeInvalid();
-            }
+            // Someone who lost the phone and the codes goes through the IT admin's reset. A wrong
+            // code counts towards the second-step lock (L265.4).
+            SecondStep::assertSessionCode($user, $input['code'] ?? null, true, 'replace');
         }
         $pending = SecondStep::startTotp($user);
         $issuer = (string) Settings::instance()->get('org.app_name', $user->conference_id);
@@ -86,9 +85,7 @@ class SecondStepController extends Controller
             throw AppException::conflict('second_step_not_enabled');
         }
         SecondStep::assertPassword($user, $input['current_password']);
-        if (! SecondStep::checkTotp($user, $input['code'])) {
-            throw SecondStep::codeInvalid();
-        }
+        SecondStep::assertSessionCode($user, $input['code'], false, 'recovery_codes');
 
         return self::noStore(response()->json(['recovery_codes' => SecondStep::regenerateRecoveryCodes($user)]));
     }
@@ -107,9 +104,7 @@ class SecondStepController extends Controller
             throw AppException::conflict('second_step_not_enabled');
         }
         SecondStep::assertPassword($user, $input['current_password']);
-        if (! SecondStep::checkTotpOrRecovery($user, $input['code'])) {
-            throw SecondStep::codeInvalid();
-        }
+        SecondStep::assertSessionCode($user, $input['code'], true, 'disable');
         SecondStep::disable($user);
 
         return response()->json(['ok' => true]);

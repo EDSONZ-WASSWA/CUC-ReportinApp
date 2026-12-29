@@ -23,18 +23,21 @@ final class Lexer
 
             if ($ch === ' ' || $ch === "\t" || $ch === "\n" || $ch === "\r") {
                 $i++;
+
                 continue;
             }
 
             if ($ch === '(' || $ch === ')' || $ch === ',' || $ch === '[' || $ch === ']') {
                 $tokens[] = ['type' => 'punct', 'value' => $ch];
                 $i++;
+
                 continue;
             }
 
             if ($ch === '.') {
                 $tokens[] = ['type' => 'punct', 'value' => '.'];
                 $i++;
+
                 continue;
             }
 
@@ -45,11 +48,13 @@ final class Lexer
                 }
                 $tokens[] = ['type' => 'str', 'value' => substr($input, $i + 1, $end - $i - 1)];
                 $i = $end + 1;
+
                 continue;
             }
 
             if ($ch === '$') {
                 $tokens[] = ['type' => 'field', 'value' => self::readFieldPath($input, $i)];
+
                 continue;
             }
 
@@ -59,6 +64,7 @@ final class Lexer
                     $i++;
                 }
                 $tokens[] = ['type' => 'num', 'value' => substr($input, $start, $i - $start)];
+
                 continue;
             }
 
@@ -68,6 +74,7 @@ final class Lexer
                     $i++;
                 }
                 $tokens[] = ['type' => 'ident', 'value' => substr($input, $start, $i - $start)];
+
                 continue;
             }
 
@@ -119,6 +126,7 @@ final class Lexer
                 }
                 $path .= '.'.substr($input, $segStart, $j - $segStart);
                 $i = $j;
+
                 continue;
             }
             if ($input[$i] === '[') {
@@ -128,6 +136,7 @@ final class Lexer
                 }
                 $path .= substr($input, $i, $end - $i + 1);
                 $i = $end + 1;
+
                 continue;
             }
             break;

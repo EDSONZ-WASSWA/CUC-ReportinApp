@@ -69,10 +69,12 @@ final class PostingService
      * else holds the post after that date, the returned posting carries the `post_vacant` warning
      * (D31: a warning, never a block).
      */
-    public static function end(Posting $posting, ?string $endsOn, ?User $actor, ?string $reason = null, bool $notice = true): Posting
+    public static function end(Posting $posting, ?string $endsOn, ?User $actor, ?string $reason = null, bool $notice = true, bool $authorise = true): Posting
     {
         $endsOn ??= ConferenceClock::today();
-        if ($actor !== null) {
+        // `$authorise` false: the caller has authorised a larger change already (closing an account,
+        // L265.6), and `$actor` only names who did it in the entries.
+        if ($actor !== null && $authorise) {
             AccountControl::assertCanPost($actor, $posting);
         }
 
@@ -164,7 +166,10 @@ final class PostingService
 
     private static function unitRole(Posting $posting): string
     {
-        $unit = Department::query()->find($posting->department_id);
+        // The loaded unit when the caller eager-loaded it (the postings lists, L265.4: no query per row).
+        $unit = $posting->relationLoaded('unit') && ($posting->unit === null || (int) $posting->unit->getKey() === (int) $posting->department_id)
+            ? $posting->unit
+            : Department::query()->find($posting->department_id);
         if ($unit?->isOffice() && in_array($unit->key, Access::OFFICERS, true)) {
             return $unit->key;
         }

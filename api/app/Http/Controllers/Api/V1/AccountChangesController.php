@@ -39,9 +39,11 @@ class AccountChangesController extends Controller
         $ids = $page->getCollection()->flatMap(fn (AuditLog $a) => [(int) $a->subject_id, (int) $a->user_id])->filter()->unique()->values();
         $people = User::query()->whereIn('id', $ids)->get(['id', 'name', 'conference_id'])->keyBy('id');
         $places = self::places($page->getCollection());
+        // L265.4: the accounts' roles in one query for the page.
+        $roles = SecondStep::roleNamesOf($people->values());
 
         return response()->json([
-            'data' => $page->getCollection()->map(function (AuditLog $a) use ($people, $places) {
+            'data' => $page->getCollection()->map(function (AuditLog $a) use ($people, $places, $roles) {
                 $account = $people->get((int) $a->subject_id);
                 $by = $people->get((int) $a->user_id);
                 $posting = $a->meta['posting'] ?? null;
@@ -50,7 +52,7 @@ class AccountChangesController extends Controller
                     'id' => $a->id,
                     'at' => $a->created_at?->toIso8601String(),
                     'change' => $a->meta['change'] ?? null,
-                    'account' => $account ? ['id' => $account->id, 'name' => $account->name, 'roles' => SecondStep::roleNames($account)] : null,
+                    'account' => $account ? ['id' => $account->id, 'name' => $account->name, 'roles' => $roles[$account->id] ?? []] : null,
                     'by' => $by ? ['id' => $by->id, 'name' => $by->name] : null,
                     'posting' => is_array($posting) ? [
                         'post_type' => $posting['post_type'] ?? null, 'position' => $posting['position'] ?? null,

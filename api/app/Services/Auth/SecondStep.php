@@ -3,6 +3,7 @@
 namespace App\Services\Auth;
 
 use App\Exceptions\AppException;
+use App\Models\SignInLock;
 use App\Models\User;
 use App\Notifications\EmailChangedNotification;
 use App\Notifications\SecurityNotification;
@@ -17,6 +18,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\RateLimiter;
 use Random\Randomizer;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -131,6 +133,32 @@ final class SecondStep
             ->pluck('roles.name')->all();
     }
 
+    /**
+     * roleNames for many accounts in one query (L265.4), each in its own team.
+     *
+     * @param  iterable<User>  $users
+     * @return array<int, list<string>> by account id
+     */
+    public static function roleNamesOf(iterable $users): array
+    {
+        $users = collect($users)->keyBy('id');
+        $out = $users->map(fn () => [])->all();
+        if ($users->isEmpty()) {
+            return [];
+        }
+        $rows = DB::table('model_has_roles')->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+            ->where('model_has_roles.model_type', User::class)->whereIn('model_has_roles.model_id', $users->keys()->all())
+            ->get(['model_has_roles.model_id', 'model_has_roles.conference_id', 'roles.name']);
+        foreach ($rows as $row) {
+            $id = (int) $row->model_id;
+            if ((int) $row->conference_id === (int) ($users->get($id)?->conference_id ?? 0)) {
+                $out[$id][] = (string) $row->name;
+            }
+        }
+
+        return $out;
+    }
+
     // ---------------------------------------------------------------- codes
 
     /** The digits of a typed code: spaces ignored. */
@@ -180,6 +208,24 @@ final class SecondStep
     public static function recoveryCodesLeft(User $user): int
     {
         return count((array) ($user->recovery_codes ?? []));
+    }
+
+    /** Is this one of the account's unused recovery codes? Nothing is spent (L265.5). */
+    public static function hasRecoveryCode(User $user, #[\SensitiveParameter] string $input): bool
+    {
+        $normalised = self::normaliseRecoveryCode($input);
+        if ($normalised === null) {
+            return false;
+        }
+        $hash = self::hashRecoveryCode($normalised);
+        $codes = (array) (User::query()->whereKey($user->id)->value('recovery_codes') ?? []);
+        foreach ($codes as $stored) {
+            if (is_string($stored) && hash_equals($stored, $hash)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -449,6 +495,46 @@ final class SecondStep
      * `422 second_step_code_invalid` in the usual envelope: `details {field: "code", attempts_left?,
      * locked_until?}`; `locked_until` only when this failure locked the second step.
      */
+    /**
+     * L265.4: a code typed inside a session (replacing the authenticator, new recovery codes,
+     * turning the second step off) counts towards the account's second-step lock as a sign-in's
+     * does. While the lock lasts, `429 second_step_locked` before the code is read; a wrong code is
+     * audited `auth.second_step.failed {context: session}`; a right one clears the count. A blank
+     * code is refused without counting.
+     */
+    public static function assertSessionCode(User $user, #[\SensitiveParameter] ?string $code, bool $recoveryAllowed, string $action): void
+    {
+        $hash = SignInLocks::secondStepHash($user->id);
+        $locked = SignInLocks::remaining(SignInLock::SECOND_STEP, $hash);
+        if ($locked !== null) {
+            throw self::lockedFor($locked);
+        }
+        if (blank($code)) {
+            throw self::codeInvalid();
+        }
+        $ok = $recoveryAllowed ? self::checkTotpOrRecovery($user, (string) $code) : self::checkTotp($user, (string) $code);
+        if ($ok) {
+            RateLimiter::clear(SignInLocks::counterKey(SignInLock::SECOND_STEP, $hash));
+
+            return;
+        }
+        AuditLogger::record('auth.second_step.failed', $user->conference_id, $user->id, 'user', $user->id, ['context' => 'session', 'action' => $action]);
+        $lock = SignInLocks::fail(SignInLock::SECOND_STEP, $hash, SignInLocks::MAX_SECOND_STEP_FAILURES, $user, null);
+        if ($lock !== null) {
+            AuditLogger::record('auth.second_step.locked', $user->conference_id, $user->id, 'user', $user->id, $lock + ['context' => 'session']);
+        }
+
+        throw self::codeInvalid(null, $lock === null ? null : CarbonImmutable::now()->addMinutes($lock['minutes']));
+    }
+
+    /** `429 second_step_locked {minutes, locked_until}`, with `Retry-After`. */
+    public static function lockedFor(int $seconds): AppException
+    {
+        return new AppException(429, 'second_step_locked', ['minutes' => (int) ceil($seconds / 60)],
+            details: ['minutes' => (int) ceil($seconds / 60), 'locked_until' => CarbonImmutable::now()->addSeconds($seconds)->toIso8601String()],
+            headers: ['Retry-After' => (string) $seconds]);
+    }
+
     public static function codeInvalid(?int $attemptsLeft = null, ?CarbonImmutable $lockedUntil = null): AppException
     {
         return new AppException(422, 'second_step_code_invalid', details: array_filter(

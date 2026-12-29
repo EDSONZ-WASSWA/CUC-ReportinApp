@@ -19,7 +19,7 @@ use Tests\TestCase;
  * none, to the IT admins. The issue is escalated whoever is told, and System status warns.
  */
 
-function p9aH(User $user): array
+function p9oaH(User $user): array
 {
     Auth::forgetGuards();
 
@@ -27,9 +27,9 @@ function p9aH(User $user): array
 }
 
 /** The issue, escalated through the API by the IT admin. */
-function p9aEscalate(User $admin): int
+function p9oaEscalate(User $admin): int
 {
-    $headers = p9aH($admin);
+    $headers = p9oaH($admin);
     $id = test()->postJson('/api/v1/admin/support-issues', ['title' => 'P9A escalated issue', 'category' => 'security'], $headers)
         ->assertCreated()->json('issue.id');
     test()->putJson("/api/v1/admin/support-issues/{$id}", ['status' => 'escalated'], $headers)
@@ -38,7 +38,7 @@ function p9aEscalate(User $admin): int
     return $id;
 }
 
-function p9aBackupFails(): void
+function p9oaBackupFails(): void
 {
     BackupCipher::$availableOverride = false;
     try {
@@ -49,7 +49,7 @@ function p9aBackupFails(): void
 }
 
 /** No approved system owner left: every one is deactivated (rolled back with the test). */
-function p9aNoOwners(): void
+function p9oaNoOwners(): void
 {
     User::query()->whereIn('id', OwnerAlerts::systemOwners()->pluck('id'))->update(['status' => 'deactivated']);
     expect(OwnerAlerts::systemOwners())->toHaveCount(0);
@@ -66,7 +66,7 @@ it('emails OWNER_ALERT_EMAILS when it is set, and no owner account (level 1)', f
     /** @var TestCase $this */
     config(['backup.owner_alert_emails' => 'not-an-address, owner.alerts@example.org']);
     $owner = $this->makeUser('system_owner');
-    p9aEscalate($this->admin);
+    p9oaEscalate($this->admin);
 
     Notification::assertSentOnDemand(SupportEscalationNotification::class,
         fn ($n, array $channels, AnonymousNotifiable $to) => $to->routes['mail'] === ['owner.alerts@example.org']);
@@ -82,7 +82,7 @@ it('emails the approved system owners\' own accounts when OWNER_ALERT_EMAILS is 
     $owners = OwnerAlerts::systemOwners();
     expect($owners->pluck('id'))->toContain($owner->id)->not->toContain($gone->id);
 
-    $id = p9aEscalate($this->admin);
+    $id = p9oaEscalate($this->admin);
     expect(SupportIssue::withoutGlobalScope('conference')->findOrFail($id)->escalated_at)->not->toBeNull();
     foreach ($owners as $each) {
         Notification::assertSentTo($each, SupportEscalationNotification::class, fn (SupportEscalationNotification $n) => $n->issueId === $id);
@@ -91,7 +91,7 @@ it('emails the approved system owners\' own accounts when OWNER_ALERT_EMAILS is 
     Notification::assertNotSentTo($this->admin, SupportEscalationNotification::class);
     Notification::assertSentOnDemandTimes(SupportEscalationNotification::class, 0);
 
-    p9aBackupFails();
+    p9oaBackupFails();
     Notification::assertSentTo($owner, SystemAlertNotification::class, fn (SystemAlertNotification $n) => $n->type === 'backup_failed');
     Notification::assertNotSentTo($gone, SystemAlertNotification::class);
     Notification::assertSentToTimes($this->admin, SystemAlertNotification::class, 1);
@@ -100,12 +100,12 @@ it('emails the approved system owners\' own accounts when OWNER_ALERT_EMAILS is 
 
 it('emails the IT admins when there is no system owner account either; the issue is still escalated (level 3)', function () {
     /** @var TestCase $this */
-    p9aNoOwners();
+    p9oaNoOwners();
     $colleague = $this->makeUser('it_admin');
     $other = Conference::query()->create(['name' => 'Other Conference P9A', 'slug' => 'other-p9a']);
     $elsewhere = $this->makeUser('it_admin', attributes: ['conference_id' => $other->id]);
 
-    $id = p9aEscalate($this->admin);
+    $id = p9oaEscalate($this->admin);
     expect(SupportIssue::withoutGlobalScope('conference')->findOrFail($id)->status)->toBe('escalated');
     foreach ([$this->admin, $colleague] as $admin) {
         Notification::assertSentTo($admin, SupportEscalationNotification::class, fn (SupportEscalationNotification $n) => $n->issueId === $id);
@@ -114,7 +114,7 @@ it('emails the IT admins when there is no system owner account either; the issue
     Notification::assertSentOnDemandTimes(SupportEscalationNotification::class, 0);
 
     // A failed backup emails the IT admins once, as always: the fallback adds no second email.
-    p9aBackupFails();
+    p9oaBackupFails();
     Notification::assertSentToTimes($this->admin, SystemAlertNotification::class, 1);
     Notification::assertSentToTimes($colleague, SystemAlertNotification::class, 1);
     Notification::assertSentOnDemandTimes(SystemAlertNotification::class, 0);
@@ -122,7 +122,7 @@ it('emails the IT admins when there is no system owner account either; the issue
 
 it('sends nothing when no one is left, and the issue stays escalated', function () {
     /** @var TestCase $this */
-    p9aNoOwners();
+    p9oaNoOwners();
     expect(OwnerAlerts::send(new SystemAlertNotification('backup_failed'), null))->toBe(OwnerAlerts::NONE)
         ->and(OwnerAlerts::send(new SystemAlertNotification('backup_failed'), collect([User::factory()->make(['email' => ''])])))->toBe(OwnerAlerts::NONE);
     Notification::assertNothingSent();
@@ -130,7 +130,7 @@ it('sends nothing when no one is left, and the issue stays escalated', function 
 
 it('warns on System status while OWNER_ALERT_EMAILS holds no valid address (L264.1)', function () {
     /** @var TestCase $this */
-    $warnings = fn () => $this->getJson('/api/v1/admin/system/status', p9aH($this->admin))->assertOk()->json('warnings');
+    $warnings = fn () => $this->getJson('/api/v1/admin/system/status', p9oaH($this->admin))->assertOk()->json('warnings');
     expect($warnings())->toBe(['owner_alert_emails_missing']);
     config(['backup.owner_alert_emails' => 'not-an-address']);
     expect($warnings())->toBe(['owner_alert_emails_missing']);

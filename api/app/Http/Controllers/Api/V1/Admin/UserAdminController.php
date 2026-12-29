@@ -113,8 +113,9 @@ class UserAdminController extends Controller
             ->paginate((int) ($input['per_page'] ?? 25));
 
         $locked = AccountRows::lockedIds($users->getCollection()->pluck('id')->all());
+        $privileged = AccountControl::privilegedIds($users->getCollection());
 
-        return response()->json($users->through(fn (User $u) => AccountRows::row($u, $actor, $locked)));
+        return response()->json($users->through(fn (User $u) => AccountRows::row($u, $actor, $locked, $privileged)));
     }
 
     /**
