@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PaperModel } from '../src/features/forms/paper/types';
-import { churchWeeks, type Rollups } from '../src/features/forms/rollups';
+import { weeklyFigures } from '../src/features/forms/churchStatus';
 import { declarationPaper, pendingMerge } from '../src/features/treasury/live/model';
 import { mayOpenAnalysis } from '../src/lib/adminAccess';
 
@@ -31,15 +31,16 @@ describe('the declaration alone (?part=declaration)', () => {
 });
 
 describe('a church row filled by its weekly reports', () => {
-  const meta = (weeks_final: number, weeks_expected: number) => ({ value: '1.0000', weeks_final, weeks_expected, locked: true });
-  const columns = ['m1_received', 'm1_remitted', 'm2_received', 'typed'].map((key) => ({ key, type: 'currency', label: { en: key }, ...(key === 'typed' ? {} : { rollup: { part: `month_${key[1]}` } }) }));
-  const rollups = { 't.church_1.m1_received': meta(1, 5), 't.church_1.m1_remitted': meta(1, 5), 't.church_1.m2_received': meta(4, 4) } as Rollups;
-
-  it('counts each month once', () => {
-    expect(churchWeeks(rollups, 't.church_1', columns as never)).toEqual({ confirmed: 5, expected: 9 });
+  const rows = [
+    { church_id: 1, name: 'A', status: 'not_started' as const, weekly: { weeks_final: 9, weeks_expected: 13 } },
+    { church_id: 2, name: 'B', status: 'not_started' as const, weekly: null },
+  ];
+  it('shows the Sabbaths the server counted', () => {
+    expect(weeklyFigures('church_1', 'not_started', rows)).toEqual({ confirmed: 9, expected: 13 });
   });
-  it('is nothing for a church with no figure from them', () => {
-    expect(churchWeeks(rollups, 't.church_2', columns as never)).toBeNull();
+  it('is nothing for a church with no figure from them, or one to correct', () => {
+    expect(weeklyFigures('church_2', 'not_started', rows)).toBeNull();
+    expect(weeklyFigures('church_1', 'needs_correction', rows)).toBeNull();
   });
 });
 

@@ -4,7 +4,7 @@
  * says so when a different figure was in the report before.
  */
 import { readPath, writePath } from './paths';
-import type { Answers, FieldDef, Submission } from './types';
+import type { Answers, Submission } from './types';
 
 export type Rollups = NonNullable<Submission['rollups']>;
 export type RollupMeta = Rollups[string];
@@ -37,18 +37,3 @@ export function applyRollups(answers: Answers, rollups: Rollups | null | undefin
 /** The paths the person may not send: the server fills them. */
 export const lockedPaths = (rollups: Rollups | null | undefined): Set<string> =>
   new Set(Object.entries(rollups ?? {}).filter(([, m]) => m.locked).map(([path]) => path));
-
-/**
- * The Sabbaths behind one church row's figures (L316.3.1), or null when none comes from the weekly reports. Columns of the
- * same part (a month's received and remitted) read the same Sabbaths, so each part is counted once.
- */
-export function churchWeeks(rollups: Rollups | null | undefined, prefix: string, columns: readonly FieldDef[]): { confirmed: number; expected: number } | null {
-  const parts = new Map<string, RollupMeta>();
-  for (const column of columns) {
-    const meta = rollups?.[`${prefix}.${column.key}`];
-    if (meta?.locked && !empty(meta.value)) parts.set(column.rollup?.part ?? '', meta);
-  }
-  if (parts.size === 0) return null;
-  const all = [...parts.values()];
-  return { confirmed: all.reduce((n, m) => n + m.weeks_final, 0), expected: all.reduce((n, m) => n + m.weeks_expected, 0) };
-}

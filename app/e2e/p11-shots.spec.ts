@@ -133,8 +133,9 @@ test.describe('p11 treasury', () => {
       await mockP6(page, 'pastor');
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
       const rollups = { 'churches.church_4.tithe': { value: '2100000.0000', currency: 'UGX', weeks_final: 3, weeks_expected: 4, locked: true } };
+      const church_rows = [{ church_id: 4, name: 'Mulago', status: 'not_started', weekly: { weeks_final: 3, weeks_expected: 4 } }];
       await page.route(/submissions\/901$/, (route) => (route.request().method() === 'GET'
-        ? route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ submission: { ...fillSubmission, rollups } }) })
+        ? route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ submission: { ...fillSubmission, rollups, church_rows } }) })
         : route.fallback()));
       await page.goto('/forms/901');
       await page.getByRole('radio', { name: 'Church by church' }).click();

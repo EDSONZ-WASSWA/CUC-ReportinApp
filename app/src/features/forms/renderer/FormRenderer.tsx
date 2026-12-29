@@ -15,14 +15,13 @@ import { groupDigits } from '../numberFormat';
 import { senderPreview, withAutoValue, type AutoValues } from '../autoValues';
 import { fillLayout } from '../fillLayout';
 import { markKey } from '../markConflicts';
-import { shownStatus, summaryOf, type ChurchRowStatus, type ChurchStatus } from '../churchStatus';
+import { shownStatus, summaryOf, weeklyFigures, type ChurchRowStatus, type ChurchStatus } from '../churchStatus';
 import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
 import { confirmationText, type Confirmations } from '../signOff';
 import { sectionHeadingText } from '../sectionLabel';
 import { label, type Answers, type FieldDef, type FormDefinition, type RowDef, type SectionDef } from '../types';
 import type { Replaced, Rollups } from '../rollups';
-import { churchWeeks } from '../rollups';
 import { FieldControl } from './FieldControl';
 import { useAuth } from '../../../lib/auth';
 import { CashBookPhone } from '../../treasury/live/CashBookPhone';
@@ -572,7 +571,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   )])) as Record<string, ChurchStatus>;
   const summary = summaryOf(rowKeys.map((rk) => statuses[rk]));
   // L316.3.1: a church whose figures come from its weekly reports says so, not "Not started".
-  const weeklyOf = (rk: string) => (statuses[rk] === 'needs_correction' ? null : churchWeeks(props.rollups, `${prefix}.${rk}`, columns));
+  const weeklyOf = (rk: string) => weeklyFigures(rk, statuses[rk], props.churchRows);
   const activeWeeks = activeRow ? weeklyOf(activeRow) : null;
   const weeksText = (w: { confirmed: number; expected: number }) => t('forms.weeks_confirmed', w);
 
