@@ -644,7 +644,7 @@ class DesignController extends Controller
             return;
         }
         ReportingRules::put($user, 'form', null, $form, 'due_rule', $due['version'], 'Published in the form builder',
-            $due['effective_from'], $approval, supersede: true);
+            $due['effective_from'], $approval);
     }
 
     /** @param array<string, mixed> $input */

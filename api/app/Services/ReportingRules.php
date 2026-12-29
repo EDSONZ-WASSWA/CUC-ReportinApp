@@ -134,11 +134,12 @@ final class ReportingRules
      * Store a policy value from the next period on (D33) and audit before/after. $from overrides the
      * date only for a form that has no reports yet (a new form's own rule applies at once). A cycle
      * due rule also moves the due_on of the periods it governs (they have not started, D33).
-     * $approval (L256.15, L261.1): who approved it, kept on the row and in the audit entry.
+     * $approval (L256.15, L261.1): who approved it, kept on the row and in the audit entry. A row
+     * already on that day is superseded, never changed (L265.9): `superseded_id` in the audit entry.
      *
      * @param  array{by: string, reference: string, on: string}|null  $approval
      */
-    public static function put(User $actor, string $scope, ?string $cycle, ?Form $form, string $key, mixed $value, ?string $note = null, ?string $from = null, ?array $approval = null, bool $supersede = false): ReportingPolicy
+    public static function put(User $actor, string $scope, ?string $cycle, ?Form $form, string $key, mixed $value, ?string $note = null, ?string $from = null, ?array $approval = null): ReportingPolicy
     {
         self::assertValid($key, $value);
         $cycle = $scope === 'form' ? $form->cycle : $cycle;
@@ -149,16 +150,11 @@ final class ReportingRules
 
         $match = ['scope' => $scope, 'cycle' => $scope === 'cycle' ? $cycle : null, 'form_id' => $form?->id, 'key' => $key, 'effective_from' => $from];
         $fields = ['value' => $value, 'created_by' => $actor->id, 'note' => $note, ...PolicyApproval::columns($approval)];
-        $superseded = null;
-        if ($supersede) {
-            // L265.9: a row already on that day keeps its value and approval; it is withdrawn
-            // (soft-deleted) and a new row holds the new value.
-            $superseded = ReportingPolicy::query()->where($match)->first();
-            $superseded?->delete();
-            $row = ReportingPolicy::query()->create($match + $fields);
-        } else {
-            $row = ReportingPolicy::query()->updateOrCreate($match, $fields);
-        }
+        // L265.9, D55: no write changes a row in place. A row already on that day keeps its value
+        // and approval; it is withdrawn (soft-deleted) and a new row holds the new value.
+        $superseded = ReportingPolicy::query()->where($match)->first();
+        $superseded?->delete();
+        $row = ReportingPolicy::query()->create($match + $fields);
         AuditLogger::record('reporting_policy.update', $actor->conference_id, $actor->id, 'reporting_policy', $row->id, [
             'scope' => $scope, 'cycle' => $cycle, 'form' => $form?->key, 'key' => $key,
             'before' => $before, 'after' => $value, 'effective_from' => $from,

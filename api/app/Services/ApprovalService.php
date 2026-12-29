@@ -88,10 +88,11 @@ final class ApprovalService
                 'district_id' => $claim->district_id, 'position' => $claim->position, 'warnings' => array_values(array_unique($warnings)),
             ]);
             // L265.8 (N1): the approval opens a district's reports and giving, so it is announced as
-            // any account the IT admin opens is (L241.2): on the officers' feed, to the account, and
-            // to the district's pastors, who know their colleagues.
+            // any account the IT admin opens is (L241.2): on the officers' feed and to the district's
+            // pastors, who know their colleagues. The account asked to register: `account_approved`
+            // is its one notice.
             $target->unsetRelation('roles');
-            AccountControl::changed($approver, $target, 'registration_approved', AccountControl::postingBrief($claim));
+            AccountControl::changed($approver, $target, 'registration_approved', AccountControl::postingBrief($claim), tellAccount: false);
             $this->tellDistrict($target, $claim);
 
             return $target;

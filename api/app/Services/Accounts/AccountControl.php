@@ -155,7 +155,7 @@ final class AccountControl
      * @param  array{post_type: string, position: string, target: ?int}|null  $posting
      * @param  array<string, mixed>  $meta
      */
-    public static function changed(?User $actor, User $account, string $change, ?array $posting = null, array $meta = []): void
+    public static function changed(?User $actor, User $account, string $change, ?array $posting = null, array $meta = [], bool $tellAccount = true): void
     {
         if (! self::byItAdmin($actor) || $actor->id === $account->id || ! self::isContent($account)) {
             return;
@@ -163,6 +163,11 @@ final class AccountControl
         AuditLogger::record('account.changed_by_admin', $account->conference_id, $actor->id, 'user', $account->id, array_filter([
             'change' => $change, 'posting' => $posting, ...$meta,
         ], fn ($v) => $v !== null));
+        // One notice per event: a change the holder asked for (a registration approved) is on the
+        // officers' feed only; the holder has its own notice.
+        if (! $tellAccount) {
+            return;
+        }
         $replace = ['change' => $change, 'what' => __("cuc.accounts.change.{$change}")];
         NotificationService::notify([$account], $account->conference_id, 'account_changed_by_admin', $replace, ['change' => $change]);
         if (filled($account->email)) {

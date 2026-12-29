@@ -6,8 +6,11 @@ use App\Models\Church;
 use App\Models\Form;
 use App\Models\Posting;
 use App\Models\ReportingPolicy;
+use App\Models\Submission;
 use App\Models\User;
 use App\Notifications\SecurityNotification;
+use App\Services\Forms\FormImpact;
+use App\Services\ReportingRules;
 use App\Support\Access;
 use App\Support\CurrentConference;
 use Illuminate\Support\Facades\Auth;
@@ -46,6 +49,17 @@ function p9qPending(string $district, string $position = 'district_pastor', ?int
     return $user;
 }
 
+/** Saves $definition as youth_q's draft, sends it for review and has its owner approve it. */
+function p9qReviewed(User $admin, User $owner, array $definition): void
+{
+    $form = Form::withoutGlobalScope('conference')->where('key', 'youth_q')->firstOrFail();
+    test()->putJson('/api/v1/design/forms/youth_q/draft', ['definition' => $definition], p9qH($admin))->assertOk();
+    test()->postJson('/api/v1/design/forms/youth_q/submit-review', [], p9qH($admin))->assertOk();
+    $draft = p9qWithin(fn () => $form->fresh()->draftVersion());
+    test()->postJson("/api/v1/form-reviews/{$draft->id}/approve", ['checksum' => $draft->checksum, 'applies_to_current_period' => false], p9qH($owner))
+        ->assertCreated();
+}
+
 function p9qNotes(User $user, string $type)
 {
     return AppNotification::withoutGlobalScope('conference')->where('user_id', $user->id)->where('type', $type)->get();
@@ -79,10 +93,10 @@ it('puts an approved registration on the officers\' feed, tells the account, and
         ])
         ->and($feed[0]['account']['id'])->toBe($new->id);
 
-    // The account: approved, and told who opened it, in the app and by email.
+    // The account asked to register: `account_approved` is its one notice (no "changed by the IT admin").
     expect(p9qNotes($new, 'account_approved'))->toHaveCount(1)
-        ->and(p9qNotes($new, 'account_changed_by_admin')->sole()->data)->toBe(['change' => 'registration_approved']);
-    Notification::assertSentTo($new, SecurityNotification::class);
+        ->and(p9qNotes($new, 'account_changed_by_admin'))->toHaveCount(0);
+    Notification::assertNotSentTo($new, SecurityNotification::class);
 
     // The district's pastors, in the app: the name, the post and the church; nobody else.
     foreach ([$pastor, $associate] as $colleague) {
@@ -108,8 +122,7 @@ it('announces the zone posting of a zone-leadership claim, and names no church w
         ->and($feed[1]['posting']['post_type'])->toBe('zone')
         ->and($feed[1]['posting']['target'])->toMatchArray(['type' => 'zone', 'id' => $makerere->zone_id])
         ->and($feed[0]['posting']['target']['id'])->toBe($makerere->id);
-    expect(p9qNotes($new, 'account_changed_by_admin')->pluck('data')->all())
-        ->toContain(['change' => 'registration_approved'], ['change' => 'posting_changed']);
+    expect(p9qNotes($new, 'account_changed_by_admin')->pluck('data')->all())->toBe([['change' => 'posting_changed']]);
     $note = p9qNotes($pastor, 'registration_approved_in_district')->sole();
     expect($note->body)->toBe(__('cuc.notifications.registration_approved_in_district.body', [
         'name' => $new->name, 'role' => 'district pastor', 'district' => $makerere->name, 'church' => '',
@@ -199,4 +212,62 @@ it('names the officer who confirmed a seat on the feed (L265.9)', function () {
     expect(array_column($feed, 'change'))->toBe(['password_reset', 'assistant_seated'])
         ->and($feed[1]['confirmed_by'])->toBe(['id' => $president->id, 'name' => $president->name])
         ->and($feed[0]['confirmed_by'])->toBeNull();
+});
+
+it('gives a form with no reports its new due rule from the current period, so it governs today over an older own row', function () {
+    /** @var TestCase $this */
+    $form = Form::withoutGlobalScope('conference')->where('key', 'youth_q')->firstOrFail();
+    expect(Submission::withoutGlobalScope('conference')->where('form_id', $form->id)->exists())->toBeFalse();
+    $definition = p9qWithin(fn () => $form->currentVersion->definition);
+    $owner = $this->makeUser(Access::DEPARTMENTAL_DIRECTOR);
+    $this->postToUnit($owner, 'youth_chaplaincy_music');
+    $current = p9qWithin(fn () => FormImpact::currentPeriod($form->cycle, $form->conference_id));
+    // Two own rows already: one from the start, and a later one in force today.
+    foreach (['2000-01-01' => 20, '2020-01-01' => 25] as $on => $days) {
+        p9qWithin(fn () => ReportingPolicy::query()->updateOrCreate(
+            ['scope' => 'form', 'cycle' => null, 'form_id' => $form->id, 'key' => 'due_rule', 'effective_from' => $on],
+            ['value' => ['type' => 'days_after_end', 'days' => $days]],
+        ));
+    }
+
+    p9qReviewed($this->admin, $owner, ['applies_from' => null, 'due_rule' => ['offset_days' => 12]] + $definition);
+    $impact = $this->getJson('/api/v1/design/forms/youth_q/impact', p9qH($this->admin))->assertOk()->json();
+    expect($impact['due_rule_changes'])->toBeTrue()
+        ->and($impact['due_rule']['effective_from'])->toBe($current->starts_on->toDateString())
+        ->and($impact['due_rule']['in_force'])->toBe(['type' => 'days_after_end', 'days' => 25]);
+    $this->postJson('/api/v1/design/forms/youth_q/publish', ['approval' => ['by' => 'Executive Committee', 'reference' => 'EXCOM 13', 'on' => now()->subDay()->toDateString()]],
+        p9qH($this->admin))->assertOk();
+
+    app()->forgetInstance(ReportingRules::class);
+    expect(p9qWithin(fn () => $form->fresh()->dueOn($current)->toDateString()))->toBe($current->ends_on->copy()->addDays(12)->toDateString());
+    $rows = p9qWithin(fn () => ReportingPolicy::query()->where('scope', 'form')->where('form_id', $form->id)->where('key', 'due_rule')
+        ->orderBy('effective_from')->get()->map(fn (ReportingPolicy $r) => [$r->effective_from->toDateString(), $r->value['days']])->all());
+    expect($rows)->toBe([['2000-01-01', 20], ['2020-01-01', 25], [$current->starts_on->toDateString(), 12]]);
+});
+
+it('supersedes a row on the same day on every policy write, keeping its value and approval (L265.9, D55)', function () {
+    /** @var TestCase $this */
+    $headers = p9qH($this->admin);
+    $first = ['by' => 'Executive Committee', 'reference' => 'EXCOM 1', 'on' => now()->subDays(2)->toDateString()];
+    $second = ['by' => 'Executive Committee', 'reference' => 'EXCOM 2', 'on' => now()->subDay()->toDateString()];
+    $body = ['scope' => 'cycle', 'cycle' => 'monthly', 'key' => 'edit_window_hours'];
+
+    $old = $this->putJson('/api/v1/admin/reporting-policies', $body + ['value' => 24, 'approval' => $first], $headers)->assertOk()->json('policy.id');
+    $new = $this->putJson('/api/v1/admin/reporting-policies', $body + ['value' => 48, 'approval' => $second], p9qH($this->admin))->assertOk()->json('policy.id');
+    expect($new)->not->toBe($old);
+    $kept = ReportingPolicy::withoutGlobalScope('conference')->withTrashed()->findOrFail($old);
+    expect($kept->trashed())->toBeTrue()->and([$kept->value, $kept->approval_reference])->toBe([24, 'EXCOM 1']);
+    expect(ReportingPolicy::withoutGlobalScope('conference')->findOrFail($new)->only(['value', 'approval_reference']))->toBe(['value' => 48, 'approval_reference' => 'EXCOM 2']);
+    $entry = AuditLog::query()->where('action', 'reporting_policy.update')->where('subject_id', (string) $new)->sole();
+    expect($entry->meta)->toMatchArray(['superseded_id' => $old, 'before' => 24, 'after' => 48]);
+
+    // The settings shortcut writes the cycles' due rules the same way.
+    $dueRows = fn () => ReportingPolicy::withoutGlobalScope('conference')->withTrashed()->where('scope', 'cycle')->where('key', 'due_rule')
+        ->where('note', 'Set on the settings screen')->get();
+    $this->putJson('/api/v1/admin/settings', ['due_offset_days' => 8, 'approval' => $first], p9qH($this->admin))->assertOk();
+    $this->putJson('/api/v1/admin/settings', ['due_offset_days' => 9, 'approval' => $second], p9qH($this->admin))->assertOk();
+    $rows = $dueRows();
+    expect($rows->whereNotNull('deleted_at')->pluck('approval_reference')->unique()->values()->all())->toBe(['EXCOM 1'])
+        ->and($rows->whereNull('deleted_at')->pluck('approval_reference')->unique()->values()->all())->toBe(['EXCOM 2'])
+        ->and($rows->whereNull('deleted_at')->count())->toBe($rows->whereNotNull('deleted_at')->count());
 });

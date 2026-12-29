@@ -62,6 +62,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-29 | p9 | `GET /design/forms/{key}/impact` (`due_rule_changes`, `due_rule`), `POST /design/forms/{key}/publish` (`approval`, `422 policy_approval_required`), `POST/GET /admin/assistants` and `POST/GET /admin/delegations` (`confirmation`, `lapses_at`, `decided_at`), new `GET /me/confirmations`, new `POST /assistant-seats/{id}/confirm|decline` and `POST /delegations/{id}/confirm|decline`, `GET /staff/account-changes` (two new `change` values), `POST /interventions` (`422 report_not_sent`), `POST/DELETE /me/second-step*` (the lock), new command `confirmations:lapse`, new `users:privileged email` | After the API review (see "After the API review (L265)"): publishing a version that changes the due rule needs the policy approval; a seat or a delegation is pending until the officer named confirms, and lapses after 7 days; the client claim named as a known limit; minor fixes. No field removed or renamed. | L265 |
 | 2026-12-29 | p9 | `POST /me/deletion-request` (who is emailed for a privileged account) | After L265 (the Lead's decision): with no valid `OWNER_ALERT_EMAILS`, a privileged account's deletion request emails the system owners' own accounts, as L264.1 does, leaving out a system owner who made the request; never the IT admins. No shape change. | L264.1 |
 | 2026-12-29 | p9 | `POST /registrations/{user}/approve` (the officers' feed, the district's pastors told), `GET /staff/account-changes` (`registration_approved`, `confirmed_by`), new notification `registration_approved_in_district`, `POST /design/forms/{key}/publish` (`approval: {}` is a 422; the due rule written only when it changes, never over an existing row), `GET /me/confirmations` (writes nothing), every policy route (`approval` needs all three keys) | After the re-review (see "After the re-review (L265.8, L265.9)"): approving a registration is announced as any account the IT admin opens is (N1); minor fixes. Additive. | L265.8, L265.9 |
+| 2026-12-29 | p9 | `POST /registrations/{user}/approve` (the account is not sent `account_changed_by_admin`), every policy write (`PUT /admin/reporting-policies`, the `PUT /admin/settings` shortcuts, `POST /design/forms`, the publish: a row on the same day is superseded, `superseded_id`), `GET /design/forms/{key}/impact` (`effective_from` of a form with no reports) | The Lead's decisions after L265.9: one notice per event; a policy row and its approval are never overwritten (D55); a form with no reports takes a new due rule from the first day of the current period, so it governs today. No field removed. | L265.9, D55 |
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
@@ -267,7 +268,7 @@ Each of these, done by an IT admin on a content account:
 - second-step reset;
 - email change;
 - posting change (open, end, transfer, `POST /admin/users/{id}/posting`);
-- *new* (L265.8) a registration approved (`POST /registrations/{user}/approve`): `registration_approved`, with the district posting; a zone-leadership claim's zone posting adds `posting_changed`.
+- *new* (L265.8) a registration approved (`POST /registrations/{user}/approve`): `registration_approved`, with the district posting, on the officers' feed only; the account is not sent `account_changed_by_admin` for it (it asked to register and gets `account_approved`, one notice per event). A zone-leadership claim's zone posting adds `posting_changed`, told as any posting is.
 
 Each one:
 - tells the holder with `account_changed_by_admin`, in the app and by email when there is one. An email change also emails the old address.
@@ -621,6 +622,7 @@ Two extensions (settled, L256.15):
 **Built (part 6).** Details:
 - `by` and `reference` are trimmed; `on` is `Y-m-d`, on or before today in conference time.
 - Every row the route writes keeps the approval (`approved_by`, `approval_reference`, `approved_on`), and each `reporting_policy.update` entry has `meta.approval {by, reference, on}`. A settings save that sets the due offset and the reminders writes up to six rows (three cycles), each with the approval.
+- *changed* (after L265.9, D55): no write changes a row in place. When a row of the same policy (scope, cycle or form, and key) is already on the same `effective_from`, it is withdrawn (soft-deleted, its value and approval kept) and a new row holds the new value and approval; the `reporting_policy.update` entry adds `superseded_id`. This applies to every route above and to the publish. `GET /admin/reporting-policies` lists the rows in force, as before; a written row's `id` is therefore new on each write.
 - The rows of `GET /admin/reporting-policies` add `approval: {by, reference, on} | null`; null on rows written before phase 9.
 - `POST /design/forms/{key}/publish` copies the reviewed definition's `due_rule` into the form's policy without an `approval`: the owner's approval of the version (L148) is its record, and that row's `approval` is null. *changed* (L265.1): when the version changes the due rule in force, the publish needs `approval` too; see "After the API review (L265)".
 
@@ -870,7 +872,7 @@ Planned here first, then built; each item says **Built (L265)** once it is. All 
 - **`GET /design/forms/{key}/impact?version=`** (changed, additive) adds:
   - `due_rule_changes: bool`: true when publishing this version would change the due rule in force;
   - `due_rule: {in_force: {type, days}, version: {type, days}, effective_from: "Y-m-d"} | null`: null when the version's definition has no `due_rule.offset_days`.
-  - "In force" is the rule that would govern the periods the change reaches: for a form with reports, on the first day of the next period of the version's cycle (the date the change takes effect, D33); for a form with none, today. It is the form's own policy row on that day, else the cycle's, else the default. `effective_from` is the day the new rule would apply from (`2000-01-01` for a form with no reports).
+  - "In force" is the rule that would govern the periods the change reaches: for a form with reports, on the first day of the next period of the version's cycle (the date the change takes effect, D33); for a form with none, the first day of the current period of that cycle (today when there is no current period). It is the form's own policy row on that day, else the cycle's, else the default. `effective_from` is the day the new rule would apply from: that same day. *changed* (after L265.9): a form with no reports took it from `2000-01-01`, so an own row of the form already in force kept governing today; now the new rule governs the current period and after.
 - **`POST /design/forms/{key}/publish`** (changed) takes an optional body `{approval?: {by, reference, on}}`, with the same rules as the other policy routes ("Every route that writes a policy"). Any other field is still ignored.
   - When `due_rule_changes` is true and no `approval` is sent: `422 policy_approval_required` (details `{field: "approval"}`); nothing is published.
   - The check runs after the version's own gate (`409 not_approved`, `409 approval_stale`) and the definition checks.
@@ -915,13 +917,13 @@ The IT admin prepares an officer assistant's seat or a delegation. It is `pendin
 
 #### After the re-review (L265.8, L265.9): **Built (L265)**
 - **Approving a registration is announced (L265.8, N1).** `POST /registrations/{user}/approve` (the IT admin, `users.approve`, D37; the answer is unchanged):
-  - it is one of the IT admin's changes on a content account (L241.2): the officers' feed lists it as `registration_approved`, by the approver, with the district posting (`account.changed_by_admin {change: "registration_approved", posting}`), and the account is told with `account_changed_by_admin {change: "registration_approved"}`, in the app and by email, beside `account_approved`;
+  - it is one of the IT admin's changes on a content account (L241.2): the officers' feed lists it as `registration_approved`, by the approver, with the district posting (`account.changed_by_admin {change: "registration_approved", posting}`), and the account is not sent `account_changed_by_admin` for it (*changed* after L265.9: one notice per event; it gets `account_approved`, as before);
   - a zone-leadership claim's zone posting is announced as any posting is: `posting_changed`, with the zone posting;
   - the district pastor and the associate pastors of the claim's district (current postings, approved accounts, not the new account) are told in the app: *new* `registration_approved_in_district`, params `name`, `role` (worded: district pastor or associate pastor), `district`, `church` (worded, empty when the claim names none), data `{user_id, district_id}`. No email.
   - A treasurer's approval (`POST /treasurer-registrations/{user}/approve`) is made by the district's pastors (D37): unchanged.
 - **`GET /staff/account-changes`:** `change` adds `registration_approved`; each row adds `confirmed_by` (above).
 - **`approval: {}`** on `POST /design/forms/{key}/publish` is `422 validation_failed` (the field `approval`), not a `500`. Every policy route checks the same: `approval`, when sent, has all of `by`, `reference` and `on`.
-- **Publishing writes the form's due rule only when it changes** (`due_rule_changes`, the same reckoning as the impact), at the impact's `effective_from`. It never writes over a row: when the form already has a due-rule row on that day (for a form with no reports, `2000-01-01`), that row is withdrawn (soft-deleted, its value and approval kept) and a new row holds the new rule and its approval; the `reporting_policy.update` entry adds `superseded_id`.
+- **Publishing writes the form's due rule only when it changes** (`due_rule_changes`, the same reckoning as the impact), at the impact's `effective_from`. It never writes over a row: when the form already has a due-rule row on that day, that row is withdrawn (soft-deleted, its value and approval kept) and a new row holds the new rule and its approval; the `reporting_policy.update` entry adds `superseded_id`.
 - **`GET /me/confirmations` writes nothing.** A pending row past `lapses_at`, or a delegation past `expires_on`, is left out. The hourly `confirmations:lapse` and the four answer routes still lapse them.
 - **A delegation's last day** (`expires_on`) is compared with the conference's date, not UTC's, when it lapses and when it is listed.
 
@@ -947,7 +949,6 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 | *new* `confirmation_declined` (L265.2) | who prepared it | `kind` (worded), `name` (the holder), `officer` | `{kind, id}` | no |
 | *new* `confirmation_lapsed` (L265.2) | who prepared it | `kind` (worded), `name` (the holder) | `{kind, id}` | no |
 | *changed* `account_changed_by_admin` (L265.2) | the account | `change` adds `assistant_seated` and `delegation_granted` | `{change}` | yes |
-| *changed* `account_changed_by_admin` (L265.8) | the account | `change` adds `registration_approved` | `{change}` | yes |
 | *new* `registration_approved_in_district` (L265.8) | the district pastor and associates of the district | `name`, `role` (worded), `district`, `church` (worded, may be empty) | `{user_id, district_id}` | no |
 
 ### Commands and schedule (new or changed)
