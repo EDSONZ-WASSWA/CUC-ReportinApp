@@ -483,6 +483,13 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - **The scratch databases:** saved reports whose row calculations change under the fix are recomputed in place, with no revision. The backend reports how many there were, by form.
    - **Production:** no real report exists before the release, so nothing there needs it.
    - **The full run:** it repeats the add-row test on the real server.
+**L326. The shared row cases on the app's side.** The app reads each row's own cells. Two gaps showed up:
+1. **The app's test runs the cases as the app loads answers:** through `asAnswers` (L324), then the calculator. The raw calculator never sees a stored object of rows in the app.
+2. **The app adds up a repeating table's totals as the treasurer types.** Until now the app computed `_totals` only for matrices and church tables, and showed a repeating table's TOTAL row from the last save. A cash book's TOTAL row is what the treasurer checks against the cash counted, so it updates with each figure typed.
+   - It follows the same rule as the server: each column with `total`, over every row, blank as nothing.
+3. **Where a field sits never changes its result.** A calculated field that reads a table, such as `sumcol($book.row_total)`, reads it after the table's rows and totals are recalculated, wherever the field sits in the form. Both calculators follow this.
+   - The shared case keeps its summary field before the tables to prove it.
+   - The server checks its own order too. Its result goes in the report.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
