@@ -227,13 +227,14 @@ export function pathWords(path: string): string {
 export const notStarted = (startsOn: string, today: string): boolean => startsOn > today;
 
 /**
- * L319.5: "cancel" or "end", or neither. A confirmed one not yet begun is cancelled; so is a pending one, whatever its
- * date, by whoever made it (it never took effect). A running one is ended.
+ * L319.5, L323 (N3): "cancel" or "end", or neither, as the server allows. One not yet begun is cancelled, by anyone who
+ * manages assignments; a pending one also whatever its date, by whoever made it (it never took effect). A running one is
+ * ended.
  */
 export function assignmentClose(a: { status: string; starts_on: string; ends_on: string | null }, today: string, mine: boolean): 'cancel' | 'end' | null {
-  if (a.status === 'pending') return mine ? 'cancel' : null;
-  if (a.status !== 'confirmed') return null;
+  if (a.status !== 'pending' && a.status !== 'confirmed') return null;
   if (notStarted(a.starts_on, today)) return 'cancel';
+  if (a.status === 'pending') return mine ? 'cancel' : null;
   return a.ends_on === null || a.ends_on >= today ? 'end' : null;
 }
 

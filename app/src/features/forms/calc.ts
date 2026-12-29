@@ -20,10 +20,16 @@ type Host = {
 
 /**
  * Every section's scalars by their own key, and every table as `section.column` rows, so a formula that reads another
- * section works on the device as it does on the server. A giver cell reads as the giver id, or null (L302.5).
+ * section works on the device as it does on the server. A giver cell reads as the giver id, or null for loose, masked or anonymised (L302.5).
  */
 export function acrossSections(answers: Answers): Record<string, unknown> {
-  const cell = (v: unknown) => (v && typeof v === 'object' && ('giver_id' in v || 'loose' in v) ? (v as { giver_id?: number }).giver_id ?? null : v);
+  // L323 (N4), as the server's `SubmissionContext::cell`: a masked or anonymised giver cell is blank too.
+  const cell = (v: unknown) => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
+    const g = v as { giver_id?: unknown; loose?: unknown; masked?: unknown; anonymised?: unknown };
+    if (!('giver_id' in g) && g.loose == null && g.masked == null && g.anonymised == null) return v;
+    return g.giver_id != null && !Number.isNaN(Number(g.giver_id)) ? Number(g.giver_id) : null;
+  };
   const out: Record<string, unknown> = {};
   for (const [key, data] of Object.entries(answers)) {
     if (Array.isArray(data)) {

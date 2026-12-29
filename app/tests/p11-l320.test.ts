@@ -23,7 +23,9 @@ import type { MyFormItem } from '../src/features/forms/types';
 import { assignmentClose, currentWeek } from '../src/features/treasury/live/model';
 import { refusalText, waitingReports } from '../src/features/treasury/refusals';
 import { cacheGet, cacheKeys } from '../src/offline/cache';
-import { sweepCopies } from '../src/offline/copies';
+import { noteStarted, sweepCopies } from '../src/offline/copies';
+import { acrossSections } from '../src/features/forms/calc';
+import { loadUser } from '../src/lib/meSession';
 import { setOwner, userKey } from '../src/offline/owner';
 import { storage } from '../src/offline/storage';
 
@@ -62,11 +64,30 @@ describe('L320.1: giving by name stays off the device except for the person fill
     expect(await read(8, report('submitted', false))).toBeTruthy();
   });
 
+  it('keeps a draft only while My Forms lists it as unsent, once there is a My Forms copy (L323, N1)', async () => {
+    await storage.set(userKey(1, 'my-forms'), listed(3, 'draft'));
+    expect(await read(3, report('draft'))).toBeTruthy();
+    expect(await read(4, report('draft'))).toBeNull();
+    await storage.set(userKey(1, 'my-forms'), { data: [{ form: { key: 'church_weekly' }, period: { id: 72 }, submission_id: null, display_status: 'not_started' }] });
+    await noteStarted(1, 'church_weekly', 72, 19);
+    expect(await read(19, report('draft'))).toBeTruthy();
+  });
+
+  it('sweeps at a start with no token and after a 401 (L323, N2)', async () => {
+    const tokens = (token: string | null) => ({ getToken: async () => token, clearToken: async () => undefined });
+    const refused = async () => { throw Object.assign(new Error('401'), { status: 401 }); };
+    for (const [token, fetchMe] of [[null, refused], ['t', refused]] as const) {
+      await storage.set(userKey(1, 'sub:1'), report('submitted'));
+      await loadUser({ ...tokens(token), fetchMe });
+      expect(await storage.get(userKey(1, 'sub:1'))).toBeNull();
+    }
+  });
+
   it('sweeps old copies that break the rule, and keeps a queued report until it is sent', async () => {
     await storage.set(userKey(1, 'sub:1'), report('submitted'));
     await storage.set(userKey(2, 'sub:2'), report('returned'));
     await storage.set(userKey(1, 'sub:3'), report('draft'));
-    await storage.set(userKey(1, 'my-forms'), listed(3, 'submitted'));
+    await storage.set(userKey(1, 'my-forms'), { data: [{ submission_id: 3, display_status: 'submitted' }, { submission_id: 5, display_status: 'draft' }] });
     await storage.set(userKey(1, 'sub:4'), report('submitted'));
     await storage.set(userKey(1, 'queue:4'), [{ paths: [] }]);
     await storage.set(userKey(1, 'sub:5'), report('draft'));
@@ -103,12 +124,22 @@ describe('L319', () => {
     expect(assignmentClose(a('confirmed', '2026-12-29'), '2026-12-29', false)).toBe('end');
     expect(assignmentClose(a('confirmed', '2026-01-01', '2026-02-01'), '2026-12-29', false)).toBeNull();
     expect(assignmentClose(a('pending', '2026-01-01'), '2026-12-29', true)).toBe('cancel');
-    expect(assignmentClose(a('pending', '2027-01-01'), '2026-12-29', false)).toBeNull();
+    // L323 (N3): not begun, anyone who manages assignments may cancel it, pending too.
+    expect(assignmentClose(a('pending', '2027-01-01'), '2026-12-29', false)).toBe('cancel');
+    expect(assignmentClose(a('pending', '2026-01-01'), '2026-12-29', false)).toBeNull();
+    expect(assignmentClose(a('lapsed', '2027-01-01'), '2026-12-29', true)).toBeNull();
     expect(assignmentClose(a('cancelled', '2027-01-01'), '2026-12-29', true)).toBeNull();
   });
 
   it('names the reports a mark waits for, and words an audit with no name', () => {
     expect(waitingReports({ code: 'weeks_open', details: { submission_ids: [3, 4] } })).toEqual([3, 4]);
     expect(refusalText({ code: 'period_audited', details: { by: null } }, (key) => key)).toBe('p11.refused.period_audited_unnamed');
+  });
+});
+
+describe('L323 (N4): the live count reads giver cells as the server does', () => {
+  it('reads masked, anonymised and loose giver cells as blank', () => {
+    const rows = [{ giver: { giver_id: 4, name: 'A' } }, { giver: { loose: true } }, { giver: { masked: true } }, { giver: { anonymised: true } }];
+    expect(Object.values(acrossSections({ cash_book: rows }).cash_book as Record<string, { giver: unknown }>).map((r) => r.giver)).toEqual([4, null, null, null]);
   });
 });

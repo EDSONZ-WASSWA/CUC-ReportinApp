@@ -6,7 +6,8 @@ import { askSession, readThrough } from '../../lib/askSession';
 import { getToken } from '../../lib/storage';
 import { REQUEST_MS, withTimeLimit } from '../../lib/timeLimit';
 import { cacheKeys } from '../../offline/cache';
-import { keepCopy } from '../../offline/copies';
+import { keepCopy, noteStarted } from '../../offline/copies';
+import { getOwner } from '../../offline/owner';
 import { upgradeSubmission } from './upgradeSubmission';
 import type { EditReview } from './editReview';
 import type { FieldChange } from './historyChanges';
@@ -96,7 +97,10 @@ export function useDraft() {
   return useMutation({
     mutationFn: ({ formKey, periodId }: { formKey: string; periodId: number }) =>
       api<{ submission: Submission }>(`forms/${formKey}/periods/${periodId}/draft`, { method: 'POST', body: {} }),
-    onSuccess: (d) => qc.setQueryData(['submission', d.submission.id], { submission: upgradeSubmission(d.submission) }),
+    onSuccess: async (d, { formKey, periodId }) => {
+      await noteStarted(getOwner(), formKey, periodId, d.submission.id);
+      qc.setQueryData(['submission', d.submission.id], { submission: upgradeSubmission(d.submission) });
+    },
   });
 }
 

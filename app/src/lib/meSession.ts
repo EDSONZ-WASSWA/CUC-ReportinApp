@@ -146,6 +146,7 @@ export async function loadUser<U extends Me>(deps: TokenStore & { fetchMe: () =>
   if (!sent) {
     await abandonLegacy();
     setOwner(null);
+    await sweepCopies();
     return { user: null, stale: false };
   }
   try {
@@ -174,6 +175,7 @@ export async function loadUser<U extends Me>(deps: TokenStore & { fetchMe: () =>
       // The API client has usually done this already; the token is then gone.
       if (now === sent) await refuseToken(deps, sent, code, owner, detail(details, 'reason'));
       setOwner(null);
+      await sweepCopies();
       return { user: null, stale: false, ...(accountClosed(code) ? { closed: true } : {}), ...(code === 'account_suspended' ? { suspended: true } : {}) };
     }
     if (now !== sent) return null;
