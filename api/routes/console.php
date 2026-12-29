@@ -54,7 +54,7 @@ Schedule::command('model:prune', ['--model' => [RevokedToken::class, LoginChalle
 Schedule::command('requests:aggregate')->everyFiveMinutes()->withoutOverlapping();
 // Load, memory and disks; hourly also the database and storage sizes and the disk alert.
 Schedule::command('server:sample')->everyFiveMinutes()->withoutOverlapping();
-// The five suspicious-activity rules over the audit log.
+// The six suspicious-activity rules over the audit log (L283.3 added reset_pair).
 Schedule::command('security:scan')->hourly()->withoutOverlapping();
 // Request files 14 days, samples 30 days, hourly statistics and server samples 400 days.
 Schedule::command('health:prune')->dailyAt('03:20')->timezone($tz);

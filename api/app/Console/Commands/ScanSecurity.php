@@ -5,7 +5,7 @@ namespace App\Console\Commands;
 use App\Services\Owner\SecurityScan;
 use Illuminate\Console\Command;
 
-/** L271.2: the five suspicious-activity rules over the audit log; findings only, never a lock. */
+/** L271.2, L283.3: the six suspicious-activity rules over the audit log; findings only, never a lock. */
 class ScanSecurity extends Command
 {
     protected $signature = 'security:scan';

@@ -9,7 +9,7 @@
   <dt>{{ __('owner.users.email') }}</dt><dd>{{ $account->email ?? '—' }}</dd>
   <dt>{{ __('owner.users.phone') }}</dt><dd>{{ $account->phone ?? '—' }}</dd>
   <dt>{{ __('owner.users.conference') }}</dt><dd>{{ $account->conference?->name ?? __('owner.users.global') }}</dd>
-  <dt>{{ __('owner.users.roles') }}</dt><dd>{{ Format::roles($roles) }}</dd>
+  <dt>{{ __('owner.users.roles') }}</dt><dd>{{ Format::roles($roles, $account->conference_id) }}</dd>
   <dt>{{ __('owner.users.second_step') }}</dt><dd>{{ $secondStep ? __('owner.on') : __('owner.off') }}</dd>
   <dt>{{ __('owner.users.last_sign_in') }}</dt><dd>{{ Format::time($account->last_login_at) }}</dd>
 </dl></div>
@@ -19,7 +19,7 @@
   <thead><tr><th>{{ __('owner.users.place') }}</th><th>{{ __('owner.users.position') }}</th><th>{{ __('owner.status') }}</th><th>{{ __('owner.from') }}</th><th>{{ __('owner.to') }}</th></tr></thead>
   <tbody>
   @forelse ($postings as $p)
-    <tr><td>{{ PortalPlaces::placeOf($p) }} <span class="muted">({{ $p->post_type }})</span></td><td>{{ $p->position }}</td><td>{{ $p->status }}</td><td>{{ $p->starts_on?->toDateString() }}</td><td>{{ $p->ends_on?->toDateString() ?? '—' }}</td></tr>
+    <tr><td>{{ PortalPlaces::placeOf($p) }} <span class="muted">({{ Format::postType($p->post_type, $p->conference_id) }})</span></td><td>{{ Format::position($p->position, $p->conference_id) }}</td><td>{{ Format::postingStatus($p->status) }}</td><td>{{ $p->starts_on?->toDateString() }}</td><td>{{ $p->ends_on?->toDateString() ?? '—' }}</td></tr>
   @empty
     <tr><td colspan="5" class="muted">{{ __('owner.none') }}</td></tr>
   @endforelse

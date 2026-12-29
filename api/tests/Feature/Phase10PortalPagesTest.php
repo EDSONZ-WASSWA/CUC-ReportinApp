@@ -4,8 +4,12 @@ use App\Http\Controllers\Owner\JobsController;
 use App\Models\Incident;
 use App\Models\IncidentStep;
 use App\Models\SecurityFinding;
+use App\Models\Translation;
 use App\Models\User;
 use App\Services\BackupService;
+use App\Services\Translations\Terms;
+use App\Support\Access;
+use App\Support\CurrentConference;
 use App\Support\Settings\Registry;
 use App\Support\Settings\Settings;
 use Illuminate\Support\Facades\DB;
@@ -54,6 +58,26 @@ it('shows an account by lookup, audited as portal.user_lookup and never as a vie
     // Only an id, an email or a phone finds anyone: a name finds no one.
     p10Get('/users?q='.urlencode($pastor->name))->assertOk()->assertSee(__('owner.users.not_found'))->assertDontSee('/users/'.$pastor->id, false);
     p10Get('/users?q='.urlencode((string) $pastor->phone))->assertOk()->assertSee('/users/'.$pastor->id, false);
+});
+
+it('names roles and positions by the organisation\'s terms, and statuses by their labels, never their keys (L283.16, L285.2)', function () {
+    /** @var TestCase $this */
+    $cuc = $this->cuc()->id;
+    $pastor = $this->makeUser('district_pastor', $this->district('Bunga Central'));
+    $treasurer = $this->makeUser('executive_treasurer');
+    app(CurrentConference::class)->within($cuc, fn () => Translation::query()->create([
+        'conference_id' => $cuc, 'locale' => 'en', 'namespace' => 'term', 'key' => 'role.district_pastor', 'value' => 'Pastor of the District',
+    ]));
+    Terms::forget();
+
+    $page = (string) p10Get('/users/'.$pastor->id)->assertOk()->getContent();
+    expect($page)->toContain('<dd>Pastor of the District</dd>')->toContain('<td>Pastor of the District</td>')
+        ->toContain('<td>'.__('owner.posting_status.active').'</td>')->toContain(__('owner.account_status.approved'))
+        ->not->toContain('<td>district_pastor</td>')->not->toContain('<td>active</td>')->not->toContain('(district)');
+    $office = (string) p10Get('/accounts/'.$treasurer->id)->assertOk()->getContent();
+    expect($office)->toContain('<dd>'.Access::ROLES['executive_treasurer'].'</dd>')->toContain('<td>'.__('owner.positions.holder').'</td>')
+        ->toContain('('.__('owner.post_types.unit').')')->not->toContain('<td>holder</td>');
+    expect((string) p10Get('/accounts')->assertOk()->getContent())->toContain(Access::ROLES['system_owner'])->not->toContain('>system_owner<');
 });
 
 it('marks a security finding reviewed with a note that stays out of the audit (L271.2)', function () {

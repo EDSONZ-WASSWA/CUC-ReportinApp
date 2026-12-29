@@ -69,7 +69,8 @@ final class RequestAggregator
                 // A file replaced since the last run starts again at 0 (readFrom), so the count is of bytes read.
                 $bytes += $read['offset'] - ($read['offset'] < $from ? 0 : $from);
                 $offsets[$day] = $read['offset'];
-                // Saved after each batch: a run stopped half-way never counts a batch twice.
+                // Saved after each batch, so a long backlog is caught up over several runs. A run stopped
+                // between store() and saveOffsets() may count that one batch (at most 2,000 lines) twice.
                 self::saveOffsets(array_intersect_key($offsets, array_flip($days)));
             }
         }

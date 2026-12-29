@@ -340,6 +340,23 @@ return [
         'forgotten' => 'The job is forgotten.',
     ],
 
+    // L285.2: a posting's position (those that are not also a role; the app's `accounts.position.*`),
+    // kind and status.
+    'positions' => [
+        'assistant_treasurer' => 'Assistant Treasurer',
+        'director' => 'Director',
+        'member' => 'Member',
+        'holder' => 'Office holder',
+    ],
+    'post_types' => [
+        'unit' => 'Department or office',
+    ],
+    'posting_status' => [
+        'active' => 'Active',
+        'pending' => 'Pending',
+        'ended' => 'Ended',
+    ],
+
     // L283.16: an account's status as the app writes it.
     'account_status' => [
         'approved' => 'Approved',
