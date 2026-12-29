@@ -10,6 +10,11 @@ Every new migration is described here **before** it is written: date, phase, fil
 
 | Date | Phase | Migration | Change | Why |
 |---|---|---|---|---|
+| 2026-12-29 | p9 | `2026_12_29_980002_add_subject_index_to_audit_logs.php` | Index only, no data change: `audit_logs` gains `audit_logs_subject_index (subject_type, subject_id)`. It serves the readers that look an entry up by what it is about, without the person: an intervention's views (`intervention.view` on its report), the audit log's `subject_type`/`subject_id` filter and a report's history, which would otherwise read every row of the conference; the log is never deleted and grows for 20 years (D55). In place and non-blocking on MariaDB. `down()` drops the index. | D55, L265.4 |
+| 2026-12-29 | p9 | `2026_12_29_980001_add_confirmation_to_seats_and_delegations.php` | Additive, with a data step. `officer_assistants` gains `confirmation` varchar(12) not null default `pending` (`pending`, `confirmed`, `declined`, `lapsed`), `prepared_by` bigint unsigned null FK → `users` (the IT admin who prepared the seat; null on older rows), `lapses_at` timestamp null and `decided_at` timestamp null, and the index `officer_assistants_confirmation_index (conference_id, confirmation)`. `delegations` gains `confirmation`, `lapses_at` and `decided_at` (the same; `granted_by` already names who prepared it, `requested_by` the officer who confirms) and `delegations_confirmation_index (conference_id, confirmation)`. Existing rows are set to `confirmed` with `decided_at` = `created_at`, so every live seat and delegation stays live; a new row is `pending` unless the code says otherwise (fail closed). `down()` drops the columns and indexes. | L265.2, D19, D62, D67, L241 |
+| 2026-12-29 | p9 | `2026_12_29_970003_add_support_manage_permission.php` | Data only (spatie permission rows), no schema change: the permission `support.manage`, granted to `it_admin` in every conference. The permission cache is cleared. No other grant is touched. `down()` removes the permission and its grants. | L253.1 |
+| 2026-12-29 | p9 | `2026_12_29_970002_create_support_issues_table.php` | New table `support_issues` (below): the IT admin's support log. No existing data. `down()` drops the table. | L251.5, L253 |
+| 2026-12-29 | p9 | `2026_12_29_970001_create_scheduled_task_runs_table.php` | New table `scheduled_task_runs` (below): the last run of each scheduled command, written by the scheduler's hooks, read by `GET /admin/system/status`. One row per command, updated in place (not one row per run). No existing data. `down()` drops the table. | L252.1 |
 | 2026-12-29 | p9 | `2026_12_29_960002_create_account_deletion_requests_table.php` | New table `account_deletion_requests` (below): a person's request to close their own account, and the IT admin's decision. No existing data. `down()` drops the table. | L254.2 |
 | 2026-12-29 | p9 | `2026_12_29_960001_add_policy_approval_department_retirement_target_currency.php` | Additive. `reporting_policies` gains `approved_by` varchar(200) null, `approval_reference` varchar(100) null and `approved_on` date null: who approved a policy, the minute or letter, and the day (L256.15). Existing rows keep nulls: they were written before an approval was asked for, and their audit entries hold none either. `departments` gains `retired_on` date null, the first day the unit is no longer listed, as for zones, districts and churches (L19); existing rows keep null (none is retired). `targets` gains `currency` varchar(8) null; existing rows are filled with their conference's `conferences.default_currency`, the currency their value was always read in. `down()` drops the five columns. | L248.1, L248.2, L249, L256.15 |
 | 2026-12-29 | p9 | `2026_12_29_950001_add_suspension_and_grant_end_columns.php` | Additive, no data change. `users` gains `suspended_until` date null (the last day of a suspension, a conference calendar date) and `suspension_reason` varchar(500) null (shown to the IT admin, never at sign-in); both are null unless `status` is `suspended` (a new value of the existing varchar(16) `status`, no column change). `edit_requests` gains `ended_at` timestamp null and `ended_by` bigint unsigned null (FK → `users`): a live grant ended early by the IT admin; `grant_ends_at` is then set to that moment, so every reader of a live grant sees it end. Existing rows keep nulls: no account is suspended and no grant was ended early. `down()` drops the four columns. | L246.4, L247.2 |
@@ -173,6 +178,43 @@ Platform-wide like `backups` (no conference scope). Written by the system owners
 | `pending_key` | tinyint unsigned | yes | generated: 1 while `status = pending` and not deleted, else null; unique `(user_id, pending_key)`, so an account has at most one pending request |
 
 A tenant table with the conference scope; the `users:privileged close` command reads it without the scope. A closed request keeps `user_id`: the account row stays (anonymised, "Former user #id"), so reports, sign-offs and church records keep their link.
+
+### `scheduled_task_runs` (L252.1, migration `970001`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `command` | varchar(191) | no | unique: the scheduled command as the schedule names it, without the PHP and artisan prefix (`backup:run`, `queue:work --stop-when-empty`) |
+| `last_started_at` | timestamp | yes | when the last run began |
+| `last_finished_at` | timestamp | yes | when the last run ended |
+| `last_result` | varchar(10) | yes | `success` or `failure`; null while the first run is still going |
+| `last_exit_code` | smallint | yes | the command's exit code |
+| `last_duration_ms` | int unsigned | yes | |
+| `last_success_at`, `last_failure_at` | timestamp | yes | the last of each |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
+
+Platform-wide like `backups` (no conference scope): the one cron line runs every conference's schedule. One row per command, updated in place by the scheduler's `before`, `onSuccess` and `onFailure` hooks (`App\Support\ScheduledTasks`), so the table stays as small as the schedule. A hook that cannot write never stops the task. No report content.
+
+### `support_issues` (L253, migration `970002`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | no | FK → `conferences`; index `(conference_id, status)` |
+| `title` | varchar(200) | no | 3–200 characters |
+| `category` | varchar(20) | no | `sign_in`, `submission`, `upload`, `offline_sync`, `security` or `other` |
+| `status` | varchar(16) | no | `open` (default), `in_progress`, `escalated` or `resolved` |
+| `description` | text | yes | up to 5000 characters, the IT admin's words; never in the audit log |
+| `resolution` | text | yes | up to 5000 characters; required while `resolved`; never in the audit log |
+| `reporter_user_id` | bigint unsigned | yes | FK → `users`: the person who reported it, when they have an account |
+| `reporter_name` | varchar(120) | yes | the person's name otherwise (null when `reporter_user_id` is set) |
+| `account_id` | bigint unsigned | yes | FK → `users`: the account concerned; index |
+| `reference_no` | varchar(60) | yes | a report's reference, metadata only (the report is not opened) |
+| `created_by` | bigint unsigned | no | FK → `users`: the IT admin who logged it |
+| `escalated_at` | timestamp | yes | the last time it was escalated to the system owners |
+| `resolved_at` | timestamp | yes | set when it is resolved, cleared when it is reopened |
+| `resolved_by` | bigint unsigned | yes | FK → `users` |
+| `created_at`, `updated_at`, `deleted_at` | timestamp | yes | there is no delete route |
+
+A tenant table with the conference scope. Read and written with `support.manage` (the IT admin). No report content: the form warns, and the audit entries (`support.create`, `support.update`) hold field names and states, never the description or the resolution.
 
 ## Columns added in phase 7
 
@@ -363,7 +405,7 @@ All tenant tables: `conference_id` FK with the global scope; soft deletes; `aliv
 | meta | longtext | YES |  |
 | created_at | timestamp | NO |  |
 
-Indexes: `(conference_id, created_at)` (baseline); `audit_logs_read_dedupe_index` `(user_id, action, subject_type, subject_id, created_at)` (p6, L196: the autosave's 30-minute `giving.view` check); `audit_logs_conference_action_index` `(conference_id, action)` (p9, L243: the audit log's action and category filters and its action menu). The `conference_id` foreign key uses the first, the `user_id` foreign key the second (InnoDB dropped the index it had made for that key when the second was added).
+Indexes: `(conference_id, created_at)` (baseline); `audit_logs_read_dedupe_index` `(user_id, action, subject_type, subject_id, created_at)` (p6, L196: the autosave's 30-minute `giving.view` check); `audit_logs_conference_action_index` `(conference_id, action)` (p9, L243: the audit log's action and category filters and its action menu). The `conference_id` foreign key uses the first, the `user_id` foreign key the second (InnoDB dropped the index it had made for that key when the second was added). `audit_logs_subject_index` `(subject_type, subject_id)` (p9, L265.4).
 
 ### `backups`
 
@@ -480,6 +522,11 @@ Indexes: `(conference_id, created_at)` (baseline); `audit_logs_read_dedupe_index
 | created_at | timestamp | YES |  |
 | updated_at | timestamp | YES |  |
 | deleted_at | timestamp | YES |  |
+| confirmation | varchar(12) | NO | MUL (p9, L265.2; default `pending`) |
+| lapses_at | timestamp | YES | (p9, L265.2) |
+| decided_at | timestamp | YES | (p9, L265.2) |
+
+(`requested_by`, added in p1, names the officer who asked.) A delegation grants only when `confirmation` is `confirmed` by that officer (L265.2), it is not revoked and `expires_on` has not passed.
 
 ### `departments`
 
@@ -692,6 +739,12 @@ Rows older than 7 days are pruned daily by the scheduled `queue:prune-failed --h
 | created_at | timestamp | YES |  |
 | updated_at | timestamp | YES |  |
 | deleted_at | timestamp | YES |  |
+| confirmation | varchar(12) | NO | MUL (p9, L265.2; default `pending`) |
+| prepared_by | bigint(20) unsigned | YES | MUL FK→users (p9, L265.2) |
+| lapses_at | timestamp | YES | (p9, L265.2) |
+| decided_at | timestamp | YES | (p9, L265.2) |
+
+A seat grants only when `confirmation` is `confirmed`: the officer named in `officer_user_id` confirms it (L265.2). A pending one lapses at `lapses_at` (7 days after it was prepared).
 
 ### `periods`
 

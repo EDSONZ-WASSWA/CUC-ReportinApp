@@ -148,7 +148,13 @@ it('narrows an officer assistant by the permissions JSON, role grant as ceiling'
         'user_id' => $this->pastor->id, 'officer_user_id' => $this->officer->id, 'permissions' => ['reports.export', 'users.manage'],
     ], $this->tokenHeaders($this->admin))->assertCreated();
     // users.manage is outside the assistant ceiling → intersected out
-    expect($res->json('assistant.permissions'))->toBe(['reports.export']);
+    expect($res->json('assistant.permissions'))->toBe(['reports.export'])
+        ->and($res->json('assistant.confirmation'))->toBe('pending');
+    // L265.2: nothing until the officer named confirms the seat.
+    expect($this->pastor->fresh()->hasRole('officer_assistant'))->toBeFalse();
+    Auth::forgetGuards();
+    postJson("/api/v1/assistant-seats/{$res->json('assistant.id')}/confirm", [], $this->tokenHeaders($this->officer))->assertOk()
+        ->assertJsonPath('confirmation.status', 'confirmed');
 
     $assistant = $this->pastor->fresh();
     expect($assistant->hasPermissionTo('reports.export'))->toBeTrue()
@@ -165,9 +171,15 @@ it('creates and revokes delegations with the delegated_user role granted', funct
         'user_id' => $this->pastor->id, 'requested_by' => $this->officer->id, 'scope_type' => 'district',
         'scope_id' => $this->district('Makerere')->id, 'expires_on' => now()->addDays(10)->toDateString(),
     ], $this->tokenHeaders($this->admin))->assertCreated()
-        ->assertJsonPath('delegation.requested_by', $this->officer->id);
+        ->assertJsonPath('delegation.requested_by', $this->officer->id)
+        ->assertJsonPath('delegation.confirmation', 'pending');
+    // L265.2: the role comes when the officer who asked confirms it.
+    expect($this->pastor->fresh()->hasRole('delegated_user'))->toBeFalse();
+    Auth::forgetGuards();
+    postJson("/api/v1/delegations/{$res->json('delegation.id')}/confirm", [], $this->tokenHeaders($this->officer))->assertOk();
     expect($this->pastor->fresh()->hasRole('delegated_user'))->toBeTrue();
 
+    Auth::forgetGuards();
     postJson("/api/v1/admin/delegations/{$res->json('delegation.id')}/revoke", [], $this->tokenHeaders($this->admin))->assertOk();
     expect(DB::table('delegations')->where('id', $res->json('delegation.id'))->value('revoked_at'))->not->toBeNull();
 });

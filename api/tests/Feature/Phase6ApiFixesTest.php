@@ -166,6 +166,7 @@ function p6xDelegate(District $for): User
     $delegate = test()->makeUser('district_pastor', test()->district('Masaka'));
     p6xIn(fn () => Delegation::query()->create([
         'user_id' => $delegate->id, 'form_id' => null, 'scope_type' => 'district', 'scope_id' => $for->id, 'granted_by' => $delegate->id,
+        'confirmation' => 'confirmed',
     ]));
 
     return $delegate;

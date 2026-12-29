@@ -56,6 +56,10 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-29 | p9 | `GET /admin/users` (filters, sort, `per_page`, row fields), new `GET /admin/users/form-options`, `POST /admin/users` and `POST /admin/users/{id}/posting` (`acknowledge_warnings`, `409 posting_warnings`), new `…/suspend`, `…/unsuspend`, `…/security`, `…/unlock`, `…/sign-out`, `…/second-step/reset`, `…/deactivate` (from suspended), `POST /auth/login` and `POST /auth/second-step` (`403 account_suspended {until}`), every signed-in route (`401 account_suspended`), `POST /registrations/{id}/reject` (reason required), `GET /admin/postings` (filters, `{data, meta}`), `GET /admin/postings/to-fix` (approved holders, `postings`), `GET /admin/edit-requests` (statuses, `{data, meta}`, row fields), new `POST /admin/edit-requests/{id}/end`, `GET /staff/account-changes` (`posting.target` object), notifications `edit_request_made`, `edit_grant_ended`, `account_changed_by_admin` (`unlocked`, `signed_out`), `users:privileged suspend|unsuspend`, new `users:lift-suspensions` | Phase 9 part 5 built as the sections "Accounts" and "Postings and edit requests" say. `GET /admin/users` keeps the paginator shape. Migration `2026_12_29_950001`. | L246, L247, L256.6, L257.3, L259 |
 | 2026-12-29 | p9 | `GET/PUT /admin/reporting-policies` (`approval`), `PUT /admin/settings` and `POST /design/forms` (`approval` with a policy value), `GET/POST/PUT /admin/departments` (`retired_on`, `include_retired`, `{department}`), new `…/retire`, `…/restore`, `…/history`, new `GET /admin/settings/history`, `PUT /admin/currencies/{id}` (audit, `default_currency_required`), `GET/POST/PUT/DELETE /admin/targets`, `GET /admin/overview` (`queues`; `attention.returned_open`, `attention.duplicate_pastor_districts` and `attention.pending_approvals` **removed**; `system.last_backup_days`), new `GET /privacy`, `GET /config` (`help`, `privacy_published`), `GET/PUT /admin/settings` (groups `privacy`, new keys), new `/me/deletion-request`, new `/admin/deletion-requests*`, `users:privileged close`, notifications `account_deletion_requested` and `account_deletion_decided`, every route that opens a posting (`item_retired` for a retired unit) | Phase 9 part 6 built as the sections "Configuration and reference data", "Targets", "`GET /admin/overview`", "Privacy notice and help contact" and "Account deletion" say. Migrations `2026_12_29_960001` and `960002`. | L248, L249, L250, L254, L255, L256.15–L256.17, L261 |
 | 2026-12-29 | p9 | `GET /backups`, `GET /backups/{id}`, `GET /backups/{id}/download`, `GET /admin/overview` (`queues.backups`), every signed-in route (`401 session_expired`), `GET /admin/users` (`zone`), `GET /admin/postings` (`can`, `zone`), `GET /admin/postings/to-fix` (`postings[].can`) | After the app review (L262), built: the three backup reads accept `backups.manage` or `system.portal`, so the system owners can open a backup and record its restore test (starting a backup stays `backups.manage`; `queues.backups` shows for either); `401 session_expired` gains `details {reason: idle\|absolute}` (additive); `zone` on the users list takes the accounts posted to the zone, or to a district or a church in it; posting rows, and the postings of each "To fix" row, add `can {end, transfer}`. No field removed. | L262 |
+| 2026-12-29 | p9 | `POST /admin/postings`, `POST /admin/postings/{id}/end`, `POST /admin/postings/transfer`, `GET /admin/deletion-requests` | The answers' `posting` carries `can {end, transfer}`, by the list's rule (L263.2). Deletion-request rows add `account_id`, and their `account` and `decided_by` are read with soft-deleted accounts included. Additive. | L263 |
+| 2026-12-29 | p9 | new `GET /admin/security/summary`, `GET /admin/security/events`, `GET /admin/roles`, `GET /admin/system/status`, `GET /admin/system/releases`, `POST /admin/system/mail-test`, `GET/POST /admin/support-issues`, `GET/PUT /admin/support-issues/{id}`, `GET /admin/overview` (`queues.support_issues`), new command `release:record` | Phase 9 part 7 (operations) built as the sections "Security page", "System status, mail test and releases" and "Support log" say. New permission `support.manage` (IT admin). Migrations `2026_12_29_970001` to `970003`. | L251, L252, L253, L256.19 |
+| 2026-12-29 | p9 | `GET /admin/system/status` (`warnings`), `PUT /admin/support-issues/{id}` and the backup-failure alert (who is emailed when `OWNER_ALERT_EMAILS` is empty) | L264.1: with no valid `OWNER_ALERT_EMAILS`, the owner alerts go to the system owners' own accounts, else to the IT admins; the status answer adds `warnings: ["owner_alert_emails_missing"]`. Additive. | L264 |
+| 2026-12-29 | p9 | `GET /design/forms/{key}/impact` (`due_rule_changes`, `due_rule`), `POST /design/forms/{key}/publish` (`approval`, `422 policy_approval_required`), `POST/GET /admin/assistants` and `POST/GET /admin/delegations` (`confirmation`, `lapses_at`, `decided_at`), new `GET /me/confirmations`, new `POST /assistant-seats/{id}/confirm|decline` and `POST /delegations/{id}/confirm|decline`, `GET /staff/account-changes` (two new `change` values), `POST /interventions` (`422 report_not_sent`), `POST/DELETE /me/second-step*` (the lock), new command `confirmations:lapse`, new `users:privileged email` | After the API review (see "After the API review (L265)"): publishing a version that changes the due rule needs the policy approval; a seat or a delegation is pending until the officer named confirms, and lapses after 7 days; the client claim named as a known limit; minor fixes. No field removed or renamed. | L265 |
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
@@ -193,6 +197,7 @@ Every token is one session. Its class and limits come from sign-in's `client`:
 | `ios`, `android` | `native` | none | `session.native_days` (30) from sign-in |
 
 - Phones have no idle limit (settled, L256.2). D46 says they "stay signed in … up to 30 days with the app lock"; until the app lock exists (L237.2), the device's own screen lock stands in.
+- **Known limit (L265.3):** `client` is taken on trust, so a browser that says `ios` gets the native class. See "After the API review (L265)".
 - Idle limits are read on every request, so a changed setting applies at once. The absolute limit is fixed when the token is made, so it applies to new sign-ins.
 - An idle or an absolute expiry answers `401 session_expired` (changed: the absolute one was the plain `401 unauthenticated`).
 - *new* (L262.3, additive): `401 session_expired` carries `details: {reason}`, `idle` (unused longer than the class's idle limit) or `absolute` (past the token's end; checked first, so a token past both reads `absolute`). The app says "after a time without use" only for `idle`; for `absolute`, or with no reason, "Your session ended. Please sign in again." Every other `401` keeps `details: null`. **Built (L262).**
@@ -245,7 +250,7 @@ So an IT admin can no longer reset or deactivate another IT admin (G3). The IT a
 **Built (parts 3, 5 and 6).** A transfer checks both postings.
 
 **`php artisan users:privileged`** (new; used until the owner portal exists):
-- Actions: `create --role= --name= --email= [--phone=]`, `reset-password {user}`, `reset-second-step {user} --reason=`, `suspend {user} --until= --reason=`, `unsuspend {user}`, `deactivate {user}`, `reactivate {user}`, `post {user} --office= [--starts-on=]`, `end-posting {posting} [--ends-on=]`, `close {deletion-request}`.
+- Actions: `create --role= --name= --email= [--phone=]`, `reset-password {user}`, `reset-second-step {user} --reason=`, `suspend {user} --until= --reason=`, `unsuspend {user}`, `deactivate {user}`, `reactivate {user}`, `post {user} --office= [--starts-on=]`, `end-posting {posting} [--ends-on=]`, `close {deletion-request}`, *new* (L265.6) `email {user} --to=<address>`.
   - **Built (parts 3, 5 and 6).** `close` takes the request's id and closes a pending request of a privileged account as the API closes any other ("Account deletion" below); a request of an account that is not privileged answers `not_privileged`. `suspend` and `unsuspend` keep the API's rules ("Suspend" below); suspending the last system owner who can sign in is refused as `last_system_owner`, as deactivating is.
   - `{user}` is the account's id or email, in the conference or a system owner. `--role` is `president`, `executive_secretary`, `executive_treasurer`, `it_admin` or `system_owner`; a system owner gets no conference (team 0), an officer also gets the office's `holder` posting. `--office` is one of the three offices.
 - Every action needs `--by="<owner's name>"` (2–120 characters) and `--conference=<slug>`.
@@ -268,7 +273,7 @@ Each one:
 Only a change by an account holding `it_admin`, to another account that is a content account, does this: a system owner's change and the console's are not "the IT admin's". A new account gets one `created` notice, not one per posting; `POST /admin/users/{id}/posting` gives one `posting_changed`. **Built (parts 3 and 5).**
 
 **`GET /staff/account-changes?days=30&page=`** (new, `account_changes.view`) → `{data: [{id, at, change, account: {id, name, roles}, by: {id, name}, posting: {post_type, position, target: {type, id, name}}|null}], meta: {current_page, last_page, per_page, total}}`, newest first.
-- `change` is `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed`.
+- `change` is `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed`; *new* (L265.2) `assistant_seated` and `delegation_granted`, when the officer confirms a seat or a delegation an IT admin prepared.
 - `days` is 1–90 (default 30).
 - Only changes made by IT admins, on content accounts.
 - `posting.target` is always an object (settled, L259.3): `type` is `zone`, `district`, `church` or `department` (a unit posting), `id` the place's id and `name` its current name (`null` only if the place is gone). Entries written before part 5 read the same way. **Built (part 5).**
@@ -408,7 +413,8 @@ The panel's actions:
   - Audit `account.deletion_requested {deletion_request_id}` and `account.deletion_withdrawn {deletion_request_id}`; the reason is never logged.
 
 **The IT admin's side (`users.manage`):**
-- **`GET /admin/deletion-requests?status=pending|closed|refused|withdrawn&page=`** → `{data: [{id, status, account: {id, name, roles}, reason, requested_at, decided_at, decided_by: {id, name}|null, note}], meta}`.
+- **`GET /admin/deletion-requests?status=pending|closed|refused|withdrawn&page=`** → `{data: [{id, status, account_id, account: {id, name, roles}, reason, requested_at, decided_at, decided_by: {id, name}|null, note}], meta}`.
+  - *changed* (L263, additive): rows add `account_id`, the account's id beside `account`, so the app can name a request "Former user #id" whatever happens to the account. `account` (and `decided_by`) are now read with soft-deleted accounts included, so `account` is not null in practice: an account cannot be purged while a request names it (the foreign key), and after a close it reads "Former user #id". `decided_by` is null only for the console and for a withdrawal. **Built (L263).**
 - **`POST /admin/deletion-requests/{id}/close {note?}`:**
   - ends the account's current postings today;
   - deactivates it, revoking its tokens with reason `deactivated` (the L207 wipe);
@@ -431,7 +437,8 @@ The panel's actions:
 - Paged with `page` and `per_page` (default 50, at most 200). The answer is `{data, meta: {current_page, last_page, per_page, total}}`; it was at most 500 rows with no meta.
 - The row shape is unchanged (settled, L259.3), and written down here: `{id, user: {id, name}|null, post_type, position, district: {id, name}|null, church: {id, name}|null, zone: {id, name}|null, unit: {id, key, name, kind}|null, status, starts_on, ends_on, handover_from_id, end_reason}`.
 - **Built (part 5).** `zone` lists the zone's own postings and the district and church postings of its districts. `status` is the posting's own state. The older filters `user_id`, `post_type` and `current=1` stay. An id of another conference finds nothing. Newest start first.
-- *new* (L262.5): rows add `can: {end, transfer}`, what the caller may do with the posting as `POST /admin/postings/{id}/end` and `POST /admin/postings/transfer` decide. Both are false when the posting is in an office, or its holder holds a privileged account, and the caller lacks `accounts.privileged.manage` (those routes answer `403 privileged_account`); otherwise both are true. They say nothing about the dates; a transfer to a privileged new holder is still checked when it is sent. `zone` also takes a church posting by its church's district today. The `postings` of every `GET /admin/postings/to-fix` row carry the same `can` (the app's transfer tool reads it there too). The answers of `POST /admin/postings`, `…/end` and `…/transfer` are unchanged. **Built (L262).**
+- *new* (L262.5): rows add `can: {end, transfer}`, what the caller may do with the posting as `POST /admin/postings/{id}/end` and `POST /admin/postings/transfer` decide. Both are false when the posting is in an office, or its holder holds a privileged account, and the caller lacks `accounts.privileged.manage` (those routes answer `403 privileged_account`); otherwise both are true. They say nothing about the dates; a transfer to a privileged new holder is still checked when it is sent. `zone` also takes a church posting by its church's district today. The `postings` of every `GET /admin/postings/to-fix` row carry the same `can` (the app's transfer tool reads it there too). **Built (L262).**
+- *changed* (L263.2): the answers of `POST /admin/postings` (create, which the "To fix" Assign button uses to fill a vacant post), `POST /admin/postings/{id}/end` and `POST /admin/postings/transfer` carry `can {end, transfer}` on their `posting`, by the same rule as the list, so the app can update a row from the answer without reading the list again. `POST /admin/zone-leaders` is unchanged. **Built (L263).**
 
 **`GET /admin/postings/to-fix`** (changed, G10):
 - `holders` counts approved accounts only, so a deactivated or suspended holder leaves the post `post_vacant`, or keeps it from counting as over-filled.
@@ -543,6 +550,7 @@ Permission `backups.manage` as before, except restore tests. **Built (part 3).**
 - Deletions are audited `backup.retention_delete {ids}`.
 
 **Alerts.** A failed run tells the IT admins with `backup_failed {backup_id}` (param `error`), in the app and by email. It also emails `OWNER_ALERT_EMAILS` (env, comma-separated; invalid addresses are skipped).
+- *changed* (L264.1): when `OWNER_ALERT_EMAILS` holds no valid address, the system owners' own accounts are emailed instead (see "Owner alerts" under the support log). With none, nobody more is emailed, since the IT admins have their email already. **Built (L264).**
 
 **Audit.** `backup.run {trigger, status, error_code}` (changed: scheduled runs write it too, with `user_id` null) and `backup.download` as before.
 
@@ -611,7 +619,7 @@ Two extensions (settled, L256.15):
 - `by` and `reference` are trimmed; `on` is `Y-m-d`, on or before today in conference time.
 - Every row the route writes keeps the approval (`approved_by`, `approval_reference`, `approved_on`), and each `reporting_policy.update` entry has `meta.approval {by, reference, on}`. A settings save that sets the due offset and the reminders writes up to six rows (three cycles), each with the approval.
 - The rows of `GET /admin/reporting-policies` add `approval: {by, reference, on} | null`; null on rows written before phase 9.
-- `POST /design/forms/{key}/publish` copies the reviewed definition's `due_rule` into the form's policy without an `approval`: the owner's approval of the version (L148) is its record, and that row's `approval` is null.
+- `POST /design/forms/{key}/publish` copies the reviewed definition's `due_rule` into the form's policy without an `approval`: the owner's approval of the version (L148) is its record, and that row's `approval` is null. *changed* (L265.1): when the version changes the due rule in force, the publish needs `approval` too; see "After the API review (L265)".
 
 **Departments.**
 - **`POST /admin/departments/{id}/retire {on?}`** and **`POST /admin/departments/{id}/restore`** (new, `departments.manage`). `on` is a date on or after today, default today.
@@ -693,7 +701,7 @@ The overview carries no report content (L250.4).
 
 **Changed:** `system.last_backup_days` counts from the newest successful backup (it counted any run, failed ones too); null when none has succeeded.
 
-**Built (part 6)**, except `support_issues`, which comes with the support log (part 7). What each key counts, in the caller's conference:
+**Built (part 6)**; `support_issues` built with the support log (part 7). What each key counts, in the caller's conference:
 - `registrations`: the pending accounts with a pending district claim, as `GET /registrations` lists them (no cap);
 - `edit_requests`: pending edit requests;
 - `postings_to_fix`: the rows of `GET /admin/postings/to-fix`;
@@ -701,7 +709,8 @@ The overview carries no report content (L250.4).
 - `interventions`: the caller's own requests, `pending`, and `live` (approved, with time left);
 - `backups`: `failed` is true when the newest finished run failed; `overdue` and `restore_test_due` are those of `GET /backups`;
 - `locked_accounts`: accounts with a live sign-in or second-step lock;
-- `deletion_requests`: pending deletion requests.
+- `deletion_requests`: pending deletion requests;
+- `support_issues`: issues `open`, `in_progress` or `escalated`.
 
 ### Security page (L251, `audit.view`)
 - **`GET /admin/security/summary?days=7`** (`days` 1–90) → `{counts: {failed_sign_ins, lockouts, new_devices, second_step_failures}, warnings: [...]}`. There are two kinds of warning:
@@ -711,6 +720,16 @@ The overview carries no report content (L250.4).
 - **`GET /admin/roles`** (new) → `{roles: [{role, label, permissions: [key], second_step_required: bool}]}`. Read-only, from `App\Support\Access`.
 - The session and second-step settings are edited through `GET/PUT /admin/settings` (groups `session` and `security`).
 - Investigations are support issues of category `security` (L251.5).
+- **Built (part 7).** As built:
+  - **Scope**, for all three routes' data: as `GET /admin/audit-logs`. The caller's conference; system owners see every conference, or one with `conference_id`; anyone else naming another conference gets `403`. Failed sign-ins of unknown names are written to the home conference, so they show there.
+  - **`days`** is the last `days` × 24 hours up to now (default 7).
+  - **Counts:** `failed_sign_ins` counts `auth.login_failed`; `lockouts` counts `auth.lockout` and `auth.second_step.locked`; `new_devices` counts `auth.new_device`; `second_step_failures` counts `auth.second_step.failed`.
+  - **`address_failures`:** one warning per address, for its busiest hour in the period: `count` is the failed sign-ins in that hour (20 or more), `from` and `to` the first and last of them. At most 50 addresses, the most failures first.
+  - **`new_devices`:** one warning per account and conference day (D82) with more than 3 `auth.new_device` entries; `day` is `YYYY-MM-DD`; `user` is null when the account is gone. Newest day first.
+  - The address warnings come first, then the device warnings.
+  - **`GET /admin/security/events`:** `type` `failed_sign_in` is `auth.login_failed`, `lockout` is `auth.lockout` and `auth.second_step.locked`, `new_device` is `auth.new_device`, `second_step_failed` is `auth.second_step.failed`; without `type`, all five. `user_id`, `ip` (exact), `from` and `to` (conference days, both included, `to` not before `from`), `page`, `per_page` (default 50, at most 200) and, for system owners, `conference_id`. Any other `type` is `422 validation_failed`. The answer is `{data, meta}` with the audit log's rows, newest first.
+  - **`GET /admin/roles`:** the roles in `Access` order; `permissions` sorted; `second_step_required` is true for the fixed roles that must use the second step and for those in the conference's `security.second_step_extra_roles`.
+  - All three need `audit.view`.
 
 ### System status, mail test and releases (L252, `settings.manage`)
 **`GET /admin/system/status`**, from the `SystemHealth` service that phase 10 reuses:
@@ -727,7 +746,8 @@ The overview carries no report content (L250.4).
   "integrations": { "mail": { "configured": true, "mailer": "smtp" }, "push": { "native": true, "web": false },
                     "pdf": { "ok": true }, "excel": { "ok": true }, "storage": { "writable": true }, "sms": { "status": "future" } },
   "release": { "version": "1.0.0", "commit": "6fbc9d0", "built_at": "…", "deployed_at": "…" },
-  "environment": { "name": "production", "debug": false } }
+  "environment": { "name": "production", "debug": false },
+  "warnings": ["owner_alert_emails_missing"] }
 ```
 - `tasks`: every scheduled command, from `scheduled_task_runs`, filled by the scheduler's success and failure hooks. `last_result` is `success`, `failure`, or `null` when the task has never run.
 - `scheduler.ok` is false when there has been no tick in 5 minutes.
@@ -743,6 +763,32 @@ The overview carries no report content (L250.4).
 - Audit `system.mail_test {ok}`.
 
 Staging (L252.4) is documentation only.
+
+**Built (part 7).** As built:
+- **`SystemHealth`** (`App\Services\SystemHealth`) gives each block on its own; a block whose probe fails reads null (or `false`) instead of failing the page. Phase 10 reads the same service.
+- **`versions`:** `app` is the release file's version; without the file, the configured `CUC_APP_VERSION` (default `1.0.0`). `database` is the server's version string.
+- **`database`:** `size_bytes` is the data and index size of the app's database (null when it cannot be read); `pending_migrations` counts migration files not yet run.
+- **`storage`:** the disk that holds `storage/`; nulls when the host does not tell.
+- **`queue`:** the database queue's `jobs` (`pending`, `oldest_pending_at`); with another driver, `pending` is 0 and `oldest_pending_at` null. `failed` and `last_failed_at` come from `failed_jobs`.
+- **`tasks`:** every command in the schedule, never-run ones included, in schedule order. `command` is the command as scheduled, without the PHP and artisan prefix. `schedule` reads `every minute`, `hourly`, `daily HH:MM` (conference time), `monthly`, or the cron expression otherwise. The run fields come from `scheduled_task_runs`, one row per command holding its last run, written by the scheduler's `before`, `onSuccess` and `onFailure` hooks. `last_result` is null until a first run ends.
+- **`scheduler`:** `last_tick_at` is the newest start or end of any task. `queue:work` is scheduled every minute, so a working cron line ticks every minute; `ok` is false when there is no tick in the last 5 minutes.
+- **`backup`:** `last_status` is that of the newest finished run (`succeeded` or `failed`), null when none; `last_success_at` and `overdue` as `GET /backups`.
+- **`integrations`:**
+  - `mail.configured` is false for the `log` and `array` mailers and for `smtp` with no host; `mailer` is only the driver's name;
+  - `push.native`: the Expo endpoint is set; `push.web`: the VAPID keys are set and `ext-gmp` is loaded;
+  - `pdf.ok`: the PDF library is installed; `excel.ok`: the Excel library and `ext-zip` are;
+  - `storage.writable`: `storage/app` is writable.
+- **`release`:** read from `release.json` at the API's root, which the build writes; `deployed_at` comes from the history entry with the same commit and build time (null when it was not recorded). `release` is null without the file.
+- **`environment`:** `name` is `APP_ENV`; `debug` is `APP_DEBUG`.
+- **`warnings`** (L264.1): a list of codes, `[]` when there is nothing to set, the app words each. The one code so far is `owner_alert_emails_missing`: `OWNER_ALERT_EMAILS` holds no valid address, so the owner alerts go to the system owners' accounts, or the IT admins (see "Owner alerts").
+- Nothing in the answer is a secret, a host name, a user name, a password, a path or a database name.
+
+**Releases, as built:**
+- `deploy/build-package.sh` writes `api/release.json`: `{version, commit, built_at}`. `version` is `app/package.json`'s, `commit` the short hash of `HEAD`, `built_at` the build's time in UTC.
+- `deploy/post-deploy.sh` runs the new command `php artisan release:record` after the migrations. It appends `{version, commit, built_at, deployed_at}` to `storage/app/releases.json`, written atomically, keeping the newest 200. Running it again for the same release adds nothing. Without `release.json` it says so and changes nothing (exit code 0).
+- `GET /admin/system/releases` reads that file, newest first; `{data: []}` when there is none.
+
+**Mail test, as built:** sent at once, not queued, through the default mailer. `sent_to` is masked as `email_hint` is. A blank address is `422 no_email`. A mailer that throws is `503 mail_failed`; nothing of the error is shown or logged with a secret. The limit is `throttle:mail-test` (3 an hour per account), so the fourth is `429 too_many_requests`. Each try, sent or failed, writes `system.mail_test {ok}`. All three routes need `settings.manage`.
 
 ### Support log (L253, `support.manage`)
 **`GET /admin/support-issues?status=&category=&account_id=&search=&page=&per_page=`** → `{data: [issue], meta}`, newest first. `status` may be a comma list.
@@ -763,11 +809,29 @@ Staging (L252.4) is documentation only.
 
 **The issue:** `{id, title, category, status, description, resolution, reporter: {user: {id, name}|null, name}, account: {id, name}|null, reference_no, created_by: {id, name}, created_at, updated_at, escalated_at, resolved_at, resolved_by: {id, name}|null}`.
 
-**Escalation** emails `OWNER_ALERT_EMAILS` with the title, category and a link only.
+**Escalation** emails `OWNER_ALERT_EMAILS` with the title, category and a link only. *changed* (L264.1): with no `OWNER_ALERT_EMAILS`, the system owners' accounts, else the IT admins; see "Owner alerts" below.
 
 **Audit:** `support.create` and `support.update {changed: [field], status: {from, to}?}`. Neither the description nor the resolution text goes into the log.
 
 The form's warning ("Do not copy report figures or members' names here.") is the app's (L253.2).
+
+**Built (part 7).** As built:
+- **Permission:** the new `support.manage`, granted to the IT admin (migration `970003` and `Access`). The issues are the caller's conference's: another conference's id is `404`; a `reporter_user_id` or `account_id` of another conference is `422 validation_failed`.
+- **List:** `per_page` 1–100 (default 25). `status` is one state or a comma list of them; any other value is `422 validation_failed`. `search` matches the title, the description, the reporter's name and the reference, literally.
+- **Create:** an issue starts `open`. At most one of `reporter_user_id` and `reporter_name` (both is `422 validation_failed`); on `PUT`, setting one clears the other.
+- **States:** any state may follow any other.
+  - Entering `escalated` sets `escalated_at` and emails the owners as "Owner alerts" below says (after the change is saved). The email holds the title, the category and a link to `/admin/support/{id}`, nothing else.
+  - Entering `resolved` sets `resolved_at` and `resolved_by`; moving out of `resolved` clears both, and the resolution text stays.
+- **`422 resolution_required`** (field `resolution`) when the issue would be `resolved` with an empty resolution.
+- **Audit:** `support.create {category}`; `support.update {changed: [field], status: {from, to}?}` only when something changed; a `PUT` that changes nothing writes nothing. Neither holds the title, the description, the resolution, the reporter's name or the reference.
+- **`queues.support_issues`** on `GET /admin/overview` (with `support.manage`) counts the issues `open`, `in_progress` or `escalated`.
+
+**Owner alerts (L264.1, built).** A support escalation and a failed backup go to the first of these that has someone:
+1. the valid addresses of `OWNER_ALERT_EMAILS` (an on-demand email);
+2. else the system owners' own accounts: `approved`, not deleted, holding `system_owner`, with an email address;
+3. else, for an escalation, the IT admins of the issue's conference (`approved`, with an email address). For a failed backup this level adds nothing: the IT admins are emailed anyway.
+
+With nobody at any level, nothing is sent and the issue is still `escalated`. The privileged account's deletion request (above) still emails `OWNER_ALERT_EMAILS` only.
 
 ### Privacy notice and help contact (L254.1, L255)
 - **`GET /privacy`** (new, public, throttle `config`) → `{text: {en: "…", lg: "…"}|null, updated_at}`. It is `null` until the owner's approved text is set, and the app then shows "The privacy notice will be published here."
@@ -796,6 +860,56 @@ The form's warning ("Do not copy report figures or members' names here.") is the
 - The rows of removed keys stay, unread.
 - New environment values (never settings, never shown): `BACKUP_PUBLIC_KEY` and `OWNER_ALERT_EMAILS`.
 
+### After the API review (L265)
+Planned here first, then built; each item says **Built (L265)** once it is.
+
+#### Publishing asks for the policy approval when the due rule changes (L265.1)
+- **`GET /design/forms/{key}/impact?version=`** (changed, additive) adds:
+  - `due_rule_changes: bool`: true when publishing this version would change the due rule in force;
+  - `due_rule: {in_force: {type, days}, version: {type, days}, effective_from: "Y-m-d"} | null`: null when the version's definition has no `due_rule.offset_days`.
+  - "In force" is the rule that would govern the periods the change reaches: for a form with reports, on the first day of the next period of the version's cycle (the date the change takes effect, D33); for a form with none, today. It is the form's own policy row on that day, else the cycle's, else the default. `effective_from` is the day the new rule would apply from (`2000-01-01` for a form with no reports).
+- **`POST /design/forms/{key}/publish`** (changed) takes an optional body `{approval?: {by, reference, on}}`, with the same rules as the other policy routes ("Every route that writes a policy"). Any other field is still ignored.
+  - When `due_rule_changes` is true and no `approval` is sent: `422 policy_approval_required` (details `{field: "approval"}`); nothing is published.
+  - The check runs after the version's own gate (`409 not_approved`, `409 approval_stale`) and the definition checks.
+  - The approval, when sent, is kept on the policy row the publish writes and in its `reporting_policy.update` entry (`meta.approval`). When the publish writes no row, an approval is ignored.
+  - A publish that writes a form row without changing the rule in force (the form had no row and the version's rule equals the cycle's) needs no approval; that row's `approval` is null.
+
+#### An officer confirms a seat or a delegation (L265.2)
+The IT admin prepares an officer assistant's seat or a delegation. It is `pending` and grants nothing until the officer named in it confirms. A pending one lapses after 7 days.
+
+- **States** (`confirmation`): `pending` → `confirmed`, `declined` or `lapsed`. Only `confirmed` grants anything. Seats and delegations made before L265 are `confirmed`. Revoking (`DELETE /admin/assistants/{id}`, `POST /admin/delegations/{id}/revoke`) works in any state; on a pending one it withdraws the request.
+- **`POST /admin/assistants`** (changed):
+  - the account must be approved (`422 user_not_approved`), and the officer approved and holding an officer's role (`422`, as before);
+  - the row starts `pending`, with `lapses_at` 7 days on; the assistant gets no role and no seat yet;
+  - the officer is told in the app: `assistant_seat_requested` `{assistant_seat_id}`;
+  - audit `assistant.add {permissions, officer_user_id, confirmation: "pending", notified: [officer id]}`;
+  - the answer `201 {assistant: {id, user_id, permissions, confirmation: "pending", lapses_at}}`.
+- **`POST /admin/delegations`** (changed): the row starts `pending` with `lapses_at`; the officer in `requested_by` is told `delegation_requested` `{delegation_id}` (it was `delegation_granted`, sent as if granted); `delegation.create` adds `confirmation: "pending"`; the answer adds `confirmation` and `lapses_at`. The delegate gets no role and no access yet.
+- **`GET /admin/assistants`** and **`GET /admin/delegations`** rows add `confirmation`, `lapses_at` and `decided_at`. A delegation's `live` is true only when it is `confirmed`, not revoked and not past `expires_on`.
+- **`GET /me/confirmations`** (new, any signed-in account) → `{data: [Confirmation]}`: what waits for the caller's answer, `pending` and not lapsed, newest first. Empty for anyone not named.
+- **`POST /assistant-seats/{id}/confirm`**, **`POST /assistant-seats/{id}/decline`**, **`POST /delegations/{id}/confirm`**, **`POST /delegations/{id}/decline`** (new) → `200 {confirmation: Confirmation}`, no body.
+  - Only the officer named in it (the seat's officer, the delegation's `requested_by`): anyone else, another conference's row or a revoked one is `404 not_found`.
+  - The officer must still hold an officer's role: else `403 forbidden`.
+  - `409 not_pending {status}` when it is no longer pending. One whose `lapses_at` has passed is marked `lapsed` then and answers this too; so does a delegation whose `expires_on` has passed.
+  - Confirming checks the holder again: an account no longer approved is `422 user_not_approved`; one now holding an admin role is `422 it_admin_role_conflict`.
+- **`Confirmation`**: `{kind: "assistant_seat"|"delegation", id, status: "pending"|"confirmed"|"declined"|"lapsed", holder: {id, name}, prepared_by: {id, name}|null, requested_at, lapses_at, decided_at, seat: {permissions: [key]}|null, delegation: {district: {id, name}, form: {key, display_name}|null, expires_on}|null}`. `seat` is set for a seat and `delegation` for a delegation; a delegation's `form` null means every form.
+- **On confirmation:**
+  - the seat or delegation is live, and the holder gets the role (`role.grant {via: "confirmation"}`, by the officer);
+  - audit `assistant.confirm` or `delegation.confirm`, by the officer, on the holder (`meta {assistant_seat_id}` or `{delegation_id}`);
+  - when an IT admin prepared it and the holder is a content account (L241.2): the holder is told with `account_changed_by_admin {change: "assistant_seated"|"delegation_granted"}`, in the app and by email, and the officers' feed lists it (`account.changed_by_admin {change, confirmed_by}`, by the IT admin who prepared it).
+- **On decline:** audit `assistant.decline` or `delegation.decline`, by the officer; whoever prepared it is told `confirmation_declined {kind, name}` `{kind, id}`. Nothing is granted.
+- **Lapse:** the new hourly `confirmations:lapse` marks every pending one past `lapses_at` as `lapsed` (audit `assistant.lapse` or `delegation.lapse`, no person) and tells whoever prepared it `confirmation_lapsed {kind, name}` `{kind, id}`.
+- **`GET /staff/account-changes`**: `change` adds `assistant_seated` and `delegation_granted` (with `posting: null`).
+
+#### The other fixes (L265.3 to L265.6)
+- **A session's `client` is taken on trust (L265.3, known limit).** Sign-in's `client` is what the caller says: a browser that sends `client: "ios"` or `"android"` gets the `native` class (30 days, no idle limit). The second step still guards every sign-in. The app lock (L237.2) closes this; until then it is a known limit, pinned by a test.
+- **The development backup key (L265.4)** is used only when `APP_ENV` is `local` or `testing`. Anywhere else (production, staging) a backup without `BACKUP_PUBLIC_KEY` is refused with `backup_key_missing`.
+- **`POST /interventions`** on a draft (a report never sent) is `422 report_not_sent` (field `submission_id`). A returned report may still be asked for.
+- **Code checks inside a session count towards the second-step lock.** `POST /me/second-step/totp` (replacing an authenticator), `POST /me/second-step/recovery-codes` and `DELETE /me/second-step`: a wrong code counts as a sign-in's does (10 in the window lock the second step), and is audited `auth.second_step.failed {context: "session"}`. While the second step is locked, these three answer `429 second_step_locked {minutes, locked_until}` before the code is read. A right code clears the count.
+- **The account-close cascade** names who closed the account: its `posting.end` and `role.revoke` entries carry the closer as `user_id` (null at the console, with `via: console`), and each ended posting's `ended_by`.
+- **`users:privileged email {user} --to=<address>`** (new action): changes a privileged account's email. `email_taken` when another account of the conference (or another system owner) has it. Audit `user.update {changed: ["email"]}`; then, as `PUT /admin/users/{id}` does, the email fallback is off for 72 hours and the old address is told (`auth.email_fallback_blocked`).
+- No shape changes: every reader of `audit_logs` filters by conference; the users list, the posting rights and the account-changes feed read the roles in one query per page; deciding an intervention locks the row, so two decisions cannot both pass; a recovery code is spent only once the sign-in challenge is claimed; the `mysqldump` options file is made private before anything is written to it, with the user and password quoted; a new index on `audit_logs (subject_type, subject_id)`.
+
 ### Notifications (new and changed types)
 In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); the push carries `data`. "Email" means the user also gets an email when they have one.
 
@@ -808,11 +922,16 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 | *new* `account_changed_by_admin` | the account | `change`: `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed`; also `unlocked` and `signed_out` (part 5, L256.6: notice only, not on the officers' feed) | `{change}` | yes (an email change: the old address too) |
 | *new* `account_deletion_requested` | IT admins | `name` | `{deletion_request_id}` | no |
 | *new* `account_deletion_decided` | the account | `decision`: `refused` (L256.9), `note` | `{deletion_request_id}` | yes |
-| *new* `backup_failed` | IT admins (owners by email, `OWNER_ALERT_EMAILS`) | `error` | `{backup_id}` | yes |
+| *new* `backup_failed` | IT admins (owners by email: `OWNER_ALERT_EMAILS`, else their accounts, L264.1) | `error` | `{backup_id}` | yes |
 | *new* `edit_request_made` | IT admins (`edit_requests.decide`) | `form`, `subject`, `period`, `name` | `{edit_request_id}` | no |
 | *new* `edit_grant_ended` | the requester | `form`, `subject`, `period` | `{submission_id}` | no |
 | *changed* `intervention_requested` | the recipients | as before | `{intervention_id}` (no longer `submission_id`) | no |
 | *changed* `intervention_decided` | the requester | `decision` adds `revoked` | `{intervention_id, decision}` | no |
+| *new* `assistant_seat_requested` (L265.2) | the officer named | `name` (the assistant) | `{assistant_seat_id}` | no |
+| *new* `delegation_requested` (L265.2) | the officer in `requested_by` | `name`, `form`, `district`, `until` | `{delegation_id}` | no |
+| *new* `confirmation_declined` (L265.2) | who prepared it | `kind` (worded), `name` (the holder), `officer` | `{kind, id}` | no |
+| *new* `confirmation_lapsed` (L265.2) | who prepared it | `kind` (worded), `name` (the holder) | `{kind, id}` | no |
+| *changed* `account_changed_by_admin` (L265.2) | the account | `change` adds `assistant_seated` and `delegation_granted` | `{change}` | yes |
 
 ### Commands and schedule (new or changed)
 | Command | When |
@@ -824,6 +943,10 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 | *new* `model:prune` of sign-in challenges (a day after they end) and sign-in locks (a week after they end) | daily, beside the revoked-token prune |
 | *new* `users:privileged` | by hand (system owners) |
 | *new* `backup:keypair`, `backup:decrypt` | by hand (system owners, offline) |
+| *new* `release:record` | by `deploy/post-deploy.sh` after each deploy (part 7, L252.3) |
+| *new* `confirmations:lapse` | hourly: pending seats and delegations past `lapses_at` lapse (L265.2) |
+
+Every scheduled command's last run is recorded in `scheduled_task_runs` by the scheduler's hooks (part 7, L252.1).
 
 `backup:run` exits 1 when the run failed (the row, the audit entry and the alerts are written first).
 
@@ -834,14 +957,15 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
   - `account_suspended` (sign-in, `details {until}`).
 - **`409`:**
   - `second_step_no_pending`, `second_step_not_enabled`, `invalid_status {status}`;
-  - `deletion_request_pending`, `not_pending` (deletion requests and withdrawals), `grant_not_live`;
+  - `deletion_request_pending`, `not_pending` (deletion requests and withdrawals; seat and delegation confirmations with `{status}`, L265.2), `grant_not_live`;
   - `backup_running`, `backup_not_encrypted`;
   - `department_in_use {members, forms}`, `target_exists {id}`.
 - **`422`:**
   - `second_step_code_invalid {attempts_left?, locked_until?}`, `second_step_method_unavailable {reason, until?}` (shapes: "Error shapes of the second step");
   - `self_action`, `office_not_retirable`, `default_currency_required`;
   - `target_field_unknown`, `target_scope_mismatch`, `target_scope_unknown`, `currency_unknown`;
-  - `export_too_large {total, max}`, `resolution_required`, `no_email`.
+  - `export_too_large {total, max}`, `resolution_required`, `no_email`;
+  - `policy_approval_required` (L265.1), `report_not_sent` (L265.5), `user_not_approved` on `POST /admin/assistants` too (L265.2).
 - **`429`:** `second_step_locked {minutes, locked_until}`.
 - **`500`:** `backup_failed {backup_id, error_code}`.
 - **`503`:** `backup_key_missing`, `encryption_unavailable`, `mail_unavailable`, `mail_failed`.
@@ -1775,7 +1899,7 @@ Errors use the baseline envelope `{error: {code, message, details}}`. Times are 
 - `version` defaults to the unpublished version.
 - Errors: `422 no_draft` when there is none; `404 not_found` for an unknown version.
 
-**`POST /design/forms/{key}/publish`** (no body) → `{version, applies_from, applies_to: {id, label, starts_on} | null, applies_to_current_period, moved_drafts}`.
+**`POST /design/forms/{key}/publish`** (no body; *changed* in phase 9, L265.1: `{approval?}` when the due rule changes) → `{version, applies_from, applies_to: {id, label, starts_on} | null, applies_to_current_period, moved_drafts}`.
 - **Gate:** the version must be in review, with a latest approval `approved` given in the current review round whose checksum equals the version's. Otherwise `409 not_approved` (no approval, changes requested, or an approval of an earlier round on the same checksum) or `409 approval_stale` (approved, then changed: checked before the round; or approved with the current-period choice while another period was current).
 - **`applies_from` comes from the draft definition (L152), never from the request.** The request has no body, and a body is ignored. A definition `applies_from` earlier than the current period's start is `422 invalid_applies_from`.
 - **When the version applies:**

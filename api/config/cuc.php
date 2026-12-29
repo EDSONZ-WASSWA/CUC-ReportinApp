@@ -18,6 +18,13 @@ return [
     // Phase 5 (design section 6): the version written into a form export file (`app_version`).
     'app_version' => env('CUC_APP_VERSION', '1.0.0'),
 
+    // Phase 9 part 7 (L252.3): the release file the build writes beside the code, and the history
+    // `release:record` appends it to on each deploy (both read by the system status page).
+    'release' => [
+        'file' => base_path('release.json'),
+        'history' => storage_path('app/releases.json'),
+    ],
+
     'usual_pattern' => [
         'zone' => ['zone_leader' => 1],
         'district' => ['district_pastor' => 1],

@@ -14,8 +14,8 @@ use App\Notifications\SystemAlertNotification;
 use App\Services\AuditLogger;
 use App\Services\Auth\SecondStep;
 use App\Services\Auth\SignInLocks;
-use App\Services\BackupService;
 use App\Services\NotificationService;
+use App\Services\OwnerAlerts;
 use App\Services\PermissionHolders;
 use App\Services\Postings\PostingService;
 use App\Services\RevokedTokens;
@@ -54,7 +54,7 @@ final class AccountDeletions
 
         if (AccountControl::isPrivileged($user)) {
             // A privileged account is closed by a system owner (L241.1): they are emailed, the IT admins are not told.
-            $owners = BackupService::ownerAlertEmails();
+            $owners = OwnerAlerts::configured();
             if ($owners !== []) {
                 Notification::route('mail', $owners)->notify(new SystemAlertNotification('account_deletion_requested', ['name' => $user->name]));
             }

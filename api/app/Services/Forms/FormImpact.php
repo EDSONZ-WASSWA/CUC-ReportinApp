@@ -5,7 +5,9 @@ namespace App\Services\Forms;
 use App\Models\Form;
 use App\Models\FormVersion;
 use App\Models\Period;
+use App\Models\ReportingPolicy;
 use App\Models\Submission;
+use App\Services\ReportingRules;
 use App\Support\ConferenceClock;
 use Carbon\Carbon;
 
@@ -105,6 +107,8 @@ final class FormImpact
         // The very drafts a publish with the current-period choice moves (B7), so the count is exact.
         $movable = $version->published_at === null ? VersionMove::movable($form, $version)->count() : 0;
 
+        $due = self::dueRule($form, $version);
+
         return [
             'first_version' => self::isFirstVersion($form, $version),
             'current_period' => self::period($current),
@@ -113,6 +117,44 @@ final class FormImpact
                 'next_period' => ['drafts_moved' => 0, 'drafts_stay' => $counts['draft'], 'reports_unchanged' => $counts['sent']],
                 'current_period' => ['drafts_moved' => $movable, 'returned_stay' => $counts['returned'], 'reports_unchanged' => $counts['sent']],
             ],
+            // L265.1: the publish dialog asks for the policy approval up front when this is true.
+            'due_rule_changes' => $due['changes'] ?? false,
+            'due_rule' => $due === null ? null : ['in_force' => $due['in_force'], 'version' => $due['version'], 'effective_from' => $due['effective_from']],
+        ];
+    }
+
+    /** Effective date of a form's own rule when it has no reports yet: it applies to every period. */
+    public const FROM_START = '2000-01-01';
+
+    /**
+     * L265.1, D33: what publishing the version does to the form's due rule. Null when the definition
+     * has none. "In force" is the rule that would govern the periods the change reaches: for a form
+     * with reports, on the day the change would take effect (the next period of the version's cycle);
+     * for one with none, today. The form's own row, else the cycle's, else the default.
+     *
+     * @return array{changes: bool, in_force: mixed, version: array{type: string, days: int}, effective_from: string, has_reports: bool}|null
+     */
+    public static function dueRule(Form $form, FormVersion $version): ?array
+    {
+        $days = $version->definition['due_rule']['offset_days'] ?? null;
+        if (! is_numeric($days)) {
+            return null;
+        }
+        $value = ['type' => 'days_after_end', 'days' => (int) $days];
+        $cycle = self::cycleOf($version, $form);
+        $hasReports = Submission::query()->where('form_id', $form->id)->exists();
+        $from = $hasReports ? ReportingRules::nextEffectiveFrom($cycle) : self::FROM_START;
+        $on = $hasReports ? $from : ConferenceClock::today($form->conference_id);
+        $own = ReportingPolicy::query()->where('scope', 'form')->where('form_id', $form->id)->where('key', 'due_rule')
+            ->where('effective_from', '<=', $on)->orderByDesc('effective_from')->orderByDesc('id')->first();
+        $inForce = $own?->value ?? ReportingRules::cycleValue((int) $form->conference_id, $cycle, $on, 'due_rule');
+
+        return [
+            'changes' => $inForce != $value,
+            'in_force' => $inForce,
+            'version' => $value,
+            'effective_from' => $from,
+            'has_reports' => $hasReports,
         ];
     }
 }

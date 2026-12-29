@@ -14,7 +14,7 @@ use App\Models\OfficerAssistant;
 use App\Models\Posting;
 use App\Models\User;
 use App\Models\Zone;
-use App\Services\Accounts\RoleChanges;
+use App\Services\Accounts\Confirmations;
 use App\Services\AuditLogger;
 use App\Services\NotificationService;
 use App\Services\Postings\PostingService;
@@ -302,6 +302,10 @@ class OrgAdminController extends Controller
                 'assistant' => ['id' => $a->assistant_user_id, 'name' => $a->assistant?->name, 'email' => $a->assistant?->email],
                 'officer' => ['id' => $a->officer_user_id, 'name' => $a->officer?->name],
                 'permissions' => $a->permissions ?? Access::grants()[Access::OFFICER_ASSISTANT],
+                // L265.2: pending until the officer confirms.
+                'confirmation' => $a->confirmation,
+                'lapses_at' => $a->lapses_at?->toIso8601String(),
+                'decided_at' => $a->decided_at?->toIso8601String(),
             ])->values();
 
         return response()->json(['data' => $rows]);
@@ -317,9 +321,10 @@ class OrgAdminController extends Controller
         ]);
         $user = User::findOrFail($input['user_id']);
         abort_unless($user->conference_id === $request->user()->conference_id, 404);
-        // The IT admin sets assistants up on an officer's behalf (D19); the officer is named.
+        // The IT admin sets assistants up on an officer's behalf (D19); the officer is named, and
+        // confirms the seat before it grants anything (L265.2).
         $officer = User::findOrFail($input['officer_user_id'] ?? $request->user()->id);
-        abort_unless($officer->conference_id === $request->user()->conference_id && $officer->hasAnyRole(Access::OFFICERS), 422, 'officer_user_id must be an officer.');
+        abort_unless($officer->conference_id === $request->user()->conference_id && $officer->isApproved() && $officer->hasAnyRole(Access::OFFICERS), 422, 'officer_user_id must be an officer.');
         // The assistant role reads every report: never the caller, never the officer, never an
         // administrator account (D19, D62: the IT admin opens content only through an intervention).
         if ($user->id === $request->user()->id || $user->id === $officer->id) {
@@ -328,6 +333,9 @@ class OrgAdminController extends Controller
         if ($user->holdsAdminRole()) {
             throw AppException::invalid('it_admin_role_conflict', 'user_id');
         }
+        if (! $user->isApproved()) {
+            throw AppException::invalid('user_not_approved', 'user_id');
+        }
 
         // The role grant is the ceiling — a JSON entry outside it is meaningless.
         $ceiling = Access::grants()[Access::OFFICER_ASSISTANT];
@@ -335,16 +343,25 @@ class OrgAdminController extends Controller
             ? array_values(array_intersect($input['permissions'], $ceiling))
             : $ceiling;
 
+        // L265.2: pending, no role and no seat until the officer confirms; it lapses after 7 days.
         $row = OfficerAssistant::create([
             'conference_id' => $request->user()->conference_id,
             'assistant_user_id' => $user->id,
             'officer_user_id' => $officer->id,
             'permissions' => $permissions,
+            'confirmation' => OfficerAssistant::PENDING,
+            'prepared_by' => $request->user()->id,
+            'lapses_at' => Confirmations::lapsesAt(),
         ]);
-        $this->ensureRole($user, Access::OFFICER_ASSISTANT, $request->user());
-        AuditLogger::record('assistant.add', $row->conference_id, $request->user()->id, 'user', $user->id, ['permissions' => $permissions]);
+        NotificationService::notify([$officer->id], $row->conference_id, 'assistant_seat_requested', ['name' => $user->name], ['assistant_seat_id' => $row->id]);
+        AuditLogger::record('assistant.add', $row->conference_id, $request->user()->id, 'user', $user->id, [
+            'permissions' => $permissions, 'officer_user_id' => $officer->id, 'confirmation' => OfficerAssistant::PENDING, 'notified' => [$officer->id],
+        ]);
 
-        return response()->json(['assistant' => ['id' => $row->id, 'user_id' => $user->id, 'permissions' => $permissions]], 201);
+        return response()->json(['assistant' => [
+            'id' => $row->id, 'user_id' => $user->id, 'permissions' => $permissions,
+            'confirmation' => OfficerAssistant::PENDING, 'lapses_at' => $row->lapses_at?->toIso8601String(),
+        ]], 201);
     }
 
     public function revokeAssistant(Request $request, OfficerAssistant $assistant): JsonResponse
@@ -371,7 +388,11 @@ class OrgAdminController extends Controller
                 'revoked' => $d->revoked_at !== null,
                 'granted_by' => $d->grantedBy?->name,
                 'requested_by' => $d->requestedBy ? ['id' => $d->requestedBy->id, 'name' => $d->requestedBy->name] : null,
-                'live' => $d->revoked_at === null && ($d->expires_on === null || $d->expires_on->gte(now())),
+                // L265.2: live only once the officer who asked has confirmed it.
+                'confirmation' => $d->confirmation,
+                'lapses_at' => $d->lapses_at?->toIso8601String(),
+                'decided_at' => $d->decided_at?->toIso8601String(),
+                'live' => $d->confirmation === Delegation::CONFIRMED && $d->revoked_at === null && ($d->expires_on === null || $d->expires_on->gte(now())),
             ])->values();
 
         return response()->json(['data' => $rows]);
@@ -379,8 +400,9 @@ class OrgAdminController extends Controller
 
     /**
      * D67: a time-limited right to fill one district's reports while its pastor is away. The IT admin
-     * grants it when an officer asks; the grant names who asked, who is granted, the district and the
-     * end date. Never to the caller or to an administrator account (D19, D62).
+     * prepares it when an officer asks; it names who asked, who is granted, the district and the end
+     * date. Never to the caller or to an administrator account (D19, D62). L265.2: it is pending and
+     * grants nothing until the officer who asked confirms it; it lapses after 7 days.
      */
     public function storeDelegation(Request $request): JsonResponse
     {
@@ -428,11 +450,12 @@ class OrgAdminController extends Controller
             'expires_on' => $input['expires_on'],
             'granted_by' => $caller->id,
             'requested_by' => $officer->id,
+            'confirmation' => Delegation::PENDING,
+            'lapses_at' => Confirmations::lapsesAt(),
         ]);
-        $this->ensureRole($user, Access::DELEGATED_USER, $caller);
-        // D67 accountability: the officer who asked is told, in-app, that the grant was made in
-        // their name; the audit entry records that they were told.
-        NotificationService::notify([$officer->id], $delegation->conference_id, 'delegation_granted', [
+        // D67 accountability, L265.2: the officer who asked is told, in-app, and confirms or declines
+        // it; the audit entry records that they were told.
+        NotificationService::notify([$officer->id], $delegation->conference_id, 'delegation_requested', [
             'name' => $user->name, 'district' => $district->name,
             'form' => $formId ? (string) Form::query()->find($formId)?->displayName() : __('cuc.delegation.all_forms'),
             'until' => $delegation->expires_on?->toDateString(),
@@ -440,12 +463,13 @@ class OrgAdminController extends Controller
         AuditLogger::record('delegation.create', $delegation->conference_id, $caller->id, 'user', $user->id, [
             'form' => $input['form_key'] ?? 'all', 'scope' => 'district:'.$district->id,
             'expires_on' => $delegation->expires_on?->toDateString(), 'requested_by' => $officer->id,
-            'notified' => [$officer->id],
+            'notified' => [$officer->id], 'confirmation' => Delegation::PENDING,
         ]);
 
         return response()->json(['delegation' => [
             'id' => $delegation->id, 'user_id' => $user->id, 'requested_by' => $officer->id,
             'scope_type' => 'district', 'scope_id' => $district->id, 'expires_on' => $delegation->expires_on?->toDateString(),
+            'confirmation' => Delegation::PENDING, 'lapses_at' => $delegation->lapses_at?->toIso8601String(),
         ]], 201);
     }
 
@@ -455,11 +479,5 @@ class OrgAdminController extends Controller
         AuditLogger::record('delegation.revoke', $delegation->conference_id, $request->user()->id, 'user', $delegation->user_id);
 
         return response()->json(['ok' => true]);
-    }
-
-    /** The role an assistant seat or a delegation needs, audited `role.grant {via: admin}` when new (L243.2). */
-    private function ensureRole(User $user, string $role, User $actor): void
-    {
-        RoleChanges::grant($user, $role, 'admin', $actor);
     }
 }

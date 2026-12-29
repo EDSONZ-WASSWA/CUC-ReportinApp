@@ -12,6 +12,7 @@ use App\Services\Auth\SecondStep;
 use App\Services\NotificationService;
 use App\Services\Postings\PostingService;
 use App\Support\Access;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Account control must not open report content (L241, G2, G3). An account that can read reports is
@@ -38,7 +39,7 @@ final class AccountControl
     ];
 
     /** The kinds of change listed on the officers' feed (and the notice's `change`). */
-    public const CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed'];
+    public const CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed', 'assistant_seated', 'delegation_granted'];
 
     public static function isPrivileged(User $user): bool
     {
@@ -51,6 +52,43 @@ final class AccountControl
             ->whereIn('status', ['active', 'pending'])
             ->whereIn('department_id', Department::withoutGlobalScope('conference')->where('kind', Department::KIND_OFFICE)->select('id'))
             ->exists();
+    }
+
+    /**
+     * isPrivileged for many accounts at once (L265.4: no query per row): their privileged roles in
+     * their own team, an admin role in any team, and office postings, in two queries.
+     *
+     * @param  iterable<User>  $users
+     * @return array<int, true> the ids of the privileged ones
+     */
+    public static function privilegedIds(iterable $users): array
+    {
+        $users = collect($users)->keyBy('id');
+        if ($users->isEmpty()) {
+            return [];
+        }
+        $ids = $users->keys()->map(fn ($id) => (int) $id)->all();
+        $out = [];
+        $roles = DB::table('model_has_roles')->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+            ->where('model_has_roles.model_type', User::class)->whereIn('model_has_roles.model_id', $ids)
+            ->whereIn('roles.name', self::PRIVILEGED_ROLES)
+            ->get(['model_has_roles.model_id', 'model_has_roles.conference_id', 'roles.name']);
+        foreach ($roles as $role) {
+            $id = (int) $role->model_id;
+            $ownTeam = (int) $role->conference_id === (int) ($users->get($id)?->conference_id ?? 0);
+            if ($ownTeam || in_array($role->name, Access::ADMIN_ROLES, true)) {
+                $out[$id] = true;
+            }
+        }
+        $offices = Posting::withoutGlobalScope('conference')->whereIn('user_id', $ids)->where('post_type', Posting::TYPE_UNIT)
+            ->whereIn('status', ['active', 'pending'])
+            ->whereIn('department_id', Department::withoutGlobalScope('conference')->where('kind', Department::KIND_OFFICE)->select('id'))
+            ->distinct()->pluck('user_id');
+        foreach ($offices as $id) {
+            $out[(int) $id] = true;
+        }
+
+        return $out;
     }
 
     public static function isContent(User $user): bool
@@ -111,15 +149,19 @@ final class AccountControl
      * L241.2: an IT admin's change to a content account. The holder is told in the app and, when
      * there is an email, by email; the officers' feed gets one `account.changed_by_admin` entry.
      *
+     * L265.2: a seat or a delegation an IT admin prepared counts when the officer confirms it
+     * (`assistant_seated`, `delegation_granted`, with `$meta {confirmed_by}`).
+     *
      * @param  array{post_type: string, position: string, target: ?int}|null  $posting
+     * @param  array<string, mixed>  $meta
      */
-    public static function changed(?User $actor, User $account, string $change, ?array $posting = null): void
+    public static function changed(?User $actor, User $account, string $change, ?array $posting = null, array $meta = []): void
     {
         if (! self::byItAdmin($actor) || $actor->id === $account->id || ! self::isContent($account)) {
             return;
         }
         AuditLogger::record('account.changed_by_admin', $account->conference_id, $actor->id, 'user', $account->id, array_filter([
-            'change' => $change, 'posting' => $posting,
+            'change' => $change, 'posting' => $posting, ...$meta,
         ], fn ($v) => $v !== null));
         $replace = ['change' => $change, 'what' => __("cuc.accounts.change.{$change}")];
         NotificationService::notify([$account], $account->conference_id, 'account_changed_by_admin', $replace, ['change' => $change]);
@@ -149,7 +191,8 @@ final class AccountControl
      * L262.5, L263.2: what the caller may do with each posting, as PostingService::end and transfer
      * decide (assertCanPost): without `accounts.privileged.manage`, nothing on an office posting or a
      * privileged holder's posting. The holders are read in full once, for their roles. Used by the
-     * postings lists and by every answer that returns a posting.
+     * postings lists and by every answer that returns a posting. The holders' privilege is read
+     * for the whole list at once (L265.4).
      *
      * @param  iterable<Posting>  $postings
      * @return array<int, array{end: bool, transfer: bool}>
@@ -158,8 +201,9 @@ final class AccountControl
     {
         $postings = collect($postings);
         $rights = self::canManagePrivileged($actor);
-        $privilegedHolders = $rights ? [] : User::query()->whereIn('id', $postings->pluck('user_id')->unique()->values()->all())->get()
-            ->filter(fn (User $u) => self::isPrivileged($u))->pluck('id')->flip()->all();
+        $privilegedHolders = $rights ? [] : self::privilegedIds(
+            User::query()->whereIn('id', $postings->pluck('user_id')->unique()->values()->all())->get(['id', 'conference_id']),
+        );
 
         return $postings->mapWithKeys(function (Posting $p) use ($rights, $privilegedHolders) {
             $allowed = $rights || (! self::isPrivilegedPosting($p) && ! isset($privilegedHolders[$p->user_id]));

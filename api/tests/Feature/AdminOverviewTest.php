@@ -28,7 +28,7 @@ it('returns every block with the seeded counts for an admin', function () {
 
     $res->assertJsonStructure([
         'attention' => ['backup_never_downloaded', 'backup_days_since_download'],
-        'queues' => ['registrations', 'edit_requests', 'postings_to_fix', 'form_requests', 'interventions', 'backups', 'locked_accounts', 'deletion_requests'],
+        'queues' => ['registrations', 'edit_requests', 'postings_to_fix', 'form_requests', 'interventions', 'backups', 'support_issues', 'locked_accounts', 'deletion_requests'],
         'users' => ['active', 'pending'],
         'teams' => ['departments', 'active_delegations'],
         'reference' => ['default_currency', 'targets_year', 'targets_set'],

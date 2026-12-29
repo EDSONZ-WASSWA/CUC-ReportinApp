@@ -93,6 +93,8 @@ final class Access
         // Phase 9 (L241, L256.4): privileged accounts are the system owners'; the officers read the
         // IT admin's changes to content accounts.
         'accounts.privileged.manage', 'account_changes.view',
+        // Phase 9 part 7 (L253.1): the IT admin's support log.
+        'support.manage',
     ];
 
     /** Old permission name => new name, renamed in place by the p1 migration so direct grants survive. */
@@ -117,6 +119,8 @@ final class Access
         // N14 (recommended, unconfirmed): hard purge of soft-deleted rows stays with the IT admin.
         // Remove this one line to take it away (then re-run the seeder).
         'data.purge',
+        // L253.1: the support log.
+        'support.manage',
     ];
 
     private const OFFICER_GRANTS = [

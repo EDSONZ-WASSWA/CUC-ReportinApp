@@ -16,6 +16,7 @@ use App\Models\Intervention;
 use App\Models\Period;
 use App\Models\Posting;
 use App\Models\SignInLock;
+use App\Models\SupportIssue;
 use App\Models\Target;
 use App\Models\User;
 use App\Services\BackupService;
@@ -63,6 +64,7 @@ class AdminOverviewController extends Controller
             $out['teams'] = [
                 'departments' => Department::query()->count(),
                 'active_delegations' => Delegation::query()
+                    ->where('confirmation', Delegation::CONFIRMED)
                     ->whereNull('revoked_at')
                     ->where(fn ($q) => $q->whereNull('expires_on')->orWhere('expires_on', '>=', ConferenceClock::today($user->conference_id)))
                     ->count(),
@@ -102,7 +104,7 @@ class AdminOverviewController extends Controller
 
     /**
      * L250.1: the work waiting for the caller, each count only with its permission, in the caller's
-     * conference. No report content (L250.4). `support_issues` comes with the support log (part 7).
+     * conference. No report content (L250.4).
      *
      * @return array<string, mixed>
      */
@@ -137,6 +139,9 @@ class AdminOverviewController extends Controller
             $newest = Backup::query()->whereIn('status', [Backup::SUCCEEDED, Backup::FAILED])
                 ->orderByRaw('coalesce(finished_at, created_at) desc')->orderByDesc('id')->value('status');
             $q['backups'] = ['failed' => $newest === Backup::FAILED, 'overdue' => (bool) $summary['overdue'], 'restore_test_due' => (bool) $summary['restore_test_due']];
+        }
+        if ($user->can('support.manage')) {
+            $q['support_issues'] = SupportIssue::query()->whereIn('status', SupportIssue::UNRESOLVED)->count();
         }
         if ($user->can('users.manage')) {
             $q['locked_accounts'] = SignInLock::query()->where('locked_until', '>', now())

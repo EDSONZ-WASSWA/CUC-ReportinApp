@@ -99,7 +99,7 @@ function makeDelegation(User $user, string $scopeType, ?int $scopeId, ?int $form
 {
     app(CurrentConference::class)->within($user->conference_id, fn () => Delegation::query()->create([
         'user_id' => $user->id, 'form_id' => $formId, 'scope_type' => $scopeType,
-        'scope_id' => $scopeId, 'granted_by' => $user->id,
+        'scope_id' => $scopeId, 'granted_by' => $user->id, 'confirmation' => 'confirmed',
     ]));
 }
 

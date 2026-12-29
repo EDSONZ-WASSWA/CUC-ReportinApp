@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\ChurchController;
 use App\Http\Controllers\Api\V1\ChurchFiguresController;
 use App\Http\Controllers\Api\V1\ConfigController;
+use App\Http\Controllers\Api\V1\ConfirmationController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DeletionRequestController;
 use App\Http\Controllers\Api\V1\DeviceController;
@@ -218,6 +219,13 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::get('reports/routed', [RoutedReportsController::class, 'index']);
 
         Route::get('directory/org', [DirectoryController::class, 'org']);
+        // L265.2: the officer named in a seat or a delegation confirms or declines it.
+        Route::get('me/confirmations', [ConfirmationController::class, 'index']);
+        Route::post('assistant-seats/{id}/confirm', [ConfirmationController::class, 'confirmSeat'])->whereNumber('id');
+        Route::post('assistant-seats/{id}/decline', [ConfirmationController::class, 'declineSeat'])->whereNumber('id');
+        Route::post('delegations/{id}/confirm', [ConfirmationController::class, 'confirmDelegation'])->whereNumber('id');
+        Route::post('delegations/{id}/decline', [ConfirmationController::class, 'declineDelegation'])->whereNumber('id');
+
         Route::get('announcements', [AnnouncementController::class, 'index']);
         // L203.5: one announcement, the inbox item's shape; 404 for anyone it is not for.
         Route::get('announcements/{announcement}', [AnnouncementController::class, 'show'])->whereNumber('announcement');
@@ -402,6 +410,23 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::get('admin/audit-logs', [Admin\AuditLogController::class, 'index']);
             Route::get('admin/audit-logs/actions', [Admin\AuditLogController::class, 'actions']);
             Route::get('admin/audit-logs/export.xlsx', [Admin\AuditLogController::class, 'export'])->middleware('throttle:compiled-files');
+            // Phase 9 part 7 (L251): the security page, scoped like the audit log.
+            Route::get('admin/security/summary', [Admin\SecurityAdminController::class, 'summary']);
+            Route::get('admin/security/events', [Admin\SecurityAdminController::class, 'events']);
+            Route::get('admin/roles', [Admin\SecurityAdminController::class, 'roles']);
+        });
+        // Phase 9 part 7 (L252, L256.19): system status, release history and the mail test.
+        Route::middleware('permission:settings.manage')->group(function () {
+            Route::get('admin/system/status', [Admin\SystemAdminController::class, 'status']);
+            Route::get('admin/system/releases', [Admin\SystemAdminController::class, 'releases']);
+            Route::post('admin/system/mail-test', [Admin\SystemAdminController::class, 'mailTest'])->middleware('throttle:mail-test');
+        });
+        // Phase 9 part 7 (L253): the support log.
+        Route::middleware('permission:support.manage')->group(function () {
+            Route::get('admin/support-issues', [Admin\SupportIssueAdminController::class, 'index']);
+            Route::post('admin/support-issues', [Admin\SupportIssueAdminController::class, 'store']);
+            Route::get('admin/support-issues/{issue}', [Admin\SupportIssueAdminController::class, 'show'])->whereNumber('issue');
+            Route::put('admin/support-issues/{issue}', [Admin\SupportIssueAdminController::class, 'update'])->whereNumber('issue');
         });
         Route::post('admin/purge', [Admin\OpsAdminController::class, 'purge'])->middleware('permission:data.purge');
     });

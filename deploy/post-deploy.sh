@@ -16,9 +16,10 @@
 #   2. php artisan key:generate        (only when APP_KEY is empty)
 #   3. php artisan migrate --force
 #   4. php artisan db:seed             (first install — creates roles, admin, forms)
-#   5. storage symlink for /api/storage/* URLs
-#   6. php artisan queue:restart       (harmless no-op without a queue daemon)
-#   7. Prints the single cron line to add in cPanel → Cron Jobs.
+#   5. php artisan release:record      (adds api/release.json to the release history)
+#   6. storage symlink for /api/storage/* URLs
+#   7. php artisan queue:restart       (harmless no-op without a queue daemon)
+#   8. Prints the single cron line to add in cPanel → Cron Jobs.
 #
 # Idempotent: safe to re-run. migrate --force is a no-op when nothing is pending;
 # db:seed uses firstOrCreate-style seeders and will not clobber edited data —
@@ -67,6 +68,12 @@ php artisan migrate --force
 echo "==> php artisan db:seed (skips existing records)"
 php artisan db:seed --force
 
+# --- Release history (phase 9, L252.3) ----------------------------------------
+# The build wrote api/release.json (version, commit, build time); this appends it, with the deploy
+# time, to storage/app/releases.json, which the system status page reads. Re-running adds nothing.
+echo "==> php artisan release:record"
+php artisan release:record
+
 # --- Storage link ------------------------------------------------------------
 # artisan storage:link would create api/public/storage, which is NOT the served
 # directory (the served front controller is public_html/api/index.php). Create
@@ -95,7 +102,7 @@ echo ""
 echo "    * * * * * cd $API_DIR && php artisan schedule:run >> /dev/null 2>&1"
 echo ""
 echo "That single line drains the queue, sends overdue reminders, runs the"
-echo "weekly backup and the stale-backup reminder — see docs/deployment.md."
+echo "daily backup and the stale-backup reminder — see docs/deployment.md."
 echo ""
 echo "Remember: storage/ and bootstrap/cache/ must be writable by PHP"
 echo "(cPanel: 755/775 usually suffices; the app only writes inside storage/)."

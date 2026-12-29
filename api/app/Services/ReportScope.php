@@ -365,6 +365,8 @@ final class ReportScope
     {
         return $user->rememberPosting('delegations', function () use ($user) {
             $delegations = $user->delegations()
+                // L265.2: only a delegation the officer has confirmed.
+                ->where('confirmation', Delegation::CONFIRMED)
                 ->whereNull('revoked_at')
                 ->where(fn ($q) => $q->whereNull('expires_on')->orWhere('expires_on', '>=', ConferenceClock::today($user->conference_id)))
                 ->get();

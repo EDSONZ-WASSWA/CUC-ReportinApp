@@ -234,7 +234,7 @@ it('gives the overview queues by permission, without the three removed attention
     Backup::query()->create(['path' => null, 'size' => 0, 'status' => Backup::FAILED, 'finished_at' => now()->subDay()]);
 
     $body = $this->getJson('/api/v1/admin/overview', p9cH($this->admin))->assertOk()->json();
-    expect(array_keys($body['queues']))->toBe(['registrations', 'edit_requests', 'postings_to_fix', 'form_requests', 'interventions', 'backups', 'locked_accounts', 'deletion_requests'])
+    expect(array_keys($body['queues']))->toBe(['registrations', 'edit_requests', 'postings_to_fix', 'form_requests', 'interventions', 'backups', 'support_issues', 'locked_accounts', 'deletion_requests'])
         ->and($body['queues']['registrations'])->toBe(1)
         ->and($body['queues']['locked_accounts'])->toBe(1)
         ->and($body['queues']['interventions'])->toBe(['pending' => 0, 'live' => 0])

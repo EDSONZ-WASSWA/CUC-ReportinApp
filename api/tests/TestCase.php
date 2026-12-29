@@ -203,6 +203,7 @@ abstract class TestCase extends BaseTestCase
             OfficerAssistant::withoutGlobalScope('conference')->create([
                 'conference_id' => $conference->id, 'assistant_user_id' => $user->id,
                 'officer_user_id' => User::factory()->create(['conference_id' => $conference->id])->id, 'permissions' => null,
+                'confirmation' => 'confirmed',
             ]);
         }
 

@@ -169,7 +169,7 @@ test('the officer named in requested_by must hold an approved account', function
     expect(DB::table('delegations')->where('user_id', $delegate->id)->exists())->toBeFalse();
 })->with(['pending', 'rejected', 'deactivated']);
 
-test('a grant for all forms tells the officer so in the notification', function () {
+test('a request for all forms tells the officer so in the notification', function () {
     $admin = $this->makeUser('it_admin');
     $president = $this->makeUser('president');
     $delegate = $this->makeUser('district_pastor', $this->district('Masaka'));
@@ -177,8 +177,9 @@ test('a grant for all forms tells the officer so in the notification', function 
     $this->postJson('/api/v1/admin/delegations', ['user_id' => $delegate->id, 'scope_type' => 'district', 'scope_id' => $this->district('Makerere')->id,
         'expires_on' => now()->addDays(10)->toDateString(), 'requested_by' => $president->id], rfh($admin))->assertCreated();
 
-    $note = AppNotification::withoutGlobalScope('conference')->where('user_id', $president->id)->where('type', 'delegation_granted')->sole();
-    expect($note->body)->toContain('may fill '.__('cuc.delegation.all_forms').' for Makerere');
+    // L265.2: the officer is asked to confirm it.
+    $note = AppNotification::withoutGlobalScope('conference')->where('user_id', $president->id)->where('type', 'delegation_requested')->sole();
+    expect($note->body)->toContain('would fill '.__('cuc.delegation.all_forms').' for Makerere');
 });
 
 test('a delegation never opens report content to an IT admin, whenever it was granted', function () {
@@ -188,6 +189,7 @@ test('a delegation never opens report content to an IT admin, whenever it was gr
     $admin = $this->makeUser('it_admin');
     rfWithin(fn () => Delegation::query()->create([
         'user_id' => $admin->id, 'scope_type' => 'conference', 'granted_by' => $admin->id, 'expires_on' => now()->addDays(5)->toDateString(),
+        'confirmation' => 'confirmed',
     ]));
 
     expect($this->getJson('/api/v1/submissions', rfh($admin))->assertOk()->json('meta.total'))->toBe(0);
@@ -684,9 +686,31 @@ test('publishing in the builder syncs filler and sign-off, refuses a bad applies
     $next = ['applies_from' => null, 'requires_sign_off' => true, 'filler' => 'pastorate', 'due_rule' => ['offset_days' => 12]] + $definition;
     $this->putJson('/api/v1/design/forms/youth_q/draft', ['definition' => $next], rfh($admin))->assertOk();
     $approve();
-    $this->postJson('/api/v1/design/forms/youth_q/publish', [], rfh($admin))->assertOk();
+    // L265.1: a new due rule is a policy change: the impact says so up front, and the publish
+    // names its approval, kept on the policy row and in its audit entry.
+    $impact = $this->getJson('/api/v1/design/forms/youth_q/impact', rfh($admin))->assertOk();
+    expect($impact->json('due_rule_changes'))->toBeTrue()
+        ->and($impact->json('due_rule.version'))->toBe(['type' => 'days_after_end', 'days' => 12])
+        ->and($impact->json('due_rule.in_force.days'))->not->toBe(12)
+        ->and($impact->json('due_rule.effective_from'))->toBeString();
+    $this->postJson('/api/v1/design/forms/youth_q/publish', [], rfh($admin))->assertStatus(422)
+        ->assertJsonPath('error.code', 'policy_approval_required')->assertJsonPath('error.details.field', 'approval');
+    expect(rfWithin(fn () => $form->fresh()->draftVersion()?->state))->toBe('in_review');
+    $this->postJson('/api/v1/design/forms/youth_q/publish', ['approval' => ['by' => 'Executive Committee', 'reference' => 'X']], rfh($admin))
+        ->assertStatus(422)->assertJsonPath('error.code', 'validation_failed');
+    $approval = ['by' => 'Executive Committee', 'reference' => 'EXCOM 9', 'on' => now()->subDay()->toDateString()];
+    $this->postJson('/api/v1/design/forms/youth_q/publish', ['approval' => $approval], rfh($admin))->assertOk();
     $fresh = $form->fresh();
+    $row = rfWithin(fn () => ReportingPolicy::query()->where('scope', 'form')->where('form_id', $form->id)->where('key', 'due_rule')->latest('id')->first());
     expect($fresh->requires_sign_off)->toBeTrue()
-        ->and(rfWithin(fn () => ReportingPolicy::query()->where('scope', 'form')->where('form_id', $form->id)->where('key', 'due_rule')->latest('id')->value('value')))
-        ->toBe(['type' => 'days_after_end', 'days' => 12]);
+        ->and($row->value)->toBe(['type' => 'days_after_end', 'days' => 12])
+        ->and([$row->approved_by, $row->approval_reference, $row->approved_on?->toDateString()])->toBe(array_values($approval))
+        ->and(AuditLog::withoutGlobalScope('conference')->where('action', 'reporting_policy.update')->where('subject_id', (string) $row->id)->latest('id')->value('meta')['approval'])
+        ->toBe($approval);
+
+    // The same rule again changes nothing, so the next publish needs no approval.
+    $this->putJson('/api/v1/design/forms/youth_q/draft', ['definition' => ['requires_sign_off' => false] + $next], rfh($admin))->assertOk();
+    $approve();
+    expect($this->getJson('/api/v1/design/forms/youth_q/impact', rfh($admin))->assertOk()->json('due_rule_changes'))->toBeFalse();
+    $this->postJson('/api/v1/design/forms/youth_q/publish', [], rfh($admin))->assertOk();
 });

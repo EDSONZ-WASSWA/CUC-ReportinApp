@@ -16,11 +16,22 @@ class Delegation extends Model
     /** Generated and system columns are never mass-assigned. */
     protected $guarded = ['id', 'alive_key', 'conference_key', 'subject_key', 'active_pastor_district', 'created_at', 'updated_at', 'deleted_at'];
 
+    /** L265.2: a delegation grants only once the officer who asked (`requested_by`) confirms. */
+    public const PENDING = 'pending';
+
+    public const CONFIRMED = 'confirmed';
+
+    public const DECLINED = 'declined';
+
+    public const LAPSED = 'lapsed';
+
     protected function casts(): array
     {
         return [
             'expires_on' => 'date',
             'revoked_at' => 'datetime',
+            'lapses_at' => 'datetime',
+            'decided_at' => 'datetime',
         ];
     }
 
