@@ -94,12 +94,13 @@ export async function runLeaveDevice(): Promise<void> {
   await Promise.allSettled([...leaveListeners].map((listener) => listener()));
 }
 
-/** L239: the last session ended for want of use; the sign-in screen says so until someone signs in. */
-let idleEnded = false;
-export const noteIdleEnd = (ended: boolean): void => {
-  idleEnded = ended;
+/** L239, L262.3: why the server ended the last session; the sign-in screen says so until someone signs in. */
+export type SessionEnd = 'idle' | 'ended' | null;
+let sessionEnd: SessionEnd = null;
+export const noteSessionEnd = (end: SessionEnd): void => {
+  sessionEnd = end;
 };
-export const endedForIdleness = (): boolean => idleEnded;
+export const sessionEndNotice = (): SessionEnd => sessionEnd;
 
 const endedListeners = new Set<Listener>();
 

@@ -9,20 +9,24 @@ import {
 } from '../../../features/admin/api';
 import { DepartmentsTab } from '../../../features/admin/DepartmentsTab';
 import { UserPicker, type PickedUser } from '../../../features/admin/UserPicker';
+import { delegationBody, EMPTY_DELEGATION, firstExpiry, scopeText, type DelegationInput } from '../../../features/admin/delegations';
+import { zoneLabel, zoneOptions } from '../../../features/accounts/model';
+import { useFormChoices } from '../../../features/settings/api';
+import { useTerms } from '../../../i18n/useTerms';
+import { useConfDate } from '../../../lib/useConfDate';
 import { api, ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
 import { useTheme } from '../../../lib/theme';
+import { Combobox } from '../../../ui/Combobox';
+import { DatePicker } from '../../../ui/DatePicker';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Modal } from '../../../ui/Modal';
 import { NeuButton } from '../../../ui/NeuButton';
-import { NeuInput } from '../../../ui/NeuInput';
 import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { SkeletonBlock } from '../../../ui/states';
 import { errorField, retiredErrorKey } from '../../../features/structure/model';
-
-type DelegationInput = { user_id: number; requested_by: number; scope_type: 'district'; scope_id: number; form_key?: string; expires_on: string };
 
 const DELEGATION_ERRORS = ['delegation_to_self', 'it_admin_role_conflict', 'user_not_approved', 'district_required', 'unknown_form', 'requested_by_not_officer'];
 
@@ -195,22 +199,23 @@ function DelegationsTab() {
   const { theme } = useTheme();
   const { data, isLoading } = useDelegations();
   const zones = useOrgDirectory().data ?? [];
-  const districts = zones.flatMap((z) => z.districts);
+  const terms = useTerms();
+  const today = useConfDate().today();
+  const forms = useFormChoices().data ?? [];
   // Only approved (active) officers, every page of each role.
   const presidents = useAllAdminUsers({ role: 'president', status: 'approved' }).data ?? [];
   const secretaries = useAllAdminUsers({ role: 'executive_secretary', status: 'approved' }).data ?? [];
   const treasurers = useAllAdminUsers({ role: 'executive_treasurer', status: 'approved' }).data ?? [];
   const officers = [...presidents, ...secretaries, ...treasurers].filter((u, i, all) => u.status === 'approved' && all.findIndex((x) => x.id === u.id) === i);
   const [delegate, setDelegate] = useState<PickedUser | null>(null);
-  const [requestedBy, setRequestedBy] = useState(0);
-  const [scopeId, setScopeId] = useState(0);
-  const [expires, setExpires] = useState('');
-  const [formKey, setFormKey] = useState('');
+  const [zoneId, setZoneId] = useState<number | null>(null);
+  const [draft, setDraft] = useState(EMPTY_DELEGATION);
+  const set = (patch: Partial<typeof EMPTY_DELEGATION>) => setDraft((d) => ({ ...d, ...patch }));
   const create = useAdminMutation((b: DelegationInput) => api('admin/delegations', { method: 'POST', body: b }), ['admin-delegations']);
   const revoke = useAdminMutation((id: number) => api(`admin/delegations/${id}/revoke`, { method: 'POST' }), ['admin-delegations']);
   const [err, setErr] = useState<string | null>(null);
 
-  const expiresOk = /^\d{4}-\d{2}-\d{2}$/.test(expires) && expires > new Date().toISOString().slice(0, 10);
+  const body = delegationBody({ ...draft, user_id: delegate?.id ?? null }, today);
 
   return (
     <>
@@ -219,25 +224,37 @@ function DelegationsTab() {
       <Text style={[styles.meta, { color: theme.textSoft, marginTop: 8 }]}>{t('admin.delegation_requested_by')}</Text>
       <View style={styles.chips}>
         {officers.map((o) => (
-          <Pressable key={o.id} onPress={() => setRequestedBy(o.id)} style={[styles.chip, { borderColor: theme.glassBorder }, requestedBy === o.id && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: requestedBy === o.id }}>
-            <Text style={[styles.chipText, { color: theme.textSoft }, requestedBy === o.id && { color: theme.accent }]}>{o.name}</Text>
+          <Pressable key={o.id} onPress={() => set({ requested_by: o.id })} style={[styles.chip, { borderColor: theme.glassBorder }, draft.requested_by === o.id && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: draft.requested_by === o.id }}>
+            <Text style={[styles.chipText, { color: theme.textSoft }, draft.requested_by === o.id && { color: theme.accent }]}>{o.name}</Text>
           </Pressable>
         ))}
       </View>
-      <Text style={[styles.meta, { color: theme.textSoft }]}>{t('admin.delegation_district')}</Text>
-      <View style={styles.chips}>
-        {districts.map((o) => (
-          <Pressable key={o.id} onPress={() => setScopeId(o.id)} style={[styles.chip, { borderColor: theme.glassBorder }, scopeId === o.id && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: scopeId === o.id }}>
-            <Text style={[styles.chipText, { color: theme.textSoft }, scopeId === o.id && { color: theme.accent }]}>{o.name}</Text>
-          </Pressable>
-        ))}
-      </View>
-      <NeuInput label={t('admin.delegation_form_key')} value={formKey} onChangeText={setFormKey} autoCapitalize="none" autoCorrect={false} />
-      <NeuInput label={t('admin.delegation_expires')} value={expires} onChangeText={setExpires} autoCapitalize="none" />
-      <NeuButton title={t('common.grant')} disabled={!delegate || !requestedBy || !scopeId || !expiresOk} onPress={() => {
+      <Combobox
+        label={zoneLabel(zones, terms.level('zone'), terms.level('station'))}
+        value={zoneId === null ? null : String(zoneId)}
+        options={zoneOptions(zones, terms.level('station'))}
+        onChange={(v) => { setZoneId(v ? Number(v) : null); set({ district_id: null }); }}
+      />
+      <Combobox
+        label={terms.level('district')}
+        disabled={zoneId === null}
+        value={draft.district_id === null ? null : String(draft.district_id)}
+        options={(zones.find((z) => z.id === zoneId)?.districts ?? []).map((d) => ({ value: String(d.id), label: d.name }))}
+        onChange={(v) => set({ district_id: v ? Number(v) : null })}
+      />
+      <Combobox
+        label={t('admin.delegation_form')}
+        clearable
+        value={draft.form_key}
+        options={forms.filter((f) => f.published_version !== null).map((f) => ({ value: f.key, label: `${f.name} (${f.key})` }))}
+        onChange={(form_key) => set({ form_key })}
+      />
+      <DatePicker label={t('admin.delegation_until')} value={draft.expires_on} onChange={(expires_on) => set({ expires_on })} min={firstExpiry(today)} />
+      <NeuButton title={t('common.grant')} disabled={!body} loading={create.isPending} onPress={() => {
+        if (!body) return;
         setErr(null);
-        create.mutateAsync({ user_id: delegate!.id, requested_by: requestedBy, scope_type: 'district', scope_id: scopeId, form_key: formKey || undefined, expires_on: expires })
-          .then(() => { setDelegate(null); setFormKey(''); setExpires(''); setRequestedBy(0); setScopeId(0); }).catch((e) => setErr(delegationError(e, t)));
+        create.mutateAsync(body)
+          .then(() => { setDelegate(null); setZoneId(null); setDraft(EMPTY_DELEGATION); }).catch((e) => setErr(delegationError(e, t)));
       }} />
       {err ? <Text accessibilityRole="alert" style={[styles.meta, { color: theme.danger }]}>{err}</Text> : null}
       <Text style={[styles.section, { color: theme.text }]}>{t('admin.delegations')}</Text>
@@ -247,7 +264,7 @@ function DelegationsTab() {
           <View style={{ flex: 1 }}>
             <Text style={[styles.name, { color: theme.text }]}>{d.user.name}</Text>
             <Text style={[styles.meta, { color: theme.textSoft }]}>
-              {d.form?.key ?? t('admin.all_forms')} · {t(`common.${d.scope_type}`, d.scope_type)}{d.scope_id ? ` #${d.scope_id}` : ''}
+              {d.form?.key ?? t('admin.all_forms')} · {scopeText(d, zones, t(`common.${d.scope_type}`, d.scope_type))}
               {d.expires_on ? ` · ${t('admin.expires_on', { date: d.expires_on })}` : ''}
               {d.revoked ? ` · ${t('admin.revoked')}` : d.live ? ` · ${t('admin.live')}` : ` · ${t('admin.expired')}`}
             </Text>

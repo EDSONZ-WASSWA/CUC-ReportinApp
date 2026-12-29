@@ -1,4 +1,5 @@
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -9,26 +10,32 @@ import { base32Bytes, STEP_SECONDS, stepAt, totp } from './totp';
  * are enrolled beforehand with `E2E_TOTP_SECRET` (default: the API suite's test-only secret).
  *
  * The server refuses a code from a step the account has used (`totp_last_step`), so the last step used for each
- * account is kept in `test-results/totp-steps.json`, shared by workers, and a sign-in waits for a later one.
+ * account is kept in its own file under `test-results/totp-steps/`, shared by workers, and a sign-in waits for a
+ * later one.
  * Playwright empties that folder when a run starts, so a refused code is also tried again at the next step.
  */
 const SECRET = process.env.E2E_TOTP_SECRET ?? 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
-const MEMORY = path.resolve(__dirname, '../test-results/totp-steps.json');
+const MEMORY = path.resolve(__dirname, '../test-results/totp-steps');
 const DEVICE_ID = 'cuc-e2e-real-api-device';
 const TRIES = 3;
 
-const steps = (): Record<string, number> => (fs.existsSync(MEMORY) ? JSON.parse(fs.readFileSync(MEMORY, 'utf8')) : {});
+const fileOf = (account: string) => path.join(MEMORY, createHash('sha256').update(account).digest('hex'));
+const lastStep = (file: string): number => (fs.existsSync(file) ? Number(fs.readFileSync(file, 'utf8')) : 0);
 
 /** A code of a step this account has not used, waiting for one if need be. */
 async function nextCode(identifier: string): Promise<string> {
   const account = identifier.trim().toLowerCase();
-  const used = steps()[account] ?? 0;
+  const file = fileOf(account);
+  const used = lastStep(file);
   while (stepAt(Date.now() / 1000) <= used) {
     await new Promise((done) => setTimeout(done, (used + 1) * STEP_SECONDS * 1000 - Date.now() + 500));
   }
   const step = stepAt(Date.now() / 1000);
-  fs.mkdirSync(path.dirname(MEMORY), { recursive: true });
-  fs.writeFileSync(MEMORY, JSON.stringify({ ...steps(), [account]: step }));
+  fs.mkdirSync(MEMORY, { recursive: true });
+  // Written aside and renamed over, so another worker never reads half a file.
+  const aside = `${file}.${process.pid}`;
+  fs.writeFileSync(aside, String(step));
+  fs.renameSync(aside, file);
   return totp(base32Bytes(SECRET), step);
 }
 

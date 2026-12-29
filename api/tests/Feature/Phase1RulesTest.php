@@ -171,7 +171,9 @@ test('a policy change applies from the next period only, is previewed and audite
     $preview = $this->postJson('/api/v1/admin/reporting-policies/preview', $body, p1rh($admin))->assertOk();
     expect($preview->json('effective_from'))->toBe($nextMonth->starts_on->toDateString());
 
-    $this->putJson('/api/v1/admin/reporting-policies', $body, p1rh($admin))->assertOk();
+    // L256.15: a policy names its approval.
+    $this->putJson('/api/v1/admin/reporting-policies', $body, p1rh($admin))->assertUnprocessable();
+    $this->putJson('/api/v1/admin/reporting-policies', $body + ['approval' => ['by' => 'Executive Committee', 'reference' => 'EXCOM 1', 'on' => now()->subDay()->toDateString()]], p1rh($admin))->assertOk();
     $this->putJson('/api/v1/admin/reporting-policies', ['scope' => 'cycle', 'cycle' => 'monthly', 'key' => 'edit_window_hours', 'value' => -1], p1rh($admin))
         ->assertStatus(422);
     // Officers and pastors do not set policy.

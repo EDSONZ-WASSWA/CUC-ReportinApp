@@ -105,7 +105,7 @@ export function useWrite<T = unknown>() {
   return useMutation({
     mutationFn: ({ path, method = 'POST', body }: { path: string; method?: 'POST' | 'PUT' | 'DELETE'; body?: unknown }) => api<T>(path, { method, body }),
     onSettled: () => {
-      for (const key of ['admin-users', 'admin-user', 'admin-user-security', 'admin-postings', 'admin-to-fix', 'admin-edit-requests', 'admin-dept-members', 'admin-zone-leaders', 'admin-assistants']) {
+      for (const key of ['admin-users', 'admin-user', 'admin-user-security', 'admin-postings', 'admin-to-fix', 'admin-edit-requests', 'admin-dept-members', 'admin-zone-leaders', 'admin-assistants', 'admin-overview']) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
     },
@@ -126,7 +126,11 @@ export type PostingRow = {
   status: string;
   starts_on: string | null;
   ends_on: string | null;
+  /** L262.5: what this caller may do with it. */
+  can?: PostingCan;
 };
+
+export type PostingCan = { end: boolean; transfer: boolean };
 
 export type ToFixRow = {
   post_type: string;
@@ -136,7 +140,7 @@ export type ToFixRow = {
   expected: number;
   code: string;
   posting_id?: number;
-  postings: { id: number; user: (Named & { status: string }) | null; starts_on: string | null }[];
+  postings: { id: number; user: (Named & { status: string }) | null; starts_on: string | null; can?: PostingCan }[];
 };
 
 export function usePostings(filters: Record<string, string | number | undefined>) {

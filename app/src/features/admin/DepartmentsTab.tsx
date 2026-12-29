@@ -32,7 +32,7 @@ export function DepartmentsTab() {
   const [name, setName] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const create = useAdminMutation((b: { key: string; name: string }) => api('admin/departments', { method: 'POST', body: b }), ['admin-departments']);
-  const restore = useAdminMutation((id: number) => api(`admin/departments/${id}/restore`, { method: 'POST' }), ['admin-departments']);
+  const restore = useAdminMutation((id: number) => api(`admin/departments/${id}/restore`, { method: 'POST' }), ['admin-departments', 'admin-department-history']);
   const done = (text: string) => { setDialog(null); setMessage({ ok: true, text }); };
 
   return (
@@ -131,7 +131,7 @@ function Rename({ row, onDone }: { row: DepartmentRow; onDone: () => void }) {
   const failText = useFailText();
   const [name, setName] = useState(row.name);
   const [error, setError] = useState<string | null>(null);
-  const save = useAdminMutation((b: { name: string }) => api(`admin/departments/${row.id}`, { method: 'PUT', body: b }), ['admin-departments', 'config']);
+  const save = useAdminMutation((b: { name: string }) => api(`admin/departments/${row.id}`, { method: 'PUT', body: b }), ['admin-departments', 'admin-department-history', 'config']);
   return (
     <View>
       <NeuInput label={t('common.name')} value={name} onChangeText={(v) => { setName(v); setError(null); }} maxLength={200} />
@@ -149,7 +149,7 @@ function Retire({ row, onDone }: { row: DepartmentRow; onDone: () => void }) {
   const today = useConfDate().today();
   const [on, setOn] = useState(today);
   const [error, setError] = useState<string | null>(null);
-  const retire = useAdminMutation((b: { on: string }) => api(`admin/departments/${row.id}/retire`, { method: 'POST', body: b }), ['admin-departments']);
+  const retire = useAdminMutation((b: { on: string }) => api(`admin/departments/${row.id}/retire`, { method: 'POST', body: b }), ['admin-departments', 'admin-department-history']);
   const send = () => {
     setError(null);
     retire.mutateAsync({ on }).then(onDone).catch((e) => {

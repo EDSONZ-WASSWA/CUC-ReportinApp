@@ -340,7 +340,8 @@ test('the overview and profile user counts cover only the caller’s conference'
     $activeHere = User::query()->where('conference_id', $cuc)->where('status', 'approved')->count();
 
     $overview = $this->getJson('/api/v1/admin/overview', lfh($admin))->assertOk();
-    expect($overview->json('attention.pending_approvals'))->toBe($pendingHere)
+    // L261.4: `attention.pending_approvals` left the overview; the user counts stay.
+    expect($overview->json('attention'))->not->toHaveKey('pending_approvals')
         ->and($overview->json('users.pending'))->toBe($pendingHere)
         ->and($overview->json('users.active'))->toBe($activeHere);
 

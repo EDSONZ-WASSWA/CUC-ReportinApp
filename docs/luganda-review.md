@@ -292,3 +292,40 @@ The API side added 7 messages in `api/lang/en/cuc.php`:
 - `cuc.errors.range_year_anchor`
 
 `api/lang/lg/` does not exist yet, so they show in English (D43).
+
+## Phase 9 strings awaiting translation (English placeholders in `lg.json`, 29 Dec 2026)
+
+Phase 9 added 930 keys to `en.json`, for the IT admin console. All of them are in `lg.json` with their English text, so the parity test passes.
+
+To find them, look for the keys in these areas whose `lg.json` text is the same as their `en.json` text.
+
+**Translate these first.** They are on screens that pastors, treasurers and officers see:
+- **auth** (4). Covers the suspended account and the sign-out notices: `auth.account_suspended`, `auth.account_suspended_until`, `auth.session_ended`, `auth.signed_out_idle`.
+- **second_step** (78). Covers the second sign-in step, setting up an authenticator app, recovery codes and the email code.
+- **devices** (13). Covers signed-in devices and signing them out.
+- **privacy** (4). Covers the public privacy page.
+- **deletion** (24). Covers "Ask to delete my account" and the IT admin's queue for those requests.
+- **access** (76). Covers the Access requests page, where the people who receive a report approve, refuse or revoke the IT admin's request to see it.
+- **account_changes** (10). Covers the officers' feed "Account changes by the IT admin".
+
+**Then these.** Only the IT admin and the system owners see them:
+- **accounts** (97)
+- **admin** (4)
+- **audit** (154)
+- **backups** (30)
+- **console** (77)
+- **currencies** (11)
+- **departments** (26)
+- **edit_requests** (25)
+- **postings** (38)
+- **reporting** (62)
+- **security** (77)
+- **settings** (29)
+- **support** (37)
+- **system_status** (53)
+
+Three existing keys changed their English text: `auth.position_treasurer_hint`, `auth.position_assistant_treasurer_hint` (they no longer point to a part of the form that has moved) and `backups.empty_hint`. None of them had a Luganda text.
+
+75 keys were removed with the screens they served: the old admin dashboard's attention items and shortcut chips, the menu items Admin, Approvals and Backups (now inside the console), and the settings `backups.retention` and `session.idle_timeout_minutes`. Two of them had a Luganda text: `auth.claim_station_director` and `auth.claim_zone_leader`. Registration now picks the role from a fixed list.
+
+The API's new messages in `api/lang/en/cuc.php` will be listed here at the end of phase 9.

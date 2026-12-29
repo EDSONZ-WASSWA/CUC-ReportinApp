@@ -34,6 +34,7 @@ export default function SecondStepScreen() {
   const [left, setLeft] = useState<number | null>(null);
   const [locked, setLocked] = useState(false);
   const [emailed, setEmailed] = useState(false);
+  const [emailOff, setEmailOff] = useState(false);
   const [wait, setWait] = useState(0);
   const [busy, setBusy] = useState(false);
   const [sending, setSending] = useState(false);
@@ -51,7 +52,9 @@ export default function SecondStepScreen() {
     cancelSecondStep();
     router.replace('/login' as never);
   };
-  const failed = (e: unknown) => {
+  const failed = (e: unknown, asked: Method) => {
+    // The server cannot send this person a code; asking again would only be refused again.
+    if (asked === 'email' && (e as { code?: string }).code === 'second_step_method_unavailable') setEmailOff(true);
     const r = refusal(e);
     if (r.restart) {
       cancelSecondStep();
@@ -75,7 +78,7 @@ export default function SecondStepScreen() {
       router.replace((returnTo ?? home) as never);
     } catch (e) {
       setCode('');
-      failed(e);
+      failed(e, method);
       setBusy(false);
     }
   };
@@ -89,7 +92,7 @@ export default function SecondStepScreen() {
       setCode('');
       setEmailed(true);
     } catch (e) {
-      failed(e);
+      failed(e, 'email');
     } finally {
       setSending(false);
     }
@@ -148,7 +151,7 @@ export default function SecondStepScreen() {
               title={wait > 0 ? t('second_step.email_wait', { seconds: wait }) : t(emailed ? 'second_step.email_again' : 'second_step.email_me')}
               variant="ghost"
               loading={sending}
-              disabled={wait > 0}
+              disabled={wait > 0 || emailOff}
               onPress={() => void sendEmail()}
             />
             {emailed ? <InlineMessage kind="ok">{t('second_step.email_sent', { email: challenge.email_hint ?? '' })}</InlineMessage> : null}

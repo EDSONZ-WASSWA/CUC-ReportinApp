@@ -3,18 +3,23 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AccountDeletionRequest;
 use App\Models\Backup;
 use App\Models\Currency;
 use App\Models\Delegation;
 use App\Models\Department;
-use App\Models\District;
+use App\Models\EditRequest;
 use App\Models\Form;
+use App\Models\FormRequest;
 use App\Models\FormVersion;
+use App\Models\Intervention;
 use App\Models\Period;
 use App\Models\Posting;
-use App\Models\Submission;
+use App\Models\SignInLock;
 use App\Models\Target;
 use App\Models\User;
+use App\Services\BackupService;
+use App\Services\Postings\PostingRules;
 use App\Support\ConferenceClock;
 use App\Support\ReportingStart;
 use Illuminate\Http\JsonResponse;
@@ -33,10 +38,8 @@ class AdminOverviewController extends Controller
         $user = $request->user();
         $out = ['attention' => []];
 
-        // ---- Needs-your-attention items (each individually gated) ----
-        if ($user->can('users.approve')) {
-            $out['attention']['pending_approvals'] = User::query()->where('conference_id', $user->conference_id)->where('status', 'pending')->count();
-        }
+        // ---- Needs-your-attention items (each individually gated). L261.4: the pending approvals,
+        // the returned reports and the duplicate pastor claims left; the queues below replace them. ----
         if ($user->can('backups.manage')) {
             $last = Backup::query()->whereNotNull('downloaded_at')->orderByDesc('downloaded_at')->value('downloaded_at');
             $out['attention']['backup_never_downloaded'] = $last === null;
@@ -44,25 +47,9 @@ class AdminOverviewController extends Controller
                 ? null
                 : (int) floor(abs(now()->floatDiffInDays(Carbon::parse($last))));
         }
-        if ($user->can('reports.view.all')) {
-            $out['attention']['returned_open'] = Submission::query()->where('status', 'returned')->count();
-        }
-        if ($user->can('users.manage')) {
-            // The DB allows only one active pastor per district, so the conflict to surface
-            // is a pending claim on a district that already has one (ApprovalService 'conflict').
-            $dupes = Posting::query()
-                ->where('position', 'district_pastor')
-                ->where('status', 'pending')
-                ->whereIn('district_id', Posting::query()
-                    ->where('position', 'district_pastor')->where('status', 'active')
-                    ->select('district_id'))
-                ->pluck('district_id')
-                ->unique();
-            $out['attention']['duplicate_pastor_districts'] = District::query()
-                ->whereIn('id', $dupes)
-                ->orderBy('name')
-                ->get(['id', 'name'])
-                ->all();
+        $queues = self::queues($user);
+        if ($queues !== []) {
+            $out['queues'] = $queues;
         }
 
         // ---- Section cards ----
@@ -98,7 +85,8 @@ class AdminOverviewController extends Controller
             ];
         }
         if ($user->can('audit.view') || $user->can('settings.manage') || $user->can('data.purge') || $user->can('backups.manage')) {
-            $last = Backup::query()->orderByDesc('created_at')->value('created_at');
+            // Days since the newest successful backup: a failed run is no backup.
+            $last = Backup::query()->where('status', Backup::SUCCEEDED)->selectRaw('max(coalesce(finished_at, created_at)) as at')->value('at');
             $out['system'] = [
                 'last_backup_days' => $last === null ? null : (int) floor(abs(now()->floatDiffInDays(Carbon::parse($last)))),
                 'storage_used_pct' => self::storageUsedPct(),
@@ -110,6 +98,53 @@ class AdminOverviewController extends Controller
         }
 
         return response()->json($out);
+    }
+
+    /**
+     * L250.1: the work waiting for the caller, each count only with its permission, in the caller's
+     * conference. No report content (L250.4). `support_issues` comes with the support log (part 7).
+     *
+     * @return array<string, mixed>
+     */
+    private static function queues(User $user): array
+    {
+        $conferenceId = (int) $user->conference_id;
+        $q = [];
+        if ($user->can('users.approve')) {
+            // The pastor claims GET /registrations lists (ApprovalService::pending), uncapped.
+            $q['registrations'] = User::query()->where('conference_id', $conferenceId)->where('status', 'pending')
+                ->whereHas('postings', fn ($p) => $p->where('status', 'pending')->where('post_type', Posting::TYPE_DISTRICT))
+                ->count();
+        }
+        if ($user->can('edit_requests.decide')) {
+            $q['edit_requests'] = EditRequest::query()->where('status', 'pending')->count();
+        }
+        if ($user->can('postings.manage')) {
+            $q['postings_to_fix'] = count(PostingRules::toFix());
+        }
+        if ($user->can('forms.design')) {
+            $q['form_requests'] = FormRequest::query()->whereNotIn('status', FormRequest::CLOSED)->count();
+        }
+        if ($user->can('interventions.request')) {
+            $q['interventions'] = [
+                'pending' => Intervention::query()->where('requested_by', $user->id)->where('status', 'pending')->count(),
+                'live' => Intervention::query()->where('requested_by', $user->id)->where('status', 'approved')->where('expires_at', '>', now())->count(),
+            ];
+        }
+        if ($user->can('backups.manage')) {
+            $summary = BackupService::summary();
+            $newest = Backup::query()->whereIn('status', [Backup::SUCCEEDED, Backup::FAILED])
+                ->orderByRaw('coalesce(finished_at, created_at) desc')->orderByDesc('id')->value('status');
+            $q['backups'] = ['failed' => $newest === Backup::FAILED, 'overdue' => (bool) $summary['overdue'], 'restore_test_due' => (bool) $summary['restore_test_due']];
+        }
+        if ($user->can('users.manage')) {
+            $q['locked_accounts'] = SignInLock::query()->where('locked_until', '>', now())
+                ->whereIn('user_id', User::query()->where('conference_id', $conferenceId)->select('id'))
+                ->distinct()->count('user_id');
+            $q['deletion_requests'] = AccountDeletionRequest::query()->where('status', AccountDeletionRequest::PENDING)->count();
+        }
+
+        return $q;
     }
 
     /** Earliest upcoming due date across published forms' latest started periods. */

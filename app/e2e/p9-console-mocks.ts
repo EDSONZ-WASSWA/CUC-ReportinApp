@@ -119,8 +119,8 @@ const issue = (id: number, patch: Record<string, unknown> = {}) => ({
 });
 const ISSUES = [issue(12), issue(11, { title: 'Upload stops at half', category: 'upload', status: 'escalated', account: null, escalated_at: at(-1) })];
 
-/** `signedIn: false` answers only the public reads, with no stored token. */
-export async function mockConsole(page: Page, signedIn = true, extra: string[] = []): Promise<{ requests: Seen[] }> {
+/** `signedIn: false` answers only the public reads, with no stored token; `as` changes who is signed in. */
+export async function mockConsole(page: Page, signedIn = true, as: Partial<typeof ADMIN> = {}): Promise<{ requests: Seen[] }> {
   const requests: Seen[] = signedIn ? (await mockAccounts(page)).requests : [];
   if (!signedIn) {
     await page.context().addInitScript((api) => {
@@ -148,12 +148,12 @@ export async function mockConsole(page: Page, signedIn = true, extra: string[] =
     if (p === 'auth/register') return answer({ status: 'pending' }, 201);
     if (!signedIn) return route.fulfill({ status: 401, headers: cors, contentType: 'application/json', body: '{"error":{"code":"unauthenticated","message":"x"}}' });
 
-    if (p === 'me') return answer({ user: { ...ADMIN, permissions: [...ADMIN.permissions, ...extra] } });
+    if (p === 'me') return answer({ user: { ...ADMIN, ...as } });
     if (p === 'admin/overview') return answer(OVERVIEW);
     if (p === 'backups') return get ? answer(BACKUPS) : refuse('backup_running');
     if (p === 'admin/reporting-policies/preview') return answer({ effective_from: day(20), periods: [{ id: 1, label: 'February 2027' }, { id: 2, label: 'March 2027' }], forms: ['church_monthly', 'district_monthly'] });
     if (p === 'admin/reporting-policies') return get ? answer(POLICIES) : answer({ policy: POLICIES.data[1] });
-    if (p === 'design/forms') return answer({ data: [{ key: 'church_monthly', name: 'Church monthly report', cycle: 'monthly' }, { key: 'district_monthly', name: 'District monthly report', cycle: 'monthly' }] });
+    if (p === 'design/forms') return answer({ data: [{ key: 'church_monthly', name: 'Church monthly report', cycle: 'monthly', published_version: 1 }, { key: 'district_monthly', name: 'District monthly report', cycle: 'monthly', published_version: 2 }] });
     if (p === 'admin/departments' && get) return answer({ data: url.searchParams.get('include_retired') === '1' ? DEPARTMENTS : DEPARTMENTS.filter((d) => !d.retired_on) });
     if (p === 'admin/departments/5/retire') return refuse('department_in_use', { members: 0, forms: ['music_q'] });
     if (/^admin\/departments\/\d+\/history$/.test(p)) return answer({ data: [{ id: 2, action: 'department.update', at: at(-12), by: named(1, 'Ivy Admin'), before: { name: 'Youth' }, after: { name: 'Youth Ministries' } }] });

@@ -251,14 +251,14 @@ final class PostingService
     }
 
     /**
-     * No new posting to retired structure (L83): the district, church or zone may not be retired on
-     * the posting's first day (or today, when that is later).
+     * No new posting to retired structure (L83): the district, church, zone or unit (L248.2) may not
+     * be retired on the posting's first day (or today, when that is later).
      */
     private static function assertPostListed(Posting $p): void
     {
         $starts = $p->starts_on instanceof \DateTimeInterface ? $p->starts_on->format('Y-m-d') : (string) $p->starts_on;
         $on = max(ConferenceClock::today($p->conference_id), $starts);
-        foreach ([[District::class, 'district_id'], [Church::class, 'church_id'], [Zone::class, 'zone_id']] as [$model, $field]) {
+        foreach ([[District::class, 'district_id'], [Church::class, 'church_id'], [Zone::class, 'zone_id'], [Department::class, 'department_id']] as [$model, $field]) {
             if (empty($p->{$field})) {
                 continue;
             }

@@ -40,7 +40,7 @@ final class SettingsService
                 'key' => $key,
                 'type' => $entry['type'],
                 'value' => self::shown($key, $settings->get($key, $conferenceId), $conferenceId),
-                'default' => Settings::defaultOf($key),
+                'default' => self::shown($key, Settings::defaultOf($key), $conferenceId),
                 'public' => $entry['public'],
                 'applies' => $entry['next'] ? 'next_period' : 'now',
                 'pending' => $entry['next'] ? $settings->pending($key, $conferenceId) : null,
@@ -206,11 +206,45 @@ final class SettingsService
         }
 
         return match ($entry['type']) {
+            'localized_text' => self::localizedText($value),
             'currencies' => self::denominations($conferenceId, $value),
             'fund_columns' => self::fundColumns($value),
             'figures' => self::figures($conferenceId, $value),
             default => [null, 'This setting cannot be changed here.'],
         };
+    }
+
+    /**
+     * L254.1: `{en, lg?}`, each up to 20,000 characters, line breaks allowed; empty texts dropped.
+     *
+     * @return array{0: mixed, 1: ?string}
+     */
+    private static function localizedText(mixed $value): array
+    {
+        if (! is_array($value) || ($value !== [] && array_is_list($value))) {
+            return [null, 'Give the text per language (en, lg).'];
+        }
+        $out = [];
+        foreach ($value as $locale => $text) {
+            if (! in_array($locale, Registry::LANGUAGES, true)) {
+                return [null, "{$locale} is not a language of the app."];
+            }
+            if ($text !== null && ! is_string($text)) {
+                return [null, 'Each text must be written words.'];
+            }
+            $text = trim((string) $text);
+            if (mb_strlen($text) > 20000) {
+                return [null, 'Each text can have at most 20,000 characters.'];
+            }
+            if (preg_match('/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]/', $text) === 1) {
+                return [null, 'Remove the control characters.'];
+            }
+            if ($text !== '') {
+                $out[$locale] = $text;
+            }
+        }
+
+        return [array_intersect_key($out, array_flip(Registry::LANGUAGES)), null];
     }
 
     /** @return array{0: mixed, 1: ?string} */
@@ -385,11 +419,14 @@ final class SettingsService
         return $from;
     }
 
-    /** How the screen shows a value (the logo as its URL). */
+    /** How the screen shows a value (the logo as its URL; a text per language as an object, `{}` when empty). */
     private static function shown(string $key, mixed $value, int $conferenceId): mixed
     {
         if ($key === 'org.logo') {
             return self::logoUrl($value);
+        }
+        if (Registry::get($key)['type'] === 'localized_text') {
+            return (object) (is_array($value) ? $value : []);
         }
 
         return $value;

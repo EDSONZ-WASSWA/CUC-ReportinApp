@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +28,7 @@ export function SecondStepPane() {
   const { config } = useConfig();
   const { refresh } = useAuth();
   const state = useSecondStepState();
+  const qc = useQueryClient();
   const [action, setAction] = useState<Action | null>(null);
   // Shown recovery codes cannot be asked for again, so the dialog stays until they are ticked as saved.
   const [locked, setLocked] = useState(false);
@@ -35,6 +37,8 @@ export function SecondStepPane() {
   const close = () => { setLocked(false); setAction(null); };
   const done = async () => {
     close();
+    // A change of the second step signs other devices out.
+    void qc.invalidateQueries({ queryKey: ['me-sessions'] });
     await refresh();
     await state.refetch();
   };

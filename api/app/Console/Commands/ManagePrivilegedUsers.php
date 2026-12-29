@@ -3,11 +3,13 @@
 namespace App\Console\Commands;
 
 use App\Exceptions\AppException;
+use App\Models\AccountDeletionRequest;
 use App\Models\Conference;
 use App\Models\Department;
 use App\Models\Posting;
 use App\Models\User;
 use App\Services\Accounts\AccountControl;
+use App\Services\Accounts\AccountDeletions;
 use App\Services\Accounts\RoleChanges;
 use App\Services\Accounts\Suspensions;
 use App\Services\AuditLogger;
@@ -26,15 +28,16 @@ use Illuminate\Validation\ValidationException;
  * L241.1: until the owner portal exists (phase 10), system owners manage the privileged accounts
  * (the three officers, IT admins and system owners) here. The same rules, audit actions and notices
  * as the API, with `user_id` null and `{via: "console", operator}` on every entry. A temporary
- * password is printed once and never logged. Close comes with the account deletion (part 6).
+ * password is printed once and never logged. `close` closes a privileged account's deletion request
+ * (L254.2), as the IT admin closes the others.
  */
 class ManagePrivilegedUsers extends Command
 {
-    public const ACTIONS = ['create', 'reset-password', 'reset-second-step', 'suspend', 'unsuspend', 'deactivate', 'reactivate', 'post', 'end-posting'];
+    public const ACTIONS = ['create', 'reset-password', 'reset-second-step', 'suspend', 'unsuspend', 'deactivate', 'reactivate', 'post', 'end-posting', 'close'];
 
     protected $signature = 'users:privileged
-        {action : create, reset-password, reset-second-step, suspend, unsuspend, deactivate, reactivate, post or end-posting}
-        {target? : the account (its id or email); for end-posting, the posting id}
+        {action : create, reset-password, reset-second-step, suspend, unsuspend, deactivate, reactivate, post, end-posting or close}
+        {target? : the account (its id or email); for end-posting, the posting id; for close, the deletion request id}
         {--by= : your name, as the system owner running this (recorded in the audit log)}
         {--conference= : the conference slug}
         {--role= : create: president, executive_secretary, executive_treasurer, it_admin or system_owner}
@@ -86,6 +89,7 @@ class ManagePrivilegedUsers extends Command
                     'reactivate' => $this->reactivate(),
                     'post' => $this->post(),
                     'end-posting' => $this->endPosting(),
+                    'close' => $this->close(),
                 },
             ));
         } catch (ValidationException $e) {
@@ -277,6 +281,31 @@ class ManagePrivilegedUsers extends Command
         foreach ($posting->warnings as $warning) {
             $this->warn("Warning: {$warning}");
         }
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * L254.2: closes a privileged account's pending deletion request, as the IT admin closes the
+     * others: postings ended, deactivated, anonymised, second step and devices cleared.
+     */
+    private function close(): int
+    {
+        $id = (string) $this->argument('target');
+        $request = ctype_digit($id) ? AccountDeletionRequest::withoutGlobalScope('conference')->whereKey((int) $id)
+            ->where(fn ($q) => $q->where('conference_id', $this->conference->id)->orWhereNull('conference_id'))->first() : null;
+        $user = $request ? User::query()->find($request->user_id) : null;
+        if ($request === null || $user === null) {
+            throw AppException::notFound();
+        }
+        if (! AccountControl::isPrivileged($user)) {
+            throw AppException::forbidden('not_privileged');
+        }
+        if ($user->conference_id === null && $user->status === 'approved' && $this->otherActiveSystemOwners($user) === 0) {
+            throw AppException::conflict('last_system_owner');
+        }
+        AccountDeletions::close($request, null, null);
+        $this->info("Request {$request->id} is closed: account {$user->id} is now \"Former user #{$user->id}\", deactivated and signed out everywhere.");
 
         return self::SUCCESS;
     }

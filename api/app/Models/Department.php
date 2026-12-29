@@ -9,7 +9,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-/** A unit: a department (kind `department`) or an officer's office (kind `office`), D27. */
+/**
+ * A unit: a department (kind `department`) or an officer's office (kind `office`), D27.
+ * `retired_on` (L248.2): the first day a department is no longer listed; offices never retire.
+ */
 class Department extends Model
 {
     use BelongsToConference, SoftDeletes;
@@ -22,6 +25,11 @@ class Department extends Model
 
     /** Generated and system columns are never mass-assigned. */
     protected $guarded = ['id', 'alive_key', 'conference_key', 'subject_key', 'active_pastor_district', 'created_at', 'updated_at', 'deleted_at'];
+
+    protected function casts(): array
+    {
+        return ['retired_on' => 'date:Y-m-d'];
+    }
 
     #[Scope]
     protected function departmentsOnly(Builder $query): void
@@ -37,5 +45,10 @@ class Department extends Model
     public function isOffice(): bool
     {
         return $this->kind === self::KIND_OFFICE;
+    }
+
+    public function isRetiredOn(string $date): bool
+    {
+        return $this->retired_on !== null && $this->retired_on->toDateString() <= $date;
     }
 }

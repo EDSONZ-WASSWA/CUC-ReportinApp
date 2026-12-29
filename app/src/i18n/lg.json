@@ -182,7 +182,8 @@
     "account_suspended": "This account is suspended.",
     "account_suspended_until": "This account is suspended until {{date}}.",
     "position_church_treasurer": "Church Treasurer",
-    "position_assistant_treasurer": "Assistant Treasurer"
+    "position_assistant_treasurer": "Assistant Treasurer",
+    "session_ended": "Your session ended. Please sign in again."
   },
   "dashboard": {
     "welcome": "Mwasse, {{name}}",
@@ -904,8 +905,6 @@
     "add_assistant": "Add an officer assistant",
     "via_officer": "via {{name}}",
     "new_delegation": "New delegation",
-    "delegation_form_key": "Form key (blank = all forms)",
-    "delegation_expires": "Expires on (YYYY-MM-DD, after today)",
     "all_forms": "all forms",
     "expires_on": "expires {{date}}",
     "revoked": "revoked",
@@ -1075,7 +1074,10 @@
     "stat_backup_days_other": "Last backup {{count}} days ago",
     "reminders_sent_one": "{{count}} reminder sent (already-reminded districts are skipped today).",
     "reminders_sent_other": "{{count}} reminders sent (already-reminded districts are skipped today).",
-    "person": "Person"
+    "person": "Person",
+    "posting_moved": "Posting saved.",
+    "delegation_form": "Form (leave empty for all forms)",
+    "delegation_until": "Expires on"
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",
@@ -1103,68 +1105,7 @@
     "received": "Received",
     "on_time": "On time",
     "not_submitted": "Not submitted",
-    "edited": "Edited",
-    "title": "System status",
-    "checked": "Checked {{date}}",
-    "refresh": "Refresh",
-    "never": "never",
-    "scheduler_stopped": "The scheduled tasks are not running. Last tick: {{date}}.",
-    "pending_migrations_one": "{{count}} database update has not been applied.",
-    "pending_migrations_other": "{{count}} database updates have not been applied.",
-    "debug_on": "Debug mode is on.",
-    "versions": "Versions",
-    "version_app": "App {{value}}",
-    "version_php": "PHP {{value}}",
-    "version_laravel": "Laravel {{value}}",
-    "version_database": "Database {{value}}",
-    "environment": "Environment: {{value}}",
-    "space": "Space",
-    "database_size": "Database size: {{value}}",
-    "disk_free": "Free disk: {{free}} of {{total}}",
-    "disk_used": "Disk used: {{percent}}%",
-    "migrations": "Pending migrations: {{count}}",
-    "queue": "Queue and schedule",
-    "queue_pending": "Waiting jobs: {{count}}",
-    "queue_oldest": "Oldest waiting since {{date}}",
-    "queue_failed": "Failed jobs: {{count}}",
-    "queue_last_failed": "Last failure {{date}}",
-    "last_tick": "Last scheduler tick: {{date}}",
-    "backup": "Last backup",
-    "last_success": "Last success: {{date}}",
-    "tasks": "Scheduled tasks",
-    "result": {
-      "success": "Succeeded",
-      "failure": "Failed",
-      "never": "Never run"
-    },
-    "duration": "{{seconds}} s",
-    "integrations": "Integrations",
-    "integration": {
-      "mail": "Email",
-      "push_native": "Phone notifications",
-      "push_web": "Browser notifications",
-      "pdf": "PDF",
-      "excel": "Excel",
-      "storage": "File storage",
-      "sms": "SMS"
-    },
-    "state": {
-      "ok": "Set up",
-      "missing": "Not set up",
-      "future": "Future work"
-    },
-    "mail_test": "Send a test email",
-    "mail_test_hint": "It goes to your own address. Up to 3 an hour.",
-    "mail_sent": "Sent to {{address}}.",
-    "mail_error": {
-      "no_email": "Your account has no email address.",
-      "mail_failed": "The email could not be sent. Check the mail setup.",
-      "too_many_requests": "3 test emails an hour is the limit. Try again later."
-    },
-    "releases": "Release history",
-    "running": "Running: {{release}}",
-    "no_releases": "No releases recorded.",
-    "deployed": "deployed {{date}}"
+    "edited": "Edited"
   },
   "paper": {
     "view_switch": "Report view",
@@ -3708,5 +3649,68 @@
     "resolved_on": "Resolved {{date}} by {{name}}",
     "account_security": "Sign-in and security: {{name}}",
     "open_account": "Open the account"
+  },
+  "system_status": {
+    "title": "System status",
+    "checked": "Checked {{date}}",
+    "refresh": "Refresh",
+    "never": "never",
+    "scheduler_stopped": "The scheduled tasks are not running. Last tick: {{date}}.",
+    "pending_migrations_one": "{{count}} database update has not been applied.",
+    "pending_migrations_other": "{{count}} database updates have not been applied.",
+    "debug_on": "Debug mode is on.",
+    "versions": "Versions",
+    "version_app": "App {{value}}",
+    "version_php": "PHP {{value}}",
+    "version_laravel": "Laravel {{value}}",
+    "version_database": "Database {{value}}",
+    "environment": "Environment: {{value}}",
+    "space": "Space",
+    "database_size": "Database size: {{value}}",
+    "disk_free": "Free disk: {{free}} of {{total}}",
+    "disk_used": "Disk used: {{percent}}%",
+    "migrations": "Pending migrations: {{count}}",
+    "queue": "Queue and schedule",
+    "queue_pending": "Waiting jobs: {{count}}",
+    "queue_oldest": "Oldest waiting since {{date}}",
+    "queue_failed": "Failed jobs: {{count}}",
+    "queue_last_failed": "Last failure {{date}}",
+    "last_tick": "Last scheduler tick: {{date}}",
+    "backup": "Last backup",
+    "last_success": "Last success: {{date}}",
+    "tasks": "Scheduled tasks",
+    "result": {
+      "success": "Succeeded",
+      "failure": "Failed",
+      "never": "Never run"
+    },
+    "duration": "{{seconds}} s",
+    "integrations": "Integrations",
+    "integration": {
+      "mail": "Email",
+      "push_native": "Phone notifications",
+      "push_web": "Browser notifications",
+      "pdf": "PDF",
+      "excel": "Excel",
+      "storage": "File storage",
+      "sms": "SMS"
+    },
+    "state": {
+      "ok": "Set up",
+      "missing": "Not set up",
+      "future": "Future work"
+    },
+    "mail_test": "Send a test email",
+    "mail_test_hint": "It goes to your own address. Up to 3 an hour.",
+    "mail_sent": "Sent to {{address}}.",
+    "mail_error": {
+      "no_email": "Your account has no email address.",
+      "mail_failed": "The email could not be sent. Check the mail setup.",
+      "too_many_requests": "3 test emails an hour is the limit. Try again later."
+    },
+    "releases": "Release history",
+    "running": "Running: {{release}}",
+    "no_releases": "No releases recorded.",
+    "deployed": "deployed {{date}}"
   }
 }

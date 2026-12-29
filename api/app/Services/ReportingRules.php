@@ -134,8 +134,11 @@ final class ReportingRules
      * Store a policy value from the next period on (D33) and audit before/after. $from overrides the
      * date only for a form that has no reports yet (a new form's own rule applies at once). A cycle
      * due rule also moves the due_on of the periods it governs (they have not started, D33).
+     * $approval (L256.15, L261.1): who approved it, kept on the row and in the audit entry.
+     *
+     * @param  array{by: string, reference: string, on: string}|null  $approval
      */
-    public static function put(User $actor, string $scope, ?string $cycle, ?Form $form, string $key, mixed $value, ?string $note = null, ?string $from = null): ReportingPolicy
+    public static function put(User $actor, string $scope, ?string $cycle, ?Form $form, string $key, mixed $value, ?string $note = null, ?string $from = null, ?array $approval = null): ReportingPolicy
     {
         self::assertValid($key, $value);
         $cycle = $scope === 'form' ? $form->cycle : $cycle;
@@ -146,12 +149,12 @@ final class ReportingRules
 
         $row = ReportingPolicy::query()->updateOrCreate(
             ['scope' => $scope, 'cycle' => $scope === 'cycle' ? $cycle : null, 'form_id' => $form?->id, 'key' => $key, 'effective_from' => $from],
-            ['value' => $value, 'created_by' => $actor->id, 'note' => $note],
+            ['value' => $value, 'created_by' => $actor->id, 'note' => $note, ...PolicyApproval::columns($approval)],
         );
         AuditLogger::record('reporting_policy.update', $actor->conference_id, $actor->id, 'reporting_policy', $row->id, [
             'scope' => $scope, 'cycle' => $cycle, 'form' => $form?->key, 'key' => $key,
             'before' => $before, 'after' => $value, 'effective_from' => $from,
-        ]);
+        ] + ($approval !== null ? ['approval' => $approval] : []));
         if ($scope === 'cycle' && $key === 'due_rule') {
             self::recomputeDueDates($cycle, $from);
         }

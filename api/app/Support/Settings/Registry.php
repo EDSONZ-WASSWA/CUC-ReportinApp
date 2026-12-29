@@ -18,7 +18,8 @@ final class Registry
 {
     // L204: `exports` left with its only item, exports.assembled_forms (L197).
     // L239, L238.2 (phase 9): `security` holds the roles that must also use the second step.
-    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups'];
+    // L254.1: `privacy` holds the privacy notice, shown by GET /privacy.
+    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'privacy'];
 
     public const LANGUAGES = ['en', 'lg'];
 
@@ -75,6 +76,10 @@ final class Registry
             'org.letterhead.phone' => self::entry('organisation', 'string', '', public: true, rules: ['present', 'nullable', 'string', 'max:40']),
             'org.letterhead.email' => self::entry('organisation', 'email', '', public: true, rules: ['present', 'nullable', 'email', 'max:120']),
             'org.letterhead.website' => self::entry('organisation', 'url', '', public: true, rules: ['present', 'nullable', 'url:http,https', 'max:120']),
+            // L255: whom to ask for help, on the sign-in and help screens (GET /config `organisation.help`).
+            'help.contact_name' => self::entry('organisation', 'string', '', public: true, rules: ['present', 'nullable', 'string', 'max:120']),
+            'help.contact_phone' => self::entry('organisation', 'string', '', public: true, rules: ['present', 'nullable', 'string', 'max:40']),
+            'help.contact_email' => self::entry('organisation', 'email', '', public: true, rules: ['present', 'nullable', 'email', 'max:120']),
             'pdf.office_use_label' => self::entry('organisation', 'string', '— for office use', rules: ['present', 'nullable', 'string', 'max:120']),
             'pdf.footer_text' => self::entry('organisation', 'string', 'Generated from the reporting system', rules: ['present', 'nullable', 'string', 'max:200']),
 
@@ -111,6 +116,9 @@ final class Registry
             // months. `backups.retention` left the registry; its stored rows stay, unread.
             'backups.keep_daily' => self::entry('backups', 'integer', 14, rules: ['required', 'integer', 'min:1', 'max:60']),
             'backups.keep_monthly' => self::entry('backups', 'integer', 12, rules: ['required', 'integer', 'min:0', 'max:36']),
+
+            // L254.1: the owner's approved privacy notice, `{en, lg?}`, served by GET /privacy (not by /config).
+            'privacy.policy' => self::entry('privacy', 'localized_text', [], rules: ['present', 'array']),
         ];
     }
 

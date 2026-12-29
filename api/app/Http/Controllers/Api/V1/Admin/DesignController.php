@@ -33,6 +33,7 @@ use App\Services\Forms\HomeCards;
 use App\Services\Forms\HomeStats;
 use App\Services\Forms\PaperPreview;
 use App\Services\Forms\VersionMove;
+use App\Services\PolicyApproval;
 use App\Services\ReportingRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -74,6 +75,8 @@ class DesignController extends Controller
             'due_offset_days' => ['nullable', 'integer', 'min:0', 'max:60'],
             'template' => ['nullable', 'string'],
             'request_id' => ['nullable', 'integer'],
+            // L256.15, L261.1: a due offset is a reporting policy, so it names its approval.
+            ...($request->input('due_offset_days') !== null ? PolicyApproval::rules($user->conference_id) : []),
         ]);
         // M8: keys are never reused in a conference, soft-deleted forms included.
         if (Form::withTrashed()->where('key', $input['key'])->exists()) {
@@ -104,7 +107,7 @@ class DesignController extends Controller
             // D33: a form's due date is a reporting-policy row; a brand-new form's applies at once.
             if (isset($input['due_offset_days'])) {
                 ReportingRules::put($user, 'form', null, $form, 'due_rule',
-                    ['type' => 'days_after_end', 'days' => (int) $input['due_offset_days']], 'Set in the form builder', self::FROM_START);
+                    ['type' => 'days_after_end', 'days' => (int) $input['due_offset_days']], 'Set in the form builder', self::FROM_START, PolicyApproval::from($input));
             }
             $checksum = self::checksum($definition);
             FormVersion::query()->create([

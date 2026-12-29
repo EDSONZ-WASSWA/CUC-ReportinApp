@@ -566,7 +566,8 @@ test('the settings screen writes reporting policies from the next period, and an
     $admin = $this->makeUser('it_admin');
     $conferenceId = $this->cuc()->id;
 
-    $settings = $this->putJson('/api/v1/admin/settings', ['due_offset_days' => 9, 'reminder_days_before' => [], 'reminder_days_after' => []], rfh($admin))
+    $approval = ['by' => 'Executive Committee', 'reference' => 'EXCOM 1', 'on' => now()->subDay()->toDateString()];
+    $settings = $this->putJson('/api/v1/admin/settings', ['due_offset_days' => 9, 'reminder_days_before' => [], 'reminder_days_after' => [], 'approval' => $approval], rfh($admin))
         ->assertOk()->json('settings');
     expect($settings['due_offset_days'])->toBe(9)
         ->and($settings['reminder_days_before'])->toBe([])
@@ -582,7 +583,7 @@ test('the settings screen writes reporting policies from the next period, and an
         ->where('starts_on', '>', now()->toDateString())->orderBy('starts_on')->firstOrFail();
     expect($next->due_on->toDateString())->toBe($next->ends_on->copy()->addDays(9)->toDateString());
 
-    $this->putJson('/api/v1/admin/settings', ['reminder_days_before' => [3]], rfh($admin))->assertOk()
+    $this->putJson('/api/v1/admin/settings', ['reminder_days_before' => [3], 'approval' => $approval], rfh($admin))->assertOk()
         ->assertJsonPath('settings.reminder_days_before', [3])->assertJsonPath('settings.reminder_days_after', []);
 });
 

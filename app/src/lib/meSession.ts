@@ -8,7 +8,8 @@ import { cacheGet, cachePut } from '../offline/cache';
 import { getOwner, setOwner, userKey } from '../offline/owner';
 import { abandonLegacy, adoptLegacy, clearServerData, dropStoredMe, usersMatching, unwipe, wipeUser } from '../offline/person';
 import { storage } from '../offline/storage';
-import { emitAccountClosed, emitSessionEnded, noteIdleEnd, runLeaveDevice } from './session';
+import { detail } from './secondStep';
+import { emitAccountClosed, emitSessionEnded, noteSessionEnd, runLeaveDevice } from './session';
 
 type Me = { id: number; status: string; name?: string };
 
@@ -66,12 +67,12 @@ export async function closeAccount(tokens: TokenStore, userId: number | null = n
  * A `401` to a request that carried `sent`, made by `sender`: wipe for a closed account, else only end the
  * session (L205). Nothing happens once another token is stored (L210.1).
  */
-export async function refuseToken(tokens: TokenStore, sent: string | null, code: string | undefined, sender: number | null = null): Promise<void> {
+export async function refuseToken(tokens: TokenStore, sent: string | null, code: string | undefined, sender: number | null = null, reason?: unknown): Promise<void> {
   if (!sent || sent !== (await tokens.getToken())) return;
   if (!accountClosed(code)) {
     await endSession(tokens);
     setOwner(null);
-    if (code === 'session_expired') noteIdleEnd(true);
+    if (code === 'session_expired') noteSessionEnd(reason === 'idle' ? 'idle' : 'ended');
     emitSessionEnded();
     return;
   }
@@ -166,9 +167,9 @@ export async function loadUser<U extends Me>(deps: TokenStore & { fetchMe: () =>
     const now = await deps.getToken();
     if (status === 401) {
       if (now !== null && now !== sent) return null;
-      const { code } = error as { code?: string };
+      const { code, details } = error as { code?: string; details?: unknown };
       // The API client has usually done this already; the token is then gone.
-      if (now === sent) await refuseToken(deps, sent, code, owner);
+      if (now === sent) await refuseToken(deps, sent, code, owner, detail(details, 'reason'));
       setOwner(null);
       return { user: null, stale: false, ...(accountClosed(code) ? { closed: true } : {}), ...(code === 'account_suspended' ? { suspended: true } : {}) };
     }
