@@ -20,6 +20,12 @@ export function notificationHref(n: Pick<AppNotification, 'type' | 'data'>): str
   const aid = n.data?.announcement_id;
   if (Number.isInteger(aid)) return `/(app)/announcements?id=${aid}`;
   if (n.type === 'delegation_granted') return '/(app)/reports';
+  // Phase 9. A push carries `data` alone, so `session_id` and `change` are read too.
+  const change = n.data?.change;
+  if (typeof change === 'string') {
+    return `/(app)/profile?tab=${change === 'posting_changed' ? 'overview' : 'security'}`;
+  }
+  if (n.type === 'security_new_device' || Number.isInteger(n.data?.session_id)) return '/(app)/profile?tab=security';
   return null;
 }
 

@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Link, router } from 'expo-router';
+import { Link, router, useLocalSearchParams } from 'expo-router';
 import Constants from 'expo-constants';
 import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -10,6 +10,8 @@ import { Colors, FontSize, Fonts, OnBrand, Radius, Spacing } from '../../constan
 import { useDashboard } from '../../features/dashboards/api';
 import { useUnreadCount } from '../../features/notifications/api';
 import { useMySummary } from '../../features/profile/api';
+import { DevicesPane } from '../../features/security/DevicesPane';
+import { SecondStepPane } from '../../features/security/SecondStepPane';
 import i18n from '../../i18n';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -39,7 +41,15 @@ export default function Profile() {
   const { theme, mode, setMode, liteLook, setLiteLook } = useTheme();
   const { width } = useWindowDimensions();
   const wide = width >= WIDE;
-  const [tab, setTab] = useState<Tab>('appearance');
+  // A notification opens the profile on its tab (`?tab=security`).
+  const { tab: asked } = useLocalSearchParams<{ tab?: string }>();
+  const askedTab = TABS.find((key) => key === asked);
+  const [tab, setTab] = useState<Tab>(askedTab ?? 'appearance');
+  const [seenAsked, setSeenAsked] = useState(askedTab);
+  if (askedTab !== seenAsked) {
+    setSeenAsked(askedTab);
+    if (askedTab) setTab(askedTab);
+  }
   const { data: tiles } = useMySummary();
   const online = useOnline();
   const { data: unread } = useUnreadCount();
@@ -227,6 +237,11 @@ export default function Profile() {
             {tab === 'security' ? (
               <View style={{ gap: 4 }}>
                 <SecurityPane />
+                <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
+                <SecondStepPane />
+                <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
+                <DevicesPane />
+                <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
                 <Detail label={t('profile.tile_last_signin')} value={String(tileValue(tiles?.find((x) => x.key === 'last_sign_in')?.value ?? '—'))} />
                 <View style={{ marginTop: 12 }}>
                   <NeuButton title={t('common.sign_out')} variant="danger" onPress={ask} />

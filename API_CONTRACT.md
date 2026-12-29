@@ -49,6 +49,654 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-28 | p8 | `GET /dashboard`, `POST /waivers` | After the API review (L234): `range=year` with `month` or `period` answers `422 validation_failed` (field `range`); a second live waiver for one entry answers `409 already_waived` (was a server error), and a waiver's `period_id` of another conference `404`. | L234 |
 | 2026-12-28 | p8 | `GET /submissions/roster`, `GET /submissions/roster.xlsx`, `GET /interventions/{id}/report` | Phase 8 follow-up: the roster and its export take `form=<key>`, one readable form, else `404` (L231.8); an intervention's report with a giving section is `no-store` too (G1). Additive. | L231, G1 |
 | 2026-12-28 | p8 | `GET /submissions/roster` | After the real-API check (L235.5): `can_waive` is true on an unwaived `not_due` entry too, for a recipient of the form with `reports.waive` (directors too), as on a `not_submitted` one (was false); `POST /waivers` is unchanged. No new field. | D64, L225.5, L235.5 |
+| 2026-12-28 | p9 | `POST /auth/login`, new `POST /auth/second-step` and `POST /auth/second-step/email`, `GET /me`, new `/me/second-step*`, `/me/sessions*`, `/me/deletion-request`, `POST /auth/logout`, `/admin/users*` (new form-options, suspend, unsuspend, unlock, sign-out, security, second-step reset), `/registrations/{id}/reject`, new `GET /staff/account-changes`, `/backups*`, `/admin/audit-logs*`, `/interventions*`, `GET /admin/report-index`, `/admin/postings*`, `/admin/edit-requests*`, `PUT /admin/reporting-policies`, `/admin/departments*`, new `GET /admin/settings/history`, `PUT /admin/currencies/{id}`, `/admin/targets*`, `GET /admin/overview`, new `/admin/security/*`, `/admin/roles`, `/admin/system/*`, `/admin/support-issues*`, `/admin/deletion-requests*`, new `GET /privacy`, `GET /config`, the settings registry, notifications | Phase 9 contract (see "Phase 9"): the second step at sign-in, with a challenge and an enrolment-required restricted session (L238); sessions per client with D46's limits, devices and new-device alerts (L239); sign-in audit, growing lockouts, security headers, breached-password check (L240); privileged accounts for system owners only, notices to the holder and the officers' feed (L241); encrypted daily backups with status, alerts and restore tests (L242); audit scope, filters, export and redaction (L243); interventions additions and the paper view (L245); suspend, the security panel and the cascade options (L246); postings and edit requests (L247); policy approval, departments retire, settings history, currency audit (L248); targets fixes (L249); console queues (L250); security page (L251); system status, mail test and releases (L252); support log (L253); privacy notice and account deletion (L254); help contact (L255). Removed: settings `session.idle_timeout_minutes` and `backups.retention`, the backup row's `path`, `submission_id` on new intervention notifications. | D2, D14, D25, D29, D31, D35, D46, D47, D62, D69, D76–D79, L237–L255, G1–G14 |
+
+## Phase 9: IT admin console (contract, 2026-12-28)
+
+Design: `docs/p9/DESIGN.md` (faults G1 to G14, Lead decisions L237 to L255). Requirements: D2, D14, D19, D24, D25, D29, D31, D35, D42, D46, D47, D51, D62, D69, D76–D79, D82. **Status: contract, being built.** Every addition is additive unless it says "changed", "removed" or "renamed". Dates are `YYYY-MM-DD` in the conference timezone (D82); times are ISO 8601. Errors use the baseline envelope `{error: {code, message, details}}`; every `403` is `forbidden` unless a more specific code is named; a `422` names its `field` in `details` as before. Every new read is scoped to the caller's conference: an id of another conference answers `404 not_found`, as an unknown one. Items marked **Lead to confirm** go beyond or narrow the design and wait for the Lead's answer.
+
+**No report content for the IT admin (D2, D62, L244).** No answer in this section carries a report's answers, a member's name or a giving amount, except `GET /interventions/{id}/report` and `GET /interventions/{id}/paper` while an approved intervention is live (names hidden, D69). Free text people wrote about a report (return notes, edit reasons) is hidden from readers who do not receive that report (L243.3).
+
+**Secrets never leave their answer.** No password, code, TOTP secret, QR, recovery code, email code, challenge or device id is ever written to the log or the audit log. Every answer that carries one is `Cache-Control: no-store, private` with no `ETag`.
+
+### Permissions and account kinds (L241, L253)
+| Permission | Granted to | For |
+|---|---|---|
+| *new* `accounts.privileged.manage` | `system_owner` | creating, resetting, suspending, deactivating, reactivating, re-posting and second-step-resetting privileged accounts (L241.1) |
+| *new* `support.manage` | `it_admin` | the support log (L253) |
+| *new* `account_changes.view` | `president`, `executive_secretary`, `executive_treasurer` | "Account changes by the IT admin" on Staff (L241.2). **Lead to confirm:** the design names the feed, not its permission. |
+
+Unchanged: the officers keep `targets.manage` (L249); `users.manage`, `users.approve`, `postings.manage`, `edit_requests.decide`, `backups.manage`, `audit.view`, `settings.manage` and `departments.manage` stay with the IT admin. `RBAC_MATRIX.md` is updated with the build.
+
+- **Privileged account:** an account holding `president`, `executive_secretary`, `executive_treasurer`, `it_admin` or `system_owner`, or the posting asked for would give one of them (a `holder` posting in an office).
+- **Content account:** any other account that can read report content: district and associate pastors, zone leaders, departmental directors, church treasurers and assistants, auditors (phase 11). **Lead to confirm:** officer assistants (`reports.view.all`) and delegated users read reports too but are not in L241.2's list; this contract counts them as content accounts.
+
+### Sign-in (L238, L239, L240)
+
+#### `POST /auth/login` (changed)
+**Request.** `identifier`, `password` and `device_name?` as before, plus:
+- *new* `client`: `web` | `ios` | `android` (`422 validation_failed` otherwise). Optional, default `web`, the strictest limits. **Lead to confirm:** optional keeps older clients and the test suite working; the app always sends it (G13).
+- *new* `device_id`: the random id the app keeps on the device (web: local storage; phones: the secure store), 16–128 characters of `A–Z a–z 0–9 _ -`. Only its sha256 is stored. Without it the sign-in counts as from a new device every time.
+
+**Checks, in order** (the first four as before): the IP and identifier lockouts (`429 too_many_attempts {minutes}`, now growing, below); the password (`401 invalid_credentials`); the status (`403 account_rejected`, `403 account_deactivated`, *new* `403 account_suspended {until}`); an expired temporary password (`401 temporary_password_expired`). Then one of two answers.
+
+**Answer A, a token.** `200 {token, user}` as before, when:
+- the account has no second step (not required and not turned on); or
+- the second step is required but not enrolled yet. The token is then a restricted session (below) and `user` is the minimal profile with `second_step.enrolment_required: true`.
+
+**Answer B, a challenge.** When the account is enrolled (required or turned on):
+```json
+{ "second_step": { "challenge": "Zx…64 characters…", "expires_at": "2026-12-28T10:10:00+03:00",
+    "methods": ["totp", "recovery", "email"], "email_hint": "j•••@g•••.com", "attempts_left": 5 } }
+```
+- No `token` and no `user`: no bearer token exists before the second step (L238.3).
+- `challenge`: 64 random characters, valid 10 minutes, 5 tries over all methods, stored hashed.
+- `methods`: `totp` and `recovery` always; `email` only when the account has an email and the fallback is not blocked (L238.7). `email_hint` masks the address; `null` without one.
+- A temporary password still counts: it is checked before the challenge, and after the second step the token is in the D76 state (L238.5). So an IT admin who sets a temporary password cannot pass the user's authenticator.
+
+**Audit (L240.1).**
+- `auth.login {method: password|totp|recovery|email, client, temporary_password?, new_device}` when a token is issued (answer A, or after the second step). A challenge alone writes nothing.
+- `auth.login_failed {reason, identifier_hash?}` on every failure. `reason` is `invalid_credentials`, `account_rejected`, `account_deactivated`, `account_suspended` or `temporary_password_expired`. The entry names the user when the account is known; otherwise `identifier_hash` is the sha256 of what was typed, trimmed and lower-cased.
+- `auth.lockout {level, minutes, identifier_hash?}` on every lock.
+
+#### `POST /auth/second-step` (new, public)
+`{challenge, method: totp|recovery|email, code, device_name?}`.
+- `code` for `totp` and `email`: 6 digits (spaces ignored). For `recovery`: `XXXXX-XXXXX`; case, spaces and the dash are ignored.
+- `200 {token, user}`: the answer of sign-in. The session follows the challenge's `client`.
+- `401 second_step_challenge_expired`: unknown, expired, used, or out of tries. The app goes back to the password step.
+- `422 second_step_code_invalid` (field `code`), `details {attempts_left}`. A TOTP step already used is invalid (no replay).
+- `422 second_step_method_unavailable` (field `method`), `details {reason: no_email|email_recently_changed|no_email_code|no_recovery_codes, until?}`.
+- `429 second_step_locked {minutes}` with `Retry-After`: 10 failed codes in 15 minutes lock the account's second step; locks grow as sign-in lockouts do.
+- `429 too_many_attempts {minutes}`: the IP budget, shared with sign-in.
+- `403 account_suspended {until}`, `403 account_deactivated` or `403 account_rejected` when the status changed during the challenge.
+- Audit: `auth.second_step.success {method}`, `auth.second_step.failed {method, attempts_left}`, `auth.second_step.locked {minutes}`, `auth.recovery_code.used {remaining}`, and the token's `auth.login`.
+
+#### `POST /auth/second-step/email` (new, public)
+`{challenge}` → `202 {sent: true, expires_at, resend_after}`.
+- A 6-digit code valid 10 minutes goes to the account's email. It is sent at once, not queued: the queue drains only once a minute. **Lead to confirm.**
+- A new code replaces the previous one, and the challenge's `expires_at` moves to the code's expiry. Tries are the challenge's 5.
+- At most one email a minute and 5 an hour per account: `429 too_many_requests` with `Retry-After`.
+- `401 second_step_challenge_expired`; `422 second_step_method_unavailable {reason: no_email|email_recently_changed, until?}`; `503 mail_unavailable` when the mail transport fails.
+- **The 72-hour block (L238.7).** After anyone other than the user changes the account's email (`PUT /admin/users/{id}`, `users:privileged`), the email fallback is off for 72 hours and the old address is told.
+- Audit `auth.email_code.sent`.
+
+#### The restricted session: enrolment required (L238.4)
+- **Who:** an account whose `second_step.required` is true and that has no confirmed authenticator. This includes a signed-in user who becomes required later (a new role, or the extra-roles setting).
+- **Open routes:** `GET /me` (minimal profile), `POST /auth/logout`, `POST /auth/password`, `GET /me/second-step`, `POST /me/second-step/totp` and `POST /me/second-step/totp/confirm`. Public routes stay public; `GET /config` adds `signed_in` as it does under D76.
+- **Every other signed-in route** answers `403 second_step_enrolment_required` before any model is looked up, like D76's `password_change_required`.
+- **With a temporary password too:** `403 password_change_required` comes first, also on the three `me/second-step` routes. A new account changes its password, then enrols (L238.5).
+- **Middleware:** a new `second.step` sits on every signed-in route except those above. A test sweeps the route list, as for D76.
+
+#### `GET /me` and the sign-in `user` (changed, additive)
+- *new* `second_step: {required: bool, enabled: bool, enrolment_required: bool}`.
+- *new* `session: {id, client, class: privileged|other|native, idle_minutes: int|null, expires_at}`: the current token.
+- The minimal profile (D76, or enrolment required) carries both blocks too; its lists stay empty.
+
+#### Who must use the second step (L238.2, L238.6)
+`second_step.required` is true for:
+- system owners, IT admins and the three officers;
+- every account holding `giving.view`: district and associate pastors, church treasurers and assistants, and auditors in phase 11;
+- the roles listed in the setting `security.second_step_extra_roles`.
+
+Everyone else may turn it on. There is no grace period.
+
+#### `/me/second-step` (new; signed in, `password.changed`)
+- **`GET /me/second-step`** → `{required, enabled, method: "totp"|null, confirmed_at, recovery_codes_left, email_fallback: {available, blocked_until}, pending: {expires_at}|null}`.
+- **`POST /me/second-step/totp {current_password, code?}`** starts an authenticator, or replaces one. Answer `200 {secret, otpauth_uri, qr_svg, expires_at}`, `no-store`:
+  - `secret`: base32 (RFC 4648, no padding, 32 characters), for typing by hand.
+  - `otpauth_uri`: `otpauth://totp/{issuer}:{account}?secret=…&issuer=…&algorithm=SHA1&digits=6&period=30`. `issuer` is the setting `org.app_name`; `account` is the email, else the phone.
+  - `qr_svg`: that URI as an SVG (chillerlan, D86). The app draws it with `react-native-svg`.
+  - The pending secret lasts 15 minutes; a new start replaces it.
+  - When already enrolled, `code` is required: a current TOTP or a recovery code (`422 second_step_code_invalid`). Someone who lost the phone and the codes goes through the IT admin's reset.
+  - Errors: `422 current_password_wrong` (field `current_password`); `429 too_many_requests` (6 a minute per account, the password-change budget).
+- **`POST /me/second-step/totp/confirm {code}`** → `200 {recovery_codes: ["ABCDE-FGHJK", …], confirmed_at}`, `no-store`.
+  - The secret becomes active.
+  - Ten new recovery codes replace any old ones. Each is 10 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, shown as `XXXXX-XXXXX`, shown once and stored hashed.
+  - Every other token of the account is revoked (L238.4), and the current token leaves the enrolment state.
+  - "I have saved them" is a step in the app; the server does not wait for it.
+  - Errors: `409 second_step_no_pending` when nothing was started or it expired; `422 second_step_code_invalid {attempts_left}`. A pending secret takes 5 tries, then `409 second_step_no_pending`.
+  - Audit `auth.second_step.enrolled {method: "totp", replaced: bool, tokens_revoked}`; the user is told by `security_second_step_changed`.
+- **`POST /me/second-step/recovery-codes {current_password, code}`** (`code`: a current TOTP) → `200 {recovery_codes}`. The old codes stop working. Audit `auth.recovery_codes.regenerated`; notice `security_second_step_changed`.
+- **`DELETE /me/second-step {current_password, code}`** turns the second step off, only when it is not required (`403 second_step_required`). Audit `auth.second_step.disabled`; notice `security_second_step_changed`.
+- The last two need a full session; in the enrolment state they answer `403 second_step_enrolment_required`.
+
+#### Sessions (L239)
+Every token is one session. Its class and limits come from sign-in's `client`:
+
+| `client` | Class | Idle limit | Absolute limit |
+|---|---|---|---|
+| `web` | `privileged`: system owners, IT admins, the three officers (decided at sign-in) | `session.web_idle_minutes_privileged` (15) | `session.web_max_hours` (12) from sign-in |
+| `web` | `other`: everyone else | `session.web_idle_minutes_other` (30) | `session.web_max_hours` (12) |
+| `ios`, `android` | `native` | none | `session.native_days` (30) from sign-in |
+
+- **Lead to confirm:** phones have no idle limit. D46 says they "stay signed in … up to 30 days with the app lock"; until the app lock exists (L237.2), the device's own screen lock stands in.
+- Idle limits are read on every request, so a changed setting applies at once. The absolute limit is fixed when the token is made, so it applies to new sign-ins.
+- An idle or an absolute expiry answers `401 session_expired` (changed: the absolute one was the plain `401 unauthenticated`).
+- *removed:* the setting `session.idle_timeout_minutes`. Its stored rows stay, unread.
+
+#### `/me/sessions` (new; any full session)
+- **`GET /me/sessions`** → `{data: [{id, client, label, ip_hint, created_at, last_used_at, expires_at, current}]}`, last used first.
+  - `label`: for web, the browser and system read from the user agent ("Chrome on Windows"); for phones, the `device_name` sent at sign-in.
+  - `ip_hint`: the first two parts of the address (`41.210.x.x`; IPv6: the first four groups).
+  - **Lead to confirm:** L239.3's "rough place" is read as this label and hint. A place from the IP address needs a GeoIP database, which is not planned.
+- **`DELETE /me/sessions/{id}`** → `200 {ok: true}`. Own sessions only, else `404`; removing the current one signs out. Audit `auth.session_revoked {session_id}`.
+- **`POST /me/sessions/sign-out-others`** → `200 {revoked: n}`. Audit `auth.sessions_revoked {count}`.
+- **`POST /auth/logout`** (answer unchanged) now writes `auth.logout {session_id}`.
+
+**New devices (L239.4).** Once sign-in issues a token, the device is new when its `device_id` hash is one the account has not used before, or when no `device_id` was sent. The account's very first device is the exception. A new device:
+- writes `auth.new_device {client, label}`;
+- tells the user with `security_new_device`, in the app and by email;
+- is remembered from then on.
+
+There is no "remember this device" skip: the second step is asked at every password sign-in (L239.5).
+
+#### Lockouts (L240.2)
+- **Sign-in:** 5 failures in 15 minutes lock the identifier for 15 minutes. Each further lock within 24 hours of the last one doubles: 15 minutes, 30, 60, up to 24 hours. The IP budget (40 failures in 15 minutes) stays. Both answer `429 too_many_attempts {minutes}` with `Retry-After`, the same for unknown accounts.
+- **Second step:** the same growth on its own counter (`429 second_step_locked`).
+- The IT admin's password reset and `POST /admin/users/{id}/unlock` clear both.
+
+#### Security headers (L240.3)
+- Every API answer: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
+- Over HTTPS: `Strict-Transport-Security: max-age=31536000; includeSubDomains`.
+- The web app's `.htaccess` (from `deploy/build-package.sh`) sends the same, plus a content security policy fitted to the Expo web export, listed in `docs/deployment.md`.
+
+#### Breached passwords (L240.4)
+- Every password that is **set** is also checked with Laravel's `Password::uncompromised()`: registration, `POST /auth/reset-password`, `POST /auth/password` and the IT admin's chosen password. Passwords the API generates are not checked.
+- Only the first 5 characters of the password's SHA-1 hash leave the server.
+- A breached password answers `422 validation_failed` (field `password`) with "This password has appeared in a data breach. Choose another."
+- When the check cannot be reached, the password is accepted and the miss is logged, never the password.
+- D79's 8 to 12 characters still apply.
+
+### Accounts (L241, L246)
+
+#### Privileged accounts (L241.1, G2, G3)
+For a caller without `accounts.privileged.manage`, these answer `403 privileged_account` when the account, the role or the posting is privileged:
+- `POST /admin/users` with `role` `president`, `executive_secretary` or `executive_treasurer` (changed: was allowed);
+- `PUT /admin/users/{id}` and, under `/admin/users/{id}`: `posting`, `deactivate`, `reactivate`, `reset-password`, `suspend`, `unsuspend`, `second-step/reset`;
+- `POST /admin/postings`, `POST /admin/postings/transfer`, `POST /admin/postings/{id}/end`, and `POST /admin/departments/{id}/members`, for an office `holder` posting or a privileged account's posting;
+- `POST /admin/deletion-requests/{id}/close` of a privileged account.
+
+So an IT admin can no longer reset or deactivate another IT admin (G3). The IT admin may still open these accounts (`GET /admin/users/{id}`), sign them out and unlock them. **Lead to confirm:** L241.1 does not list sign-out and unlock; neither gives any access.
+
+**`php artisan users:privileged`** (new; used until the owner portal exists):
+- Actions: `create --role= --name= --email= [--phone=]`, `reset-password {user}`, `reset-second-step {user} --reason=`, `suspend {user} --until= --reason=`, `unsuspend {user}`, `deactivate {user}`, `reactivate {user}`, `post {user} --office=`, `end-posting {posting}`, `close {deletion-request}`.
+- Every action needs `--by="<owner's name>"` and `--conference=<slug>`.
+- Same rules, audit actions and notices as the API, with `user_id` null and `meta {via: "console", operator}`. A temporary password is printed once.
+- **Lead to confirm:** iFastNet has no shell (`docs/backup-restore.md`). The command would run from a one-off cPanel cron line, or from a machine that reaches the database; `docs/deployment.md` says how.
+
+#### Notices on content accounts (L241.2)
+Each of these, done by an IT admin on a content account:
+- create;
+- password reset;
+- second-step reset;
+- email change;
+- posting change (open, end, transfer, `POST /admin/users/{id}/posting`).
+
+Each one:
+- tells the holder with `account_changed_by_admin`, in the app and by email when there is one. An email change also emails the old address.
+- is listed for the officers by `GET /staff/account-changes`.
+
+**`GET /staff/account-changes?days=30&page=`** (new, `account_changes.view`) → `{data: [{id, at, change, account: {id, name, roles}, by: {id, name}, posting: {post_type, position, target}|null}], meta: {current_page, last_page, per_page, total}}`, newest first.
+- `change` is `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed`.
+- `days` is 1–90 (default 30).
+- Only changes made by IT admins, on content accounts.
+
+#### `GET /admin/users` (changed, `users.manage`)
+- *new* filters:
+  - `status` adds `suspended`;
+  - `church=<id>` and `department=<id>`;
+  - `second_step=enabled|missing` (`missing`: required, not enrolled);
+  - `locked=1`;
+  - `sort=name|last_login|last_activity` (default `name`);
+  - `per_page` 10–100 (default 25).
+- The answer keeps the Laravel paginator shape (`data`, `current_page`, `last_page`, `per_page`, `total`, …). It was always paged; G8 is the app's missing pager.
+- Rows add `last_activity_at` (the newest use of any of the account's tokens), `suspended_until`, `second_step: {required, enabled}`, `locked: bool`, `privileged: bool` and `can: {manage: bool}`.
+- `GET /admin/users/{id}` adds the same, plus `suspension_reason`.
+
+#### `GET /admin/users/form-options` (new, `users.manage`)
+The steps of D25's cascade per role, so one picker serves new account, change posting, Teams, the transfer tool and registration (L246.2).
+```json
+{ "roles": [
+  { "role": "district_pastor", "label": "District Pastor", "steps": ["zone", "district"], "optional": ["church", "zone_leader"],
+    "positions": ["district_pastor"], "privileged": false, "can_create": true },
+  { "role": "associate_pastor", "label": "Associate Pastor", "steps": ["zone", "district"], "optional": ["church"],
+    "positions": ["associate_pastor"], "privileged": false, "can_create": true },
+  { "role": "church_treasurer", "label": "Church Treasurer", "steps": ["zone", "district", "church"], "optional": [],
+    "positions": ["church_treasurer", "assistant_treasurer"], "privileged": false, "can_create": true },
+  { "role": "zone_leader", "label": "Zone Leader", "steps": ["zone"], "optional": ["district"],
+    "positions": ["zone_leader"], "privileged": false, "can_create": true },
+  { "role": "departmental_director", "label": "Departmental Director", "steps": ["department"], "optional": [],
+    "positions": ["director"], "privileged": false, "can_create": true },
+  { "role": "president", "label": "President", "steps": [], "optional": [], "positions": ["holder"], "privileged": true, "can_create": false } ] }
+```
+- `steps` come in order. `zone` means a zone or the station. `optional` steps may be skipped. `zone_leader` is the "also leads the zone" tick.
+- The choices come from existing reads: `GET /directory/org` (zones › districts; the app leaves out retired ones), `GET /churches?district=` and `GET /admin/departments`.
+- `can_create` is false for privileged roles unless the caller holds `accounts.privileged.manage`. Roles that `POST /admin/users` never takes (`it_admin`, `system_owner`, `officer_assistant`, `delegated_user`) are not listed.
+
+#### `POST /admin/users` (changed)
+- Church treasurers and assistants (D63, G8) are created with `role: church_treasurer`, `position: church_treasurer|assistant_treasurer` and `church_id` (the API took them already; the app now offers them).
+- New checks:
+  - `district_id` inside `zone_id`, else `422 district_not_in_zone`;
+  - `church_id` inside `district_id`, else `422 church_not_in_district` (as before);
+  - every id in the caller's conference, else `422 validation_failed`;
+  - no retired item, else `422 item_retired`;
+  - a privileged role, else `403 privileged_account`.
+- Sends the L241.2 notices. The D31 `warnings` are as before.
+
+#### `PUT /admin/users/{id}` (changed, G14)
+- The audit `user.update {before, after}` records the changed fields' old and new values (it recorded field names only).
+- An email change:
+  - emails the old address;
+  - tells the holder with `account_changed_by_admin {change: email_changed}`;
+  - blocks the email fallback for 72 hours (L238.7);
+  - is listed on the officers' feed.
+- **Lead to confirm:** the audit log is never changed, so an old email or phone kept in `before` stays there after the account is closed (L254). The alternative is to record `email` and `phone` as `{changed: true}` only.
+
+#### Suspend (new, L246.4, `users.manage`)
+- **`POST /admin/users/{id}/suspend {until, reason}`** → `200 {user}` (the list row).
+  - `until`: a date after today, at most 366 days ahead. It is the last day of the suspension.
+  - `reason`: 3–500 characters.
+  - Only an `approved` account: otherwise `409 invalid_status {status}`. Yourself: `422 self_action`.
+  - Every token is revoked with reason `suspended`. A device still bearing one gets `401 account_suspended` and wipes that person's local data, as L207 does for deactivation. The app warns before suspending that reports not yet sent from that phone are lost.
+  - Sign-in answers `403 account_suspended {until}`, never the reason.
+  - Audit `user.suspend {until, reason}`.
+- **`POST /admin/users/{id}/unsuspend`** → `200 {user}`, back to `approved`. `409 invalid_status` unless suspended. Audit `user.unsuspend`.
+- **`users:lift-suspensions`** (hourly) lifts a suspension on the day after `until`, in conference time. Audit `user.unsuspend {automatic: true}` with `user_id` null.
+- **`POST /admin/users/{id}/reactivate`** (changed, G4): only from `deactivated` or `suspended`; otherwise `409 invalid_status {status}`. Before, it approved any status.
+
+#### The person's security panel (new, L246.6, `users.manage`)
+**`GET /admin/users/{id}/security`:**
+```json
+{ "status": "approved", "suspended_until": null, "last_login_at": "…", "last_activity_at": "…",
+  "lockout": { "locked": false, "until": null, "level": 0, "second_step_locked_until": null },
+  "second_step": { "required": true, "enabled": true, "confirmed_at": "…", "recovery_codes_left": 8, "email_fallback_blocked_until": null },
+  "sessions": [ { "id": 51, "client": "android", "label": "Samsung SM-A515F", "ip_hint": "41.210.x.x",
+                  "created_at": "…", "last_used_at": "…", "expires_at": "…" } ],
+  "recent_sign_ins": [ { "at": "…", "result": "success", "method": "totp", "client": "web",
+                         "label": "Chrome on Windows", "ip_hint": "…", "new_device": false } ] }
+```
+- `recent_sign_ins`: the last 20 sign-in events from the audit log. `result` is `success`, `failed` or `locked`; `method` is `password`, `totp`, `recovery`, `email` or `null`.
+
+The panel's actions:
+- **`POST /admin/users/{id}/unlock`** → `200 {ok: true}`. Clears the sign-in and second-step locks. Audit `user.unlock`.
+- **`POST /admin/users/{id}/sign-out`** → `200 {revoked: n}`. Revokes every token; the devices get the plain `401`, with no wipe. Audit `user.sign_out_all {count}`.
+- **`POST /admin/users/{id}/second-step/reset {reason}`** (`reason`: 5–500 characters) → `200 {user}`.
+  - Clears the authenticator and the recovery codes and revokes every token. The holder enrols again at the next sign-in.
+  - Errors: `409 second_step_not_enabled`; `403 privileged_account`.
+  - Audit `auth.second_step.reset {reason}`; notice `account_changed_by_admin {change: second_step_reset}`; listed on the officers' feed.
+
+#### Registrations (changed, L246.7)
+`POST /registrations/{id}/reject`: `reason` is required, 3–500 characters (it was optional). `POST /treasurer-registrations/{id}/reject` (the pastors' approvals) is unchanged.
+
+#### Account deletion (new, L254.2)
+**The person's side:**
+- **`POST /me/deletion-request {password, reason}`** → `201 {deletion_request: {id, status: "pending", requested_at}}`.
+  - `reason`: 5–1000 characters.
+  - Errors: `422 current_password_wrong` (field `password`); `409 deletion_request_pending`.
+  - Audit `account.deletion_requested`.
+  - Tells the IT admins with `account_deletion_requested`. For a privileged account, the system owners are emailed instead (`OWNER_ALERT_EMAILS`).
+- **`GET /me/deletion-request`** → `{deletion_request}`, or `{deletion_request: null}`.
+- **`DELETE /me/deletion-request`** withdraws a pending request. Audit `account.deletion_withdrawn`.
+
+**The IT admin's side (`users.manage`):**
+- **`GET /admin/deletion-requests?status=pending|closed|refused|withdrawn&page=`** → `{data: [{id, status, account: {id, name, roles}, reason, requested_at, decided_at, decided_by: {id, name}|null, note}], meta}`.
+- **`POST /admin/deletion-requests/{id}/close {note?}`:**
+  - ends the account's current postings today;
+  - deactivates it, revoking its tokens with reason `deactivated` (the L207 wipe);
+  - replaces the name with `Former user #<id>`, the email with `former-user-<id>@invalid` and the phone with null;
+  - clears the second step and the devices.
+  - Reports, sign-offs and church records keep the id and show "Former user #<id>".
+  - Errors: `409 not_pending`; `403 privileged_account`.
+  - Audit `account.closed`, with no old name, email or phone. The person is told by email first when they have one.
+- **`POST /admin/deletion-requests/{id}/refuse {note}`** (`note`: 3–500 characters): for a request that cannot be closed yet, for example a post not yet handed over. The person is told with `account_deletion_decided`. **Lead to confirm:** L254 has no refuse.
+
+### Postings and edit requests (L247)
+**`GET /admin/postings`** (changed):
+- New filters: `zone`, `district`, `church`, `department`, `position`, `status=active|pending|ended` and `search` (the holder's name, matched literally).
+- Paged with `page` and `per_page` (default 50, at most 200). The answer is `{data, meta: {current_page, last_page, per_page, total}}`; it was at most 500 rows with no meta.
+- The row shape is unchanged.
+
+**`GET /admin/postings/to-fix`** (changed, G10):
+- `holders` counts approved accounts only, so a deactivated or suspended holder leaves the post `post_vacant`, or keeps it from counting as over-filled.
+- Rows add `postings: [{id, user: {id, name, status}, starts_on}]`: every current posting of the post, inactive holders included, for the transfer tool.
+
+Posting changes by the IT admin send the L241.2 notices.
+
+**`GET /admin/edit-requests`** (changed):
+- `status` is `pending`, `granted` (a live grant), `refused` or `expired` (a grant whose end has passed, early or not).
+- Paged with `page` and `per_page` (default 25). The answer is `{data, meta}`; it was at most 200 rows with no meta.
+- Rows add `decided_by: {id, name}|null`, `decision_note`, `grant_hours` and `ended_early: bool`.
+- Granting (1–168 hours, default 24) and refusing with a note are unchanged. Metadata only (D35).
+
+**`POST /admin/edit-requests/{id}/end`** (new, `edit_requests.decide`): ends a live grant now.
+- Error: `409 grant_not_live`.
+- Audit `edit_request.end`.
+- The requester is told with `edit_grant_ended {submission_id}`.
+
+**A new edit request** tells the IT admins (holders of `edit_requests.decide`) with `edit_request_made {edit_request_id}`, naming the form, subject and period. It carries no `submission_id`, because the IT admin cannot open the report.
+
+### Interventions (L245, D62, D69)
+**`GET /interventions`** (changed):
+- `scope=to_decide|mine`. Without it, both, as before.
+- `status=pending|approved|refused|revoked|withdrawn|expired`. `pending=1` is kept and means `status=pending`.
+- Paged with `page` and `per_page` (default 25), filtered in SQL. Before, the newest 200 were filtered afterwards, so older pending requests could be missed. The answer is `{data, meta}`.
+
+**The intervention object adds:**
+- `submission.period_id`, `submission.subject: {type, id, name}`, `submission.zone: {id, name}|null` and `submission.district: {id, name}|null`;
+- `decided_by: {id, name}|null`, `decision_note` and `grant_hours`;
+- `views: {count, last_at}`;
+- `can: {approve, refuse, revoke, withdraw, open}`.
+
+`status` adds `withdrawn`. `expired` is now stored by the nightly task; before, it was read from the time.
+
+**New endpoints:**
+- **`GET /interventions/{id}`** → `{intervention}`. For the requester, or a member of a recipient unit with `interventions.decide`; anyone else `404`.
+- **`GET /interventions/{id}/views`** → `{data: [{at, by: {id, name}, format: report|paper}]}`, for the same readers.
+- **`POST /interventions/{id}/withdraw`**: the requester, while the request is pending. Error `409 not_pending`. Audit `intervention.withdraw`.
+- **`GET /interventions/{id}/paper?locale=`** (`interventions.request`, L245.3): the paper model of `GET /submissions/{id}/paper`, for the requester while the grant is live.
+  - Members' names are `"•••"` (D69); the answer adds `read_only: true` and `expires_at`, and is `no-store`.
+  - It has no verification code, no QR and no print or export link. **Lead to confirm:** the design says only "no print or export". Leaving out the QR also keeps the verify code, itself a key to the report, away from the requester.
+  - Errors: `422 intervention_not_live`; `403` for anyone but the requester.
+  - Audit `intervention.view {format: "paper"}`. The JSON view, `GET /interventions/{id}/report`, now writes `format: "report"`.
+
+**Task and fix:**
+- **`interventions:expire`** (new, nightly at 00:30 conference time): approved grants whose end has passed become `expired`. Audit `intervention.expire`, with `user_id` null.
+- **`GET /admin/report-index`:** `reference` is now matched literally (`%`, `_` and `\` escaped).
+
+**Notifications (G9, changed):**
+- `intervention_requested` (to the recipients) carries `data {intervention_id}` and no longer `submission_id`, so it opens the decision, not the report.
+- `intervention_decided` (to the requester) carries `{intervention_id, decision: approved|refused|revoked}` and is also sent on revoke. **Lead to confirm:** L245.5 names the request and the decision only.
+- Notifications already written keep their data; the app maps these two types before it looks at `submission_id`.
+
+**For the recipients' "Access requests"** (`/access-requests`): the list reads `GET /interventions?scope=to_decide`. The card on My Reports reads `meta.total` of `GET /interventions?scope=to_decide&status=pending&per_page=1`.
+
+### Backups (L242, G1)
+Permission `backups.manage` as before, except restore tests.
+
+**Encryption.**
+- Each backup is the gzip of the dump, encrypted with libsodium `crypto_secretstream_xchacha20poly1305` under a new random key. The key is sealed (`crypto_box_seal`) to `BACKUP_PUBLIC_KEY` (env: the system owners' base64 X25519 public key).
+- The file is named `<backups.file_prefix><YYYYMMDD-HHMMSS, UTC>.sql.gz.enc`. No plaintext copy is ever written.
+- Production refuses to run without the key (`backup_key_missing`) or without `ext-sodium` (`encryption_unavailable`). Local and testing runs use a generated test key.
+
+**Schedule.**
+- `backup:run` daily at 02:00 conference time (was weekly).
+- `backup:remind` reminds when no backup has succeeded in the last 26 hours (was 7 days).
+
+**The row** (`GET /backups`, `POST /backups`, *new* `GET /backups/{id}`):
+```json
+{ "id": 40, "status": "succeeded", "trigger": "schedule", "file_name": "cuc-backup-20261228-230000.sql.gz.enc",
+  "started_at": "…", "finished_at": "…", "duration_ms": 41200, "size": 18311022, "sha256": "…", "encrypted": true,
+  "error_code": null, "manifest": { "tables": 61, "rows": 120400 }, "created_by": null, "downloaded_at": null,
+  "last_restore_test": { "id": 3, "tested_on": "2026-12-20", "result": "passed" } }
+```
+- `status`: `running`, `succeeded` or `failed`. `trigger`: `schedule` or `manual`. `created_by`: `{id, name}` or null.
+- `sha256`: of the file as downloaded. `error_code`: `backup_key_missing`, `encryption_unavailable`, `dump_failed` or `disk_full`.
+- `GET /backups/{id}` adds `manifest.by_table: {table: rows}`, `plain_sha256` (of the gzip before encryption, which `backup:decrypt` checks) and `restore_tests: [...]`.
+- *removed:* `path` (replaced by `file_name`).
+
+**The endpoints:**
+- **`GET /backups`** adds `summary: {last_success_at, last_failure_at, overdue, restore_test_due, last_restore_test}`. `overdue`: no success in 26 hours. `restore_test_due`: no passed test in 90 days.
+- **`POST /backups`** (changed): `201 {backup}` on success. A failed run is recorded and answers `503 backup_key_missing`, `503 encryption_unavailable` or `500 backup_failed {backup_id, error_code}`. `409 backup_running` while another run is in progress.
+- **`GET /backups/{id}/download`** streams the encrypted file (`application/octet-stream`). A backup made before phase 9 is plaintext and answers `409 backup_not_encrypted`. **Lead to confirm:** whether those old files are deleted by a one-off owner command (destructive), or left until retention removes them.
+- **`POST /backups/{id}/restore-tests {tested_on, result, notes}`** (new) → `201 {restore_test: {id, backup_id, tested_on, result, notes, by: {id, name}}}`.
+  - `tested_on`: a date on or before today. `result`: `passed` or `failed`. `notes`: up to 2000 characters.
+  - Permission `system.portal`: the system owners record restore tests (L242.5); the IT admin reads them. **Lead to confirm.**
+  - Audit `backup.restore_test {result}`.
+
+**Retention** (changed): settings `backups.keep_daily` (14) and `backups.keep_monthly` (12).
+- It keeps the newest `keep_daily` succeeded backups, plus the newest of each of the last `keep_monthly` months.
+- Failed rows are kept 90 days.
+- *removed:* `backups.retention`.
+- Deletions are audited `backup.retention_delete {ids}`.
+
+**Alerts.** A failed run tells the IT admins with `backup_failed {backup_id}` (param `error`), in the app and by email. It also emails `OWNER_ALERT_EMAILS` (env, comma-separated).
+
+**Audit.** `backup.run {trigger, status, error_code}` (changed: scheduled runs write it too, with `user_id` null) and `backup.download` as before.
+
+**Commands** (the runbook is `docs/backup-restore.md`):
+- `php artisan backup:keypair` prints a new key pair: the public key for `.env`, and the secret key for the owners to keep offline. Nothing is written to disk.
+- `php artisan backup:decrypt {file} --secret-key-file= [--out=] [--sha256=]` decrypts offline to `.sql.gz`, and checks the plaintext hash when `--sha256` is given.
+
+### Audit log (L243, G5)
+**`GET /admin/audit-logs`** (changed, `audit.view`):
+- **Scope:** the caller's conference. System owners see every conference, with an optional `conference_id`.
+- **Filters:** `user_id`; `action` (a prefix, matched literally: `%`, `_` and `\` are escaped); `category` (below); `subject_type`; `subject_id`; `ip`; `from` and `to` (dates); `page`; `per_page` (default 50, at most 200).
+- **Answer (changed):** `{data: [{id, at, action, category, user: {id, name}|null, subject: {type, id}, ip, user_agent, meta, redacted: [key]}], meta: {current_page, last_page, per_page, total}}`. Before, it was the raw paginator with `user_id` and `created_at`.
+- **Redaction (L243.3):** for a reader who does not receive the report concerned, `meta.note` and `meta.reason` of `submission.return`, `submission.review_requested`, `submission.edit` and `edit_request.create` are `null`, and their keys are listed in `redacted`. The app shows "(note hidden)". **Lead to confirm:** `null` plus `redacted` instead of the literal text, so the app shows it in the user's language.
+
+**Categories** (by action):
+
+| Category | Actions |
+|---|---|
+| `sign_in` | `auth.*` |
+| `accounts` | `user.*`, `account.*`, `posting.*`, `zone_leader.*`, `assistant.*`, `delegation.*`, `department.member_*` |
+| `roles` | `role.*` |
+| `configuration` | `settings.*`, `reporting_policy.*`, `currency.*`, `translations.*`, `target.*`, `department.create\|update\|retire\|restore`, `zone.*`, `district.*`, `church.*`, `structure_type.*`, `churches.import`, `form_audiences.*` |
+| `forms` | `form.*`, `form_request.*` |
+| `reports` | `submission.*`, `edit_request.*`, `waiver.*`, `reminder.*` |
+| `giving_views` | `giving.view` |
+| `interventions` | `intervention.*` |
+| `backups` | `backup.*` |
+| `other` | everything else (`announcement.*`, `audit.export`, `data.purge`, `support.*`, `system.*`) |
+
+**New endpoints:**
+- **`GET /admin/audit-logs/actions`** → `{categories: [key], actions: [{action, category}]}`, for the filter menus. The plain-language names are the app's own translations (L243.4).
+- **`GET /admin/audit-logs/export.xlsx`**: the same filters.
+  - At most 10,000 rows, else `422 export_too_large {total, max}`. Rate limit `compiled-files`.
+  - Columns: Time (conference time), Action, Category, Person, Subject, IP, Details (`meta` as JSON, redacted).
+  - Audit `audit.export {filters, rows}`.
+
+**New actions (L243.2):**
+- `role.grant` and `role.revoke {role, via: posting|admin|console|seeder, posting_id?}` on every role change;
+- `submission.export {format: pdf|xlsx, reference_no}`;
+- the sign-in actions above, and the others named in this section.
+
+### Configuration and reference data (L248)
+**Reporting policies.** `PUT /admin/reporting-policies` (changed) requires `approval: {by, reference, on}`:
+- `by`: 2–200 characters, the body or officer who approved the policy;
+- `reference`: 1–100 characters, the minute or letter number;
+- `on`: a date on or before today.
+
+A missing or invalid value is `422 validation_failed` (fields `approval.by`, …). The approval is kept in the `reporting_policy.update` audit entry, under `meta.approval`. `POST /admin/reporting-policies/preview` needs none.
+
+**Lead to confirm** two extensions:
+- also keep the approval on the policy row (three columns), so the rows of `GET /admin/reporting-policies` carry `approval` without reading the log;
+- require it on the other routes that write policies: the `PUT /admin/settings` shortcuts (`due_offset_days`, `reminder_days_*`) and `POST /design/forms {due_offset_days}`.
+
+**Departments.**
+- **`POST /admin/departments/{id}/retire {on?}`** and **`POST /admin/departments/{id}/restore`** (new, `departments.manage`). `on` is a date on or after today, default today.
+  - A unit with current members, or that owns or receives a readable form: `409 department_in_use {members, forms: [key]}`.
+  - An office (`kind: office`): `422 office_not_retirable`.
+  - A retired department takes no new posting (`422 item_retired`) and leaves the pickers; past records keep it.
+  - **Lead to confirm:** this in-use rule.
+- `GET /admin/departments` rows add `retired_on`; `include_retired=1` lists retired ones too.
+- **`GET /admin/departments/{id}/history`** (new) → `{data: [{id, action, at, by: {id, name}|null, before, after}]}`, newest first.
+- `PUT /admin/departments/{id}` now audits `before` and `after` (changed).
+- Actions: `department.update`, `department.retire`, `department.restore`.
+
+**Settings history.** **`GET /admin/settings/history?key=&page=`** (new, `settings.manage`) → `{data: [{key, at, by: {id, name}|null, old, new, applies_from}], meta}`, newest first, read from the `settings.update` entries. For the logo, `old` and `new` are file names.
+
+**Currencies.** `PUT /admin/currencies/{id}` takes the same fields (`name`, `symbol`, `decimals` 0–4, `is_default`, `active`).
+- Changed: the `currency.update` audit records `before` and `after` (it recorded field names).
+- Changed: unsetting the only default without naming another answers `422 default_currency_required` (it was ignored silently). **Lead to confirm.**
+
+Report categories, financial setup and reporting periods get no new endpoint (L248.5–L248.7).
+
+### Targets (L249, G7; `targets.manage`: officers)
+**`POST /admin/targets`** (changed): `{form_key, field_key, scope_type, scope_id, year, quarter?, value, currency?}`.
+- `scope_type`: `church`, `district`, `zone` or `conference` (adds `church`).
+- `field_key`: a column marked `"prefill": "target"` in the form's version for that year, else `422 target_field_unknown`. A church-table column needs `scope_type: church`, else `422 target_scope_mismatch`.
+- `scope_id`: an item of that type in the conference, else `422 target_scope_unknown`. Required except for `conference`.
+- `year`: 2000–2100. `quarter`: 1–4.
+- `value`: 0 or more, stored `DECIMAL(20,4)`.
+- `currency`: an active currency code of the conference, default `money.default_currency`, else `422 currency_unknown`.
+- One live target per form, field, place, year and quarter: `409 target_exists {id}`.
+
+**Other changes:**
+- `PUT /admin/targets/{id} {value?, currency?}` (changed): the key fields no longer change.
+- Rows add `currency` and `scope_name`.
+- Audit `target.create`, `target.update` and `target.delete`, with `before` and `after`.
+- The church tithe form's draft prefills its quarterly target from these rows (the reader is unchanged).
+- There is no IT admin screen; the officers' screen comes in phase 11.
+
+### `GET /admin/overview` (changed, L250.1)
+Adds `queues`. Each key is present only when the caller holds its permission:
+```json
+"queues": { "registrations": 3, "edit_requests": 1, "postings_to_fix": 4, "form_requests": 2,
+  "interventions": { "pending": 1, "live": 0 }, "backups": { "failed": false, "overdue": false, "restore_test_due": true },
+  "support_issues": 2, "locked_accounts": 1, "deletion_requests": 0 }
+```
+
+| Key | Permission | Counts |
+|---|---|---|
+| `registrations` | `users.approve` | pending pastor claims |
+| `edit_requests` | `edit_requests.decide` | pending requests |
+| `postings_to_fix` | `postings.manage` | posts to fix |
+| `form_requests` | `forms.design` | open form requests |
+| `interventions` | `interventions.request` | the caller's pending and live requests |
+| `backups` | `backups.manage` | `failed` (the last run failed), `overdue`, `restore_test_due` |
+| `support_issues` | `support.manage` | open, in progress or escalated |
+| `locked_accounts` | `users.manage` | accounts locked now |
+| `deletion_requests` | `users.manage` | pending |
+
+The overview carries no report content (L250.4).
+
+### Security page (L251, `audit.view`)
+- **`GET /admin/security/summary?days=7`** (`days` 1–90) → `{counts: {failed_sign_ins, lockouts, new_devices, second_step_failures}, warnings: [...]}`. There are two kinds of warning:
+  - `{kind: "address_failures", ip, count, from, to}`: 20 or more failed sign-ins from one address within an hour.
+  - `{kind: "new_devices", user: {id, name}, count, day}`: one account signing in from more than 3 new devices in a day.
+- **`GET /admin/security/events?type=failed_sign_in|lockout|new_device|second_step_failed&user_id=&ip=&from=&to=&page=`**: audit rows, in the audit-log shape.
+- **`GET /admin/roles`** (new) → `{roles: [{role, label, permissions: [key], second_step_required: bool}]}`. Read-only, from `App\Support\Access`.
+- The session and second-step settings are edited through `GET/PUT /admin/settings` (groups `session` and `security`).
+- Investigations are support issues of category `security` (L251.5).
+
+### System status, mail test and releases (L252, `settings.manage`)
+**`GET /admin/system/status`**, from the `SystemHealth` service that phase 10 reuses:
+```json
+{ "checked_at": "…",
+  "versions": { "app": "1.0.0", "php": "8.3.x", "laravel": "12.x", "database": "10.x-MariaDB" },
+  "database": { "size_bytes": 52428800, "pending_migrations": 0 },
+  "storage": { "free_bytes": 0, "total_bytes": 0, "used_pct": 63 },
+  "queue": { "pending": 0, "oldest_pending_at": null, "failed": 1, "last_failed_at": "…" },
+  "scheduler": { "last_tick_at": "…", "ok": true },
+  "tasks": [ { "command": "backup:run", "schedule": "daily 02:00", "last_started_at": "…", "last_finished_at": "…",
+               "last_result": "success", "last_duration_ms": 41200 } ],
+  "backup": { "last_status": "succeeded", "last_success_at": "…", "overdue": false },
+  "integrations": { "mail": { "configured": true, "mailer": "smtp" }, "push": { "native": true, "web": false },
+                    "pdf": { "ok": true }, "excel": { "ok": true }, "storage": { "writable": true }, "sms": { "status": "future" } },
+  "release": { "version": "1.0.0", "commit": "6fbc9d0", "built_at": "…", "deployed_at": "…" },
+  "environment": { "name": "production", "debug": false } }
+```
+- `tasks`: every scheduled command, from `scheduled_task_runs`, filled by the scheduler's success and failure hooks. `last_result` is `success`, `failure`, or `null` when the task has never run.
+- `scheduler.ok` is false when there has been no tick in 5 minutes.
+- No secret, host name, user name or password is ever shown; `mailer` is only the driver's name.
+- `release` is null when no release file exists.
+- `sms` is listed as future work (D14).
+- **Lead to confirm:** the permission. L252 names none; this contract uses `settings.manage`.
+
+**`GET /admin/system/releases`** → `{data: [{version, commit, built_at, deployed_at}]}`, newest first, read from `storage/app/releases.json`. The build writes the release file and `deploy/post-deploy.sh` appends it.
+
+**`POST /admin/system/mail-test`** → `202 {sent_to: "j•••@g•••.com"}`, sent at once to the caller's own email.
+- Errors: `422 no_email`; `503 mail_failed`; `429 too_many_requests` (3 an hour per user).
+- Audit `system.mail_test {ok}`.
+
+Staging (L252.4) is documentation only.
+
+### Support log (L253, `support.manage`)
+**`GET /admin/support-issues?status=&category=&account_id=&search=&page=&per_page=`** → `{data: [issue], meta}`, newest first. `status` may be a comma list.
+
+**`POST /admin/support-issues`** → `201 {issue}`:
+- `title`: 3–200 characters.
+- `category`: `sign_in`, `submission`, `upload`, `offline_sync`, `security` or `other`.
+- `description`: up to 5000 characters.
+- `reporter_user_id?`, or `reporter_name?` (up to 120 characters) for someone without an account.
+- `account_id?`: the account concerned.
+- `reference_no?`: a report's reference, up to 60 characters. Metadata only.
+
+**`GET /admin/support-issues/{id}`** → `{issue}`. **`PUT /admin/support-issues/{id}`** → `{issue}`:
+- takes any of the fields above, plus `status` (`open`, `in_progress`, `escalated` or `resolved`) and `resolution` (up to 5000 characters);
+- resolving needs a resolution, else `422 resolution_required`;
+- there is no delete.
+
+**The issue:** `{id, title, category, status, description, resolution, reporter: {user: {id, name}|null, name}, account: {id, name}|null, reference_no, created_by: {id, name}, created_at, updated_at, escalated_at, resolved_at, resolved_by: {id, name}|null}`.
+
+**Escalation** emails `OWNER_ALERT_EMAILS` with the title, category and a link only.
+
+**Audit:** `support.create` and `support.update {changed: [field], status: {from, to}?}`. Neither the description nor the resolution text goes into the log.
+
+The form's warning ("Do not copy report figures or members' names here.") is the app's (L253.2).
+
+### Privacy notice and help contact (L254.1, L255)
+- **`GET /privacy`** (new, public, throttle `config`) → `{text: {en: "…", lg: "…"}|null, updated_at}`. It is `null` until the owner's approved text is set, and the app then shows "The privacy notice will be published here."
+- **`GET /config`** (changed, public): `organisation` adds `help: {name, phone, email}` (empty strings when not set) and `privacy_published: bool`.
+
+### Settings added and removed
+| Key | Group | Type and rule | Default | Public |
+|---|---|---|---|---|
+| *new* `session.web_idle_minutes_privileged` | session | integer 5–240 | 15 | no |
+| *new* `session.web_idle_minutes_other` | session | integer 5–240 | 30 | no |
+| *new* `session.web_max_hours` | session | integer 1–72 | 12 | no |
+| *new* `session.native_days` | session | integer 1–90 | 30 | no |
+| *removed* `session.idle_timeout_minutes` | session | | | |
+| *new* `security.second_step_extra_roles` | security | type `roles`: a list of role keys outside the required ones (`officer_assistant`, `departmental_director`, `zone_leader`, `delegated_user`); `options` lists them | `[]` | no |
+| *new* `backups.keep_daily` | backups | integer 1–60 | 14 | no |
+| *new* `backups.keep_monthly` | backups | integer 0–36 | 12 | no |
+| *removed* `backups.retention` | backups | | | |
+| *new* `privacy.policy` | privacy | type `localized_text`: `{en, lg?}`, each 0–20,000 characters | `{}` | via `GET /privacy` |
+| *new* `help.contact_name` | organisation | string 0–120 | `""` | yes |
+| *new* `help.contact_phone` | organisation | string 0–40 | `""` | yes |
+| *new* `help.contact_email` | organisation | email or `""` | `""` | yes |
+
+- Groups (changed), in order: `organisation`, `calendar`, `money`, `languages`, `dashboard`, `session`, `security`, `backups`, `privacy`. Every change is audited `settings.update {key, old, new}`.
+- The rows of removed keys stay, unread.
+- New environment values (never settings, never shown): `BACKUP_PUBLIC_KEY` and `OWNER_ALERT_EMAILS`.
+
+### Notifications (new and changed types)
+In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); the push carries `data`. "Email" means the user also gets an email when they have one.
+
+| Type | To | Params | `data` | Email |
+|---|---|---|---|---|
+| *new* `security_new_device` | the account | `client`, `label`, `at` | `{session_id}` (opens Profile › Devices) | yes |
+| *new* `security_second_step_changed` | the account | `change`: `enrolled`, `disabled` or `recovery_codes_regenerated` | `{change}` | yes |
+| *new* `account_changed_by_admin` | the account | `change`: `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed` | `{change}` | yes (an email change: the old address too) |
+| *new* `account_deletion_requested` | IT admins | `name` | `{deletion_request_id}` | no |
+| *new* `account_deletion_decided` | the account | `decision`: `refused` (Lead to confirm), `note` | `{deletion_request_id}` | yes |
+| *new* `backup_failed` | IT admins (owners by email, `OWNER_ALERT_EMAILS`) | `error` | `{backup_id}` | yes |
+| *new* `edit_request_made` | IT admins (`edit_requests.decide`) | `form`, `subject`, `period`, `name` | `{edit_request_id}` | no |
+| *new* `edit_grant_ended` | the requester | `form`, `subject`, `period` | `{submission_id}` | no |
+| *changed* `intervention_requested` | the recipients | as before | `{intervention_id}` (no longer `submission_id`) | no |
+| *changed* `intervention_decided` | the requester | `decision` adds `revoked` | `{intervention_id, decision}` | no |
+
+### Commands and schedule (new or changed)
+| Command | When |
+|---|---|
+| `backup:run` | daily 02:00 conference time (was weekly) |
+| `backup:remind` | daily 08:00; when no success in 26 hours (was 7 days) |
+| *new* `users:lift-suspensions` | hourly |
+| *new* `interventions:expire` | daily 00:30 conference time |
+| *new* `model:prune` of sign-in challenges | daily, beside the revoked-token prune |
+| *new* `users:privileged` | by hand (system owners) |
+| *new* `backup:keypair`, `backup:decrypt` | by hand (system owners, offline) |
+
+### Error codes (new in phase 9)
+- **`401`:** `second_step_challenge_expired`; `account_suspended` (a token revoked with a suspension).
+- **`403`:**
+  - `second_step_enrolment_required`, `second_step_required`, `privileged_account`;
+  - `account_suspended` (sign-in, `details {until}`).
+- **`409`:**
+  - `second_step_no_pending`, `second_step_not_enabled`, `invalid_status {status}`;
+  - `deletion_request_pending`, `not_pending` (deletion requests and withdrawals), `grant_not_live`;
+  - `backup_running`, `backup_not_encrypted`;
+  - `department_in_use {members, forms}`, `target_exists {id}`.
+- **`422`:**
+  - `second_step_code_invalid {attempts_left}`, `second_step_method_unavailable {reason, until?}`;
+  - `self_action`, `office_not_retirable`, `default_currency_required`;
+  - `target_field_unknown`, `target_scope_mismatch`, `target_scope_unknown`, `currency_unknown`;
+  - `export_too_large {total, max}`, `resolution_required`, `no_email`.
+- **`429`:** `second_step_locked {minutes}`.
+- **`500`:** `backup_failed {backup_id, error_code}`.
+- **`503`:** `backup_key_missing`, `encryption_unavailable`, `mail_unavailable`, `mail_failed`.
+- Codes already in use that phase 9 also uses: `current_password_wrong`, `district_not_in_zone`, `church_not_in_district`, `item_retired`, `intervention_not_live`, `too_many_attempts`, `too_many_requests`.
 
 ## Phase 8: officer screens, including Churches (contract, 2026-12-28)
 

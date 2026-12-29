@@ -7,17 +7,21 @@
 export type SessionUser = {
   status: 'pending' | 'approved' | 'rejected' | 'deactivated';
   must_change_password: boolean;
+  /** L238: absent on the stored user of an older build. */
+  second_step?: { required: boolean; enabled: boolean; enrolment_required: boolean };
 };
 
 /**
  * Where a user belongs. A temporary password set by the IT admin (D76) comes first: until it is
- * replaced, the only screen is "Choose a new password".
+ * replaced, the only screen is "Choose a new password". Then a required second step that is not set up
+ * yet (L238.4): the session is restricted until it is.
  */
-export function homeFor(user: SessionUser | null): '/login' | '/change-password' | '/pending' | '/(app)/dashboard' {
+export function homeFor(user: SessionUser | null): '/login' | '/change-password' | '/pending' | '/enrol-second-step' | '/(app)/dashboard' {
   if (!user) return '/login';
   if (user.must_change_password) return '/change-password';
   if (user.status === 'pending') return '/pending';
   if (user.status !== 'approved') return '/login';
+  if (user.second_step?.enrolment_required) return '/enrol-second-step';
   return '/(app)/dashboard';
 }
 
@@ -40,6 +44,25 @@ export function onPasswordChangeRequired(listener: Listener): () => void {
 /** Called by the API client when any request answers 403 password_change_required. */
 export function emitPasswordChangeRequired(): void {
   for (const listener of [...listeners]) listener();
+}
+
+/** The API refuses everything but enrolment, the password change and sign-out to a restricted session (L238.4). */
+export function isEnrolmentRequired(status: number, code: string | undefined): boolean {
+  return status === 403 && code === 'second_step_enrolment_required';
+}
+
+const enrolListeners = new Set<Listener>();
+
+export function onSecondStepEnrolmentRequired(listener: Listener): () => void {
+  enrolListeners.add(listener);
+  return () => {
+    enrolListeners.delete(listener);
+  };
+}
+
+/** Called by the API client when any request answers 403 second_step_enrolment_required. */
+export function emitSecondStepEnrolmentRequired(): void {
+  for (const listener of [...enrolListeners]) listener();
 }
 
 const closedListeners = new Set<Listener>();
