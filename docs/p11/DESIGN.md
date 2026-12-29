@@ -392,6 +392,30 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - The parameter changes only the audit context. It never widens who may read (D2).
 3. **A stored copy is the person's alone.** It is kept under the person who asked and cleared at sign-out (L206, L210.1). The giving answer stays `no-store` for the browser's HTTP cache.
 4. **The audit screens name the context.** `offline_store` reads "Stored for offline" wherever a giving read's context is shown.
+**L319. After the re-check (technical-reviewer, 29 December 2026: APPROVE WITH NITS, 7 minors, 5 nits).** M1 to M4 are closed, and no D2 leak or tenancy gap was found. Every point is fixed in this phase. They are small and sit in code already open.
+1. **An audited period offers no edit (minor 1, L315.4).** `can.edit` and `can.request_edit` are false for a week in an audited period. `POST /submissions/{id}/edit-requests` answers `409 period_audited`.
+2. **My Forms and an audited period (minor 2).**
+   - A week of an audited period with no report is left out: nothing is owed for a closed period.
+   - A draft started before the mark stays listed (B21), with `closed: "period_audited"`. The app shows it as closed, opens it read-only, and counts it in no reminder.
+   - The workspace keeps such a week as `not_sent`, which is true; the audit report already shows it as an exception.
+3. **Roll-ups follow section routing (minor 3).** `rollups` and `church_rows[].weekly` are built only from the sections the viewer is routed. A viewer who does not get a section gets none of its figures or counts.
+4. **The 50% shares add up in the currency's own units (minor 4, D92).**
+   - The generated split rounds the remitted share to the currency's decimal places (UGX: none), half away from zero, as `round()` does. The local share is the total minus the remitted share.
+   - So 1,001 splits into 501 remitted and 500 local: stored and printed alike, adding up to the total.
+   - Printed calculated money uses the currency's decimal places, not a fixed 0.
+   - This changes the generated formula only, so the formula language and its vectors are unchanged.
+5. **An assignment that has not started can be cancelled (minor 5, D2).**
+   - Before its start, ending it at `starts_on − 1` cancels it (`status: cancelled`). The auditor never gets giving.
+   - The IT admin who made a pending assignment may withdraw it the same way.
+   - The app shows "Cancel" before the start and "End" after it.
+6. **The refusals in words, and the weeks named (minor 6).** The app's words in `refusals.ts` (0f82df9) cover every action that can get these codes. `weeks_open` names its count and links to each waiting report from `details.submission_ids`.
+7. **The paper tests (minor 7):** run, 40 of 40 (L317.5).
+8. **Nits, all fixed:**
+   - The audit report PDF writes `giving.view` (context `audit_report`) for each report whose giver-row corrections it prints (D2, L315.3).
+   - Retention also strips giving answers kept under `answers._meta.removed`.
+   - "n of m filled" counts a church row filled from weekly reports as filled.
+   - `PUT /admin/settings` takes a fund with no `active` key as active, as the contract says.
+   - The M2 test gains a blocks case (`stewardship_q`).
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
