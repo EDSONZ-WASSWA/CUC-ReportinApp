@@ -31,6 +31,8 @@ class Submission extends Model
             'edit_window_ends_at' => 'datetime',
             'last_edited_at' => 'datetime',
             'finalised_at' => 'datetime',
+            // Phase 11 (L305.4): the Executive Treasurer's office's Official Use record.
+            'conference_receipt' => 'array',
         ];
     }
 

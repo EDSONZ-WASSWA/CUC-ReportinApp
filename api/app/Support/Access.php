@@ -33,6 +33,9 @@ final class Access
 
     public const DELEGATED_USER = 'delegated_user';
 
+    // Phase 11 (L310.1, D51): church auditors, created by the IT admin only.
+    public const CHURCH_AUDITOR = 'church_auditor';
+
     /** Role key => English label. */
     public const ROLES = [
         self::SYSTEM_OWNER => 'System Owner',
@@ -47,6 +50,8 @@ final class Access
         self::ASSOCIATE_PASTOR => 'Associate Pastor',
         self::CHURCH_TREASURER => 'Church Treasurer',
         self::DELEGATED_USER => 'Delegated User',
+        // Phase 11.
+        self::CHURCH_AUDITOR => 'Church Auditor',
     ];
 
     /** Global roles (no conference): the system owners. */
@@ -69,6 +74,8 @@ final class Access
         self::PRESIDENT, self::EXECUTIVE_SECRETARY, self::EXECUTIVE_TREASURER, self::DEPARTMENTAL_DIRECTOR,
         self::DISTRICT_PASTOR, self::ASSOCIATE_PASTOR, self::ZONE_LEADER, self::CHURCH_TREASURER,
         self::OFFICER_ASSISTANT, self::DELEGATED_USER,
+        // Phase 11.
+        self::CHURCH_AUDITOR,
     ];
 
     /**
@@ -95,6 +102,10 @@ final class Access
         'accounts.privileged.manage', 'account_changes.view',
         // Phase 9 part 7 (L253.1): the IT admin's support log.
         'support.manage',
+        // Phase 11 (L303, L309, L310): the givers list, the Executive Treasurer's workspace, auditors.
+        'givers.view', 'givers.manage', 'givers.merge.confirm', 'givers.rights.log', 'givers.rights.carry_out',
+        'treasury.workspace', 'treasury.manage', 'auditors.assign',
+        'audit.findings.raise', 'audit.findings.answer', 'audit.findings.confirm', 'audit.periods.mark',
     ];
 
     /** Old permission name => new name, renamed in place by the p1 migration so direct grants survive. */
@@ -121,6 +132,8 @@ final class Access
         'data.purge',
         // L253.1: the support log.
         'support.manage',
+        // Phase 11: logs a giver's rights request (never sees the giver's record, D2); assigns auditors.
+        'givers.rights.log', 'auditors.assign',
     ];
 
     private const OFFICER_GRANTS = [
@@ -128,12 +141,19 @@ final class Access
         'giving.view', 'staff.view', 'structure.rename', 'forms.request',
         'announcements.send', 'reminders.send', 'targets.manage', 'interventions.decide',
         'account_changes.view',
+        // Phase 11 (L303, L309).
+        'givers.view', 'givers.rights.carry_out', 'treasury.workspace',
     ];
+
+    /** Phase 11 (L305.4, L307.4, L309, L310.2): the Executive Treasurer's own, on top of the officers'. */
+    private const EXECUTIVE_TREASURER_GRANTS = ['treasury.manage', 'auditors.assign', 'audit.findings.raise'];
 
     private const PASTOR_GRANTS = [
         'reports.fill.district', 'reports.fill.church', 'reports.view.district', 'reports.export',
         'reports.edit_submitted', 'reports.request_edit', 'reports.return', 'reports.sign_off',
         'giving.view', 'treasurers.approve', 'structure.rename',
+        // Phase 11 (L303.4, L303.6, L310.4).
+        'givers.view', 'givers.merge.confirm', 'givers.rights.carry_out', 'audit.findings.confirm',
     ];
 
     /** @return array<string, list<string>> role => permissions */
@@ -147,7 +167,7 @@ final class Access
             self::IT_ADMIN => self::IT_ADMIN_GRANTS,
             self::PRESIDENT => $officers,
             self::EXECUTIVE_SECRETARY => $officers,
-            self::EXECUTIVE_TREASURER => $officers,
+            self::EXECUTIVE_TREASURER => [...$officers, ...self::EXECUTIVE_TREASURER_GRANTS],
             self::OFFICER_ASSISTANT => ['reports.view.all', 'reports.export'],
             self::DEPARTMENTAL_DIRECTOR => [
                 'reports.view.seen_by', 'reports.export', 'reports.return', 'reports.mark_received', 'reports.waive',
@@ -159,8 +179,12 @@ final class Access
             self::CHURCH_TREASURER => [
                 'reports.fill.church', 'reports.view.church', 'reports.export',
                 'reports.edit_submitted', 'reports.request_edit', 'reports.sign_off', 'giving.view',
+                // Phase 11 (L303, L310.4).
+                'givers.view', 'givers.manage', 'audit.findings.answer',
             ],
             self::DELEGATED_USER => [],
+            // Phase 11 (L310.1, D51): reads its assigned churches' treasury reports, giving included.
+            self::CHURCH_AUDITOR => ['giving.view', 'reports.export', 'givers.view', 'audit.findings.raise', 'audit.periods.mark'],
         ];
     }
 }
