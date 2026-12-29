@@ -25,6 +25,9 @@ final class Definition
     /** @var array<string, mixed> the definition as schema v2 */
     public readonly array $data;
 
+    /** @var array<string, list<string>>|null */
+    private ?array $tables = null;
+
     /**
      * A v1 document is upgraded first (L106): the engine only ever sees schema v2.
      *
@@ -113,6 +116,16 @@ final class Definition
         }
 
         return $out;
+    }
+
+    /**
+     * L325: the tables (repeating table, matrix, church table) with their column keys.
+     *
+     * @return array<string, list<string>>
+     */
+    public function tables(): array
+    {
+        return $this->tables ??= SubmissionContext::tablesOf($this->sections());
     }
 
     /**

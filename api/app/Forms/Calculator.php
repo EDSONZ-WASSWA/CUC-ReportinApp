@@ -107,7 +107,7 @@ final class Calculator
                 continue;
             }
             $view ??= $ruled ? self::masked($sections, $answers, self::hiddenOf($sections, $answers)) : $answers;
-            $context = self::context($view, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, false, $extras);
+            $context = self::context($view, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, false, $extras, $definition->tables());
             try {
                 $value = Evaluator::evaluateString($default['expr'], $context);
             } catch (FormulaException) {
@@ -128,7 +128,7 @@ final class Calculator
         $blankAsZero = $calc['blank_as_zero'] ?? false;
 
         if ($calc['kind'] === 'scalar') {
-            $context = self::context($view, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero, $extras);
+            $context = self::context($view, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero, $extras, $definition->tables());
             $value = Evaluator::evaluateString($calc['expr'], $context);
             self::writeScalar($definition, $answers, $calc['key'], self::normalise($value));
 
@@ -145,7 +145,7 @@ final class Calculator
                 if ($rowKey === '_totals' || ! is_array($row)) {
                     continue;
                 }
-                $context = self::context($view, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero, $extras)->inRow($section, $rowKey);
+                $context = self::context($view, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $blankAsZero, $extras, $definition->tables())->inRow($section, $rowKey);
                 $value = Evaluator::evaluateString($calc['expr'], $context);
                 $answers[$section][$rowKey][$calc['column']] = self::normalise($value);
             }
@@ -230,7 +230,8 @@ final class Calculator
         }
     }
 
-    private static function context(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums, bool $blankAsZero, array $extras = []): SubmissionContext
+    /** @param array<string, list<string>> $tables the definition's tables and their columns (L325) */
+    private static function context(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums, bool $blankAsZero, array $extras = [], array $tables = []): SubmissionContext
     {
         $args = [
             $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums,
@@ -239,6 +240,7 @@ final class Calculator
             $extras['row_church_ids'] ?? [],
             $extras['church_stats_counts'] ?? [],
             (int) ($extras['dept_reports_count'] ?? 0),
+            $tables,
         ];
         if (! $blankAsZero) {
             return new SubmissionContext(...$args);

@@ -54,12 +54,12 @@ final class Visibility
     {
         $hidden = ['sections' => [], 'fields' => [], 'rows' => [], 'columns' => []];
         $context = null;
-        $visible = function (array $element) use (&$context, $answers): bool {
+        $visible = function (array $element) use (&$context, $answers, $sections): bool {
             $expr = $element['visible_if'] ?? null;
             if (! is_string($expr) || trim($expr) === '') {
                 return true;
             }
-            $context ??= new SubmissionContext($answers);
+            $context ??= new SubmissionContext($answers, tables: SubmissionContext::tablesOf($sections));
 
             return self::evaluate($expr, $context);
         };

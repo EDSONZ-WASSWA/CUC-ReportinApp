@@ -108,3 +108,103 @@ test('a report of an audited period says closed on its payload and its list row;
         ->and($rows[$october->id]['closed'])->toBe('period_audited')
         ->and($rows[$november->id]['closed'])->toBeNull();
 });
+
+/** Save a church_weekly draft of one Sabbath, with these cash-book rows, and return it fresh. */
+function p325Draft(User $treasurer, Form $form, string $sabbath, array $rows): Submission
+{
+    return p322In(function () use ($treasurer, $form, $sabbath, $rows) {
+        $draft = SubmissionService::draft($treasurer, $form, p322Sabbath($sabbath));
+        SubmissionService::saveDraft($draft, ['cash_book' => $rows, 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], [], $treasurer);
+
+        return $draft->refresh();
+    });
+}
+
+/** The cash book's rows in order, without `_totals`. */
+function p325Rows(Submission $s): array
+{
+    return array_values(array_filter($s->answers['cash_book'], fn ($k) => $k !== '_totals', ARRAY_FILTER_USE_KEY));
+}
+
+test('a row reads only its own row: a saved cash book with two rows added after _totals stores 1,001, 20,000 and 20,000, and 41,001 in all (L325)', function () {
+    [, $treasurer, $form] = p322Setup('Own Row Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', [['giver' => ['loose' => true], 'receipt_no' => 1, 'fund_sabbath_school' => 1001]]);
+    expect($draft->answers['cash_book'])->toHaveKey('_totals');
+
+    // The app adds two rows to the stored object (after its _totals) and sends their cells as paths.
+    $answers = $draft->answers;
+    $paths = [];
+    foreach ([1, 2] as $i) {
+        $answers['cash_book'][$i] = ['giver' => ['loose' => true], 'receipt_no' => $i + 1, 'fund_tithe' => 20000];
+        array_push($paths, "cash_book.{$i}.giver", "cash_book.{$i}.receipt_no", "cash_book.{$i}.fund_tithe");
+    }
+    $check = function (Submission $s) {
+        $rows = p325Rows($s);
+        $totals = $s->answers['cash_book']['_totals'];
+        expect(array_map(fn ($r) => $r['receipt_total'] + 0, $rows))->toBe([1001, 20000, 20000])
+            ->and($totals['receipt_total'] + 0)->toBe(41001)
+            ->and($totals['fund_tithe'] + 0)->toBe(40000)
+            ->and($totals['fund_sabbath_school'] + 0)->toBe(1001)
+            ->and($totals['combined_lcb'] + 0)->toEqual($rows[0]['combined_lcb'] + 0)
+            ->and([$rows[1]['combined_lcb'] ?? 0, $rows[2]['combined_lcb'] ?? 0])->toEqual([0, 0]);
+    };
+    p322In(fn () => SubmissionService::saveDraft($draft, $answers, [], $treasurer, $paths, $draft->answers_version));
+    $check($draft->refresh());
+
+    // Saved again as a whole, with the stale stored values: the same figures.
+    p322In(fn () => SubmissionService::saveDraft($draft, $draft->answers, [], $treasurer));
+    $check($draft->refresh());
+});
+
+test('a cleared middle row of a repeating table is removed, not overwritten by the next row, without and with _totals stored (L327.2)', function () {
+    [, $treasurer, $form] = p322Setup('Cleared Row Church');
+    $rows = [
+        ['giver' => ['loose' => true], 'receipt_no' => 1, 'fund_tithe' => 1000],
+        ['giver' => ['loose' => true], 'receipt_no' => 2, 'fund_tithe' => 2000],
+        ['giver' => ['loose' => true], 'receipt_no' => 3, 'fund_tithe' => 3000],
+    ];
+    $clearB = fn () => array_map(fn ($c) => "cash_book.1.{$c}", ['giver', 'receipt_no', 'fund_tithe']);
+
+    foreach (['2026-11-07' => false, '2026-11-14' => true] as $sabbath => $withTotals) {
+        $draft = p325Draft($treasurer, $form, $sabbath, $rows);
+        $answers = $draft->answers;
+        if (! $withTotals) {
+            // As first sent: a list of rows, no _totals stored.
+            $answers['cash_book'] = p325Rows($draft);
+            p322In(fn () => Submission::withoutGlobalScopes()->whereKey($draft->id)->update(['answers' => json_encode($answers)]));
+            $draft->refresh();
+            expect($draft->answers['cash_book'])->not->toHaveKey('_totals');
+        } else {
+            expect($draft->answers['cash_book'])->toHaveKey('_totals');
+        }
+        // The screen clears every cell of the middle row and sends their paths.
+        $cleared = p325Rows($draft);
+        $cleared[1] = ['giver' => null, 'receipt_no' => null, 'fund_tithe' => null];
+        $answers['cash_book'] = $cleared;
+        p322In(fn () => SubmissionService::saveDraft($draft, $answers, [], $treasurer, $clearB(), $draft->answers_version));
+
+        $after = p325Rows($draft->refresh());
+        expect(array_column($after, 'receipt_no'))->toBe([1, 3])
+            ->and(array_map(fn ($r) => $r['fund_tithe'] + 0, $after))->toBe([1000, 3000])
+            ->and($draft->answers['cash_book']['_totals']['fund_tithe'] + 0)->toBe(4000);
+    }
+});
+
+test('removing a middle row of a stored table renumbers its rows and keeps _totals, leaving no gap (L327.2)', function () {
+    [, $treasurer, $form] = p322Setup('Removed Row Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', [
+        ['giver' => ['loose' => true], 'receipt_no' => 1, 'fund_tithe' => 1000],
+        ['giver' => ['loose' => true], 'receipt_no' => 2, 'fund_tithe' => 2000],
+        ['giver' => ['loose' => true], 'receipt_no' => 3, 'fund_tithe' => 3000],
+    ]);
+    expect($draft->answers['cash_book'])->toHaveKey('_totals');
+    // The path names the whole middle row, which the client no longer holds.
+    $answers = $draft->answers;
+    unset($answers['cash_book'][1]);
+    p322In(fn () => SubmissionService::saveDraft($draft, $answers, [], $treasurer, ['cash_book.1'], $draft->answers_version));
+
+    $book = $draft->refresh()->answers['cash_book'];
+    expect(array_keys($book))->toBe([0, 1, '_totals'])
+        ->and(array_column(p325Rows($draft), 'receipt_no'))->toBe([1, 3])
+        ->and($book['_totals']['fund_tithe'] + 0)->toBe(4000);
+});
