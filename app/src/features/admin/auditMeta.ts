@@ -39,7 +39,8 @@ export function beforeAfterRows(before: unknown, after: unknown): AuditRow[] {
 }
 
 /** `redacted` keys (L243.3) came back null: each shows `hidden` in words, never an empty value. */
-export function auditDetail(meta: unknown, redacted: readonly string[] = [], hidden = ''): AuditDetailModel {
+/** `contexts` names the giving-read contexts that have words of their own (L318); the rest show as stored. */
+export function auditDetail(meta: unknown, redacted: readonly string[] = [], hidden = '', contexts: Record<string, string> = {}): AuditDetailModel {
   const m: Record<string, unknown> = { ...(isObj(meta) ? meta : {}) };
   for (const key of redacted) m[key] = hidden;
   const rows = 'before' in m || 'after' in m ? beforeAfterRows(m.before, m.after) : [];
@@ -49,6 +50,9 @@ export function auditDetail(meta: unknown, redacted: readonly string[] = [], hid
   const skip = new Set(['before', 'after', 'changes', 'truncated']);
   const facts = Object.entries(m)
     .filter(([k]) => !skip.has(k) && !SECRET.test(k))
-    .map(([label, value]) => ({ label, value: formatValue(value) }));
+    .map(([label, value]) => {
+      const text = formatValue(value);
+      return { label, value: label === 'context' ? (contexts[text] ?? text) : text };
+    });
   return { rows, changes, facts, truncated: m.truncated === true };
 }

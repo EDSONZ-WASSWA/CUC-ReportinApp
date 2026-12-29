@@ -3423,6 +3423,7 @@
     "unknown_user": "User #{{id}}"
   },
   "audit": {
+    "offline_store": "Stored for offline",
     "title": "Audit log",
     "hint": "What was done, by whom and when.",
     "export": "Export to Excel",

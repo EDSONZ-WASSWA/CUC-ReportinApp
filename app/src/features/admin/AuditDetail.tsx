@@ -22,7 +22,7 @@ export function AuditDetail({ row, onClose }: { row: Entry | null; onClose: () =
   const subject = useSubjectText();
   const { theme } = useTheme();
   const { height } = useWindowDimensions();
-  const d = auditDetail(row?.meta, row?.redacted, t('audit.note_hidden'));
+  const d = auditDetail(row?.meta, row?.redacted, t('audit.note_hidden'), { offline_store: t('audit.offline_store') });
   return (
     <Overlay visible={row !== null} onClose={onClose} variant="sheet" title={row ? actionName(t, row.action) : ''} panelStyle={{ maxHeight: Math.round(height * 0.9) }}>
       <ScrollView style={styles.scroll}>
