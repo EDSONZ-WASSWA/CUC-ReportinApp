@@ -10,7 +10,7 @@ import { cachePut } from './cache';
 import { userKey } from './owner';
 import { storage } from './storage';
 
-type Copy = { submission?: { status?: string; definition?: { sections?: SectionDef[] } } };
+type Copy = { submission?: { status?: string; closed?: string | null; definition?: { sections?: SectionDef[] } } };
 type Listed = { data?: { submission_id: number | null; display_status: string }[] };
 
 const COPY_KEY = /^offline:u(\d+):sub:(\d+)$/;
@@ -26,6 +26,8 @@ export async function mayKeep(userId: number, id: number, answer: unknown): Prom
   const submission = (answer as Copy | null)?.submission;
   if (!holdsGiving(submission?.definition?.sections)) return true;
   if ((await storage.get<unknown[]>(userKey(userId, `queue:${id}`)))?.length) return true;
+  // L322.2: nobody fills a report of an audited period.
+  if (submission?.closed) return false;
   const listed = (await storage.get<Listed>(userKey(userId, 'my-forms')))?.data?.filter((i) => i.submission_id === id) ?? [];
   if (submission?.status === 'draft') return !listed.some((i) => isSent(i.display_status));
   return submission?.status === 'returned' && listed.some((i) => !isSent(i.display_status));

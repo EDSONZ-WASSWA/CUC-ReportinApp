@@ -54,6 +54,10 @@ describe('L320.1: giving by name stays off the device except for the person fill
     expect(await read(7, report('returned'))).toBeNull();
   });
 
+  it('does not store a draft of an audited period: nobody fills it (L322.2)', async () => {
+    expect(await read(9, { submission: { ...report('draft').submission, closed: 'period_audited' } })).toBeNull();
+  });
+
   it('stores a report with no giving section as before', async () => {
     expect(await read(8, report('submitted', false))).toBeTruthy();
   });

@@ -114,6 +114,10 @@ test.describe('p11 treasury', () => {
       };
       await page.route(/\/my\/forms/, give({ data: [closed], meta: { reminder_days_before: [], reminder_days_after: [] } }));
       // The treasurer's weeks are listed in History; a closed draft there only reads.
+      await page.route(/\/submissions\?/, give({ data: [
+        { id: 2, status: 'submitted', display_status: 'submitted', period: { id: 402, label: 'Sabbath 19 December 2026' }, submitted_at: '2026-12-19T16:10:00Z', reference_no: 'W-2', closed: null },
+        { id: 1, status: 'draft', display_status: 'overdue', period: closed.period, submitted_at: null, reference_no: 'W-1', closed: 'period_audited' },
+      ], meta: { current_page: 1, last_page: 1, total: 2 } }));
       await page.goto('/treasury/history');
       await expect(page.getByText('Period audited')).toBeVisible({ timeout: 60_000 });
       await page.screenshot({ path: path.join(OUT, `closed-draft-${size}-${scheme}.png`) });

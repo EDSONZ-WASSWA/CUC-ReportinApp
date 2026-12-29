@@ -91,7 +91,7 @@ export const useSetLiveFrom = () =>
   useWrite(({ church, date }: { church: number; date: string | null }) => api(`treasury/churches/${church}/live-from`, { method: 'PUT', body: { treasury_live_from: date } }), [['treasury'], ['structure-tree']]);
 
 /** Past weeks of the treasurer's church: the report list (drafts and sent). */
-export type WeekListRow = Pick<Submission, 'id' | 'status' | 'period' | 'display_status' | 'reference_no'> & { church?: string | null; sign_off?: Submission['sign_off'] };
+export type WeekListRow = Pick<Submission, 'id' | 'status' | 'closed' | 'period' | 'display_status' | 'reference_no'> & { church?: string | null; sign_off?: Submission['sign_off'] };
 
 // ---- the Executive Treasurer's workspace (L309) and the auditor's views (L310.6)
 

@@ -268,10 +268,27 @@ function fnCountDistinct(value: unknown): number | null {
   if (!Array.isArray(value)) return 1;
   const seen: unknown[] = [];
   for (const v of flatten(value)) {
-    if (v === null || v === undefined || seen.some((s) => looseEq(s, v))) continue;
+    if (v === null || v === undefined || seen.some((s) => sameEntry(s, v))) continue;
     seen.push(v);
   }
   return seen.length;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** L322.1: a record, such as a giver, is one entry: by its `id` when both have one, else by all its keys and values. */
+function sameEntry(a: unknown, b: unknown): boolean {
+  if (!isRecord(a) || !isRecord(b)) return looseEq(a, b);
+  if (a.id != null && b.id != null) return looseEq(a.id, b.id);
+  return same(a, b);
+}
+
+/** All keys and values equal, whatever their order. */
+function same(a: unknown, b: unknown): boolean {
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return a === b;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every((k) => Object.hasOwn(b, k) && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 
 function fnMinMax(args: unknown[], which: 'min' | 'max'): number | null {

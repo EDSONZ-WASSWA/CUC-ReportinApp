@@ -42,8 +42,8 @@ export function HistoryScreen() {
       {mine.isLoading || list.isLoading ? <SkeletonBlock lines={6} /> : null}
       {!mine.isLoading && !list.isLoading && weeks.length === 0 ? <EmptyState title={t('p11.history.empty')} /> : null}
       {weeks.map((w) => {
-        // L319.2: a draft of an audited week only reads.
-        const closed = mine.data?.some((i) => i.submission_id === w.id && i.closed) ?? false;
+        // L322.2: a week of an audited period says so itself, and only reads.
+        const closed = !!w.closed;
         const draft = !closed && (w.status === 'draft' || w.status === 'returned');
         return (
           <Pressable key={w.id} accessibilityRole="button" onPress={() => router.push(`/(app)/${draft ? 'forms' : 'reports'}/${w.id}` as never)}>
