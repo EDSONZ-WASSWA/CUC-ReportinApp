@@ -27,6 +27,7 @@ import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
 import { ErrorState, SkeletonBlock } from '../../../../ui/states';
+import { asAnswers } from '../../../../features/forms/answers';
 import { refusalText } from '../../../../features/treasury/refusals';
 
 /** Up to four headline figures for the summary card: table totals first, then *total* scalars. */
@@ -212,7 +213,7 @@ export default function PreviewScreen() {
               details={(
                 <FormRenderer rollups={submission.rollups}
                   definition={screenDefinition!}
-                  answers={result.answers}
+                  answers={asAnswers(result.answers)}
                   readOnly
                   missing={missing}
                   autoValues={submission.auto_values}

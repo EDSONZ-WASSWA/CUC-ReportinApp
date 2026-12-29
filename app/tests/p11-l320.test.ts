@@ -24,6 +24,7 @@ import { assignmentClose, currentWeek } from '../src/features/treasury/live/mode
 import { refusalText, waitingReports } from '../src/features/treasury/refusals';
 import { cacheGet, cacheKeys } from '../src/offline/cache';
 import { noteStarted, sweepCopies } from '../src/offline/copies';
+import { asAnswers } from '../src/features/forms/answers';
 import { acrossSections } from '../src/features/forms/calc';
 import { loadUser } from '../src/lib/meSession';
 import { setOwner, userKey } from '../src/offline/owner';
@@ -141,5 +142,13 @@ describe('L323 (N4): the live count reads giver cells as the server does', () =>
   it('reads masked, anonymised and loose giver cells as blank', () => {
     const rows = [{ giver: { giver_id: 4, name: 'A' } }, { giver: { loose: true } }, { giver: { masked: true } }, { giver: { anonymised: true } }];
     expect(Object.values(acrossSections({ cash_book: rows }).cash_book as Record<string, { giver: unknown }>).map((r) => r.giver)).toEqual([4, null, null, null]);
+  });
+});
+
+describe('a repeating table with totals is read as its rows', () => {
+  it('turns the server\'s object into the list, and leaves other sections alone', () => {
+    const church = { church_1: { a: 1 }, _totals: { a: 1 } };
+    const read = asAnswers({ cash_book: { '1': { a: 2 }, '0': { a: 1 }, _totals: { a: 3 } }, empty: { _totals: {} }, church, head: { book_no: 'B' } });
+    expect(read).toEqual({ cash_book: [{ a: 1 }, { a: 2 }], empty: [], church, head: { book_no: 'B' } });
   });
 });
