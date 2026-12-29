@@ -16,7 +16,8 @@ class RevokedToken extends Model
 {
     use BelongsToConference, MassPrunable;
 
-    public const REASONS = ['deactivated', 'rejected'];
+    /** L246.4: a suspension's tokens answer `401 account_suspended` while the account stays suspended. */
+    public const REASONS = ['deactivated', 'rejected', 'suspended'];
 
     public const KEEP_DAYS = 180;
 

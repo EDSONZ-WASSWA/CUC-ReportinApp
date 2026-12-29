@@ -23,6 +23,10 @@ return [
         'too_many_attempts' => 'Too many failed attempts. Please wait :minutes minute(s) and try again.',
         'account_rejected' => 'Your registration was not approved. Please contact the Conference office.',
         'account_deactivated' => 'This account has been deactivated. Please contact the Conference office.',
+        'account_suspended' => 'This account is suspended. Please contact the Conference office.',
+        'account_suspended_until' => 'This account is suspended until the end of :until. Please contact the Conference office.',
+        'self_action' => 'You cannot do this to your own account.',
+        'grant_not_live' => 'This edit grant is no longer open.',
         'account_exists' => 'An account with this email address or phone number already exists.',
         'invalid_phone' => 'Enter a valid phone number.',
         'district_not_in_zone' => 'That district does not belong to the zone you chose.',
@@ -329,6 +333,15 @@ return [
             'title' => 'Your account was changed by the IT admin',
             'body' => ':what If you did not ask for this, tell the Conference office.',
         ],
+        // Phase 9 (L247.2): metadata only, never the report (D35).
+        'edit_request_made' => [
+            'title' => 'Request to edit :form',
+            'body' => ':name asks to edit the :period report for :subject.',
+        ],
+        'edit_grant_ended' => [
+            'title' => 'Editing of :form ended',
+            'body' => 'The time to edit the :period report for :subject was ended early.',
+        ],
         // Phase 9 (L242.3).
         'backup_failed' => [
             'title' => 'A database backup failed',
@@ -359,6 +372,8 @@ return [
             'second_step_reset' => 'The IT admin reset the second sign-in step of your account; you will set it up again at your next sign-in.',
             'email_changed' => 'The IT admin changed the email address of your account.',
             'posting_changed' => 'The IT admin changed your posting.',
+            'unlocked' => 'The IT admin unlocked sign-in to your account.',
+            'signed_out' => 'The IT admin signed your account out on every device.',
         ],
     ],
 

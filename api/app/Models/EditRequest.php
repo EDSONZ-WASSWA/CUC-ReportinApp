@@ -18,7 +18,7 @@ class EditRequest extends Model
 
     protected function casts(): array
     {
-        return ['decided_at' => 'datetime', 'grant_ends_at' => 'datetime'];
+        return ['decided_at' => 'datetime', 'grant_ends_at' => 'datetime', 'ended_at' => 'datetime'];
     }
 
     public function submission(): BelongsTo
@@ -29,6 +29,11 @@ class EditRequest extends Model
     public function requester(): BelongsTo
     {
         return $this->belongsTo(User::class, 'requested_by');
+    }
+
+    public function decider(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'decided_by');
     }
 
     public function isLiveGrant(): bool

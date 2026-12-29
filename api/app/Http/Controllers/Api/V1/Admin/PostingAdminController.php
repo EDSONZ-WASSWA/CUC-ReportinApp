@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\District;
 use App\Models\Posting;
 use App\Models\User;
 use App\Services\Postings\PostingRules;
 use App\Services\Postings\PostingService;
+use App\Support\Like;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -14,20 +16,46 @@ use Illuminate\Validation\Rule;
 /** D31, D40: every post (district, church, zone, unit) is a posting with dates (postings.manage). */
 class PostingAdminController extends Controller
 {
+    /**
+     * "All postings" (L247.1): filtered and paged in SQL. `zone` takes the zone's own postings and
+     * the district and church postings of its districts. Ids of another conference find nothing
+     * (the conference scope).
+     */
     public function index(Request $request): JsonResponse
     {
         $input = $request->validate([
             'user_id' => ['nullable', 'integer'],
             'post_type' => ['nullable', Rule::in(array_keys(Posting::POSITIONS))],
             'current' => ['nullable', 'boolean'],
+            'zone' => ['nullable', 'integer'],
+            'district' => ['nullable', 'integer'],
+            'church' => ['nullable', 'integer'],
+            'department' => ['nullable', 'integer'],
+            'position' => ['nullable', 'string', 'max:40'],
+            'status' => ['nullable', 'string', 'in:active,pending,ended'],
+            'search' => ['nullable', 'string', 'max:100'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
-        $rows = Posting::query()->with(['user:id,name,email', 'district:id,name', 'church:id,name', 'zone:id,name', 'unit:id,key,name,kind'])
+        $page = Posting::query()->with(['user:id,name,email', 'district:id,name', 'church:id,name', 'zone:id,name', 'unit:id,key,name,kind'])
             ->when($input['user_id'] ?? null, fn ($q, $id) => $q->where('user_id', $id))
             ->when($input['post_type'] ?? null, fn ($q, $type) => $q->where('post_type', $type))
             ->when($request->boolean('current'), fn ($q) => $q->current())
-            ->orderByDesc('starts_on')->limit(500)->get();
+            ->when($input['zone'] ?? null, fn ($q, $zone) => $q->where(fn ($w) => $w->where('postings.zone_id', $zone)
+                ->orWhereIn('postings.district_id', District::query()->where('zone_id', $zone)->select('id'))))
+            ->when($input['district'] ?? null, fn ($q, $id) => $q->where('postings.district_id', $id))
+            ->when($input['church'] ?? null, fn ($q, $id) => $q->where('postings.church_id', $id))
+            ->when($input['department'] ?? null, fn ($q, $id) => $q->where('postings.department_id', $id))
+            ->when($input['position'] ?? null, fn ($q, $position) => $q->where('postings.position', Posting::normalisePosition((string) $position)))
+            ->when($input['status'] ?? null, fn ($q, $status) => $q->where('postings.status', $status))
+            ->when(filled($input['search'] ?? null), fn ($q) => $q->whereHas('user', fn ($u) => $u->where('name', 'like', '%'.Like::escape(trim((string) $input['search'])).'%')))
+            ->orderByDesc('starts_on')->orderByDesc('id')
+            ->paginate((int) ($input['per_page'] ?? 50));
 
-        return response()->json(['data' => $rows->map(fn (Posting $p) => self::present($p))->values()]);
+        return response()->json([
+            'data' => $page->getCollection()->map(fn (Posting $p) => self::present($p))->values(),
+            'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
+        ]);
     }
 
     public function store(Request $request): JsonResponse

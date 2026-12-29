@@ -32,7 +32,8 @@ class User extends Authenticatable
         hasPermissionTo as private spatieHasPermissionTo;
     }
 
-    public const STATUSES = ['pending', 'approved', 'rejected', 'deactivated'];
+    /** `suspended` (L246.4): until `suspended_until`, with `suspension_reason`; see App\Services\Accounts\Suspensions. */
+    public const STATUSES = ['pending', 'approved', 'rejected', 'deactivated', 'suspended'];
 
     /**
      * The second step's columns (L238) are written only through App\Services\Auth\SecondStep, with
@@ -56,6 +57,7 @@ class User extends Authenticatable
             'policy_accepted_at' => 'datetime',
             'last_login_at' => 'datetime',
             'decided_at' => 'datetime',
+            'suspended_until' => 'date',
             // L238: the authenticator secret is encrypted with the app key; recovery codes are hashes.
             'totp_secret' => 'encrypted',
             'totp_confirmed_at' => 'datetime',

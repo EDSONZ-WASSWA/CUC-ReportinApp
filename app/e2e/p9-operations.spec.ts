@@ -21,6 +21,12 @@ type Seen = { method: string; path: string; search: string; body: unknown };
 const sent = (requests: Seen[], p: string) => requests.filter((r) => r.method !== 'GET' && r.path === p).map((r) => r.body as Record<string, unknown>);
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 
+/** A choice of a dropdown, on a wide screen or a phone. */
+async function choose(page: Page, label: string, option: string) {
+  await page.getByRole('button', { name: new RegExp(`^${label}: `) }).click();
+  await page.getByRole('button', { name: option, exact: true }).last().click();
+}
+
 test.describe('p9 operations', () => {
   test.skip(!ENABLED, 'set P9_SHOTS=1');
   test.setTimeout(600_000);
@@ -118,6 +124,29 @@ test.describe('p9 operations', () => {
       await button(page, 'Open the issue').click();
       await expect(page).toHaveURL(/\/admin\/support\/13/);
       expect(sent(requests, 'admin/support-issues')[0]).toEqual({ title: 'Treasurer cannot send', category: 'sign_in', reporter_name: 'Elder Kato' });
+    });
+
+    test(`the send gate's monthly forms ${size} ${scheme}`, async ({ page }) => {
+      await look(page);
+      const { requests } = await mockConsole(page);
+      await page.goto('/admin/reporting');
+      await choose(page, 'Cycle', 'Quarterly');
+      await choose(page, 'Rule', 'Monthly reports waited for');
+      await expect(page.getByRole('checkbox', { name: 'Church monthly report' })).toBeChecked();
+      await expect(page.getByRole('checkbox', { name: 'District monthly report' })).not.toBeChecked();
+      await page.getByRole('checkbox', { name: 'District monthly report' }).click();
+      await button(page, 'Preview').click();
+      await expect(button(page, 'Save the change')).toBeDisabled();
+      await page.getByRole('textbox', { name: 'Approved by (body or officer)' }).fill('CUC Executive Committee');
+      await page.getByRole('textbox', { name: 'Minute or letter number' }).fill('MIN 91/2026');
+      await page.getByRole('textbox', { name: 'Date approved' }).fill(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      await shot(page, size, scheme, 'reporting-monthly');
+      await button(page, 'Save the change').click();
+      await expect(page.getByText('Saved. It applies from the next period.')).toBeVisible();
+      expect(sent(requests, 'admin/reporting-policies')[0]).toMatchObject({
+        scope: 'cycle', cycle: 'quarterly', key: 'send_gate_monthly_forms', value: ['church_monthly', 'district_monthly'], approval: { reference: 'MIN 91/2026' },
+      });
     });
 
     test(`restore test, system owners only ${size} ${scheme}`, async ({ page }) => {

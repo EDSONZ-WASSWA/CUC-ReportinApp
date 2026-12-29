@@ -93,7 +93,7 @@ it('keeps the officers\', IT admins\' and system owners\' accounts from the IT a
     $trusted->givePermissionTo('accounts.privileged.manage');
     app(PermissionRegistrar::class)->setPermissionsTeamId(null);
     $this->postJson("/api/v1/admin/users/{$this->officer->id}/reset-password", [], p9aH($trusted->fresh()))->assertOk();
-    $this->postJson('/api/v1/admin/users', ['name' => 'New Treasurer', 'email' => 'p9a.treasurer@example.test', 'role' => 'executive_treasurer'], p9aH($trusted->fresh()))
+    $this->postJson('/api/v1/admin/users', ['name' => 'New Treasurer', 'email' => 'p9a.treasurer@example.test', 'role' => 'executive_treasurer', 'acknowledge_warnings' => true], p9aH($trusted->fresh()))
         ->assertCreated();
 });
 
@@ -110,12 +110,12 @@ it('lets the IT admin manage a content account, and tells the holder and the off
 
     // A posting change carries the posting (one notice, not one per posting ended and opened).
     $other = $this->district('Makerere');
-    $this->postJson("/api/v1/admin/users/{$this->pastor->id}/posting", ['district_id' => $other->id, 'position' => 'district_pastor'], p9aH($this->admin))->assertOk();
+    $this->postJson("/api/v1/admin/users/{$this->pastor->id}/posting", ['district_id' => $other->id, 'position' => 'district_pastor', 'acknowledge_warnings' => true], p9aH($this->admin))->assertOk();
 
     $feed = $this->getJson('/api/v1/staff/account-changes', p9aH($this->officer))->assertOk()->json();
     $mine = collect($feed['data'])->where('account.id', $this->pastor->id)->values();
     expect($mine->pluck('change')->all())->toBe(['posting_changed', 'password_reset'])
-        ->and($mine[0]['posting'])->toBe(['post_type' => 'district', 'position' => 'district_pastor', 'target' => $other->id])
+        ->and($mine[0]['posting'])->toBe(['post_type' => 'district', 'position' => 'district_pastor', 'target' => ['type' => 'district', 'id' => $other->id, 'name' => $other->name]])
         ->and($mine[1]['by'])->toBe(['id' => $this->admin->id, 'name' => $this->admin->name])
         ->and($mine[1]['account']['roles'])->toContain('district_pastor')
         ->and(array_keys($feed['meta']))->toBe(['current_page', 'last_page', 'per_page', 'total']);
@@ -157,7 +157,7 @@ it('reactivates only a deactivated account (G4)', function () {
 it('audits every role grant and removal with how it came (L243.2)', function () {
     /** @var TestCase $this */
     $created = $this->postJson('/api/v1/admin/users', [
-        'name' => 'P9A Associate', 'email' => 'p9a.assoc@example.test', 'role' => 'associate_pastor', 'district_id' => $this->district->id,
+        'name' => 'P9A Associate', 'email' => 'p9a.assoc@example.test', 'role' => 'associate_pastor', 'district_id' => $this->district->id, 'acknowledge_warnings' => true,
     ], p9aH($this->admin))->assertCreated();
     $id = $created->json('user.id');
     $grants = AuditLog::query()->where('action', 'role.grant')->where('subject_id', (string) $id)->get();

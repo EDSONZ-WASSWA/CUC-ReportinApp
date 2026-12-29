@@ -368,7 +368,7 @@ test('the IT admin cannot refuse a church treasurer registration; the district p
         'church_id' => $church->id, 'district_id' => $district->id, 'status' => 'pending',
     ]));
 
-    $this->postJson("/api/v1/registrations/{$treasurer->id}/reject", ['reason' => 'no'], rfh($admin))->assertNotFound();
+    $this->postJson("/api/v1/registrations/{$treasurer->id}/reject", ['reason' => 'Not known here'], rfh($admin))->assertNotFound();
     expect($treasurer->fresh()->status)->toBe('pending');
     $this->postJson("/api/v1/treasurer-registrations/{$treasurer->id}/reject", ['reason' => 'Unknown to the church'], rfh($pastor))->assertOk();
     expect($treasurer->fresh()->status)->toBe('rejected');
@@ -539,13 +539,21 @@ test('creating an account and moving a pastor return the posting warnings; a mov
     $district = $this->district('Makerere');
     $this->makeUser('district_pastor', $district);
 
-    $created = $this->postJson('/api/v1/admin/users', [
-        'name' => 'Second Pastor', 'email' => 'second.pastor@example.test', 'role' => 'district_pastor', 'district_id' => $district->id,
-    ], rfh($admin))->assertCreated();
+    // L259.1: the warnings come first as 409 posting_warnings, with nothing saved; confirmed, the
+    // account is saved and the answer lists them.
+    $body = ['name' => 'Second Pastor', 'email' => 'second.pastor@example.test', 'role' => 'district_pastor', 'district_id' => $district->id];
+    $refused = $this->postJson('/api/v1/admin/users', $body, rfh($admin))->assertStatus(409)->assertJsonPath('error.code', 'posting_warnings');
+    expect($refused->json('error.details.warnings'))->toContain('post_over_filled')
+        ->and(User::query()->where('email', 'second.pastor@example.test')->exists())->toBeFalse();
+    $created = $this->postJson('/api/v1/admin/users', $body + ['acknowledge_warnings' => true], rfh($admin))->assertCreated();
     expect($created->json('warnings'))->toContain('post_over_filled');
 
     $mover = $this->makeUser('district_pastor', $this->district('Masaka'));
-    $moved = $this->postJson("/api/v1/admin/users/{$mover->id}/posting", ['district_id' => $district->id, 'position' => 'associate_pastor'], rfh($admin))->assertOk();
+    $move = ['district_id' => $district->id, 'position' => 'associate_pastor'];
+    $this->postJson("/api/v1/admin/users/{$mover->id}/posting", $move, rfh($admin))->assertStatus(409)
+        ->assertJsonPath('error.details.warnings.0', 'associate_without_church');
+    expect(Posting::withoutGlobalScope('conference')->where('user_id', $mover->id)->where('status', 'active')->where('district_id', $this->district('Masaka')->id)->exists())->toBeTrue();
+    $moved = $this->postJson("/api/v1/admin/users/{$mover->id}/posting", $move + ['acknowledge_warnings' => true], rfh($admin))->assertOk();
     expect($moved->json('warnings'))->toContain('associate_without_church');
     rfTeam();
     expect($mover->fresh()->hasRole(Access::DISTRICT_PASTOR))->toBeFalse()

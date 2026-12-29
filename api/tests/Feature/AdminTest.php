@@ -83,17 +83,23 @@ it('rejects a weak admin-chosen password', function () {
 it('changes a posting keeping history; a second pastor is a warning, not a block (D31)', function () {
     $other = $this->district('Makerere');
     $res = postJson("/api/v1/admin/users/{$this->pastor->id}/posting", [
-        'district_id' => $other->id, 'position' => 'district_pastor',
+        'district_id' => $other->id, 'position' => 'district_pastor', 'acknowledge_warnings' => true,
     ], $this->tokenHeaders($this->admin))->assertOk();
 
     $old = $this->pastor->postings()->where('district_id', $this->district('Bunga Central')->id)->first();
     expect($old->status)->toBe('ended')->and($old->ends_on)->not->toBeNull();
     expect($this->pastor->postings()->where('district_id', $other->id)->where('status', 'active')->exists())->toBeTrue();
 
-    // A second pastor may overlap during a handover; the post shows on the to-fix list.
+    // A second pastor may overlap during a handover once the warning is confirmed (L259.1); the
+    // post shows on the to-fix list.
     $rival = $this->makeUser('district_pastor');
     postJson("/api/v1/admin/users/{$rival->id}/posting", [
         'district_id' => $other->id, 'position' => 'district_pastor',
+    ], $this->tokenHeaders($this->admin))->assertStatus(409)->assertJsonPath('error.code', 'posting_warnings');
+    expect($rival->postings()->where('district_id', $other->id)->exists())->toBeFalse();
+    Auth::forgetGuards();
+    postJson("/api/v1/admin/users/{$rival->id}/posting", [
+        'district_id' => $other->id, 'position' => 'district_pastor', 'acknowledge_warnings' => true,
     ], $this->tokenHeaders($this->admin))->assertOk();
     expect(collect(getJson('/api/v1/admin/postings/to-fix', $this->tokenHeaders($this->admin))->json('data'))->pluck('code'))->toContain('post_over_filled');
 });
@@ -304,7 +310,7 @@ it('allows multiple active associates in one district', function () {
     foreach (['a1', 'a2'] as $n) {
         postJson('/api/v1/admin/users', [
             'name' => "Assoc {$n}", 'email' => "{$n}@example.test",
-            'role' => 'associate_pastor', 'district_id' => $district->id,
+            'role' => 'associate_pastor', 'district_id' => $district->id, 'acknowledge_warnings' => true,
         ], $this->tokenHeaders($this->admin))->assertCreated();
         Auth::forgetGuards();
     }
@@ -390,7 +396,7 @@ it('creating a zone leader account can open the district posting in one step', f
 
     $res = postJson('/api/v1/admin/users', [
         'name' => 'Zone Leader', 'email' => 'zleader@example.test',
-        'role' => 'zone_leader', 'zone_id' => $zone->id, 'district_id' => $district->id,
+        'role' => 'zone_leader', 'zone_id' => $zone->id, 'district_id' => $district->id, 'acknowledge_warnings' => true,
     ], $this->tokenHeaders($this->admin))->assertCreated();
 
     $user = User::where('email', 'zleader@example.test')->firstOrFail();

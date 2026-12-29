@@ -53,6 +53,8 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-28 | p9 | `POST /auth/login`, new `POST /auth/second-step` and `POST /auth/second-step/email`, `GET /me`, new `/me/second-step*`, `/me/sessions*`, `/me/deletion-request`, `POST /auth/logout`, `/admin/users*` (new form-options, suspend, unsuspend, unlock, sign-out, security, second-step reset), `/registrations/{id}/reject`, new `GET /staff/account-changes`, `/backups*`, `/admin/audit-logs*`, `/interventions*`, `GET /admin/report-index`, `/admin/postings*`, `/admin/edit-requests*`, `PUT /admin/reporting-policies`, `/admin/departments*`, new `GET /admin/settings/history`, `PUT /admin/currencies/{id}`, `/admin/targets*`, `GET /admin/overview`, new `/admin/security/*`, `/admin/roles`, `/admin/system/*`, `/admin/support-issues*`, `/admin/deletion-requests*`, new `GET /privacy`, `GET /config`, the settings registry, notifications | Phase 9 contract (see "Phase 9"): the second step at sign-in, with a challenge and an enrolment-required restricted session (L238); sessions per client with D46's limits, devices and new-device alerts (L239); sign-in audit, growing lockouts, security headers, breached-password check (L240); privileged accounts for system owners only, notices to the holder and the officers' feed (L241); encrypted daily backups with status, alerts and restore tests (L242); audit scope, filters, export and redaction (L243); interventions additions and the paper view (L245); suspend, the security panel and the cascade options (L246); postings and edit requests (L247); policy approval, departments retire, settings history, currency audit (L248); targets fixes (L249); console queues (L250); security page (L251); system status, mail test and releases (L252); support log (L253); privacy notice and account deletion (L254); help contact (L255). Removed: settings `session.idle_timeout_minutes` and `backups.retention`, the backup row's `path`, `submission_id` on new intervention notifications. | D2, D14, D25, D29, D31, D35, D46, D47, D62, D69, D76–D79, L237–L255, G1–G14 |
 | 2026-12-29 | p9 | `POST /admin/users`, `PUT /admin/users/{id}`, `POST /admin/users/{id}/posting`, `…/deactivate`, `…/reactivate`, `…/reset-password`, `POST /admin/postings`, `POST /admin/postings/transfer`, `POST /admin/postings/{id}/end`, `POST /admin/departments/{id}/members`, new `GET /staff/account-changes`, new `users:privileged`, `/backups*` (new `GET /backups/{id}`, new `POST /backups/{id}/restore-tests`), new `backup:keypair` and `backup:decrypt`, `GET /admin/audit-logs` (new `…/actions` and `…/export.xlsx`), `GET /submissions/{id}/pdf` and `…/xlsx` (audited), `GET /admin/report-index` | Built (part 3, the no-content rule) as written in the Phase 9 section, with the settled points marked there: `403 privileged_account` (L241.1); notices and the officers' feed (L241.2); `user.update {changed, before, after}` (L256.8); encrypted daily backups with status, alerts, retention and restore tests (L242, L256.12, L256.13); the audit log's scope, filters, export and redaction (L243, L256.14); `role.grant` and `role.revoke` (`via`: `posting`, `admin` or `console`; seeders write none); `submission.export`; `reference` and `action` matched literally. The audit log row shape is changed (was the raw paginator). | G1–G5, G14, L241–L244, L256 |
 | 2026-12-29 | p9 | `GET /interventions`, new `GET /interventions/{id}`, new `GET /interventions/{id}/views`, new `POST /interventions/{id}/withdraw`, new `GET /interventions/{id}/paper`, `POST /interventions*` (the object), `GET /interventions/{id}/report` (audit), new `interventions:expire`, `intervention_requested` and `intervention_decided` | Built (part 4) as written in the Phase 9 section, Interventions: `scope` and `status` in SQL with `{data, meta}`; the object adds `submission.period_id`, `subject`, `zone`, `district`, `decided_by`, `decision_note`, `grant_hours`, `views` and `can` (L258.3), `status` adds `withdrawn`; the paper view with names hidden and no verify code or QR (L256.10); `intervention_decided` on revoke too (L256.11); the request notice drops `submission_id` (G9). No field removed from the object. | D62, D69, L245, L256.10, L256.11, L258.3, G9 |
+| 2026-12-29 | p9 | `GET /admin/users` (filters, sort, `per_page`, row fields), new `GET /admin/users/form-options`, `POST /admin/users` and `POST /admin/users/{id}/posting` (`acknowledge_warnings`, `409 posting_warnings`), new `…/suspend`, `…/unsuspend`, `…/security`, `…/unlock`, `…/sign-out`, `…/second-step/reset`, `…/deactivate` (from suspended), `POST /auth/login` and `POST /auth/second-step` (`403 account_suspended {until}`), every signed-in route (`401 account_suspended`), `POST /registrations/{id}/reject` (reason required), `GET /admin/postings` (filters, `{data, meta}`), `GET /admin/postings/to-fix` (approved holders, `postings`), `GET /admin/edit-requests` (statuses, `{data, meta}`, row fields), new `POST /admin/edit-requests/{id}/end`, `GET /staff/account-changes` (`posting.target` object), notifications `edit_request_made`, `edit_grant_ended`, `account_changed_by_admin` (`unlocked`, `signed_out`), `users:privileged suspend|unsuspend`, new `users:lift-suspensions` | Phase 9 part 5 built as the sections "Accounts" and "Postings and edit requests" say. `GET /admin/users` keeps the paginator shape. Migration `2026_12_29_950001`. | L246, L247, L256.6, L257.3, L259 |
+| 2026-12-29 | p9 | `GET/PUT /admin/reporting-policies` (`approval`), `PUT /admin/settings` and `POST /design/forms` (`approval` with a policy value), `GET/POST/PUT /admin/departments` (`retired_on`, `include_retired`, `{department}`), new `…/retire`, `…/restore`, `…/history`, new `GET /admin/settings/history`, `PUT /admin/currencies/{id}` (audit, `default_currency_required`), `GET/POST/PUT/DELETE /admin/targets`, `GET /admin/overview` (`queues`; `attention.returned_open`, `attention.duplicate_pastor_districts` and `attention.pending_approvals` **removed**; `system.last_backup_days`), new `GET /privacy`, `GET /config` (`help`, `privacy_published`), `GET/PUT /admin/settings` (groups `privacy`, new keys), new `/me/deletion-request`, new `/admin/deletion-requests*`, `users:privileged close`, notifications `account_deletion_requested` and `account_deletion_decided`, every route that opens a posting (`item_retired` for a retired unit) | Phase 9 part 6 built as the sections "Configuration and reference data", "Targets", "`GET /admin/overview`", "Privacy notice and help contact" and "Account deletion" say. Migrations `2026_12_29_960001` and `960002`. | L248, L249, L250, L254, L255, L256.15–L256.17, L261 |
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
@@ -238,11 +240,11 @@ For a caller without `accounts.privileged.manage`, these answer `403 privileged_
 
 So an IT admin can no longer reset or deactivate another IT admin (G3). The IT admin may still open these accounts (`GET /admin/users/{id}`), sign them out and unlock them (settled, L256.6: both protect the account and open nothing; audited, and the holder is told).
 
-**Built (part 3):** every route above except `suspend`, `unsuspend`, `second-step/reset` (part 5, with the routes themselves) and the deletion `close` (part 6). A transfer checks both postings.
+**Built (parts 3, 5 and 6).** A transfer checks both postings.
 
 **`php artisan users:privileged`** (new; used until the owner portal exists):
 - Actions: `create --role= --name= --email= [--phone=]`, `reset-password {user}`, `reset-second-step {user} --reason=`, `suspend {user} --until= --reason=`, `unsuspend {user}`, `deactivate {user}`, `reactivate {user}`, `post {user} --office= [--starts-on=]`, `end-posting {posting} [--ends-on=]`, `close {deletion-request}`.
-  - **Built (part 3):** `create`, `reset-password`, `reset-second-step`, `deactivate`, `reactivate`, `post` and `end-posting`. `suspend` and `unsuspend` come with part 5, `close` with part 6.
+  - **Built (parts 3, 5 and 6).** `close` takes the request's id and closes a pending request of a privileged account as the API closes any other ("Account deletion" below); a request of an account that is not privileged answers `not_privileged`. `suspend` and `unsuspend` keep the API's rules ("Suspend" below); suspending the last system owner who can sign in is refused as `last_system_owner`, as deactivating is.
   - `{user}` is the account's id or email, in the conference or a system owner. `--role` is `president`, `executive_secretary`, `executive_treasurer`, `it_admin` or `system_owner`; a system owner gets no conference (team 0), an officer also gets the office's `holder` posting. `--office` is one of the three offices.
 - Every action needs `--by="<owner's name>"` (2–120 characters) and `--conference=<slug>`.
 - Same rules, audit actions and notices as the API, with `user_id` null and `meta {via: "console", operator}` added to every entry the action writes (an entry's own `via`, such as `role.grant {via: posting}`, is kept). A temporary password is printed once, to the terminal only.
@@ -261,12 +263,13 @@ Each one:
 - tells the holder with `account_changed_by_admin`, in the app and by email when there is one. An email change also emails the old address.
 - is listed for the officers by `GET /staff/account-changes` (from the audit entry `account.changed_by_admin {change, posting?}`, by the IT admin, on the account).
 
-Only a change by an account holding `it_admin`, to another account that is a content account, does this: a system owner's change and the console's are not "the IT admin's". A new account gets one `created` notice, not one per posting; `POST /admin/users/{id}/posting` gives one `posting_changed`. **Built (part 3)**, except the second-step reset (part 5).
+Only a change by an account holding `it_admin`, to another account that is a content account, does this: a system owner's change and the console's are not "the IT admin's". A new account gets one `created` notice, not one per posting; `POST /admin/users/{id}/posting` gives one `posting_changed`. **Built (parts 3 and 5).**
 
-**`GET /staff/account-changes?days=30&page=`** (new, `account_changes.view`) → `{data: [{id, at, change, account: {id, name, roles}, by: {id, name}, posting: {post_type, position, target}|null}], meta: {current_page, last_page, per_page, total}}`, newest first.
+**`GET /staff/account-changes?days=30&page=`** (new, `account_changes.view`) → `{data: [{id, at, change, account: {id, name, roles}, by: {id, name}, posting: {post_type, position, target: {type, id, name}}|null}], meta: {current_page, last_page, per_page, total}}`, newest first.
 - `change` is `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed`.
 - `days` is 1–90 (default 30).
 - Only changes made by IT admins, on content accounts.
+- `posting.target` is always an object (settled, L259.3): `type` is `zone`, `district`, `church` or `department` (a unit posting), `id` the place's id and `name` its current name (`null` only if the place is gone). Entries written before part 5 read the same way. **Built (part 5).**
 
 #### `GET /admin/users` (changed, `users.manage`)
 - *new* filters:
@@ -279,6 +282,13 @@ Only a change by an account holding `it_admin`, to another account that is a con
 - The answer keeps the Laravel paginator shape (`data`, `current_page`, `last_page`, `per_page`, `total`, …). It was always paged; G8 is the app's missing pager.
 - Rows add `last_activity_at` (the newest use of any of the account's tokens), `suspended_until`, `second_step: {required, enabled}`, `locked: bool`, `privileged: bool` and `can: {manage: bool}`.
 - `GET /admin/users/{id}` adds the same, plus `suspension_reason`.
+- **Built (part 5).** The answer keeps the paginator shape, which the app reads. What the new fields mean:
+  - `last_activity_at`: the newest `last_used_at` of the account's tokens (a token never used counts from its `created_at`), else `last_login_at`; null for an account that never signed in.
+  - `sort=last_login` and `sort=last_activity` put the newest first and accounts with none last; ties are ordered by name.
+  - `locked`: a live sign-in lock or second-step lock. `locked=1` lists those accounts.
+  - `second_step.required`: the account holds a role that must use the second step (the fixed ones and `security.second_step_extra_roles`). `second_step=missing` lists accounts that hold one and have not set it up; `enabled` lists those that have.
+  - `church=<id>`: a current posting at that church (treasurers, assistants, associates). `department=<id>`: a current posting in that unit. `district` and `zone` work as before. An id of another conference finds no one.
+  - `privileged` is L241.1's privileged account; `can.manage` is false when it is privileged and the caller lacks `accounts.privileged.manage`.
 
 #### `GET /admin/users/form-options` (new, `users.manage`)
 The steps of D25's cascade per role, so one picker serves new account, change posting, Teams, the transfer tool and registration (L246.2).
@@ -299,6 +309,7 @@ The steps of D25's cascade per role, so one picker serves new account, change po
 - `steps` come in order. `zone` means a zone or the station. `optional` steps may be skipped. `zone_leader` is the "also leads the zone" tick.
 - The choices come from existing reads: `GET /directory/org` (zones › districts; the app leaves out retired ones), `GET /churches?district=` and `GET /admin/departments`.
 - `can_create` is false for privileged roles unless the caller holds `accounts.privileged.manage`. Roles that `POST /admin/users` never takes (`it_admin`, `system_owner`, `officer_assistant`, `delegated_user`) are not listed.
+- **Built (part 5)**, in this order: `district_pastor`, `associate_pastor`, `church_treasurer`, `zone_leader`, `departmental_director`, `president`, `executive_secretary`, `executive_treasurer`. `label` is the role's English name; the app words roles through its own terms.
 
 #### `POST /admin/users` (changed)
 - Church treasurers and assistants (D63, G8) are created with `role: church_treasurer`, `position: church_treasurer|assistant_treasurer` and `church_id` (the API took them already; the app now offers them).
@@ -309,7 +320,13 @@ The steps of D25's cascade per role, so one picker serves new account, change po
   - no retired item, else `422 item_retired`;
   - a privileged role, else `403 privileged_account`.
 - Sends the L241.2 notices. The D31 `warnings` are as before.
-- **Built (part 3):** the privileged-role check and the notices. The other checks come with part 5.
+- *new* `acknowledge_warnings` (boolean, settled, L259.1). Without it, a post that breaks the usual pattern answers `409 posting_warnings {warnings}`, the warnings of all the account's postings in one list, and nothing is saved. With it, the account is saved and the answer's `warnings` lists them, as before.
+- **Built (parts 3 and 5).**
+
+#### `POST /admin/users/{id}/posting` (changed, L259.1)
+- *new* `acknowledge_warnings`, as on `POST /admin/users`: without it, `409 posting_warnings {warnings}` and nothing changes (the old pastorate is not ended).
+- `district_id` and `church_id` must be in the caller's conference, else `422 validation_failed`; a retired one is `422 item_retired`.
+- **Built (part 5).**
 
 #### `PUT /admin/users/{id}` (changed, G14)
 - The audit is `user.update {changed: [field], before: {field: value}, after: {field: value}}` (settled, L256.8). `changed` lists every field that changed. `name`, `email` and `phone` are listed there only, never their values, because the audit log outlives an account closed under L254; other fields (`language`) keep their old and new values in `before` and `after`. The email is stored in lower case.
@@ -331,6 +348,11 @@ The steps of D25's cascade per role, so one picker serves new account, change po
 - **`POST /admin/users/{id}/unsuspend`** → `200 {user}`, back to `approved`. `409 invalid_status` unless suspended. Audit `user.unsuspend`.
 - **`users:lift-suspensions`** (hourly) lifts a suspension on the day after `until`, in conference time. Audit `user.unsuspend {automatic: true}` with `user_id` null.
 - **`POST /admin/users/{id}/reactivate`** (changed, G4, L259.5): only from `deactivated`; otherwise `409 invalid_status {status}`. A suspended account leaves only through unsuspend. Before, it approved any status. **Built (part 3).**
+- **Built (part 5).** Also:
+  - a sign-in after `until` lifts the suspension at once, with the same `user.unsuspend {automatic: true}` entry, instead of waiting for the hourly task;
+  - a second-step challenge still waiting when the account is suspended ends with it (`403 account_suspended` at the code step, and when an email code is asked for);
+  - `POST /admin/users/{id}/deactivate` also takes a suspended account and clears the suspension;
+  - the old devices' `401 account_suspended` holds while the account stays suspended; after unsuspend or the lift they get the plain `401`.
 
 #### The person's security panel (new, L246.6, `users.manage`)
 **`GET /admin/users/{id}/security`:**
@@ -352,9 +374,18 @@ The panel's actions:
   - Clears the authenticator and the recovery codes and revokes every token. The holder enrols again at the next sign-in.
   - Errors: `409 second_step_not_enabled`; `403 privileged_account`.
   - Audit `auth.second_step.reset {reason}`; notice `account_changed_by_admin {change: second_step_reset}`; listed on the officers' feed.
+  - It also clears the sign-in and second-step locks (L257.3: the IT admin's reset clears both).
+
+**Built (part 5).** Details:
+- The panel is open on every account of the conference, privileged ones included (L256.6); it carries no report content.
+- `sessions` are the live sessions, as `/me/sessions` lists them, without `current`.
+- `recent_sign_ins`, newest first, come from `auth.login` (`success`), `auth.login_failed` and `auth.second_step.failed` (`failed`), and `auth.lockout` and `auth.second_step.locked` (`locked`). `method` is the sign-in's method for a success, `password` for a failed password step, the code's method for a failed code, and `null` for a lock. `client` and `new_device` are known for a success only (`null` and `false` otherwise). `label` is the session's when it still exists, else the browser read from the entry's user agent. `ip_hint` is the entry's address, shortened.
+- Unlock and sign-out work on privileged accounts too (L256.6). Each tells the holder with `account_changed_by_admin {change: unlocked}` or `{change: signed_out}`, in the app and by email, but neither is listed on the officers' feed: they protect the account and open nothing.
+- `user.unlock {sign_in, second_step}` records which locks were live (booleans).
+- Sign-out also ends the account's waiting second-step challenges. On one's own account it answers `422 self_action` (Profile › Devices signs out one's own sessions).
 
 #### Registrations (changed, L246.7)
-`POST /registrations/{id}/reject`: `reason` is required, 3–500 characters (it was optional). `POST /treasurer-registrations/{id}/reject` (the pastors' approvals) is unchanged.
+`POST /registrations/{id}/reject`: `reason` is required, 3–500 characters (it was optional). `POST /treasurer-registrations/{id}/reject` (the pastors' approvals) is unchanged. **Built (part 5).**
 
 #### Account deletion (new, L254.2)
 **The person's side:**
@@ -365,6 +396,13 @@ The panel's actions:
   - Tells the IT admins with `account_deletion_requested`. For a privileged account, the system owners are emailed instead (`OWNER_ALERT_EMAILS`).
 - **`GET /me/deletion-request`** → `{deletion_request}`, or `{deletion_request: null}`.
 - **`DELETE /me/deletion-request`** withdraws a pending request. Audit `account.deletion_withdrawn`.
+- **Built (part 6).** Details:
+  - The three routes are open to any signed-in account past the second step (as `/me/sessions`), pending accounts included. `POST` is throttled as the password change (6 a minute per account).
+  - `POST` checks the fields, then the password, then the pending request. `reason` is trimmed. The wrong password is `422 current_password_wrong` with `details {field: "password"}`, the shape of the other current-password checks.
+  - The person's `deletion_request` is `{id, status, requested_at, decided_at, note}`: `GET` gives the account's newest request, whatever its status (`note` is the IT admin's note on a refusal or a close).
+  - `DELETE` answers `{ok: true}`; with no pending request, `409 not_pending`.
+  - A privileged account's request emails the addresses of `OWNER_ALERT_EMAILS` (the name and a link only, never the reason); no IT admin is told. Any other request tells the conference's holders of `users.manage`.
+  - Audit `account.deletion_requested {deletion_request_id}` and `account.deletion_withdrawn {deletion_request_id}`; the reason is never logged.
 
 **The IT admin's side (`users.manage`):**
 - **`GET /admin/deletion-requests?status=pending|closed|refused|withdrawn&page=`** → `{data: [{id, status, account: {id, name, roles}, reason, requested_at, decided_at, decided_by: {id, name}|null, note}], meta}`.
@@ -377,16 +415,24 @@ The panel's actions:
   - Errors: `409 not_pending`; `403 privileged_account`.
   - Audit `account.closed`, with no old name, email or phone. The person is told by email first when they have one.
 - **`POST /admin/deletion-requests/{id}/refuse {note}`** (`note`: 3–500 characters): for a request that cannot be closed yet, for example a post not yet handed over. The person is told with `account_deletion_decided` (settled, L256.9).
+- **Built (part 6).** Details:
+  - The list: `status` defaults to `pending`; 25 a page, newest first; `meta {current_page, last_page, per_page, total}`. Every request of the conference, privileged accounts' included (the IT admin sees them but cannot close them). `account.roles` are the account's role keys; a closed account shows its new name.
+  - `close` and `refuse` answer `{ok: true}`. Another conference's request is `404 not_found`; the IT admin's own request is `422 self_action`.
+  - `close` ends every posting of the account that is active or waiting (current or later) on the day, with `end_reason: "account_closed"`, without the "posting changed" notice. The closing email goes to the address the account had (read before it is replaced); the account gets no in-app notice (it can no longer sign in).
+  - Audit `account.closed {deletion_request_id}` (the console adds `via` and `operator`), and `account.deletion_refused {deletion_request_id}`. Neither holds the note, the reason or the old name, email or phone.
+  - `refuse` emails the person too when they have an email.
 
 ### Postings and edit requests (L247)
 **`GET /admin/postings`** (changed):
 - New filters: `zone`, `district`, `church`, `department`, `position`, `status=active|pending|ended` and `search` (the holder's name, matched literally).
 - Paged with `page` and `per_page` (default 50, at most 200). The answer is `{data, meta: {current_page, last_page, per_page, total}}`; it was at most 500 rows with no meta.
-- The row shape is unchanged.
+- The row shape is unchanged (settled, L259.3), and written down here: `{id, user: {id, name}|null, post_type, position, district: {id, name}|null, church: {id, name}|null, zone: {id, name}|null, unit: {id, key, name, kind}|null, status, starts_on, ends_on, handover_from_id, end_reason}`.
+- **Built (part 5).** `zone` lists the zone's own postings and the district and church postings of its districts. `status` is the posting's own state. The older filters `user_id`, `post_type` and `current=1` stay. An id of another conference finds nothing. Newest start first.
 
 **`GET /admin/postings/to-fix`** (changed, G10):
 - `holders` counts approved accounts only, so a deactivated or suspended holder leaves the post `post_vacant`, or keeps it from counting as over-filled.
 - Rows add `postings: [{id, user: {id, name, status}, starts_on}]`: every current posting of the post, inactive holders included, for the transfer tool.
+- **Built (part 5).** `postings` is on every row, `[]` when there is none (settled, L259.3). A row about one posting (`associate_without_church`, `church_outside_district`, `post_retired`, `expired_but_active`) carries that posting. `user` is null when the account is gone.
 
 Posting changes by the IT admin send the L241.2 notices.
 
@@ -395,13 +441,15 @@ Posting changes by the IT admin send the L241.2 notices.
 - Paged with `page` and `per_page` (default 25). The answer is `{data, meta}`; it was at most 200 rows with no meta.
 - Rows add `decided_by: {id, name}|null`, `decision_note`, `grant_hours` and `ended_early: bool`.
 - Granting (1–168 hours, default 24) and refusing with a note are unchanged. Metadata only (D35).
+- **Built (part 5).** A row's `status` is the filter's word: a grant whose end has passed reads `expired`. With no `status`, every request is listed, newest first. `per_page` is 10–100.
 
 **`POST /admin/edit-requests/{id}/end`** (new, `edit_requests.decide`): ends a live grant now.
 - Error: `409 grant_not_live`.
 - Audit `edit_request.end`.
 - The requester is told with `edit_grant_ended {submission_id}`.
+- **Built (part 5).** `grant_ends_at` becomes the moment it ended, so every reader of a live grant sees it end; the row reads `expired` with `ended_early: true`. Audit `edit_request.end {submission_id}`.
 
-**A new edit request** tells the IT admins (holders of `edit_requests.decide`) with `edit_request_made {edit_request_id}`, naming the form, subject and period. It carries no `submission_id`, because the IT admin cannot open the report.
+**A new edit request** tells the IT admins (holders of `edit_requests.decide`) with `edit_request_made {edit_request_id}`, naming the form, subject and period. It carries no `submission_id`, because the IT admin cannot open the report. **Built (part 5).**
 
 ### Interventions (L245, D62, D69)
 **Built (part 4)**, as below.
@@ -523,6 +571,7 @@ Permission `backups.manage` as before, except restore tests. **Built (part 3).**
 - **`GET /admin/audit-logs/actions?conference_id=`** → `{categories: [key], actions: [{action, category}]}`, for the filter menus: the categories in the order above, and every action written in the caller's scope, sorted (cached for 10 minutes). The plain-language names are the app's own translations (L243.4).
 - **`GET /admin/audit-logs/export.xlsx`**: the same filters.
   - At most 10,000 rows, else `422 export_too_large {total, max}`. Rate limit `compiled-files`.
+  - Its only other `422` is `validation_failed`, for a filter that breaks the list's rules (a `category` not listed, a date not `YYYY-MM-DD`, `to` before `from`, a `user_id` or `per_page` that is not a whole number, `per_page` above 200), with the field named as every `422`. Another conference's `conference_id` (for anyone but a system owner) is `403 forbidden`.
   - Columns: Time (conference time), Action, Category, Person, Subject, IP, Details (`meta` as JSON, redacted; a hidden key is null there and named after it, `(hidden: note)`). No cell is ever a formula.
   - Newest first. `403` without `audit.view`.
   - Audit `audit.export {filters, rows}`; `filters` holds the filters given, without `page` and `per_page`.
@@ -544,6 +593,19 @@ Two extensions (settled, L256.15):
 - also keep the approval on the policy row (three columns), so the rows of `GET /admin/reporting-policies` carry `approval` without reading the log;
 - require it on the other routes that write policies: the `PUT /admin/settings` shortcuts (`due_offset_days`, `reminder_days_*`) and `POST /design/forms {due_offset_days}`.
 
+**Every route that writes a policy, and its field (L261.1, L261.2).** The field is `approval: {by, reference, on}` on each, the same object, with the same rules and errors:
+| Route | When `approval` is required |
+|---|---|
+| `PUT /admin/reporting-policies` | always, every key (`send_gate_monthly_forms` included: it is a policy, L261.2) |
+| `PUT /admin/settings` | when the body has `due_offset_days`, `reminder_days_before` or `reminder_days_after`; a save of other settings needs none, and an `approval` sent with none of the three is ignored |
+| `POST /design/forms` | when the body has `due_offset_days` |
+
+**Built (part 6).** Details:
+- `by` and `reference` are trimmed; `on` is `Y-m-d`, on or before today in conference time.
+- Every row the route writes keeps the approval (`approved_by`, `approval_reference`, `approved_on`), and each `reporting_policy.update` entry has `meta.approval {by, reference, on}`. A settings save that sets the due offset and the reminders writes up to six rows (three cycles), each with the approval.
+- The rows of `GET /admin/reporting-policies` add `approval: {by, reference, on} | null`; null on rows written before phase 9.
+- `POST /design/forms/{key}/publish` copies the reviewed definition's `due_rule` into the form's policy without an `approval`: the owner's approval of the version (L148) is its record, and that row's `approval` is null.
+
 **Departments.**
 - **`POST /admin/departments/{id}/retire {on?}`** and **`POST /admin/departments/{id}/restore`** (new, `departments.manage`). `on` is a date on or after today, default today.
   - A unit with current members, or that owns or receives a readable form: `409 department_in_use {members, forms: [key]}`.
@@ -554,12 +616,22 @@ Two extensions (settled, L256.15):
 - **`GET /admin/departments/{id}/history`** (new) → `{data: [{id, action, at, by: {id, name}|null, before, after}]}`, newest first.
 - `PUT /admin/departments/{id}` now audits `before` and `after` (changed).
 - Actions: `department.update`, `department.retire`, `department.restore`.
+- **Built (part 6).** Details:
+  - A row is `{id, key, name, kind, sort, members, retired_on}` (`members`: its current postings). `POST`, `PUT`, `retire` and `restore` answer `{department: <row>}`; `POST` and `PUT` answered `{id, key, name}` before (changed, additive).
+  - Without `include_retired`, a unit is listed until its `retired_on` (a unit retired from a later date is listed until then).
+  - `retire`: `on` is `Y-m-d`. A unit already retired on or before today is `422 already_retired`; one retired from a later date takes the new date. In the refusal, `members` counts the unit's postings that are current or start later, and `forms` lists the keys of readable forms (published or retired, L145) the unit owns or is a recipient of, sorted. The in-use check runs before the date is saved.
+  - `restore` clears `retired_on`; a unit that is not retired is `422 not_retired`.
+  - A posting to a unit retired on its first day (or today, when that is later) is `422 item_retired` (field `department_id`), on every route that opens a posting.
+  - The history lists the unit's `department.create`, `department.update`, `department.retire` and `department.restore` entries, newest first, at most 100. `before` and `after` hold the changed fields only (`{name}`, `{retired_on}`); `department.create` has `before: null`. An entry from before part 6 has `before: null` and `after` set to what it recorded.
+  - `PUT` with the same name writes no entry.
 
 **Settings history.** **`GET /admin/settings/history?key=&page=`** (new, `settings.manage`) → `{data: [{key, at, by: {id, name}|null, old, new, applies_from}], meta}`, newest first, read from the `settings.update` entries. For the logo, `old` and `new` are file names.
+- **Built (part 6).** `key` is a key of the registry (else `422 validation_failed`); without it every key is listed. 25 a page; `meta {current_page, last_page, per_page, total}`. `applies_from` is the date a next-period key's change applies from, else null. The entries the policy shortcuts of `PUT /admin/settings` write (`{fields}`, no key) are not listed: those changes are in the reporting policies' history. `by` is null for the console and the scheduler.
 
 **Currencies.** `PUT /admin/currencies/{id}` takes the same fields (`name`, `symbol`, `decimals` 0–4, `is_default`, `active`).
 - Changed: the `currency.update` audit records `before` and `after` (it recorded field names).
 - Changed: unsetting the only default without naming another answers `422 default_currency_required` (it was ignored silently; settled, L256.17).
+- **Built (part 6).** `before` and `after` hold the changed fields only; a save that changes nothing writes no entry. `default_currency_required` answers whenever `is_default: false` is sent for the default currency (there is always exactly one default). Naming another currency the default (`is_default: true` on it) still moves the default. The answer is `{currency}`.
 
 Report categories, financial setup and reporting periods get no new endpoint (L248.5–L248.7).
 
@@ -578,6 +650,14 @@ Report categories, financial setup and reporting periods get no new endpoint (L2
 - Rows add `currency` and `scope_name`.
 - Audit `target.create`, `target.update` and `target.delete`, with `before` and `after`.
 - The church tithe form's draft prefills its quarterly target from these rows (the reader is unchanged).
+- **Built (part 6).** Details:
+  - `field_key` is checked against the church-table columns marked `"prefill": "target"` in every published version of the form that is in force on some day of `year`. Such a column needs `scope_type: church`. No other kind of field takes a target today.
+  - For `conference`, `scope_id` is not needed and is stored null.
+  - `value` is a number from 0 to 9999999999999999.9999 with at most 4 decimals.
+  - A target with no `quarter` is the year's; it and the quarters' are different targets. `target_exists` compares the form, field, scope type, place, year and quarter of live (not deleted) targets.
+  - `POST` and `PUT` answer `{target: {id, field_key, scope_type, scope_id, scope_name, year, quarter, value, currency}}`; the rows of `GET` (the paginator shape, as before) add `scope_name` and `currency`. `scope_name` is the church's, district's, zone's or conference's name (null if the place has gone).
+  - `PUT` refuses the key fields (`422 validation_failed`, the field named): `form_key`, `field_key`, `scope_type`, `scope_id`, `year`, `quarter`.
+  - `before` and `after` are `{form, field_key, scope_type, scope_id, year, quarter, value, currency}` (`after: null` on delete, `before: null` on create; an update holds the changed fields only).
 - There is no IT admin screen; the officers' screen comes in phase 11.
 
 ### `GET /admin/overview` (changed, L250.1)
@@ -601,6 +681,20 @@ Adds `queues`. Each key is present only when the caller holds its permission:
 | `deletion_requests` | `users.manage` | pending |
 
 The overview carries no report content (L250.4).
+
+**Removed (L261.4):** `attention.returned_open`, `attention.duplicate_pastor_districts` and `attention.pending_approvals`. `attention` keeps the backup items (`backup_never_downloaded`, `backup_days_since_download`) and is left out when the caller has none. The queues replace the pending approvals (`registrations`).
+
+**Changed:** `system.last_backup_days` counts from the newest successful backup (it counted any run, failed ones too); null when none has succeeded.
+
+**Built (part 6)**, except `support_issues`, which comes with the support log (part 7). What each key counts, in the caller's conference:
+- `registrations`: the pending accounts with a pending district claim, as `GET /registrations` lists them (no cap);
+- `edit_requests`: pending edit requests;
+- `postings_to_fix`: the rows of `GET /admin/postings/to-fix`;
+- `form_requests`: requests that are `open`, `building`, `in_review` or `approved`;
+- `interventions`: the caller's own requests, `pending`, and `live` (approved, with time left);
+- `backups`: `failed` is true when the newest finished run failed; `overdue` and `restore_test_due` are those of `GET /backups`;
+- `locked_accounts`: accounts with a live sign-in or second-step lock;
+- `deletion_requests`: pending deletion requests.
 
 ### Security page (L251, `audit.view`)
 - **`GET /admin/security/summary?days=7`** (`days` 1–90) → `{counts: {failed_sign_ins, lockouts, new_devices, second_step_failures}, warnings: [...]}`. There are two kinds of warning:
@@ -657,6 +751,7 @@ Staging (L252.4) is documentation only.
 **`GET /admin/support-issues/{id}`** → `{issue}`. **`PUT /admin/support-issues/{id}`** → `{issue}`:
 - takes any of the fields above, plus `status` (`open`, `in_progress`, `escalated` or `resolved`) and `resolution` (up to 5000 characters);
 - resolving needs a resolution, else `422 resolution_required`;
+- `null` for an optional field (`description`, `reporter_user_id`, `reporter_name`, `account_id`, `reference_no`, `resolution`) clears it; `title`, `category` and `status` cannot be `null` (`422 validation_failed`). Clearing the resolution of a resolved issue is `422 resolution_required`. A field left out is unchanged;
 - there is no delete.
 
 **The issue:** `{id, title, category, status, description, resolution, reporter: {user: {id, name}|null, name}, account: {id, name}|null, reference_no, created_by: {id, name}, created_at, updated_at, escalated_at, resolved_at, resolved_by: {id, name}|null}`.
@@ -670,6 +765,7 @@ The form's warning ("Do not copy report figures or members' names here.") is the
 ### Privacy notice and help contact (L254.1, L255)
 - **`GET /privacy`** (new, public, throttle `config`) → `{text: {en: "…", lg: "…"}|null, updated_at}`. It is `null` until the owner's approved text is set, and the app then shows "The privacy notice will be published here."
 - **`GET /config`** (changed, public): `organisation` adds `help: {name, phone, email}` (empty strings when not set) and `privacy_published: bool`.
+- **Built (part 6).** `text` is `{en, lg}`, `lg` null when it has not been written; `text` is null while the English text is empty. `updated_at` is when the text was last saved (null when it never was). `privacy_published` is true when `text` is not null. Both answer for the home conference before sign-in, and for the caller's own conference with a token, as `GET /config` does.
 
 ### Settings added and removed
 | Key | Group | Type and rule | Default | Public |
@@ -689,6 +785,7 @@ The form's warning ("Do not copy report figures or members' names here.") is the
 | *new* `help.contact_email` | organisation | email or `""` | `""` | yes |
 
 - Groups (changed), in order: `organisation`, `calendar`, `money`, `languages`, `dashboard`, `session`, `security`, `backups`, `privacy`. Every change is audited `settings.update {key, old, new}`.
+- **Built (part 6)** for `privacy.policy` and `help.*`. A `localized_text` value is an object with `en` and optionally `lg`, each a string (trimmed; line breaks allowed, other control characters refused); any other key, or a list, is `422 validation_failed` (field `values.privacy.policy`). An empty `lg` is dropped. The value and the default are shown as an object (`{}` when empty). `help.*` are trimmed as the other one-line settings.
 - The rows of removed keys stay, unread.
 - New environment values (never settings, never shown): `BACKUP_PUBLIC_KEY` and `OWNER_ALERT_EMAILS`.
 
@@ -701,7 +798,7 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 |---|---|---|---|---|
 | *new* `security_new_device` | the account | `client`, `label`, `at` | `{session_id}` (opens Profile › Devices) | yes |
 | *new* `security_second_step_changed` | the account | `change`: `enrolled`, `disabled`, `recovery_codes_regenerated` or `reset` (someone else reset it: the console now, the IT admin with part 5) | `{change}` | yes |
-| *new* `account_changed_by_admin` | the account | `change`: `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed` | `{change}` | yes (an email change: the old address too) |
+| *new* `account_changed_by_admin` | the account | `change`: `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed`; also `unlocked` and `signed_out` (part 5, L256.6: notice only, not on the officers' feed) | `{change}` | yes (an email change: the old address too) |
 | *new* `account_deletion_requested` | IT admins | `name` | `{deletion_request_id}` | no |
 | *new* `account_deletion_decided` | the account | `decision`: `refused` (L256.9), `note` | `{deletion_request_id}` | yes |
 | *new* `backup_failed` | IT admins (owners by email, `OWNER_ALERT_EMAILS`) | `error` | `{backup_id}` | yes |
@@ -742,7 +839,7 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 - **`500`:** `backup_failed {backup_id, error_code}`.
 - **`503`:** `backup_key_missing`, `encryption_unavailable`, `mail_unavailable`, `mail_failed`.
 - **At the console only** (`users:privileged`, printed with exit code 1): `not_privileged`, `last_system_owner`, `email_taken`, `ambiguous_target`, `target_required`, `office_not_found`.
-- Codes already in use that phase 9 also uses: `current_password_wrong`, `district_not_in_zone`, `church_not_in_district`, `item_retired`, `intervention_not_live`, `too_many_attempts`, `too_many_requests`.
+- Codes already in use that phase 9 also uses: `current_password_wrong`, `district_not_in_zone`, `church_not_in_district`, `item_retired`, `already_retired` and `not_retired` (departments, part 6), `intervention_not_live`, `too_many_attempts`, `too_many_requests`.
 
 ## Phase 8: officer screens, including Churches (contract, 2026-12-28)
 

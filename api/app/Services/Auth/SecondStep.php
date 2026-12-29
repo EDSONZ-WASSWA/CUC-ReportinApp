@@ -418,10 +418,11 @@ final class SecondStep
     }
 
     /**
-     * L241.2: someone else resets the account's second step (a system owner at the console now; the
-     * IT admin's `POST /admin/users/{id}/second-step/reset` with part 5). The authenticator and the
-     * recovery codes go and every device is signed out; the holder enrols again at the next sign-in.
-     * The caller checks who may do it and that a second step is set.
+     * L241.2: someone else resets the account's second step (a system owner at the console, or the
+     * IT admin's `POST /admin/users/{id}/second-step/reset`). The authenticator and the recovery
+     * codes go, every device is signed out and both locks are cleared (L257.3: a reset by someone
+     * else clears the second-step lock too); the holder enrols again at the next sign-in. The caller
+     * checks who may do it and that a second step is set.
      */
     public static function resetByOther(User $user, ?User $by, string $reason): void
     {
@@ -430,6 +431,7 @@ final class SecondStep
             RevokedTokens::revokeAll($user, 'second_step_reset');
             AuditLogger::record('auth.second_step.reset', $user->conference_id, $by?->id, 'user', $user->id, ['reason' => $reason]);
         });
+        SignInLocks::clearFor($user);
         self::tell($user, 'reset');
     }
 

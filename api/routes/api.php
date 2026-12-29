@@ -230,6 +230,14 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::post('admin/assistants', [Admin\OrgAdminController::class, 'storeAssistant']);
             Route::delete('admin/assistants/{assistant}', [Admin\OrgAdminController::class, 'revokeAssistant'])->whereNumber('assistant');
             Route::post('admin/users/{user}/reset-password', [Admin\UserAdminController::class, 'resetPassword'])->whereNumber('user');
+            // Phase 9 part 5 (L246): the cascade's steps, suspension and the person's security panel.
+            Route::get('admin/users/form-options', [Admin\UserAdminController::class, 'formOptions']);
+            Route::post('admin/users/{user}/suspend', [Admin\UserAdminController::class, 'suspend'])->whereNumber('user');
+            Route::post('admin/users/{user}/unsuspend', [Admin\UserAdminController::class, 'unsuspend'])->whereNumber('user');
+            Route::get('admin/users/{user}/security', [Admin\UserSecurityController::class, 'show'])->whereNumber('user');
+            Route::post('admin/users/{user}/unlock', [Admin\UserSecurityController::class, 'unlock'])->whereNumber('user');
+            Route::post('admin/users/{user}/sign-out', [Admin\UserSecurityController::class, 'signOut'])->whereNumber('user');
+            Route::post('admin/users/{user}/second-step/reset', [Admin\UserSecurityController::class, 'resetSecondStep'])->whereNumber('user');
         });
 
         Route::middleware('permission:postings.manage')->group(function () {
@@ -247,6 +255,7 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
             Route::get('admin/edit-requests', [Admin\EditRequestAdminController::class, 'index']);
             Route::post('admin/edit-requests/{editRequest}/grant', [Admin\EditRequestAdminController::class, 'grant'])->whereNumber('editRequest');
             Route::post('admin/edit-requests/{editRequest}/refuse', [Admin\EditRequestAdminController::class, 'refuse'])->whereNumber('editRequest');
+            Route::post('admin/edit-requests/{editRequest}/end', [Admin\EditRequestAdminController::class, 'end'])->whereNumber('editRequest');
         });
         Route::middleware('permission:reporting_policies.manage')->group(function () {
             Route::get('admin/reporting-policies', [Admin\ReportingPolicyController::class, 'index']);

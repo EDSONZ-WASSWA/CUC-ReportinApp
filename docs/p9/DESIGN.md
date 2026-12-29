@@ -433,6 +433,40 @@ Q3 is answered by D62 and D69. The other "Ask first" item (which parts of backup
 
    The contract lists all three as removed.
 
+### L262 After the app review (technical-reviewer, 2026-12-29)
+
+There were no blockers. These are the decisions on what the review found.
+1. **Restore tests can be recorded (major).** System owners hold `system.portal`, but not `backups.manage`. So the "Record a restore test" button of L261.3 showed for no real account.
+   - `GET /backups`, `GET /backups/{id}` and `GET /backups/{id}/download` accept `backups.manage` OR `system.portal`.
+   - Downloading is safe for both: the file is sealed, and only the owners hold the key.
+   - The app opens Backups, and its console link, for either permission.
+   - The IT admin still records no test.
+2. **Fixed in the app:**
+   - the missing key `admin.posting_moved`;
+   - "Email me a code" now removes local data when the account is suspended or deactivated, as the other sign-in steps do;
+   - the missing cache refreshes (console counts, devices, department and settings history);
+   - stations are marked in the cascade (D38);
+   - the second-step nits: tries at zero go back to sign-in, the email code button is off after `method_unavailable`, and the temporary-password message is in the person's language;
+   - the withdraw spinner shows on its own card;
+   - the holder search waits for typing to pause;
+   - the system-status keys get their own namespace.
+3. **Which sign-out notice shows.** `401 session_expired` gains `details {reason: idle|absolute}`.
+   - The app shows "after a time without use" only for `idle`.
+   - For `absolute`, or with no reason, it shows "Your session ended. Please sign in again."
+4. **The users list filters by zone.** `GET /admin/users` takes `zone`. It lists the accounts posted to that zone, or to any district or church in it.
+5. **Posting actions follow `can`.** `GET /admin/postings` rows carry `can {end, transfer}`, so the IT admin is not offered actions on an officer's posting that the server would refuse. Choosing the new holder with `UserPicker` in a transfer is right: that step picks a person, not a place.
+6. **The Teams delegations tab:**
+   - districts are picked with the cascade, not chips;
+   - the form comes from a list of forms;
+   - the expiry uses the date picker;
+   - "today" is the conference's date (D82), not UTC.
+7. **The e2e step memory keeps one file per account,** written atomically. Parallel workers cannot lose an update.
+8. **The fixture's guard (`tools/e2e-enrol-second-step.php`)**:
+   - it reads the database name from the live connection;
+   - it refuses when `DB_URL` is set.
+
+   It was tested against `cuc_v3`, `cuc_v3_demo` and a `DB_URL` pointing at `cuc_v3`, and refused all three.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).

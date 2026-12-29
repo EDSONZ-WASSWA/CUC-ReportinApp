@@ -9,6 +9,7 @@ use App\Models\Posting;
 use App\Models\User;
 use App\Services\Accounts\AccountControl;
 use App\Services\Accounts\RoleChanges;
+use App\Services\Accounts\Suspensions;
 use App\Services\AuditLogger;
 use App\Services\Auth\SecondStep;
 use App\Services\Postings\PostingService;
@@ -25,15 +26,14 @@ use Illuminate\Validation\ValidationException;
  * L241.1: until the owner portal exists (phase 10), system owners manage the privileged accounts
  * (the three officers, IT admins and system owners) here. The same rules, audit actions and notices
  * as the API, with `user_id` null and `{via: "console", operator}` on every entry. A temporary
- * password is printed once and never logged. Suspend and unsuspend come with the suspension (phase 9
- * part 5), and close with the account deletion (part 6).
+ * password is printed once and never logged. Close comes with the account deletion (part 6).
  */
 class ManagePrivilegedUsers extends Command
 {
-    public const ACTIONS = ['create', 'reset-password', 'reset-second-step', 'deactivate', 'reactivate', 'post', 'end-posting'];
+    public const ACTIONS = ['create', 'reset-password', 'reset-second-step', 'suspend', 'unsuspend', 'deactivate', 'reactivate', 'post', 'end-posting'];
 
     protected $signature = 'users:privileged
-        {action : create, reset-password, reset-second-step, deactivate, reactivate, post or end-posting}
+        {action : create, reset-password, reset-second-step, suspend, unsuspend, deactivate, reactivate, post or end-posting}
         {target? : the account (its id or email); for end-posting, the posting id}
         {--by= : your name, as the system owner running this (recorded in the audit log)}
         {--conference= : the conference slug}
@@ -44,7 +44,8 @@ class ManagePrivilegedUsers extends Command
         {--office= : post: president, executive_secretary or executive_treasurer}
         {--starts-on= : post: the first day, YYYY-MM-DD (default today)}
         {--ends-on= : end-posting: the last day, YYYY-MM-DD (default today)}
-        {--reason= : reset-second-step: why (5 to 500 characters)}';
+        {--until= : suspend: the last day of the suspension, YYYY-MM-DD (after today, at most 366 days ahead)}
+        {--reason= : reset-second-step: why (5 to 500 characters); suspend: why (3 to 500 characters)}';
 
     protected $description = 'Manage the officers\', IT admins\' and system owners\' accounts (system owners only, audited)';
 
@@ -79,6 +80,8 @@ class ManagePrivilegedUsers extends Command
                     'create' => $this->create($passwords),
                     'reset-password' => $this->resetPassword($passwords),
                     'reset-second-step' => $this->resetSecondStep(),
+                    'suspend' => $this->suspend(),
+                    'unsuspend' => $this->unsuspend(),
                     'deactivate' => $this->deactivate(),
                     'reactivate' => $this->reactivate(),
                     'post' => $this->post(),
@@ -176,6 +179,27 @@ class ManagePrivilegedUsers extends Command
         return self::SUCCESS;
     }
 
+    /** L246.4, with the API's rules; never the last system owner who can sign in. */
+    private function suspend(): int
+    {
+        $user = $this->privilegedTarget();
+        if ($user->conference_id === null && $user->status === 'approved' && $this->otherActiveSystemOwners($user) === 0) {
+            throw AppException::conflict('last_system_owner');
+        }
+        $user = Suspensions::suspend($user, $this->option('until'), $this->option('reason'), null);
+        $this->info("Account {$user->id} is suspended until the end of {$user->suspended_until?->toDateString()} and was signed out everywhere.");
+
+        return self::SUCCESS;
+    }
+
+    private function unsuspend(): int
+    {
+        $user = Suspensions::unsuspend($this->privilegedTarget(), null);
+        $this->info("Account {$user->id} is no longer suspended.");
+
+        return self::SUCCESS;
+    }
+
     private function deactivate(): int
     {
         $user = $this->privilegedTarget();
@@ -187,7 +211,8 @@ class ManagePrivilegedUsers extends Command
             throw AppException::conflict('last_system_owner');
         }
         DB::transaction(function () use ($user) {
-            $user->update(['status' => 'deactivated']);
+            Suspensions::clearOnDeactivate($user);
+            $user->forceFill(['status' => 'deactivated'])->save();
             RevokedTokens::revokeAll($user, 'deactivated');
             AuditLogger::record('user.deactivate', $user->conference_id ?? $this->conference->id, null, 'user', $user->id);
         });
