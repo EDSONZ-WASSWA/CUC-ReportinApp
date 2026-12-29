@@ -74,3 +74,6 @@ export function weeklyFigures(rowKey: string, status: ChurchStatus, server: Chur
   const weekly = status === 'needs_correction' ? null : server?.find((r) => String(r.church_id) === id)?.weekly;
   return weekly ? { confirmed: weekly.weeks_final, expected: weekly.weeks_expected } : null;
 }
+
+/** Whether any church row's figures come from weekly reports: only then does the list lead to their analysis (L316.5). */
+export const hasWeeklyRow = (server: ChurchRowStatus[] | undefined): boolean => !!server?.some((r) => r.weekly);

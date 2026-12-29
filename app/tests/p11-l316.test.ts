@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PaperModel } from '../src/features/forms/paper/types';
-import { weeklyFigures } from '../src/features/forms/churchStatus';
+import { hasWeeklyRow, weeklyFigures } from '../src/features/forms/churchStatus';
 import { declarationPaper, pendingMerge } from '../src/features/treasury/live/model';
 import { AnalysisButton } from '../src/features/treasury/live/AnalysisButton';
 import { mayOpenAnalysis } from '../src/lib/adminAccess';
@@ -71,4 +71,11 @@ it('offers the analysis button only to whoever may read it, and it opens the ana
   expect(button.props.title).toBe('p11.analysis.title');
   button.props.onPress();
   expect(push).toHaveBeenCalledWith('/(app)/treasury/analysis');
+});
+
+it('leads from a church list to the analysis only when a row has figures from weekly reports (L316.5)', () => {
+  const row = { church_id: 1, name: 'A', status: 'filled' as const };
+  expect(hasWeeklyRow([{ ...row, weekly: null }, row])).toBe(false);
+  expect(hasWeeklyRow(undefined)).toBe(false);
+  expect(hasWeeklyRow([row, { ...row, church_id: 2, weekly: { weeks_final: 1, weeks_expected: 4 } }])).toBe(true);
 });

@@ -16,7 +16,7 @@ import { senderPreview, withAutoValue, type AutoValues } from '../autoValues';
 import { fillLayout } from '../fillLayout';
 import { markKey } from '../markConflicts';
 import { AnalysisButton } from '../../treasury/live/AnalysisButton';
-import { shownStatus, summaryOf, weeklyFigures, type ChurchRowStatus, type ChurchStatus } from '../churchStatus';
+import { hasWeeklyRow, shownStatus, summaryOf, weeklyFigures, type ChurchRowStatus, type ChurchStatus } from '../churchStatus';
 import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
 import { confirmationText, type Confirmations } from '../signOff';
@@ -708,7 +708,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
           </Pressable>
         );
       })}
-      <AnalysisButton />
+      {hasWeeklyRow(props.churchRows) ? <AnalysisButton /> : null}
     </View>
   );
 
