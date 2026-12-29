@@ -5,7 +5,7 @@
 <p class="warning">{{ __('owner.incidents.law') }}</p>
 <form method="post" action="/incidents" class="stack">
   @csrf
-  <label>{{ __('owner.incidents.found_at') }}<input type="datetime-local" name="found_at" value="{{ old('found_at') }}" required></label>
+  <label>{{ __('owner.incidents.found_at') }}<span class="hint">{{ __('owner.incidents.found_hint', ['timezone' => $timezone]) }}</span><input type="datetime-local" name="found_at" value="{{ old('found_at') }}" required></label>
   <fieldset class="checks"><legend>{{ __('owner.incidents.categories') }}</legend>
     <span class="hint">{{ __('owner.incidents.categories_hint') }}</span>
     @foreach ($categories as $c)

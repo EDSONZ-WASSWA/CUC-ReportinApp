@@ -138,7 +138,9 @@ it('shows failed jobs without their payload, and retries or forgets one after a 
     foreach ([$uuid, $other] as $id) {
         DB::table('failed_jobs')->insert([
             'uuid' => $id, 'connection' => 'database', 'queue' => 'default',
-            'payload' => json_encode(['uuid' => $id, 'displayName' => 'App\\Jobs\\SendReceipt', 'data' => ['command' => 'secret giving 7340921 for Zebedee']]),
+            // As a queued job is kept: its command serialized, with what it carried.
+            'payload' => json_encode(['uuid' => $id, 'displayName' => 'App\\Jobs\\SendReceipt', 'data' => ['commandName' => 'App\\Jobs\\SendReceipt',
+                'command' => serialize((object) ['note' => 'secret giving 7340921 for Zebedee'])]]),
             'exception' => "RuntimeException: Mail to treasurer@example.org failed for 7340921 in /app/Jobs/SendReceipt.php:12\n#0 {main}",
             'failed_at' => now(),
         ]);

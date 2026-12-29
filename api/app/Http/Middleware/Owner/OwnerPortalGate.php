@@ -28,6 +28,8 @@ final class OwnerPortalGate
 
     public const COOKIE = 'cuc_owner_session';
 
+    private const HTML = ['Content-Type' => 'text/html; charset=UTF-8'];
+
     public function handle(Request $request, Closure $next): Response
     {
         if (! OwnerHost::matches($request)) {
@@ -36,9 +38,9 @@ final class OwnerPortalGate
         self::configureSession();
 
         if (! IpRanges::allows(self::allowList(), $request->ip())) {
-            $response = response(view('owner.blocked', ['requestId' => RequestId::for($request)])->render(), 403);
+            $response = response(view('owner.blocked', ['requestId' => RequestId::for($request)])->render(), 403, self::HTML);
         } elseif ($request->is('api', 'api/*')) {
-            $response = response(view('owner.not-found', ['requestId' => RequestId::for($request)])->render(), 404);
+            $response = response(view('owner.not-found', ['requestId' => RequestId::for($request)])->render(), 404, self::HTML);
         } else {
             $response = $next($request);
         }

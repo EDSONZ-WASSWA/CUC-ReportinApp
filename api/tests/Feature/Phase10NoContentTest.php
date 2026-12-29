@@ -63,7 +63,8 @@ it('sweeps every GET page of the owner portal as a system owner and finds neithe
     $this->getJson("/api/v1/submissions/{$sentinel->id}?q=".urlencode(SENTINEL_MEMBER), $this->tokenHeaders($pastor))->assertOk();
     $uuid = (string) Str::uuid();
     DB::table('failed_jobs')->insert(['uuid' => $uuid, 'connection' => 'database', 'queue' => 'default',
-        'payload' => json_encode(['uuid' => $uuid, 'displayName' => 'App\\Jobs\\SendReceipt', 'data' => ['command' => SENTINEL_MEMBER.' '.SENTINEL_AMOUNT]]),
+        'payload' => json_encode(['uuid' => $uuid, 'displayName' => 'App\\Jobs\\SendReceipt', 'data' => ['commandName' => 'App\\Jobs\\SendReceipt',
+            'command' => serialize((object) ['note' => SENTINEL_MEMBER.' '.SENTINEL_AMOUNT])]]),
         'exception' => 'RuntimeException: receipt for '.SENTINEL_AMOUNT." failed\n#0 {main}", 'failed_at' => now()]);
     $backup = app(BackupService::class)->run($owner, 'manual');
     p10SignIn($owner);
@@ -106,7 +107,13 @@ it('sweeps every GET page of the owner portal as a system owner and finds neithe
         if (str_ends_with($uri, '/download')) {
             continue; // the sealed backup: ciphertext (Phase9NoContentTest opens nothing in it either)
         }
-        expect(p10nLeaks(p10nBody($response)))->toBe([], "GET {$uri} ({$response->getStatusCode()}) shows a sentinel");
+        $body = p10nBody($response);
+        // A search page shows back what was typed in its box: the owner's own query, not what it found.
+        parse_str((string) parse_url($uri, PHP_URL_QUERY), $query);
+        if (is_string($query['q'] ?? null)) {
+            $body = str_replace('value="'.e($query['q']).'"', 'value=""', $body);
+        }
+        expect(p10nLeaks($body))->toBe([], "GET {$uri} ({$response->getStatusCode()}) shows a sentinel");
     }
     foreach (['/', '/logs', '/requests', '/audit', '/audit?category=reports', '/jobs', "/users/{$pastor->id}", "/incidents/{$incident->id}",
         "/backups/{$backup->id}", '/platform', '/settings', '/alerts', '/app-health', '/app-versions'] as $uri) {

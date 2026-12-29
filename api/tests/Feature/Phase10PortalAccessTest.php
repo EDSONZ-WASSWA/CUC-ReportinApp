@@ -211,7 +211,8 @@ it('lets only the allow-listed addresses in, the sign-in pages too, refuses a li
     expect(Artisan::call('owner:allowlist', ['--clear' => true]))->toBe(0);
     expect(Settings::instance()->system('portal.ip_allowlist'))->toBe([]);
     expect(collect(p10Audits('settings.update'))->last()['meta'])->toMatchArray(['key' => 'portal.ip_allowlist', 'via' => 'console']);
-    p10Get('/sign-in')->assertOk();
+    // The address is let in again, and the session the list held back is still open.
+    p10Get('/')->assertOk();
 });
 
 it('writes portal.view with the page and its filters, never what it found, and nothing for sign-in or the stylesheet (L267.5)', function () {

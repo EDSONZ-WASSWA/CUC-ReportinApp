@@ -10,28 +10,41 @@
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Support\Settings\Settings;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Testing\TestResponse;
 
 const P10_HOST = 'http://owner.localhost';
 
+/** A portal address as Laravel writes it in a redirect: the root without a trailing slash. */
 function p10Url(string $path): string
 {
-    return P10_HOST.$path;
+    return $path === '/' ? P10_HOST : P10_HOST.$path;
 }
 
 function p10Get(string $path, array $headers = []): TestResponse
 {
     Auth::forgetGuards();
 
-    return test()->withHeaders($headers)->get(p10Url($path));
+    return p10Back(test()->withHeaders($headers)->get(p10Url($path)));
 }
 
 function p10Post(string $path, array $data = [], array $headers = []): TestResponse
 {
     Auth::forgetGuards();
 
-    return test()->withHeaders($headers)->post(p10Url($path), $data);
+    return p10Back(test()->withHeaders($headers)->post(p10Url($path), $data));
+}
+
+/**
+ * A test's relative URL is made from the last request's host: after a portal request, the app's
+ * own requests that follow (`/api/v1/...`) go to APP_URL again, not to the owner host.
+ */
+function p10Back(TestResponse $response): TestResponse
+{
+    app()->instance('request', Request::create((string) config('app.url')));
+
+    return $response;
 }
 
 /** A system owner with a confirmed authenticator (TestCase::TEST_TOTP_SECRET), password `password`. */

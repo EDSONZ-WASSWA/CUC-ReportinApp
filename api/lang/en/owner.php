@@ -209,6 +209,7 @@ return [
         'created' => 'The incident is recorded.',
         'title' => 'Incident :id',
         'found_at' => 'Found',
+        'found_hint' => 'In :timezone time.',
         'hours' => 'Hours since found',
         'hours_since' => ':hours hours since it was found.',
         'categories' => 'What was affected',
@@ -436,25 +437,44 @@ return [
             'app' => 'App versions',
             'privacy' => 'Privacy',
         ],
+        // Nested as the keys are dotted: __('owner.settings.keys.'.$key) walks the segments.
         'keys' => [
-            'portal.ip_allowlist' => 'Addresses allowed to open the portal',
-            'portal.sentry_url' => 'Sentry address',
-            'portal.uptime_url' => 'Uptime check address',
-            'health.slow_query_ms' => 'A query is slow after (ms)',
-            'alerts.error_spike_count' => 'Error spike: server errors in 15 minutes',
-            'alerts.error_spike_pct' => 'Error spike: percentage of requests',
-            'alerts.disk_used_pct' => 'Disk alert: percentage used',
-            'alerts.disk_quota_mb' => 'Hosting quota (MB, 0 when unknown)',
-            'security.scan.account_failures' => 'Failed sign-ins for one account in an hour',
-            'security.scan.ip_accounts' => 'Accounts with failed sign-ins from one address in an hour',
-            'security.scan.second_step_locks' => 'Second-step locks in an hour',
-            'security.scan.privileged_new_devices' => 'New devices of a privileged account in an hour',
-            'security.scan.giving_churches' => 'Churches whose giving one person opens in a day',
-            'app.min_version.android' => 'Minimum Android version',
-            'app.min_version.ios' => 'Minimum iOS version',
-            'app.store_url.android' => 'Google Play address',
-            'app.store_url.ios' => 'App Store address',
-            'privacy.breach_steps' => 'Breach checklist (one step per line)',
+            'portal' => [
+                'ip_allowlist' => 'Addresses allowed to open the portal',
+                'sentry_url' => 'Sentry address',
+                'uptime_url' => 'Uptime check address',
+            ],
+            'health' => [
+                'slow_query_ms' => 'A query is slow after (ms)',
+            ],
+            'alerts' => [
+                'error_spike_count' => 'Error spike: server errors in 15 minutes',
+                'error_spike_pct' => 'Error spike: percentage of requests',
+                'disk_used_pct' => 'Disk alert: percentage used',
+                'disk_quota_mb' => 'Hosting quota (MB, 0 when unknown)',
+            ],
+            'security' => [
+                'scan' => [
+                    'account_failures' => 'Failed sign-ins for one account in an hour',
+                    'ip_accounts' => 'Accounts with failed sign-ins from one address in an hour',
+                    'second_step_locks' => 'Second-step locks in an hour',
+                    'privileged_new_devices' => 'New devices of a privileged account in an hour',
+                    'giving_churches' => 'Churches whose giving one person opens in a day',
+                ],
+            ],
+            'app' => [
+                'min_version' => [
+                    'android' => 'Minimum Android version',
+                    'ios' => 'Minimum iOS version',
+                ],
+                'store_url' => [
+                    'android' => 'Google Play address',
+                    'ios' => 'App Store address',
+                ],
+            ],
+            'privacy' => [
+                'breach_steps' => 'Breach checklist (one step per line)',
+            ],
         ],
     ],
 

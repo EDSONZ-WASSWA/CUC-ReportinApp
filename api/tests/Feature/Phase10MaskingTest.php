@@ -1,12 +1,11 @@
 <?php
 
-use App\Support\Logging\Masking;
+use App\Services\Owner\LogReader;
 use App\Support\Logging\MaskSensitive;
 use App\Support\Logging\SentryScrubber;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
-use Monolog\Formatter\JsonFormatter;
 use Sentry\Breadcrumb;
 use Sentry\Event;
 use Sentry\EventHint;
@@ -74,16 +73,24 @@ it('writes the daily JSON log masked, with the request id, and the viewer shows 
     $directory = storage_path('framework/testing/observability');
     File::ensureDirectoryExists($directory);
     File::cleanDirectory($directory);
-    config(['logging.channels.daily.path' => $directory.DIRECTORY_SEPARATOR.'laravel.log']);
-    $log = Log::build(['driver' => 'daily', 'path' => $directory.DIRECTORY_SEPARATOR.'laravel.log', 'formatter' => JsonFormatter::class,
-        'tap' => [Masking::class], 'level' => 'debug']);
+    // The configured daily channel, with its own formatter and tap (an on-demand Log::build channel
+    // would get no tap: Laravel reads taps from the channel's configuration only).
+    config(['logging.channels.daily.path' => $directory.DIRECTORY_SEPARATOR.'laravel.log', 'logging.channels.daily.level' => 'debug']);
+    Log::forgetChannel('daily');
+    $log = Log::channel('daily');
 
     $log->error('Saving failed for zebedee@example.org with 7,340,921', ['password' => 's3cret-Pass1', 'answers' => ['gv' => 7340921], 'exception' => p10kQueryException()]);
     $log->error(p10kQueryException()->getMessage(), ['exception' => p10kQueryException()]);
-    $file = $directory.DIRECTORY_SEPARATOR.'laravel-'.now()->format('Y-m-d').'.log';
-    expect(is_file($file))->toBeTrue();
-    $written = (string) file_get_contents($file);
+    // Monolog names the day's file by the real clock; the viewer reads the day of the app's clock,
+    // which the suite holds at SUITE_NOW. So the test reads the file written and hands the viewer a copy.
+    $daily = collect(File::files($directory))->first(fn ($f) => str_starts_with($f->getFilename(), 'laravel-'))?->getPathname();
+    expect($daily)->not->toBeNull();
+    $written = (string) file_get_contents($daily);
     expect(p10kLeaks($written))->toBe([])->and($written)->toContain('SQLSTATE[23000] driver code 1062');
+    $file = LogReader::pathFor(now()->format('Y-m-d'));
+    if (basename($file) !== basename($daily)) {
+        copy($daily, $file);
+    }
     // A line an older writer left unmasked is masked by the viewer.
     file_put_contents($file, json_encode(['message' => 'Old line for zebedee@example.org paid 7340921', 'context' => ['token' => 'abc'], 'level_name' => 'ERROR',
         'channel' => 'local', 'datetime' => now()->toIso8601String(), 'extra' => []])."\n", FILE_APPEND);
@@ -97,7 +104,7 @@ it('writes the daily JSON log masked, with the request id, and the viewer shows 
     $this->getJson('/api/v1/config')->assertOk();
     app('request')->attributes->set('cuc.request_id', 'ABCDEFGHJKMN');
     $log->warning('inside a request');
-    $last = json_decode((string) collect(explode("\n", trim((string) file_get_contents($file))))->last(), true);
+    $last = json_decode((string) collect(explode("\n", trim((string) file_get_contents($daily))))->last(), true);
     expect($last['extra']['request_id'] ?? null)->toBe('ABCDEFGHJKMN');
 });
 

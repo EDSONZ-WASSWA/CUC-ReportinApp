@@ -101,7 +101,8 @@ it('takes the client a sign-in claims on trust: a browser that says ios gets the
     Auth::forgetGuards();
     $answer = $this->postJson('/api/v1/auth/login', ['identifier' => $director->email, 'password' => P9R_PASSWORD, 'client' => 'ios'], ['User-Agent' => $chrome])
         ->assertOk()->json();
-    expect($answer['user']['session'])->toMatchArray(['client' => 'ios', 'class' => 'native', 'idle_minutes' => null, 'expires_at' => now()->addDays(30)->toIso8601String()]);
+    // Phase 10 (L279.5): a phone session ends after session.phone_idle_days (14) without use.
+    expect($answer['user']['session'])->toMatchArray(['client' => 'ios', 'class' => 'native', 'idle_minutes' => 14 * 1440, 'expires_at' => now()->addDays(30)->toIso8601String()]);
     $token = PersonalAccessToken::findToken($answer['token']);
     expect($token->getAttribute('session_class'))->toBe('native')->and($token->getAttribute('client'))->toBe('ios');
     // The second step still guards an account that needs it, whatever the client says.

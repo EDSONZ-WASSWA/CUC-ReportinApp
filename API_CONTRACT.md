@@ -201,7 +201,7 @@ The app lock (L279) is in place, so `native` sessions now end after `session.pho
 | *new* `session.phone_idle_days` | session | integer 1–90 | 14 | IT admin |
 | *new* `security.app_lock_minutes` | security | integer 1–60 | 5 | IT admin |
 
-- Groups (changed), in order: `organisation`, `calendar`, `money`, `languages`, `dashboard`, `session`, `security`, `backups`, `privacy`, *new* `app`, `portal`, `health`, `alerts`. `GET /admin/settings` lists a group only when it has a key the IT admin may edit, so it adds `app` (the two store links) and no other group.
+- Groups (changed), in order: `organisation`, `calendar`, `money`, `languages`, `dashboard`, `session`, `security`, `backups`, *new* `app`, `privacy`, *new* `portal`, `health`, `alerts`. `GET /admin/settings` lists a group only when it has a key the IT admin may edit, so it adds `app` (the two store links) and no other group; `privacy` stays its last group (L254.1).
 - Every change, in the portal or the console, writes `settings.update {key, old, new}`.
 - The five default breach steps: "Contain the breach", "Assess the risk to the people affected", "Notify the Personal Data Protection Office", "Tell the people affected, if the risk calls for it", "Review what happened and what will change".
 - The settings screen of the app renders the new keys it lists as it renders `integer` and `url` settings today. `ip_list` and `lines` appear only in the portal.
@@ -271,7 +271,7 @@ An outage is caught by the external uptime check on `GET /health` (L276.2), set 
 - Every action writes its own entry, listed with each page below, by the owner (`user_id`), with `conference_id` null unless the action is about an account of a conference.
 
 ### The portal's pages (L268 to L278)
-Every page is `GET` unless it says `POST`. "Confirm" means a `GET …/confirm` page that names the account, job or change and holds the `POST` form.
+Every page is `GET` unless it says `POST`. "Confirm" means a `GET …/confirm` page that names the account, job or change and holds the `POST` form. A time typed in a portal form (`found_at`, `expected_end_at`) is the conference's local time (`calendar.timezone`, as the pages show times) and is stored in UTC; `found_at` may be at most 5 minutes ahead of now.
 
 | Page | Shows | Actions (audit) |
 |---|---|---|
@@ -282,7 +282,7 @@ Every page is `GET` unless it says `POST`. "Confirm" means a `GET …/confirm` p
 | `/app-versions` (L270.5, L274.4) | the app versions in use: for each client, version and build, the number of people whose sessions used it in the last 30 days; the minimum versions and store links. | `POST /app-versions` sets `app.min_version.*` and `app.store_url.*` (`settings.update`, one entry per key changed) |
 | `/audit` (L271.1) | the audit log of every conference, through `AuditReader` with the phase 9 redaction and filters (`conference_id`, `user_id`, `action`, `category`, `subject_type`, `subject_id`, `ip`, `from`, `to`); presets: sign-ins, failed sign-ins, locked accounts, interventions, giving views (who and when, never the giving). 50 a page. | none |
 | `/security` (L271.2) | the findings of `security:scan`: rule, account (id and name), shortened address, counts, when found; open first, then reviewed with who, when and the note. Filter `state=open\|reviewed`. | `POST /security/{id}/review {note}` (note 3–1000 characters): `portal.finding_reviewed {finding_id, rule}` (the note is not in the entry) |
-| `/incidents` (L271.3) | every incident, newest first, with the hours since it was found and the steps done. Never deleted. | `GET /incidents/new`, `POST /incidents {found_at, categories[], summary, handled_by}`: `portal.incident_created {incident_id, categories}`; `GET /incidents/{id}`; `POST /incidents/{id}/steps/{step} {done_on, note}`: `portal.incident_step {incident_id, step}`; `POST /incidents/{id}/close`: `portal.incident_closed {incident_id}` |
+| `/incidents` (L271.3) | every incident, newest first, with its summary (at most 80 characters), the hours since it was found and the steps done. Never deleted. | `GET /incidents/new`, `POST /incidents {found_at, categories[], summary, handled_by}`: `portal.incident_created {incident_id, categories}`; `GET /incidents/{id}`; `POST /incidents/{id}/steps/{step} {done_on, note}`: `portal.incident_step {incident_id, step}`; `POST /incidents/{id}/close`: `portal.incident_closed {incident_id}` |
 | `/platform` (L272) | versions (PHP, Laravel, MariaDB, the release, the Expo SDK of the build, the app builds in use); every migration with its batch or "pending" (read only); the environment (the listed keys with their values; every other key of the template only "set" or "not set"); drivers; the release and deployment history. | `POST /platform/checks/{mail\|pdf\|excel}`: runs one check and shows the result and time taken: `portal.service_check {service, ok, ms}`. Mail goes to the owner's own address. |
 | `/backups` (L273) | every backup (size, result, checksum, encrypted, error code) and its last restore test; `/backups/{id}` with its restore tests. | `POST /backups/{id}/restore-tests {tested_on, result, notes}`: `backup.restore_test`, as the API's (L242.5); `GET /backups/{id}/download`: the sealed file, `backup.download` (a plaintext backup is refused, as in the API) |
 | `/users` (L274.1) | lookup by `q` (email, phone or account id); `/users/{id}`: status, roles, postings (place names), second step on or off, devices (label, client, app version, last seen), sync health, the last 20 failed requests (route, status, error code, request id, time). Never a report or a figure. | each `/users/{id}` read is `portal.user_lookup {account_id}` (instead of `portal.view`) |
@@ -447,9 +447,9 @@ Every token is one session. Its class and limits come from sign-in's `client`:
 |---|---|---|---|
 | `web` | `privileged`: system owners, IT admins, the three officers (decided at sign-in) | `session.web_idle_minutes_privileged` (15) | `session.web_max_hours` (12) from sign-in |
 | `web` | `other`: everyone else | `session.web_idle_minutes_other` (30) | `session.web_max_hours` (12) |
-| `ios`, `android` | `native` | none | `session.native_days` (30) from sign-in |
+| `ios`, `android` | `native` | `session.phone_idle_days` (14 days; changed in phase 10, L279.5: was none) | `session.native_days` (30) from sign-in |
 
-- Phones have no idle limit (settled, L256.2). D46 says they "stay signed in … up to 30 days with the app lock"; until the app lock exists (L237.2), the device's own screen lock stands in.
+- Phones had no idle limit (L256.2) until the app lock existed (L237.2); since phase 10 (L279.5) they end after `session.phone_idle_days` without use, see "Phone sessions get an idle limit".
 - **Known limit (L265.3):** `client` is taken on trust, so a browser that says `ios` gets the native class. See "After the API review (L265)".
 - Idle limits are read on every request, so a changed setting applies at once. The absolute limit is fixed when the token is made, so it applies to new sign-ins.
 - An idle or an absolute expiry answers `401 session_expired` (changed: the absolute one was the plain `401 unauthenticated`).

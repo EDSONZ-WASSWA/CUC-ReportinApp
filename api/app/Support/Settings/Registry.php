@@ -22,9 +22,10 @@ final class Registry
     // L239, L238.2 (phase 9): `security` holds the roles that must also use the second step.
     // L254.1: `privacy` holds the privacy notice, shown by GET /privacy.
     public const GROUPS = [
-        'organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'privacy',
-        // Phase 10 (L278): the system settings of the owner portal (and the store links).
-        'app', 'portal', 'health', 'alerts',
+        // Phase 10 (L278): `app` (the store links, the IT admin's too) before `privacy`, which stays the
+        // IT admin's last group (L254.1); then the system settings of the owner portal.
+        'organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'app', 'privacy',
+        'portal', 'health', 'alerts',
     ];
 
     /** Who may change a setting (phase 10, L278). */

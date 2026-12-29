@@ -72,7 +72,8 @@ it('answers every request with its own id, never the client\'s, and writes one m
     expect($id)->not->toBe('AAAAAAAAAAAA')->and(RequestId::valid((string) $id))->toBeTrue();
     Auth::forgetGuards();
     $this->getJson('/api/v1/submissions/999999999', $headers)->assertNotFound();
-    $this->getJson('/api/v1/health')->assertOk();
+    // /health writes no line, whatever it answers (here 503: no scheduler tick in the suite).
+    expect($this->getJson('/api/v1/health')->getStatusCode())->toBeIn([200, 503]);
 
     $lines = p10oLines();
     expect($lines)->toHaveCount(2);

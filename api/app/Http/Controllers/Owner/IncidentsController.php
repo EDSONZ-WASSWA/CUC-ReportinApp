@@ -6,6 +6,7 @@ use App\Models\Incident;
 use App\Models\IncidentStep;
 use App\Services\AuditLogger;
 use App\Services\OwnerAlerts;
+use App\Support\ConferenceClock;
 use App\Support\Settings\Registry;
 use App\Support\Settings\Settings;
 use Carbon\CarbonImmutable;
@@ -38,6 +39,7 @@ final class IncidentsController extends OwnerController
             'categories' => Incident::CATEGORIES,
             'owners' => OwnerAlerts::systemOwners(),
             'steps' => self::steps(),
+            'timezone' => ConferenceClock::timezone(),
         ]);
     }
 
@@ -45,17 +47,20 @@ final class IncidentsController extends OwnerController
     {
         return $this->attempt(function () use ($request) {
             $owners = OwnerAlerts::systemOwners()->pluck('id')->all();
+            // The form's time is the conference's local time, as on every portal page.
+            $timezone = ConferenceClock::timezone();
             $input = Validator::make($request->only(['found_at', 'categories', 'summary', 'handled_by']), [
-                'found_at' => ['required', 'date_format:Y-m-d\TH:i', 'before_or_equal:'.CarbonImmutable::now()->addMinutes(5)->format('Y-m-d\TH:i')],
+                'found_at' => ['required', 'date_format:Y-m-d\TH:i',
+                    'before_or_equal:'.CarbonImmutable::now($timezone)->addMinutes(5)->format('Y-m-d\TH:i')],
                 'categories' => ['required', 'array', 'min:1'],
                 'categories.*' => ['string', Rule::in(Incident::CATEGORIES)],
                 'summary' => ['required', 'string', 'min:3', 'max:500'],
                 'handled_by' => ['nullable', 'integer', Rule::in($owners)],
             ])->validate();
             $owner = $this->owner();
-            $incident = DB::transaction(function () use ($input, $owner) {
+            $incident = DB::transaction(function () use ($input, $owner, $timezone) {
                 $incident = Incident::query()->create([
-                    'found_at' => CarbonImmutable::parse($input['found_at']),
+                    'found_at' => CarbonImmutable::parse($input['found_at'], $timezone)->utc(),
                     'categories' => array_values(array_unique($input['categories'])),
                     'summary' => trim($input['summary']),
                     'handled_by' => $input['handled_by'] ?? null,
