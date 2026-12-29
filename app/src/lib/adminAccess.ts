@@ -2,12 +2,12 @@
  * Who may open the admin pages (G8, L228), pure: the permission the screen needs, the same check the menu and
  * the console's cards use. Anyone else is sent to Home, so typing the address shows nothing.
  *
- * `targets.manage` alone opens nothing: officers hold it, and the targets screen waits for phase 9 (L223.4).
+ * `targets.manage` alone opens nothing: officers hold it, and their targets screen comes in phase 11 (L249).
  */
 type Can = (permission: string) => boolean;
 
-/** Permissions that open at least one console page (the IT admin's Admin entry). */
-export const ADMIN_PERMISSIONS = ['users.manage', 'departments.manage', 'delegations.manage', 'currencies.manage', 'settings.manage', 'audit.view', 'data.purge', 'structure.manage', 'interventions.request', 'postings.manage', 'edit_requests.decide'];
+/** Permissions that open at least one console page (the IT admin's Home). */
+export const ADMIN_PERMISSIONS = ['users.manage', 'departments.manage', 'delegations.manage', 'currencies.manage', 'settings.manage', 'audit.view', 'data.purge', 'structure.manage', 'interventions.request', 'postings.manage', 'edit_requests.decide', 'reporting_policies.manage', 'users.approve', 'backups.manage', 'forms.design'];
 
 /** First path segment after `/admin`, to the permissions any one of which opens it. */
 const PAGES: Record<string, readonly string[]> = {
@@ -23,9 +23,13 @@ const PAGES: Record<string, readonly string[]> = {
   interventions: ['interventions.request'],
   postings: ['postings.manage'],
   'edit-requests': ['edit_requests.decide'],
+  reporting: ['reporting_policies.manage'],
+  approvals: ['users.approve'],
+  backups: ['backups.manage'],
+  'deletion-requests': ['users.manage'],
 };
 
-/** Pages outside `/admin` that the console opens. */
+/** Pages outside `/admin`: two addresses that moved into the console, and the recipients' access requests. */
 const OTHERS: Record<string, readonly string[]> = {
   approvals: ['users.approve'],
   backups: ['backups.manage'],

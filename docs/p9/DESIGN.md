@@ -379,6 +379,24 @@ Q3 is answered by D62 and D69. The other "Ask first" item (which parts of backup
 
    In `GET /admin/report-index`, `period` and `subject` stay plain strings. Backend part 4 builds to this.
 
+### L259 After the account screens (frontend part 5)
+
+1. **Posting warnings are confirmed before saving.**
+   - Two routes now work like `POST /admin/postings`: `POST /admin/users` and `POST /admin/users/{id}/posting`. Each takes `acknowledge_warnings`. Without it, a post that breaks the usual pattern answers `409 posting_warnings {warnings}`, and nothing is saved.
+   - The app shows the warnings and sends the request again with the flag once the person confirms.
+   - Reason: transfer and assign already work this way. One rule for every posting route means that no warning can be passed by without anyone seeing it.
+2. **Where the remaining screens go.**
+   - Renaming departments (L246.7) and retiring them (L248) go in frontend part 6.
+   - The account-deletion screens (L254.2) also go in part 6.
+   - Self-registration keeps the directory reads it uses now, and reuses only the `CascadePicker` component, with a fixed list of roles. `GET /admin/users/form-options` stays behind `users.manage`, because it is a list for the admin.
+3. **Shapes settled.**
+   - `posting.target` in `GET /staff/account-changes` is always an object, `{type, id, name}`, where `type` is `zone`, `district`, `church` or `department`. It is never a string.
+   - "To fix" rows always carry `postings`, as an empty array when there are none.
+   - `GET /admin/postings` rows keep the shape that `PostingAdminController` gives today, and the contract writes it down.
+4. **Reactivate works only from `deactivated`.** A suspended account answers `409 invalid_status {status}`, and the only way out is `unsuspend`.
+   - Reason: one way out of each state means that lifting a suspension always records the end of the suspension and its reason.
+   - This changes the contract's G4 line, which also allowed reactivating from `suspended`.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).

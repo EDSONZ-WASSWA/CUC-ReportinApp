@@ -73,7 +73,7 @@ function ToFix({ open }: { open: (t: Target) => void }) {
           <Heading>{`${t(`accounts.position.${row.position}`, row.position)} · ${row.post_type === 'unit' ? terms.department('', row.target.name) : row.target.name}`}</Heading>
           <Line soft={false}>{t(`postings.code.${row.code}`, row.code.replace(/_/g, ' '))}</Line>
           <Line>{t('postings.holders', { count: row.holders, expected: row.expected })}</Line>
-          {(row.postings ?? []).map((p) => (
+          {row.postings.map((p) => (
             <View key={p.id} style={styles.item}>
               <Line soft={false}>
                 {[p.user?.name, p.user && p.user.status !== 'approved' ? t(`accounts.status.${p.user.status}`, p.user.status) : null].filter(Boolean).join(' · ')}

@@ -41,11 +41,12 @@ describe('navFor', () => {
   it('church treasurers: Home and Reports until D39 screens are approved', () => {
     expect(labels(['church_treasurer'], TREASURER)).toEqual(['home', 'reports']);
   });
-  it('IT admin keeps the console entries', () => {
-    expect(labels(['it_admin'], IT)).toEqual(['home', 'churches', 'approvals', 'staff', 'announcements', 'admin', 'backups']);
+  it('IT admin: the console is Home; approvals and backups are inside it (L250.3)', () => {
+    expect(labels(['it_admin'], IT)).toEqual(['home', 'churches', 'staff', 'announcements']);
   });
-  it('system owner holds no reports.view permission: Home and Admin until the owner portal (phase 10)', () => {
-    expect(labels(['system_owner'], ['audit.view'])).toEqual(['home', 'admin']);
+  it('system owner holds no reports.view permission: the console is their Home until the owner portal (phase 10)', () => {
+    expect(labels(['system_owner'], ['audit.view'])).toEqual(['home']);
+    expect(navFor({ roles: ['system_owner'], can: (p) => p === 'audit.view' })[0]!.href).toBe('/(app)/admin');
   });
   it('Reports needs a reports permission, in every branch', () => {
     expect(labels(['it_admin'], IT)).not.toContain('reports');

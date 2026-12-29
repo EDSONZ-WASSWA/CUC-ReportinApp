@@ -9,6 +9,8 @@ export function screensToPreload(menu: readonly { href: string }[], filler: bool
   const screens = new Set(menu.map((i) => i.href));
   // A report opens from Reports, so its page belongs to that entry.
   if (screens.has(REPORTS)) screens.add(`${REPORTS}/[id]`);
+  // The console is Home: its old address still leads there (a failed screen's Home button goes to it).
+  if (screens.has('/(app)/admin')) screens.add('/(app)/dashboard');
   if (filler) for (const s of FILL_SCREENS) screens.add(s);
   return [...screens];
 }

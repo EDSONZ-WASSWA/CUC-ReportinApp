@@ -5,7 +5,7 @@
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '../../lib/api';
-import { postingsQuery, userQuery, type HolderQuery, type Paged, type RoleOption, type SecondStepFlags, type UserFilters } from './model';
+import { postingsQuery, userQuery, type Paged, type RoleOption, type SecondStepFlags, type UserFilters } from './model';
 
 export type UserRow = {
   id: number;
@@ -105,7 +105,7 @@ export function useWrite<T = unknown>() {
   return useMutation({
     mutationFn: ({ path, method = 'POST', body }: { path: string; method?: 'POST' | 'PUT' | 'DELETE'; body?: unknown }) => api<T>(path, { method, body }),
     onSettled: () => {
-      for (const key of ['admin-users', 'admin-user', 'admin-user-security', 'admin-postings', 'admin-to-fix', 'admin-holders', 'admin-edit-requests', 'admin-dept-members', 'admin-zone-leaders', 'admin-assistants']) {
+      for (const key of ['admin-users', 'admin-user', 'admin-user-security', 'admin-postings', 'admin-to-fix', 'admin-edit-requests', 'admin-dept-members', 'admin-zone-leaders', 'admin-assistants']) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
     },
@@ -136,7 +136,7 @@ export type ToFixRow = {
   expected: number;
   code: string;
   posting_id?: number;
-  postings?: { id: number; user: (Named & { status: string }) | null; starts_on: string | null }[];
+  postings: { id: number; user: (Named & { status: string }) | null; starts_on: string | null }[];
 };
 
 export function usePostings(filters: Record<string, string | number | undefined>) {
@@ -153,18 +153,6 @@ export function useToFix(enabled: boolean) {
     enabled,
     queryFn: () => api<{ data: ToFixRow[] }>('admin/postings/to-fix'),
     select: (d) => d.data,
-  });
-}
-
-/** Who holds each of the posts now, for the warning before saving (D31). */
-export function useHolders(queries: HolderQuery[], enabled: boolean) {
-  return useQueries({
-    queries: queries.map((q) => ({
-      queryKey: ['admin-holders', q],
-      enabled,
-      queryFn: () => api<Paged<PostingRow>>(`admin/postings?${postingsQuery({ ...q, status: 'active', per_page: 10 })}`),
-    })),
-    combine: (results) => results.flatMap((r) => r.data?.data ?? []),
   });
 }
 
@@ -201,7 +189,7 @@ export type AccountChange = {
   change: string;
   account: Named & { roles: string[] };
   by: Named | null;
-  posting: { post_type: string; position: string; target: string | Named | null } | null;
+  posting: { post_type: string; position: string; target: Named & { type: string } } | null;
 };
 
 export function useAccountChanges(enabled: boolean) {

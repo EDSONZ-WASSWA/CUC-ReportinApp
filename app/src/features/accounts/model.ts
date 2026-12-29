@@ -185,27 +185,6 @@ export function pickBody(option: RoleOption, pick: Choice): Record<string, unkno
   return body;
 }
 
-/** Which current posting would make the chosen one a second holder (D31), as `GET /admin/postings` filters. */
-export type HolderQuery = { position: string; zone?: number; district?: number; church?: number; department?: number };
-
-export function holderQueries(pick: Choice): HolderQuery[] {
-  const out: HolderQuery[] = [];
-  const add = (position: string, key: 'zone' | 'district' | 'church' | 'department', id: number | null) => {
-    if (id !== null) out.push({ position, [key]: id });
-  };
-  if (pick.role === 'district_pastor') {
-    add('district_pastor', 'district', pick.district_id);
-    if (pick.zone_leader) add('zone_leader', 'zone', pick.zone_id);
-  }
-  if (pick.role === 'zone_leader') {
-    add('zone_leader', 'zone', pick.zone_id);
-    add('district_pastor', 'district', pick.district_id);
-  }
-  if (pick.role === 'church_treasurer' && pick.position !== 'assistant_treasurer') add('church_treasurer', 'church', pick.church_id);
-  if (pick.role === 'departmental_director') add('director', 'department', pick.department_id);
-  return out;
-}
-
 export const postingsQuery = (params: Record<string, string | number | null | undefined>): string =>
   new URLSearchParams(Object.entries(params).filter(([, v]) => v !== '' && v !== null && v !== undefined).map(([k, v]) => [k, String(v)])).toString();
 

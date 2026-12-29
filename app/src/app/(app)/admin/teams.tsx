@@ -1,13 +1,13 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Colors, FontSize } from '../../../constants/theme';
+import { Fonts, FontSize, Radius } from '../../../constants/theme';
 import {
-  useAdminMutation, useAllAdminUsers, useAssistants, useDelegations, useDepartmentMembers, useDepartments,
-  useOrgDirectory, useZoneLeaders,
+  useAdminMutation, useAllAdminUsers, useAssistants, useDelegations, useOrgDirectory, useZoneLeaders,
 } from '../../../features/admin/api';
+import { DepartmentsTab } from '../../../features/admin/DepartmentsTab';
 import { UserPicker, type PickedUser } from '../../../features/admin/UserPicker';
 import { api, ApiError } from '../../../lib/api';
 import { useAuth } from '../../../lib/auth';
@@ -15,6 +15,8 @@ import { useTheme } from '../../../lib/theme';
 import { GlassCard } from '../../../ui/GlassCard';
 import { Modal } from '../../../ui/Modal';
 import { NeuButton } from '../../../ui/NeuButton';
+import { NeuInput } from '../../../ui/NeuInput';
+import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { SkeletonBlock } from '../../../ui/states';
@@ -34,7 +36,6 @@ export function delegationError(e: unknown, t: (k: string) => string): string {
 export default function AdminTeams() {
   const { can } = useAuth();
   const { t } = useTranslation();
-  const { theme } = useTheme();
   const TABS = [
     { value: 'departments', label: t('admin.departments') },
     { value: 'zones', label: t('admin.zone_leaders') },
@@ -46,69 +47,19 @@ export default function AdminTeams() {
       : tb.value === 'delegations' ? can('delegations.manage')
         : can('users.manage'));
   const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState(() =>
-    tabs.some((tb) => tb.value === params.tab) ? (params.tab as string) : (tabs[0]?.value ?? 'departments'));
+  // The tab is the address's, so the console's side list moves between them.
+  const tab = tabs.some((tb) => tb.value === params.tab) ? (params.tab as string) : (tabs[0]?.value ?? 'departments');
 
   return (
     <Screen>
-      <Text style={[styles.title, { color: theme.text }]}>{t('admin.teams_title')}</Text>
-      <SegmentedControl options={tabs} value={tab} onChange={setTab} />
+      <PageHeader title={t('admin.teams_title')} />
+      <SegmentedControl options={tabs} value={tab} onChange={(next) => router.setParams({ tab: next })} />
       <View style={{ height: 12 }} />
       {tab === 'departments' ? <DepartmentsTab /> : null}
       {tab === 'zones' ? <ZoneLeadersTab /> : null}
       {tab === 'assistants' ? <AssistantsTab /> : null}
       {tab === 'delegations' ? <DelegationsTab /> : null}
     </Screen>
-  );
-}
-
-function DepartmentsTab() {
-  const { t } = useTranslation();
-  const { theme } = useTheme();
-  const { data, isLoading } = useDepartments();
-  const [membersOf, setMembersOf] = useState<number | null>(null);
-  const { data: members } = useDepartmentMembers(membersOf);
-  const [key, setKey] = useState('');
-  const [name, setName] = useState('');
-  const [person, setPerson] = useState<PickedUser | null>(null);
-  const create = useAdminMutation((b: { key: string; name: string }) => api('admin/departments', { method: 'POST', body: b }), ['admin-departments']);
-  const addMember = useAdminMutation((b: { id: number; user_id: number }) => api(`admin/departments/${b.id}/members`, { method: 'POST', body: { user_id: b.user_id } }), ['admin-dept-members']);
-  const removeMember = useAdminMutation((b: { id: number; user_id: number }) => api(`admin/departments/${b.id}/members/${b.user_id}`, { method: 'DELETE' }), ['admin-dept-members']);
-  const [err, setErr] = useState<string | null>(null);
-
-  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
-
-  return (
-    <>
-      <View style={styles.inline}>
-        <TextInput value={key} onChangeText={setKey} placeholder={t('admin.key_placeholder')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 1 }]} autoCapitalize="none" accessibilityLabel={t('admin.key_placeholder')} />
-        <TextInput value={name} onChangeText={setName} placeholder={t('common.name')} placeholderTextColor={theme.textSoft} style={[inputStyle, { flex: 2 }]} accessibilityLabel={t('common.name')} />
-        <NeuButton title={t('common.add')} onPress={() => { setErr(null); create.mutateAsync({ key, name }).then(() => { setKey(''); setName(''); }).catch((e) => setErr(e.message)); }} />
-      </View>
-      {err ? <Text style={styles.error}>{err}</Text> : null}
-      {isLoading ? <SkeletonBlock lines={4} /> : null}
-      {(data ?? []).map((d) => (
-        <Pressable key={d.id} onPress={() => setMembersOf(d.id)} accessibilityRole="button">
-          <GlassCard style={styles.row}>
-            <Text style={[styles.name, { color: theme.text }]}>{d.name}</Text>
-            <Text style={[styles.meta, { color: theme.textSoft }]}>{d.key} · {t('admin.members_count', { count: d.members })}</Text>
-          </GlassCard>
-        </Pressable>
-      ))}
-      <Modal visible={membersOf !== null} title={t('admin.members')} onClose={() => setMembersOf(null)}>
-        <UserPicker label={t('admin.add_member')} value={person} onChange={setPerson} />
-        <NeuButton title={t('admin.add_member')} disabled={!person} onPress={() => membersOf && person && addMember.mutateAsync({ id: membersOf, user_id: person.id }).then(() => setPerson(null)).catch((e) => setErr(e.message))} />
-        {err ? <Text accessibilityRole="alert" style={styles.error}>{err}</Text> : null}
-        {(members ?? []).map((m) => (
-          <View key={m.id} style={styles.memberRow}>
-            <Text style={[styles.name, { color: theme.text }]}>{m.name}</Text>
-            <Pressable onPress={() => membersOf && removeMember.mutateAsync({ id: membersOf, user_id: m.user_id })} accessibilityRole="button" accessibilityLabel={t('common.remove')}>
-              <Text style={styles.error}>{t('common.remove')}</Text>
-            </Pressable>
-          </View>
-        ))}
-      </Modal>
-    </>
   );
 }
 
@@ -157,8 +108,8 @@ function ZoneLeadersTab() {
       <Text style={[styles.section, { color: theme.text }, hot('zone_id')]}>{t('admin.assign_zone_leader')}</Text>
       <View style={styles.chips}>
         {zones.map((z) => (
-          <Pressable key={z.id} onPress={() => setZoneId(z.id)} style={[styles.chip, { borderColor: theme.glassBorder }, zoneId === z.id && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: zoneId === z.id }}>
-            <Text style={[styles.chipText, { color: theme.textSoft }, zoneId === z.id && styles.chipTextOn]}>{z.name}</Text>
+          <Pressable key={z.id} onPress={() => setZoneId(z.id)} style={[styles.chip, { borderColor: theme.glassBorder }, zoneId === z.id && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: zoneId === z.id }}>
+            <Text style={[styles.chipText, { color: theme.textSoft }, zoneId === z.id && { color: theme.accent }]}>{z.name}</Text>
           </Pressable>
         ))}
       </View>
@@ -167,8 +118,8 @@ function ZoneLeadersTab() {
           <Text style={[styles.meta, { color: theme.textSoft, marginTop: 8 }, hot('district_id')]}>{t('admin.zone_leader_district_optional')}</Text>
           <View style={styles.chips}>
             {(zones.find((z) => z.id === zoneId)?.districts ?? []).map((d) => (
-              <Pressable key={d.id} onPress={() => setDistrictId(districtId === d.id ? 0 : d.id)} style={[styles.chip, { borderColor: theme.glassBorder }, districtId === d.id && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: districtId === d.id }}>
-                <Text style={[styles.chipText, { color: theme.textSoft }, districtId === d.id && styles.chipTextOn]}>{d.name}</Text>
+              <Pressable key={d.id} onPress={() => setDistrictId(districtId === d.id ? 0 : d.id)} style={[styles.chip, { borderColor: theme.glassBorder }, districtId === d.id && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: districtId === d.id }}>
+                <Text style={[styles.chipText, { color: theme.textSoft }, districtId === d.id && { color: theme.accent }]}>{d.name}</Text>
               </Pressable>
             ))}
           </View>
@@ -176,7 +127,7 @@ function ZoneLeadersTab() {
       ) : null}
       <UserPicker label={t('admin.person')} value={person} onChange={setPerson} />
       <NeuButton title={t('common.assign')} disabled={!zoneId || !person} onPress={() => person && doAssign({ zone_id: zoneId, user_id: person.id, district_id: districtId || undefined }, false)} />
-      {err ? <Text style={styles.error}>{err}</Text> : null}
+      {err ? <Text accessibilityRole="alert" style={[styles.meta, { color: theme.danger }]}>{err}</Text> : null}
       <Text style={[styles.section, { color: theme.text }]}>{t('admin.current_past_leaders')}</Text>
       {isLoading ? <SkeletonBlock lines={3} /> : null}
       {(data ?? []).map((l) => (
@@ -188,8 +139,8 @@ function ZoneLeadersTab() {
             </Text>
           </View>
           {!l.ends_on ? (
-            <Pressable onPress={() => end.mutateAsync(l.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('common.end')}>
-              <Text style={styles.error}>{t('common.end')}</Text>
+            <Pressable onPress={() => end.mutateAsync(l.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('common.end')} style={styles.tap}>
+              <Text style={[styles.action, { color: theme.danger }]}>{t('common.end')}</Text>
             </Pressable>
           ) : null}
         </GlassCard>
@@ -217,12 +168,12 @@ function AssistantsTab() {
       <NeuButton title={t('common.add')} disabled={!person} onPress={() => { setErr(null); if (person) add.mutateAsync({ user_id: person.id, permissions: perms }).then(() => setPerson(null)).catch((e) => setErr(e.message)); }} />
       <View style={styles.chips}>
         {grantable.map((p) => (
-          <Pressable key={p} onPress={() => setPerms((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]))} style={[styles.chip, { borderColor: theme.glassBorder }, perms.includes(p) && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: perms.includes(p) }}>
-            <Text style={[styles.chipText, { color: theme.textSoft }, perms.includes(p) && styles.chipTextOn]}>{p}</Text>
+          <Pressable key={p} onPress={() => setPerms((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]))} style={[styles.chip, { borderColor: theme.glassBorder }, perms.includes(p) && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: perms.includes(p) }}>
+            <Text style={[styles.chipText, { color: theme.textSoft }, perms.includes(p) && { color: theme.accent }]}>{p}</Text>
           </Pressable>
         ))}
       </View>
-      {err ? <Text style={styles.error}>{err}</Text> : null}
+      {err ? <Text accessibilityRole="alert" style={[styles.meta, { color: theme.danger }]}>{err}</Text> : null}
       {isLoading ? <SkeletonBlock lines={3} /> : null}
       {(data ?? []).map((a) => (
         <GlassCard key={a.id} style={styles.row}>
@@ -230,8 +181,8 @@ function AssistantsTab() {
             <Text style={[styles.name, { color: theme.text }]}>{a.assistant.name}</Text>
             <Text style={[styles.meta, { color: theme.textSoft }]}>{t('admin.via_officer', { name: a.officer.name })} · {a.permissions.join(', ')}</Text>
           </View>
-          <Pressable onPress={() => revoke.mutateAsync(a.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('common.revoke')}>
-            <Text style={styles.error}>{t('common.revoke')}</Text>
+          <Pressable onPress={() => revoke.mutateAsync(a.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('common.revoke')} style={styles.tap}>
+            <Text style={[styles.action, { color: theme.danger }]}>{t('common.revoke')}</Text>
           </Pressable>
         </GlassCard>
       ))}
@@ -259,7 +210,6 @@ function DelegationsTab() {
   const revoke = useAdminMutation((id: number) => api(`admin/delegations/${id}/revoke`, { method: 'POST' }), ['admin-delegations']);
   const [err, setErr] = useState<string | null>(null);
 
-  const inputStyle = [styles.input, { color: theme.text, backgroundColor: theme.inputBg, borderColor: theme.glassBorder }];
   const expiresOk = /^\d{4}-\d{2}-\d{2}$/.test(expires) && expires > new Date().toISOString().slice(0, 10);
 
   return (
@@ -269,27 +219,27 @@ function DelegationsTab() {
       <Text style={[styles.meta, { color: theme.textSoft, marginTop: 8 }]}>{t('admin.delegation_requested_by')}</Text>
       <View style={styles.chips}>
         {officers.map((o) => (
-          <Pressable key={o.id} onPress={() => setRequestedBy(o.id)} style={[styles.chip, { borderColor: theme.glassBorder }, requestedBy === o.id && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: requestedBy === o.id }}>
-            <Text style={[styles.chipText, { color: theme.textSoft }, requestedBy === o.id && styles.chipTextOn]}>{o.name}</Text>
+          <Pressable key={o.id} onPress={() => setRequestedBy(o.id)} style={[styles.chip, { borderColor: theme.glassBorder }, requestedBy === o.id && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: requestedBy === o.id }}>
+            <Text style={[styles.chipText, { color: theme.textSoft }, requestedBy === o.id && { color: theme.accent }]}>{o.name}</Text>
           </Pressable>
         ))}
       </View>
       <Text style={[styles.meta, { color: theme.textSoft }]}>{t('admin.delegation_district')}</Text>
       <View style={styles.chips}>
         {districts.map((o) => (
-          <Pressable key={o.id} onPress={() => setScopeId(o.id)} style={[styles.chip, { borderColor: theme.glassBorder }, scopeId === o.id && styles.chipOn]} accessibilityRole="button" accessibilityState={{ selected: scopeId === o.id }}>
-            <Text style={[styles.chipText, { color: theme.textSoft }, scopeId === o.id && styles.chipTextOn]}>{o.name}</Text>
+          <Pressable key={o.id} onPress={() => setScopeId(o.id)} style={[styles.chip, { borderColor: theme.glassBorder }, scopeId === o.id && { borderColor: theme.accent, backgroundColor: theme.hover }]} accessibilityRole="button" accessibilityState={{ selected: scopeId === o.id }}>
+            <Text style={[styles.chipText, { color: theme.textSoft }, scopeId === o.id && { color: theme.accent }]}>{o.name}</Text>
           </Pressable>
         ))}
       </View>
-      <TextInput value={formKey} onChangeText={setFormKey} placeholder={t('admin.delegation_form_key')} placeholderTextColor={theme.textSoft} style={[inputStyle, { marginTop: 8 }]} autoCapitalize="none" accessibilityLabel={t('admin.delegation_form_key')} />
-      <TextInput value={expires} onChangeText={setExpires} placeholder={t('admin.delegation_expires')} placeholderTextColor={theme.textSoft} style={[inputStyle, { marginTop: 8 }]} accessibilityLabel={t('admin.delegation_expires')} />
+      <NeuInput label={t('admin.delegation_form_key')} value={formKey} onChangeText={setFormKey} autoCapitalize="none" autoCorrect={false} />
+      <NeuInput label={t('admin.delegation_expires')} value={expires} onChangeText={setExpires} autoCapitalize="none" />
       <NeuButton title={t('common.grant')} disabled={!delegate || !requestedBy || !scopeId || !expiresOk} onPress={() => {
         setErr(null);
         create.mutateAsync({ user_id: delegate!.id, requested_by: requestedBy, scope_type: 'district', scope_id: scopeId, form_key: formKey || undefined, expires_on: expires })
           .then(() => { setDelegate(null); setFormKey(''); setExpires(''); setRequestedBy(0); setScopeId(0); }).catch((e) => setErr(delegationError(e, t)));
       }} />
-      {err ? <Text style={styles.error}>{err}</Text> : null}
+      {err ? <Text accessibilityRole="alert" style={[styles.meta, { color: theme.danger }]}>{err}</Text> : null}
       <Text style={[styles.section, { color: theme.text }]}>{t('admin.delegations')}</Text>
       {isLoading ? <SkeletonBlock lines={3} /> : null}
       {(data ?? []).map((d) => (
@@ -303,8 +253,8 @@ function DelegationsTab() {
             </Text>
           </View>
           {d.live ? (
-            <Pressable onPress={() => revoke.mutateAsync(d.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('common.revoke')}>
-              <Text style={styles.error}>{t('common.revoke')}</Text>
+            <Pressable onPress={() => revoke.mutateAsync(d.id).catch((e) => setErr(e.message))} accessibilityRole="button" accessibilityLabel={t('common.revoke')} style={styles.tap}>
+              <Text style={[styles.action, { color: theme.danger }]}>{t('common.revoke')}</Text>
             </Pressable>
           ) : null}
         </GlassCard>
@@ -314,21 +264,13 @@ function DelegationsTab() {
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: FontSize.xl, fontWeight: '800', marginBottom: 10 },
-  section: { fontWeight: '800', marginTop: 12, marginBottom: 6 },
-  inline: { flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 8 },
-  input: {
-    borderWidth: 1, borderRadius: 12, paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
+  section: { fontFamily: Fonts.headingSemi, fontSize: FontSize.base, marginTop: 12, marginBottom: 6 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 8 },
-  chip: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, },
-  chipOn: { backgroundColor: Colors.navy },
-  chipText: { fontSize: FontSize.xs, fontWeight: '600' },
-  chipTextOn: { color: Colors.white },
-  row: { marginBottom: 8, flexDirection: 'row', alignItems: 'center' },
-  memberRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 8 },
-  name: { fontWeight: '700' },
-  meta: { fontSize: FontSize.sm, marginTop: 2 },
-  error: { color: Colors.danger },
+  chip: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderRadius: Radius.pill, paddingHorizontal: 12, paddingVertical: 6 },
+  chipText: { fontFamily: Fonts.bodySemi, fontSize: FontSize.xs },
+  row: { marginBottom: 8, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  name: { fontFamily: Fonts.bodySemi, fontSize: FontSize.sm },
+  meta: { fontFamily: Fonts.body, fontSize: FontSize.sm, marginTop: 2 },
+  tap: { minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' },
+  action: { fontFamily: Fonts.bodySemi, fontSize: FontSize.sm },
 });

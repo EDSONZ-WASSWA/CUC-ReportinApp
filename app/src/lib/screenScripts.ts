@@ -12,11 +12,9 @@ export const SCREEN_SCRIPTS: Record<string, () => Promise<unknown>> = {
   '/(app)/union-reports': () => import('../app/(app)/union-reports'),
   '/(app)/churches': () => import('../app/(app)/churches'),
   '/(app)/staff': () => import('../app/(app)/staff'),
-  '/(app)/approvals': () => import('../app/(app)/approvals'),
   '/(app)/announcements': () => import('../app/(app)/announcements'),
   '/(app)/sign-off': () => import('../app/(app)/sign-off'),
   '/(app)/admin': () => import('../app/(app)/admin/index'),
-  '/(app)/backups': () => import('../app/(app)/backups'),
 };
 
 export const prefetchScreen = (screen: string): Promise<unknown> => SCREEN_SCRIPTS[screen]?.() ?? Promise.resolve();

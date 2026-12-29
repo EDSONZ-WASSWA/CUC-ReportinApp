@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -34,6 +34,7 @@ import { useAuth } from '../../lib/auth';
 import { currencyKey } from '../../lib/config';
 import { useConfig } from '../../lib/ConfigProvider';
 import { notStored } from '../../lib/loadState';
+import { isConsoleUser } from '../../lib/nav';
 import { MILLION, toMillions } from '../../lib/money';
 import { useTheme } from '../../lib/theme';
 import { ChartCard } from '../../ui/ChartCard';
@@ -57,7 +58,14 @@ function compactValue(v: number | null): number | null {
 /** Home dashboard — role-shaped from GET dashboard (spec 7.8). */
 const NO_FORMS: MyFormItem[] = [];
 
-export default function Dashboard() {
+/** L250: the IT admin's Home is the console. */
+export default function DashboardRoute() {
+  const { user, can } = useAuth();
+  if (user && isConsoleUser(user.roles, can)) return <Redirect href="/(app)/admin" />;
+  return <Dashboard />;
+}
+
+function Dashboard() {
   const { can } = useAuth();
   // L222: the officers have their own Home, with one filter bar.
   return can('reports.view.all') ? <OfficerHome /> : <UnitHome />;
@@ -85,17 +93,6 @@ function UnitHome() {
   const base = { period: periodId, zone: zoneId, scope: dual ? scope : undefined };
   const dashboard = useDashboard({ ...base, trendRange, ranges, month, range: statusRange });
   const { data, isLoading, error } = dashboard;
-  const canBackup = can('backups.manage');
-  const { data: backup } = useQuery({
-    queryKey: ['backups'],
-    enabled: canBackup,
-    queryFn: () => api<{ data: { id: number; created_at: string | null }[] }>('backups'),
-    select: (d) => ({
-      stale: d.data.length === 0 || Date.now() - new Date(d.data[0].created_at ?? 0).getTime() > 7 * 86_400_000,
-      empty: d.data.length === 0,
-    }),
-    retry: false,
-  });
   const isPastor = user?.postings?.some((p) => p.position === 'district_pastor' || p.position === 'associate_pastor');
   // Only a pastor's banner reads the churches (G9).
   const { data: churches } = useChurches(undefined, { enabled: !!isPastor });
@@ -156,16 +153,6 @@ function UnitHome() {
 
   const banners = (
     <>
-      {backup?.stale ? (
-        <GlassCard style={styles.setup}>
-          <Text style={[styles.setupTitle, { color: theme.link }]}>{t('dashboard.backup_overdue_title')}</Text>
-          <Text style={[styles.setupBody, { color: theme.textSoft }]}>
-            {backup.empty ? t('dashboard.backup_overdue_empty') : t('dashboard.backup_overdue_stale')}
-          </Text>
-          <NeuButton title={t('dashboard.open_backups')} onPress={() => router.push('/(app)/backups' as never)} />
-        </GlassCard>
-      ) : null}
-
       {noChurches ? (
         <GlassCard style={styles.setup}>
           <Text style={[styles.setupTitle, { color: theme.link }]}>{t('dashboard.setup_district_title')}</Text>

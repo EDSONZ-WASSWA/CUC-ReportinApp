@@ -1,13 +1,12 @@
-/** New account (L246.2, L246.3): the person's details, then D25's cascade; holders are named before saving. */
+/** New account (L246.2, L246.3): the person's details, then D25's cascade; D31's warnings are confirmed before saving. */
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useFormOptions, useWrite } from '../../../../features/accounts/api';
 import { CascadePicker } from '../../../../features/accounts/CascadePicker';
-import { EMPTY_PICK, pickBody, pickReady, type Choice } from '../../../../features/accounts/model';
-import { HolderWarnings, TemporaryPasswordModal, useFailText, type Issued } from '../../../../features/accounts/parts';
-import { useAuth } from '../../../../lib/auth';
+import { EMPTY_PICK, pickBody, pickReady, warningsOf, type Choice } from '../../../../features/accounts/model';
+import { TemporaryPasswordModal, useFailText, Warnings, type Issued } from '../../../../features/accounts/parts';
 import { isValidPassword, passwordErrorText, passwordRuleText } from '../../../../lib/passwordRule';
 import { errorField } from '../../../../features/structure/model';
 import { GlassCard } from '../../../../ui/GlassCard';
@@ -19,7 +18,6 @@ import { Screen } from '../../../../ui/Screen';
 import { LoadNotice } from '../../../../ui/states';
 
 export default function NewUser() {
-  const { can } = useAuth();
   const { t } = useTranslation();
   const options = useFormOptions();
   const write = useWrite<Issued & { user: { id: number }; warnings?: string[] }>();
@@ -28,8 +26,10 @@ export default function NewUser() {
   const [pick, setPick] = useState<Choice>(EMPTY_PICK);
   const [error, setError] = useState<{ text: string; field: string | null } | null>(null);
   const [issued, setIssued] = useState<(Issued & { id: number }) | null>(null);
+  // 409 posting_warnings (D31): nothing is saved until confirmed.
+  const [warnings, setWarnings] = useState<string[] | null>(null);
   const option = options.data?.find((o) => o.role === pick.role);
-  const set = (patch: Partial<typeof details>) => setDetails((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<typeof details>) => { setDetails((d) => ({ ...d, ...patch })); setWarnings(null); };
   const ready = details.name.trim() && details.email.trim() && (details.password === '' || isValidPassword(details.password)) && pickReady(option, pick);
 
   const create = () => {
@@ -40,10 +40,15 @@ export default function NewUser() {
         body: {
           name: details.name.trim(), email: details.email.trim(), phone: details.phone.trim() || null,
           password: details.password || undefined, ...pickBody(option!, pick),
+          ...(warnings ? { acknowledge_warnings: true } : {}),
         },
       })
       .then((r) => setIssued({ id: r.user.id, name: details.name, temporary_password: r.temporary_password, temporary_password_expires_at: r.temporary_password_expires_at, warnings: r.warnings }))
-      .catch((e) => setError({ text: failText(e), field: errorField(e) }));
+      .catch((e) => {
+        const codes = warningsOf(e);
+        setWarnings(codes);
+        if (!codes) setError({ text: failText(e), field: errorField(e) });
+      });
   };
 
   return (
@@ -58,12 +63,12 @@ export default function NewUser() {
         <CascadePicker
           options={options.data ?? []}
           value={pick}
-          onChange={(next) => { setPick(next); setError(null); }}
+          onChange={(next) => { setPick(next); setError(null); setWarnings(null); }}
           errorAt={error?.field ? { field: error.field, message: error.text } : null}
         />
-        <HolderWarnings pick={pick} enabled={can('postings.manage')} />
+        {warnings ? <Warnings codes={warnings} /> : null}
         {error ? <InlineMessage kind="error">{error.text}</InlineMessage> : null}
-        <NeuButton title={t('common.create')} loading={write.isPending} disabled={!ready} onPress={create} />
+        <NeuButton title={warnings ? t('admin.posting_confirm_anyway') : t('common.create')} loading={write.isPending} disabled={!ready} onPress={create} />
       </GlassCard>
       <TemporaryPasswordModal issued={issued} onClose={() => { const id = issued?.id; setIssued(null); router.replace(`/(app)/admin/users/${id}` as never); }} />
     </Screen>
