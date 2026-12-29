@@ -22,6 +22,7 @@ use App\Services\ReportingRules;
 use App\Services\ReportScope;
 use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionService;
+use App\Services\Treasury\RollupFill;
 use App\Support\ConferenceClock;
 use App\Support\ReportingStart;
 use App\Support\Rules\WarningNotes;
@@ -297,11 +298,17 @@ class DistrictReportsController extends Controller
             $row->save();
         }
 
-        return response()->json([
+        $out = [
             'row_status' => $row?->status,
             'completeness_pct' => (float) ($row?->completeness_pct ?? 0),
             'answers_version' => $submission->refresh()->answers_version,
-        ]);
+        ];
+        // Phase 11 (L307.4, B7): a value typed into a locked roll-up field is ignored, with a warning.
+        if (RollupFill::has((array) ($submission->formVersion?->definition ?? []))) {
+            $out['rollup_ignored'] = $paths ? RollupFill::ignored($submission, $payload, $paths) : [];
+        }
+
+        return response()->json($out);
     }
 
     /** "Submit {Month} report" — allowed once every active church is filled. */

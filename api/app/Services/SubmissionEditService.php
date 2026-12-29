@@ -14,6 +14,9 @@ use App\Models\Submission;
 use App\Models\SubmissionChange;
 use App\Models\SubmissionRevision;
 use App\Models\User;
+use App\Services\Treasury\RollupFill;
+use App\Services\Treasury\SignOffRequirements;
+use App\Services\Treasury\TreasuryRollups;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -58,8 +61,12 @@ final class SubmissionEditService
             if ($submission->status !== 'submitted' || (! $submission->editWindowOpen() && $grant === null)) {
                 throw AppException::invalid('edit_window_closed', 'submission');
             }
+            // Phase 11 (L310.5): an audited period changes only through a finding.
+            self::assertNotAudited($submission);
             // L193: never an edit made on figures the editor did not see.
             self::assertBaseVersion($submission, $user, $baseVersion);
+            // Phase 11 (L307.4, B7): a field filled from the weekly totals is never typed.
+            RollupFill::assertNotLocked($submission, (array) $submission->formVersion->definition, $changedPaths);
             $reason = $submission->editWindowOpen() ? 'edit_window' : 'edit_grant';
 
             ['definition' => $definition, 'before' => $before, 'after' => $after, 'completeness' => $completeness, 'violations' => $violations,
@@ -167,6 +174,72 @@ final class SubmissionEditService
      * @param  array<mixed>|null  $naFlags  L190, L193: the N/A marks sent; only `na_flags.<key>` paths of $changedPaths are read
      * @return array{missing: list<string>, errors: list<array<string, mixed>>, warnings: list<array<string, mixed>>, changes: list<array{path: string, old: mixed, new: mixed, derived?: bool}>, hidden: array{missing: int, errors: int, warnings: int}}
      */
+    /**
+     * Phase 11 (L310.4): an accepted finding's correction, applied as an audit adjustment: a new
+     * revision under the same reference with the old and new values, the Edited badge (D50) and
+     * the week's totals written again. The status and the confirmations are not changed. Called
+     * inside the caller's transaction, after the stale check.
+     *
+     * @return int the revision's version
+     */
+    public static function auditAdjustment(Submission $submission, User $confirmer, int $findingId, string $path, mixed $value): int
+    {
+        $submission = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);
+        $answers = $submission->answers ?? [];
+        data_set($answers, $path, $value);
+        ['definition' => $definition, 'before' => $before, 'after' => $after, 'completeness' => $completeness,
+            'flags_before' => $flagsBefore, 'flags_after' => $flagsAfter, 'named' => $named] = self::evaluateEdit($submission, $answers, [$path]);
+        $changes = self::changesOf($before, $after, $named, $flagsBefore, $flagsAfter);
+        $version = ($submission->revisions()->max('version') ?? 0) + 1;
+        $revision = SubmissionRevision::create([
+            'conference_id' => $submission->conference_id,
+            'submission_id' => $submission->id,
+            'version' => $version,
+            'snapshot' => [
+                'answers' => $after, 'na_flags' => $flagsAfter, 'status' => $submission->status,
+                'previous_answers' => $before, 'previous_na_flags' => $flagsBefore,
+                'answers_version' => (int) $submission->answers_version + 1,
+                'finding_id' => $findingId,
+            ],
+            'action' => 'audit_adjustment',
+            'actor_id' => $confirmer->id,
+            'note' => null,
+        ]);
+        foreach ($changes as $c) {
+            SubmissionChange::query()->create([
+                'conference_id' => $submission->conference_id, 'submission_id' => $submission->id,
+                'revision_id' => $revision->id, 'field_path' => $c['path'],
+                'old_value' => $c['old'], 'new_value' => $c['new'], 'user_id' => $confirmer->id, 'reason' => 'audit_adjustment',
+            ]);
+        }
+        $submission->answers = $after;
+        $submission->answers_version = $submission->answers_version + 1;
+        $submission->completeness_pct = $completeness['pct'];
+        $submission->edit_count = $submission->edit_count + 1;
+        $submission->last_edited_at = now();
+        $submission->last_edited_by = $confirmer->id;
+        $submission->save();
+        SubmissionService::writeMetrics($submission, $definition, $after);
+        if ($submission->finalised_at !== null) {
+            TreasuryRollups::writeFinal($submission->refresh());
+        }
+        AuditLogger::record('submission.audit_adjustment', $submission->conference_id, $confirmer->id, 'submission', $submission->id, [
+            'reference_no' => $submission->reference_no, 'finding_id' => $findingId, 'paths' => array_column($changes, 'path'),
+        ]);
+
+        return $version;
+    }
+
+    /** Phase 11 (L310.5): `409 period_audited {by, at}` when the report's Sabbath is in an audited period. */
+    public static function assertNotAudited(Submission $submission): void
+    {
+        $mark = SignOffRequirements::auditedPeriod($submission);
+        if ($mark !== null) {
+            throw new AppException(409, 'period_audited', ['name' => (string) $mark->auditor?->name, 'date' => (string) $mark->audited_at?->format('j M Y')],
+                details: ['by' => $mark->auditor?->name, 'at' => $mark->audited_at?->toIso8601String()]);
+        }
+    }
+
     public static function preview(Submission $submission, User $user, array $answers, array $changedPaths, ?array $naFlags = null, ?int $baseVersion = null): array
     {
         if (! $user->hasPermissionTo('reports.edit_submitted') || ! ReportScope::canFillSubmission($user, $submission)) {
@@ -175,6 +248,7 @@ final class SubmissionEditService
         if ($submission->status !== 'submitted' || (! $submission->editWindowOpen() && self::liveGrant($submission) === null)) {
             throw AppException::invalid('edit_window_closed', 'submission');
         }
+        RollupFill::assertNotLocked($submission, (array) $submission->formVersion->definition, $changedPaths);
         // L193: the dry run follows the edit's version rule.
         self::assertBaseVersion($submission, $user, $baseVersion);
 

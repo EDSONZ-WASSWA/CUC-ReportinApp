@@ -86,6 +86,8 @@ final class StructurePresenter
             'type' => $church->type,
             'active' => ! $church->isRetiredOn($this->currentDay()),
             'sort' => $church->sort,
+            // Phase 11 (L307.4).
+            'treasury_live_from' => $church->treasury_live_from?->toDateString(),
             'zone_id' => $district?->zone_id,
             'type_name' => $this->typeName('church', $church->type),
             'retired_on' => $church->retired_on?->toDateString(),

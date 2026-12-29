@@ -6,6 +6,8 @@ use App\Exceptions\AppException;
 use App\Models\Submission;
 use App\Models\SubmissionSignoff;
 use App\Models\User;
+use App\Services\Treasury\SignOffRequirements;
+use App\Services\Treasury\TreasuryRollups;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -39,6 +41,11 @@ final class SignOffService
         if (! $user->hasPermissionTo('reports.sign_off') || ! $user->currentDistrictIds()->contains((int) $submission->district_id)) {
             throw AppException::forbidden();
         }
+        // Phase 11 (L305.2): the version's `sign_off_requires` (the deposit slip) is met first.
+        $missing = SignOffRequirements::firstMissing($submission);
+        if ($missing !== null) {
+            throw AppException::conflict('deposit_slip_required', ['field' => $missing]);
+        }
 
         return DB::transaction(function () use ($submission, $user) {
             self::sign($submission, $user, self::PASTOR);
@@ -57,6 +64,8 @@ final class SignOffService
             ->whereNull('cleared_at')->update(['cleared_at' => now(), 'cleared_reason' => $reason]);
         if ($cleared > 0 && $submission->finalised_at !== null) {
             $submission->forceFill(['finalised_at' => null])->save();
+            // Phase 11 (L307.1): the week's totals stop counting until it is final again.
+            TreasuryRollups::markNotFinal($submission);
         }
     }
 
@@ -96,20 +105,22 @@ final class SignOffService
         foreach ($byId as $id => $submission) {
             $sides = $live->get($id, collect())->keyBy('side');
             $side = fn (string $s) => $sides->has($s) ? ['by' => $sides[$s]->user?->name, 'at' => $sides[$s]->signed_at->toIso8601String()] : null;
-            $out[$id] = ['treasurer' => $side(self::TREASURER), 'pastor' => $side(self::PASTOR), 'finalised_at' => $submission->finalised_at?->toIso8601String()];
+            $out[$id] = ['treasurer' => $side(self::TREASURER), 'pastor' => $side(self::PASTOR), 'finalised_at' => $submission->finalised_at?->toIso8601String()]
+                + SignOffRequirements::summary($submission);
         }
 
         return $out;
     }
 
-    /** @return array{treasurer: ?array, pastor: ?array, finalised_at: ?string} */
+    /** @return array{treasurer: ?array, pastor: ?array, finalised_at: ?string, requires?: list<array>, deposit_slip_missing?: bool, conference_receipt?: ?array, audited?: ?array} */
     public static function summary(Submission $submission): array
     {
         $live = SubmissionSignoff::query()->with('user:id,name')->where('submission_id', $submission->id)
             ->whereNull('cleared_at')->get()->keyBy('side');
         $side = fn (string $s) => $live->has($s) ? ['by' => $live[$s]->user?->name, 'at' => $live[$s]->signed_at->toIso8601String()] : null;
 
-        return ['treasurer' => $side(self::TREASURER), 'pastor' => $side(self::PASTOR), 'finalised_at' => $submission->finalised_at?->toIso8601String()];
+        return ['treasurer' => $side(self::TREASURER), 'pastor' => $side(self::PASTOR), 'finalised_at' => $submission->finalised_at?->toIso8601String()]
+            + SignOffRequirements::summary($submission);
     }
 
     private static function sign(Submission $submission, User $user, string $side): void
@@ -122,6 +133,8 @@ final class SignOffService
         $sides = SubmissionSignoff::query()->where('submission_id', $submission->id)->whereNull('cleared_at')->pluck('side')->unique();
         if ($sides->contains(self::TREASURER) && $sides->contains(self::PASTOR)) {
             $submission->forceFill(['finalised_at' => now()])->save();
+            // Phase 11 (L307.1): a final weekly report writes its totals by fund.
+            TreasuryRollups::writeFinal($submission);
         }
     }
 }
