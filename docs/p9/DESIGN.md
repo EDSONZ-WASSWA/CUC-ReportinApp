@@ -543,6 +543,41 @@ The review found 2 major and 14 minor findings. These are the decisions on each.
    - Two doc comments are moved back above their functions.
    - `GET /staff/account-changes` returns `confirmed_by`, so the officers see which officer confirmed.
 10. **The same rule for auditors (phase 11).** An auditor assignment made by the IT admin opens giving by name, so it waits for the Executive Treasurer's confirmation, as seats do here (`docs/p11/DESIGN.md` L310.2).
+11. **A second person confirms a posting that reads giving by name (D95, the owner's answer to the question of 8).** The IT admin may prepare such a posting, but it grants nothing until someone else confirms it. Removing access never waits.
+   - **The postings it covers:** district pastor, associate pastor, church treasurer and assistant treasurer (D2, D24). This applies whenever the IT admin:
+     - approves a registration (D37);
+     - opens an account with one of these postings;
+     - adds a posting;
+     - transfers a posting to another district or church.
+   - **Covered elsewhere:** officer accounts are made only by the system owners (L241). Officer assistants and delegations wait for their officer (2 above). Auditors wait for the Executive Treasurer (10 above). A treasurer's registration is already approved by the district's pastor or associate (D37), so that approval is the second person.
+   - **Who confirms:**
+     - A district pastor's posting: any of the three officers.
+       - Pastors are appointed by the conference, and the officers know those appointments.
+       - The officers already read giving by name (D2), so confirming shows them nothing new.
+     - An associate pastor's posting: the district's pastor or any officer. When the district has no active pastor, any officer.
+     - A church treasurer's or assistant treasurer's posting: the district pastor or an associate of that church's district, as D37 has them approve treasurer registrations. When the district has no active pastor or associate, any officer.
+     - The confirmer must hold an active posting or office, and must not be:
+       - the person who prepared the posting;
+       - the account that would hold it.
+     - The first answer stands; the others who could have confirmed are told it was decided.
+   - **Waiting:**
+     - The posting is `awaiting_confirmation`. It is not active, gives no role or scope, and the person is not counted as the district's pastor or the church's treasurer.
+     - An account whose only posting is waiting can sign in, change its temporary password and enrol the second step. Its Home says who it is waiting for, and nothing else opens.
+     - A registration is still "approved" by the IT admin under D37: the account is approved and its posting waits.
+   - **Transfers:**
+     - The old posting stays active until the new one is confirmed, then ends that day.
+     - If the new posting is declined or lapses, the old one carries on. A pastor is never left with no access while the officers decide.
+     - Ending a posting, suspending or deactivating an account stays immediate.
+   - **Lapse, withdraw and decline:**
+     - A waiting posting lapses after 7 days, as the seats in 2 above.
+     - The IT admin can withdraw it before then, and prepare it again later.
+     - A decline takes an optional reason, as for seats.
+   - **Notices:**
+     - The confirmers are told in the app, and the posting is on their "Waiting for your confirmation" card. Officers already have the card; pastors and associates now get it on their Home, next to the treasurer approvals.
+     - The holder is told when the posting is confirmed (L241.2).
+     - The confirmed posting goes onto the officers' "Account changes" feed with `confirmed_by`, replacing the `registration_approved` entry of 8 above for these postings.
+     - Every step is audited: prepare, confirm, decline, withdraw and lapse.
+   - **Unchanged:** active postings are not touched, and seeders and console commands keep opening postings directly (they are not the IT admin's routes).
 
 ## 4. Work order
 
