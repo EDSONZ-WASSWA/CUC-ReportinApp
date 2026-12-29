@@ -3751,6 +3751,10 @@
     "open_store": "Open the store",
     "no_store": "Ask your IT administrator how to update the app."
   },
+  "new_release": {
+    "title": "A new version is ready",
+    "reload": "Reload"
+  },
   "app_lock": {
     "locked_title": "App locked",
     "locked_body": "Use your fingerprint, face or screen lock to open the app.",

@@ -14,6 +14,7 @@ import { useEffect, useLayoutEffect } from 'react';
 import '../lib/appInfo';
 import { initSentry, noteScreen, setSentryPerson } from '../lib/sentry';
 import { AppGate } from '../features/gate/AppGate';
+import { NewRelease } from '../features/gate/NewRelease';
 import i18n from '../i18n';
 import { setScreen } from '../lib/appHeaders';
 import { screenPattern } from '../lib/appVersion';
@@ -96,6 +97,7 @@ export default function RootLayout() {
           <ToastProvider>
           <ScreenTracker />
           <ThemedStatusBar />
+          <NewRelease />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
             <Stack.Screen name="index" />
             <Stack.Screen name="login" />

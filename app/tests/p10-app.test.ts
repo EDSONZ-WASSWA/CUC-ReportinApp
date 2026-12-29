@@ -10,7 +10,7 @@ import { keepFailedSave } from '../src/features/forms/keepSave';
 import { api, ApiError } from '../src/lib/api';
 import { exemptFromMaintenance, gateNow, noteConfig, noteRefusal, resetGate } from '../src/lib/appGate';
 import { setAppIdentity, setScreen } from '../src/lib/appHeaders';
-import { isBelow, releaseToReload, screenPattern, versionHeader } from '../src/lib/appVersion';
+import { COLD_START_MS, isBelow, releaseToReload, reloadsByItself, screenPattern, versionHeader } from '../src/lib/appVersion';
 import { requestIdOf, withReference } from '../src/lib/requestRef';
 import { setOwner } from '../src/offline/owner';
 import { enqueue, isRefusal, markRefused } from '../src/offline/queue';
@@ -246,5 +246,24 @@ describe('the app lock', () => {
     expect(countsAsFailure('authentication_failed')).toBe(true);
     expect(countsAsFailure('lockout')).toBe(true);
     expect(noDeviceLock('passcode_not_set')).toBe(true);
+  });
+});
+
+describe('L283.10: when a new web release reloads by itself', () => {
+  const at = (firstRelease: boolean, sinceStart: number, from: string, to: string) => reloadsByItself({ firstRelease, sinceStart, from, to });
+
+  it('reloads at a cold start', () => {
+    expect(at(true, 800, '/forms/[id]', '/forms/[id]')).toBe(true);
+  });
+
+  it('waits when the release is learned later, or has changed while the app runs', () => {
+    expect(at(true, COLD_START_MS, '/churches', '/churches')).toBe(false);
+    expect(at(false, 800, '/churches', '/churches')).toBe(false);
+    expect(at(false, 800, '/churches', '/reports')).toBe(false);
+  });
+
+  it('reloads when the user goes to Home, not while already there', () => {
+    expect(at(false, 90_000, '/reports', '/dashboard')).toBe(true);
+    expect(at(false, 90_000, '/dashboard', '/dashboard')).toBe(false);
   });
 });

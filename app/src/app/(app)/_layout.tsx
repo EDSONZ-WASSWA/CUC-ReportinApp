@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius, elevation } from '../../constants/theme';
 import { useAuth } from '../../lib/auth';
+import { useLockCleared } from '../../features/applock/useAppLock';
 import { useConfirmedSignOut } from '../../lib/useConfirmedSignOut';
 import { useConfig } from '../../lib/ConfigProvider';
 import { navFor, showsContinueButton, splitTabs, type NavItem } from '../../lib/nav';
@@ -58,6 +59,10 @@ export { RouteErrorBoundary as ErrorBoundary };
 export const unstable_settings = { screenErrorBoundary: RouteErrorBoundary };
 
 export default function AppLayout() {
+  const { user } = useAuth();
+  // L283.9: until the app lock has asked the device, no signed-in screen renders or fetches.
+  const cleared = useLockCleared(user?.id ?? null);
+  if (user && !cleared) return null;
   return (
     <ViewScopeProvider>
       <Shell />

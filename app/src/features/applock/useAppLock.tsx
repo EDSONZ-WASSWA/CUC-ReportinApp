@@ -4,7 +4,7 @@
  */
 import * as LocalAuthentication from 'expo-local-authentication';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -18,6 +18,24 @@ import { addFailure, clearFailures, isSwitchedOff, noteWarned, wasWarned } from 
 
 const hasDeviceLock = async (): Promise<boolean> =>
   (await LocalAuthentication.getEnrolledLevelAsync().catch(() => LocalAuthentication.SecurityLevel.NONE)) !== LocalAuthentication.SecurityLevel.NONE;
+
+/** Whose signed-in screens may render: nobody's until the device has answered (L283.9). */
+let clearedFor: number | null = null;
+const clearedListeners = new Set<() => void>();
+const setCleared = (id: number | null) => {
+  if (id === clearedFor) return;
+  clearedFor = id;
+  clearedListeners.forEach((listener) => listener());
+};
+const subscribeCleared = (listener: () => void) => {
+  clearedListeners.add(listener);
+  return () => { clearedListeners.delete(listener); };
+};
+
+export function useLockCleared(userId: number | null): boolean {
+  const cleared = useSyncExternalStore(subscribeCleared, () => clearedFor, () => clearedFor);
+  return userId !== null && cleared === userId;
+}
 
 export function useAppLock(): ReactNode | null {
   const { user, freshSignIn, signOut } = useAuth();
@@ -49,8 +67,11 @@ export function useAppLock(): ReactNode | null {
       warned: await wasWarned(id),
       freshSignIn: freshly,
     });
+    setCleared(kind === 'setup' ? null : id);
     setState({ id, kind });
-  }, []);
+    // L283.9: a required account with no screen lock is signed out at once; the sign-in screen says why.
+    if (kind === 'setup') await leave('no_screen_lock');
+  }, [leave]);
 
   const unlock = useCallback(async () => {
     const id = latest.current.user?.id;
@@ -74,9 +95,11 @@ export function useAppLock(): ReactNode | null {
 
   const userId = user?.id ?? null;
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the device is asked, then the state is set
-    if (userId === null) setState(null);
-    else void decide(latest.current.freshSignIn);
+    if (userId === null) {
+      setCleared(null);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- signed out: the next person starts unanswered
+      setState(null);
+    } else void decide(latest.current.freshSignIn);
   }, [userId, decide]);
 
   // The prompt comes up by itself when the lock does.
@@ -95,9 +118,7 @@ export function useAppLock(): ReactNode | null {
       if (next !== 'active') return;
       const away = leftAt;
       leftAt = null;
-      // A screen lock set up while the app waited opens the way.
-      if (latest.current.state?.kind === 'setup') void decide(false);
-      else if (latest.current.state?.kind === 'open' && lockDue(away, Date.now(), latest.current.minutes)) void decide(false);
+      if (latest.current.state?.kind === 'open' && lockDue(away, Date.now(), latest.current.minutes)) void decide(false);
     });
     return () => listener.remove();
   }, [decide]);
@@ -111,7 +132,7 @@ export function useAppLock(): ReactNode | null {
       kind={state.kind}
       onUnlock={() => void unlock()}
       onContinue={() => { void noteWarned(userId).then(() => setState({ id: userId, kind: 'open' })); }}
-      onSignOut={() => void leave(state.kind === 'setup' ? 'no_screen_lock' : null)}
+      onSignOut={() => void leave(null)}
     />
   );
 }

@@ -44,3 +44,11 @@ export function releaseToReload(server: Release | null | undefined, own: string 
   const wanted = releaseId(server);
   return wanted && own && own.includes('+') && wanted !== own && wanted !== reloadedFor ? wanted : null;
 }
+
+/** How long after the page starts a release learned for the first time still counts as the cold start. */
+export const COLD_START_MS = 15_000;
+
+/** L283.10: a new web release reloads the app by itself only at a cold start, or when the user goes to Home. */
+export function reloadsByItself(input: { firstRelease: boolean; sinceStart: number; from: string; to: string }): boolean {
+  return (input.firstRelease && input.sinceStart < COLD_START_MS) || (input.to === '/dashboard' && input.from !== input.to);
+}

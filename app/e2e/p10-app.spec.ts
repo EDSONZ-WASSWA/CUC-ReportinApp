@@ -150,6 +150,41 @@ test.describe('p10 app', () => {
     expect(loads).toBe(2);
   });
 
+  test('a release learned while working waits behind a banner, until Home', async ({ page }) => {
+    await page.clock.install();
+    await mockP8(page);
+    let commit: string | null = null;
+    let answered = 0;
+    await page.route(`${API}/config`, async (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fallback();
+      answered++;
+      const app = { min_version: { android: null, ios: null }, store_url: { android: null, ios: null }, release: { version: '1.0.0', commit } };
+      await route.fulfill({ status: 200, headers: CORS, contentType: 'application/json', body: JSON.stringify(configWith({ app })) });
+    });
+    let loads = 0;
+    page.on('load', () => { loads++; });
+    await page.goto('/churches');
+    // The app has started and has had its first answer: what follows is not the cold start.
+    await expect(page.getByRole('link', { name: 'Home' }).first()).toBeVisible({ timeout: 120_000 });
+    await expect.poll(() => answered).toBeGreaterThan(0);
+    commit = 'fffffff';
+    await page.clock.runFor(6 * 60_000);
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect(page.getByText('A new version is ready')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+    expect(loads).toBe(1);
+    for (const { size, scheme } of LOOKS) {
+      await page.setViewportSize({ width: Number(size), height: size === '1440' ? 900 : 844 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.clock.runFor(1000);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: path.join(OUT, `new-release-${size}-${scheme}.png`) });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('link', { name: 'Home' }).first().click();
+    await expect.poll(() => loads).toBe(2);
+  });
+
   test('the web has no app lock switch', async ({ page }) => {
     await mockP8(page);
     await page.goto('/profile?tab=security');
