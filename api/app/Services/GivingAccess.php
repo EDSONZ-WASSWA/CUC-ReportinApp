@@ -85,6 +85,17 @@ final class GivingAccess
                 array_map(fn ($c) => $c['key'], array_filter($section['columns'] ?? [], fn ($c) => ! empty($c['member_name']))),
                 array_map(fn ($f) => $f['key'], array_filter($section['fields'] ?? [], fn ($f) => ! empty($f['member_name']))),
             );
+            // Phase 11 (L302.4, D69): a `giver` cell is the member's name and gender; both are hidden.
+            $giverKeys = array_map(fn ($c) => $c['key'], array_filter($section['columns'] ?? [], fn ($c) => ($c['type'] ?? null) === 'giver'));
+            if ($giverKeys !== [] && is_array($answers[$section['key']])) {
+                foreach ($answers[$section['key']] as $i => $row) {
+                    foreach ($giverKeys as $key) {
+                        if (is_array($row) && is_array($row[$key] ?? null) && empty($row[$key]['loose'])) {
+                            $answers[$section['key']][$i][$key] = ['masked' => true, 'name' => self::MASK, 'gender' => self::MASK];
+                        }
+                    }
+                }
+            }
             array_walk_recursive($answers[$section['key']], function (&$value, $key) use ($nameKeys) {
                 if (in_array($key, $nameKeys, true) && $value !== null && $value !== '') {
                     $value = self::MASK;

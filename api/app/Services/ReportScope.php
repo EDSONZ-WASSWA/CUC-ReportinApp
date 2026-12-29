@@ -9,6 +9,7 @@ use App\Models\Form;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\Structure\StructureTimeline;
+use App\Services\Treasury\TreasuryAccess;
 use App\Support\ConferenceClock;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -142,6 +143,14 @@ final class ReportScope
                         default => $d->whereRaw('1 = 0'),
                     };
                 });
+            }
+
+            // Phase 11 (D51, L310.3): a church auditor reads the treasury reports of the churches
+            // assigned to them today, and nothing else.
+            if (($audited = TreasuryAccess::auditedChurchIds($user)) !== []) {
+                $hasAny = true;
+                $q->orWhere(fn (Builder $a) => $a->whereIn('submissions.church_id', $audited)
+                    ->whereIn('submissions.form_id', Form::query()->select('id')->where('filler', 'treasury')));
             }
 
             if (! $hasAny) {

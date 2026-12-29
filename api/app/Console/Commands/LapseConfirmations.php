@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Conference;
 use App\Services\Accounts\Confirmations;
+use App\Services\Treasury\AuditorAssignments;
 use App\Support\CurrentConference;
 use Illuminate\Console\Command;
 
@@ -22,6 +23,8 @@ class LapseConfirmations extends Command
         $count = 0;
         Conference::query()->each(function (Conference $conference) use (&$count) {
             $count += app(CurrentConference::class)->within($conference->id, fn () => Confirmations::lapse($conference->id));
+            // Phase 11 (L310.2): an IT admin's auditor assignment the Executive Treasurer has not confirmed.
+            $count += app(CurrentConference::class)->within($conference->id, fn () => AuditorAssignments::lapse($conference->id));
         });
         $this->info("Lapsed {$count} request(s).");
 

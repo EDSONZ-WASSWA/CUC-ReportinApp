@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\Church;
 use App\Models\User;
+use App\Services\Treasury\TreasuryAccess;
 use App\Support\Access;
 
 /** D2, D24, D29, D51: who reads members' giving by name, who renames a church. */
@@ -12,7 +13,8 @@ class ChurchPolicy
     /**
      * Giving by name: the church's treasurer or assistant, the pastor or an associate of its
      * district, and the officers. Never directors, zone leaders, the station director, the IT admin,
-     * system owners, officer assistants or delegates. Auditors arrive in p11 (D51) and get false here.
+     * system owners, officer assistants or delegates. Phase 11 (D51, L310.3): and the church auditors
+     * assigned to the church today.
      */
     public function viewGiving(User $user, Church $church): bool
     {
@@ -25,8 +27,11 @@ class ChurchPolicy
         if ($user->currentDistrictIds()->contains((int) $church->district_id)) {
             return true;
         }
+        if ($user->hasAnyRole(Access::OFFICERS)) {
+            return true;
+        }
 
-        return $user->hasAnyRole(Access::OFFICERS);
+        return TreasuryAccess::isAuditorOf($user, (int) $church->id);
     }
 
     /**

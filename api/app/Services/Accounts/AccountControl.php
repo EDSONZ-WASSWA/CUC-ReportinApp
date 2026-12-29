@@ -30,16 +30,20 @@ final class AccountControl
     public const PRIVILEGED_ROLES = [Access::SYSTEM_OWNER, Access::IT_ADMIN, ...Access::OFFICERS];
 
     /**
-     * Roles of content accounts (L241.2, L256.5): every other role that reads report content. Auditors
-     * join with phase 11.
+     * Roles of content accounts (L241.2, L256.5): every other role that reads report content, the
+     * church auditors included (phase 11, D51).
      */
     public const CONTENT_ROLES = [
         Access::DISTRICT_PASTOR, Access::ASSOCIATE_PASTOR, Access::ZONE_LEADER, Access::DEPARTMENTAL_DIRECTOR,
         Access::CHURCH_TREASURER, Access::OFFICER_ASSISTANT, Access::DELEGATED_USER,
+        // Phase 11.
+        Access::CHURCH_AUDITOR,
     ];
 
     /** The kinds of change listed on the officers' feed (and the notice's `change`). */
-    public const CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed', 'assistant_seated', 'delegation_granted'];
+    public const CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed', 'assistant_seated', 'delegation_granted',
+        // Phase 11 (L310.2): an IT admin's auditor assignment, confirmed by the Executive Treasurer.
+        'auditor_assigned'];
 
     public static function isPrivileged(User $user): bool
     {
