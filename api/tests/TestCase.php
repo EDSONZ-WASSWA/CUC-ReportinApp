@@ -24,11 +24,14 @@ use App\Support\Security\BackupCipher;
 use App\Support\Security\Base32;
 use App\Support\Security\Totp;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\PermissionRegistrar;
+use Throwable;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -79,6 +82,59 @@ abstract class TestCase extends BaseTestCase
     public static function backupKeypair(): string
     {
         return self::$backupKeypair ??= sodium_crypto_box_keypair();
+    }
+
+    /** Whether this process has decided on CUC_TEST_REUSE_DB already (L282). */
+    private static bool $reuseDecided = false;
+
+    /**
+     * L282: `CUC_TEST_REUSE_DB=1` lets a run reuse a test database that an earlier run migrated and
+     * seeded, instead of RefreshDatabase's `migrate:fresh --seed` (up to an hour on a slow disk). Off
+     * by default; for iteration runs while building only (D94). The final full run of every suite,
+     * and any run that proves a pull request, rebuilds from scratch.
+     *
+     * The database is reused only when its `migrations` table lists exactly the migration files in
+     * database/migrations and the seed is there (a conference exists); otherwise the run rebuilds
+     * as usual. Each test still runs in its own transaction, rolled back after it, and the seed
+     * depends only on SUITE_NOW, so a reused database starts every test as a rebuilt one would.
+     *
+     *     CUC_TEST_REUSE_DB=1 DB_DATABASE=cuc_v3_testing timeout 1500 php artisan test --compact tests/Feature/X.php
+     */
+    protected function refreshApplication(): void
+    {
+        parent::refreshApplication();
+
+        // Decided once a process, by the first test that refreshes the database.
+        if (self::$reuseDecided || ! in_array(RefreshDatabase::class, class_uses_recursive(static::class), true)) {
+            return;
+        }
+        self::$reuseDecided = true;
+        if (! in_array(Env::get('CUC_TEST_REUSE_DB'), ['1', true], true)) {
+            return;
+        }
+        if (self::databaseMatchesMigrations()) {
+            RefreshDatabaseState::$migrated = true;
+            fwrite(STDERR, "CUC_TEST_REUSE_DB: reusing the migrated test database.\n");
+        } else {
+            fwrite(STDERR, "CUC_TEST_REUSE_DB: the test database does not match the migrations; rebuilding.\n");
+        }
+    }
+
+    /** Does the test database hold exactly the tree's migrations, and the seed? */
+    private function databaseMatchesMigrations(): bool
+    {
+        try {
+            $db = $this->app['db']->connection();
+            if (! $db->getSchemaBuilder()->hasTable('migrations') || ! $db->getSchemaBuilder()->hasTable('conferences')) {
+                return false;
+            }
+            $ran = $db->table('migrations')->pluck('migration')->map(fn ($m) => (string) $m)->sort()->values()->all();
+            $files = collect(glob(database_path('migrations/*.php')) ?: [])->map(fn ($f) => basename($f, '.php'))->sort()->values()->all();
+
+            return $ran !== [] && $ran === $files && $db->table('conferences')->exists();
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     protected function setUp(): void

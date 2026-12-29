@@ -15,7 +15,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * `/users` (L274.1): find an account by email, phone or id; its status, roles, postings (place
  * names), second step on or off, devices, sync health and last failed requests. Never a report or
- * a figure. Each account read is audited `portal.user_lookup {account_id}`.
+ * a figure. Each account read is audited `portal.user_lookup {account_id}`; the list records the ids
+ * it found, never the search (L281).
  */
 final class UsersController extends OwnerController
 {
@@ -41,11 +42,12 @@ final class UsersController extends OwnerController
                 ->orderBy('id')->limit(20)->get(['id', 'name', 'email', 'conference_id', 'status', 'deleted_at']);
         }
 
-        return $this->page($request, 'users', ['q'], 'users', [
+        // L281: the search is recorded as the accounts it found, never as what was typed.
+        return $this->page($request, 'users', [], 'users', [
             'title' => __('owner.nav.users'),
             'q' => $q,
             'found' => $found,
-        ]);
+        ], $q === null ? [] : ['found' => $found->pluck('id')->map(fn ($id) => (int) $id)->all()]);
     }
 
     public function show(Request $request, int $user): Response

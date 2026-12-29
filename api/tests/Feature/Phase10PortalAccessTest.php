@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\Owner\OwnerPortalGate;
+use App\Models\AuditLog;
 use App\Models\User;
 use App\Support\Settings\Settings;
 use Illuminate\Support\Facades\Artisan;
@@ -230,4 +231,28 @@ it('writes portal.view with the page and its filters, never what it found, and n
         ->and($views[1]['filters']['status'])->toBe('5xx')
         ->and(mb_strlen($views[1]['filters']['route']))->toBe(200);
     expect(collect(p10Audits('portal.view'))->pluck('user_id')->unique()->all())->toBe([$owner->id]);
+});
+
+it('records no free text of a search box: its length on /logs, the ids found on /users, other filters as typed (L281)', function () {
+    /** @var TestCase $this */
+    $owner = p10Owner();
+    $pastor = $this->makeUser('district_pastor', $this->district('Bunga Central'));
+    p10SignIn($owner);
+
+    p10Get('/logs?level=error&q='.urlencode('  Zebedee Quillfeather  '))->assertOk();
+    p10Get('/users?q='.urlencode((string) $pastor->email))->assertOk()->assertSee('/users/'.$pastor->id, false);
+    p10Get('/users?q='.urlencode('Zebedee Quillfeather'))->assertOk();
+    p10Get('/users?q='.urlencode((string) $pastor->phone))->assertOk();
+    p10Get('/users')->assertOk();
+
+    $views = collect(p10Audits('portal.view'))->pluck('meta')->all();
+    expect($views)->toBe([
+        ['page' => 'logs', 'filters' => ['level' => 'error', 'q_length' => 20]],
+        ['page' => 'users', 'filters' => ['found' => [$pastor->id]]],
+        ['page' => 'users', 'filters' => ['found' => []]],
+        ['page' => 'users', 'filters' => ['found' => [$pastor->id]]],
+        ['page' => 'users', 'filters' => []],
+    ]);
+    $raw = (string) json_encode(AuditLog::query()->where('action', 'portal.view')->pluck('meta')->all());
+    expect($raw)->not->toContain('Zebedee')->not->toContain((string) $pastor->email)->not->toContain(ltrim((string) $pastor->phone, '+'));
 });

@@ -22,6 +22,12 @@ abstract class OwnerController extends Controller
     /** At most this many rows a page. */
     protected const PER_PAGE = 100;
 
+    /**
+     * L281: the query parameters that are free text (a search box). They can hold a member's name,
+     * an email or a phone, so `portal.view` records only their length (`<key>_length`).
+     */
+    protected const FREE_TEXT = ['q'];
+
     protected function owner(): User
     {
         $user = Auth::guard('owner')->user();
@@ -35,11 +41,12 @@ abstract class OwnerController extends Controller
      *
      * @param  list<string>  $filterKeys  the query parameters that are the page's filters
      * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $recorded  more of the entry's filters, set by the page (`/users`: `found`)
      */
-    protected function page(Request $request, string $page, array $filterKeys, string $view, array $data = []): Response
+    protected function page(Request $request, string $page, array $filterKeys, string $view, array $data = [], array $recorded = []): Response
     {
         AuditLogger::record('portal.view', null, $this->owner()->id, null, null,
-            ['page' => $page, 'filters' => (object) self::filters($request, $filterKeys)]);
+            ['page' => $page, 'filters' => (object) [...self::filters($request, $filterKeys), ...$recorded]]);
 
         return $this->view($view, $data + ['page' => $page, 'query' => $request->query()]);
     }
@@ -51,10 +58,11 @@ abstract class OwnerController extends Controller
     }
 
     /**
-     * The filters given, each value at most 200 characters (L267.5).
+     * The filters given, each value at most 200 characters (L267.5); a free-text one only as its
+     * length (L281).
      *
      * @param  list<string>  $keys
-     * @return array<string, string>
+     * @return array<string, string|int>
      */
     protected static function filters(Request $request, array $keys): array
     {
@@ -65,7 +73,12 @@ abstract class OwnerController extends Controller
                 $value = implode(',', array_filter($value, 'is_scalar'));
             }
             $value = trim((string) $value);
-            if ($value !== '') {
+            if ($value === '') {
+                continue;
+            }
+            if (in_array($key, self::FREE_TEXT, true)) {
+                $out[$key.'_length'] = mb_strlen($value);
+            } else {
                 $out[$key] = mb_substr($value, 0, 200);
             }
         }
