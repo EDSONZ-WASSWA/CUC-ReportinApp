@@ -4,10 +4,15 @@ use App\Http\Middleware\ConferenceContext;
 use App\Http\Middleware\EnsureApproved;
 use App\Http\Middleware\EnsurePasswordChanged;
 use App\Http\Middleware\EnsureSecondStep;
+use App\Http\Middleware\MaintenanceAndUpdate;
 use App\Http\Middleware\NoStoreGiving;
+use App\Http\Middleware\Owner\OwnerPortalGate;
+use App\Http\Middleware\RequestLog;
 use App\Http\Middleware\SecurityHeaders;
 use App\Services\RevokedTokens;
 use App\Support\IdleTokens;
+use App\Support\Owner\OwnerErrors;
+use App\Support\Owner\OwnerHost;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -18,6 +23,7 @@ use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Validation\ValidationException;
+use Sentry\Laravel\Integration;
 use Spatie\Permission\Exceptions\UnauthorizedException;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
@@ -67,8 +73,21 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(SecurityHeaders::class);
         // G1 (phase 8, D2): an answer that showed members' giving is never cached or revalidated.
         $middleware->api(append: [NoStoreGiving::class]);
+
+        // ---- Phase 10.
+        // L268.1, L269.3: every request's id and the API's request line, first of all.
+        $middleware->prepend(RequestLog::class);
+        // L266, L267: the owner host's session cookie, IP allow-list and headers.
+        $middleware->append(OwnerPortalGate::class);
+        // L274.3, L274.4: maintenance mode and the forced update.
+        $middleware->api(append: [MaintenanceAndUpdate::class]);
     })
     ->withExceptions(function (Exceptions $exceptions) use ($error): void {
+        // Phase 10 (L266.2): the owner portal's pages answer an error with a page, never JSON.
+        $exceptions->render(fn (Throwable $e, Request $request) => OwnerHost::matches($request) ? OwnerErrors::render($e, $request) : null);
+        // L270.2: Sentry, when SENTRY_LARAVEL_DSN is set (the event is scrubbed in config/sentry.php).
+        Integration::handles($exceptions);
+
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
 
         $exceptions->render(function (ValidationException $e, Request $request) {
