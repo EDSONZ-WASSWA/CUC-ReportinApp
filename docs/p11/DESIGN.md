@@ -427,6 +427,17 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - `weeks_open` says "sent or returned and not yet final", as the API counts them;
    - `period_audited` says "An auditor has audited this period" when the auditor's name is gone;
    - `GET /submissions/{id}?for=offline` skips `ReceiptService::autoOnOpen`, because a store read is not an opening.
+**L321. L319 as built (5a5acfd, 29 December 2026).**
+1. **The share's decimal places come from the conference's default currency.** They are fixed when the version is published (`share_places`). The weekly report's money is all in the default currency: the declaration records foreign money with the UGX amount the bank credited (L312). So no report rounds in the wrong places. The formula language stays as it is.
+2. **The per-fund lines add up to the group line.** The paper prints the group line ("Combined Offerings - 50%"). The Executive Treasurer's remittances by fund must reconcile with it.
+   - So the per-fund remitted lines of a combined group are allotted from the rounded group line by the largest remainder: each fund gets its share rounded down, and the units left go one each to the funds with the largest fractional part, ties in the fund list's order.
+   - Each fund's local line is its total minus its remitted line.
+   - Two funds of 1,001 give a group line of 1,001 remitted, split 501 and 500, never 501 and 501.
+   - Versions published before L319 keep their 4 places.
+3. **A test proves it:**
+   - two combined funds each ending in .5 of a unit;
+   - the per-fund remitted lines add up to the group line;
+   - the local lines add up to the group's local line.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
