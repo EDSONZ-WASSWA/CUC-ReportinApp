@@ -345,13 +345,27 @@ The API side added 133 messages: 132 in `api/lang/en/cuc.php` and 1 in `api/lang
 - **The owners' emails** (`cuc.mail`, 15): `backup_failed.*` (4), `mail_test.*` (3), `support_escalated.*` (4) and `account_deletion_requested.*` (4).
 - **The owners' in-app notices** (`cuc.notifications`, 4): `account_deletion_requested` and `backup_failed`.
 
-## Phase 10 API messages awaiting translation (29 Dec 2026)
+## Phase 10 strings awaiting translation (English placeholders in `lg.json`, 29 Dec 2026)
 
-The API side added 15 messages in `api/lang/en/cuc.php`. None were removed or changed. `api/lang/lg/` does not exist yet, so they show in English (D43). The owner portal's own texts (`api/lang/en/owner.php`) are English only: only the system owners read them (L266).
+Phase 10 added 41 keys to `en.json`. All of them are in `lg.json` with their English text, so the parity test passes. To find them, look for the keys in these areas whose `lg.json` text is the same as their `en.json` text.
+
+**Translate these first.** Everyone with the app may see them:
+- **app_lock** (13): the app lock on a phone, the screen-lock warning, and the two sign-out notices.
+- **maintenance** (5): the maintenance screen.
+- **app_update** (6): the "update the app" screen.
+- **new_release** (2): the web banner "A new version is ready", with Reload.
+- **common.request_reference** (1): the "Reference" shown under an error message, for the user to quote.
+
+**Then these:**
+- **account_changes** (3): the officers' feed lists a system owner's changes (`by_owner`, `by_console`, `change.reactivated`). Two existing keys changed their English text: `account_changes.title` (now "Account changes") and `account_changes.hint`. Neither had a Luganda text.
+- **settings** (10) and **audit.actions** (1): only the IT admin sees them.
+
+The API side added 34 messages in `api/lang/en/cuc.php`. None were removed or changed. `api/lang/lg/` does not exist yet, so they show in English (D43). The owner portal's own texts (`api/lang/en/owner.php`) are English only: only the system owners read them (L266).
 
 **Translate these first.** Everyone with an account may receive them:
 - **The maintenance and update answers** (`cuc.errors`, 2): `maintenance` (shown when the owners have written no message of their own) and `update_required`.
 
 **Then these.** Only the IT admins and the system owners see them:
 - **The IT admins' in-app notices** (`cuc.notifications`, 4): `maintenance_started` and `maintenance_ended`, each with a `title` and a `body`, and the word put into the first, `cuc.maintenance.no_end` (1).
-- **The owners' emails** (`cuc.mail`, 8): `error_spike.*` (4) and `disk_nearly_full.*` (4).
+- **The alert emails** (`cuc.mail`, 10): `error_spike.*` (5), `disk_nearly_full.*` (4) and `it_admin_action` (1).
+- **The system owners' emails** (`cuc.mail`, 17): `account_changed_by_owner.*` (11) and `security_reset_pair.*` (6).
