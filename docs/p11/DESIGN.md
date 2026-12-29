@@ -520,6 +520,14 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - **The name stays:** the rule makes the reference clear, and renaming a proposed key would touch the checks and roll-ups for no gain.
 2. **A Name cell is not cleared; the row is removed.** The giver picker offers a giver or loose cash. A row without a giver is removed with its × button.
 3. **The desktop × that removes a row has an accessible name,** as the phone card's does ("Remove row n").
+**L330. The last review of L325 to L329 (technical-reviewer, 29 December 2026: APPROVE WITH NITS, 2 minors, 4 nits).** The reviewer scanned the 22 definition files and their 115 expressions. The only results that change are those where the old fall-through is now closed, and there is no D2 leak. Every point is fixed in this phase.
+1. **A row moved by a dropped blank row counts as changed (minor 1, D66).** When `dropBlankRows` drops row i of a table, the same save records the rows from i to the old row count as changed. A concurrent edit that names one of them, made on the older version, is then a conflict, not a stray part-row.
+2. **A save across a version move keeps the client's rows (minor 2).** `VersionMove::mapSave` gives `sanitiseAnswers` the `asSent` option when the save has changed paths, so an offline save that clears a middle row stores [A, C], not [A, C, C].
+3. **An empty total column stays blank (nit 1).** The app's live TOTAL row leaves a column blank when no row holds a figure, as the server and the paper do, instead of showing 0.
+4. **The `_district` block is cleaned like any block (nit 2).** `dropBlankRows` skips only `_meta` and `_totals`.
+5. **The field search never enters a block's table (nit 3),** with or without `_totals`, as the rule says.
+6. **The app repeats its passes until nothing changes (nit 4),** as the server does. So a table column that reads a calculated field gets the new value.
+7. **Shared cases.** `tests/row-calc-vectors.json` gains two cases: a column with no figure has no total, and a table column reads a calculated field's new value. Both sides run them.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 

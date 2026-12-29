@@ -1,14 +1,31 @@
 {
     "version": 1,
-    "note": "Shared fixture for L325: inside a table row, a column of that table reads from that row only. A blank or missing cell is blank, never a value from another row, from _totals or from anywhere else in the answers. The cases give each table both as the app first sends it (a list, or rows by key) and as the server stores it after a save (rows keyed with _totals, holding stale calculated values). Run by Pest (api/tests/Unit/RowCalcVectorsTest.php, through Calculator::recalculate) and Vitest (app/tests/row-calc-vectors.test.ts, through the app's calculator after asAnswers, as the app loads answers, L324). The summary field in `main` sits before the tables it reads on purpose: a field reads a table after the table's rows and totals are recalculated, wherever it sits (L326.3). The app computes a repeating table's _totals as the server does (L326.2). `expect` lists dotted paths into the recalculated answers, as tests/hidden-totals-vectors.json does.",
+    "note": "Shared fixture for L325: inside a table row, a column of that table reads from that row only. A blank or missing cell is blank, never a value from another row, from _totals or from anywhere else in the answers. The cases give each table both as the app first sends it (a list, or rows by key) and as the server stores it after a save (rows keyed with _totals, holding stale calculated values). Run by Pest (api/tests/Unit/RowCalcVectorsTest.php, through Calculator::recalculate) and Vitest (app/tests/row-calc-vectors.test.ts, through the app's calculator after asAnswers, as the app loads answers, L324). The summary field in `main` sits before the tables it reads on purpose: a field reads a table after the table's rows and totals are recalculated, wherever it sits (L326.3). The app computes a repeating table's _totals as the server does (L326.2). `expect` lists dotted paths into the recalculated answers, as tests/hidden-totals-vectors.json does. A column with no figure in any row has no total (absent), as the server and the paper leave it blank (L330.3). A table column may read a calculated field, and reads its new value, so the app repeats its passes as the server does (L330.6).",
     "definition": {
         "sections": [
             {
                 "key": "main",
                 "layout": "fields",
                 "fields": [
-                    { "key": "week_note", "type": "text" },
-                    { "key": "book_total", "type": "calculated", "calc": "sumcol($book.row_total)", "blank_as_zero": true }
+                    {
+                        "key": "week_note",
+                        "type": "text"
+                    },
+                    {
+                        "key": "factor",
+                        "type": "integer"
+                    },
+                    {
+                        "key": "factor2",
+                        "type": "calculated",
+                        "calc": "$factor * 2"
+                    },
+                    {
+                        "key": "book_total",
+                        "type": "calculated",
+                        "calc": "sumcol($book.row_total)",
+                        "blank_as_zero": true
+                    }
                 ]
             },
             {
@@ -16,23 +33,63 @@
                 "layout": "repeating_table",
                 "min_rows": 0,
                 "columns": [
-                    { "key": "name", "type": "text" },
-                    { "key": "a", "type": "currency", "total": "sum" },
-                    { "key": "b", "type": "currency", "total": "sum" },
-                    { "key": "row_total", "type": "calculated", "calc": "$a + $b", "blank_as_zero": true, "total": "sum" }
+                    {
+                        "key": "name",
+                        "type": "text"
+                    },
+                    {
+                        "key": "a",
+                        "type": "currency",
+                        "total": "sum"
+                    },
+                    {
+                        "key": "b",
+                        "type": "currency",
+                        "total": "sum"
+                    },
+                    {
+                        "key": "row_total",
+                        "type": "calculated",
+                        "calc": "$a + $b",
+                        "blank_as_zero": true,
+                        "total": "sum"
+                    },
+                    {
+                        "key": "scaled",
+                        "type": "calculated",
+                        "calc": "$a * $factor2"
+                    }
                 ]
             },
             {
                 "key": "grid",
                 "layout": "matrix",
                 "columns": [
-                    { "key": "m1", "type": "integer", "total": "sum" },
-                    { "key": "m2", "type": "integer", "total": "sum" },
-                    { "key": "row_total", "type": "calculated", "calc": "$m1 + $m2", "blank_as_zero": true, "total": "sum" }
+                    {
+                        "key": "m1",
+                        "type": "integer",
+                        "total": "sum"
+                    },
+                    {
+                        "key": "m2",
+                        "type": "integer",
+                        "total": "sum"
+                    },
+                    {
+                        "key": "row_total",
+                        "type": "calculated",
+                        "calc": "$m1 + $m2",
+                        "blank_as_zero": true,
+                        "total": "sum"
+                    }
                 ],
                 "rows": [
-                    { "key": "r1" },
-                    { "key": "r2" }
+                    {
+                        "key": "r1"
+                    },
+                    {
+                        "key": "r2"
+                    }
                 ]
             }
         ]
@@ -41,11 +98,22 @@
         {
             "name": "a new repeating table: each row adds only its own cells",
             "answers": {
-                "main": { "week_note": "first save" },
+                "main": {
+                    "week_note": "first save"
+                },
                 "book": [
-                    { "name": "Mukasa", "a": 1001 },
-                    { "name": "Nakato", "b": 20000 },
-                    { "name": "Achieng", "b": 20000 }
+                    {
+                        "name": "Mukasa",
+                        "a": 1001
+                    },
+                    {
+                        "name": "Nakato",
+                        "b": 20000
+                    },
+                    {
+                        "name": "Achieng",
+                        "b": 20000
+                    }
                 ]
             },
             "expect": {
@@ -61,12 +129,30 @@
         {
             "name": "a stored repeating table (rows keyed, with _totals and stale values): a missing cell is blank in its row",
             "answers": {
-                "main": { "week_note": "saved again" },
+                "main": {
+                    "week_note": "saved again"
+                },
                 "book": {
-                    "0": { "name": "Mukasa", "a": 1001, "row_total": 41001 },
-                    "1": { "name": "Nakato", "b": 20000, "row_total": 21001 },
-                    "2": { "name": "Achieng", "b": 20000, "row_total": 21001 },
-                    "_totals": { "a": 1001, "b": 40000, "row_total": 83003 }
+                    "0": {
+                        "name": "Mukasa",
+                        "a": 1001,
+                        "row_total": 41001
+                    },
+                    "1": {
+                        "name": "Nakato",
+                        "b": 20000,
+                        "row_total": 21001
+                    },
+                    "2": {
+                        "name": "Achieng",
+                        "b": 20000,
+                        "row_total": 21001
+                    },
+                    "_totals": {
+                        "a": 1001,
+                        "b": 40000,
+                        "row_total": 83003
+                    }
                 }
             },
             "expect": {
@@ -83,9 +169,21 @@
             "name": "a stored repeating table: a cell saved as null is blank in its row",
             "answers": {
                 "book": {
-                    "0": { "name": "Mukasa", "a": 1001, "b": null },
-                    "1": { "name": "Nakato", "a": null, "b": 20000 },
-                    "_totals": { "a": 99, "b": 99, "row_total": 99 }
+                    "0": {
+                        "name": "Mukasa",
+                        "a": 1001,
+                        "b": null
+                    },
+                    "1": {
+                        "name": "Nakato",
+                        "a": null,
+                        "b": 20000
+                    },
+                    "_totals": {
+                        "a": 99,
+                        "b": 99,
+                        "row_total": 99
+                    }
                 }
             },
             "expect": {
@@ -98,8 +196,12 @@
             "name": "a matrix whose rows each miss a different cell: each row adds only its own cells",
             "answers": {
                 "grid": {
-                    "r1": { "m1": 5 },
-                    "r2": { "m2": 7 }
+                    "r1": {
+                        "m1": 5
+                    },
+                    "r2": {
+                        "m2": 7
+                    }
                 }
             },
             "expect": {
@@ -114,15 +216,63 @@
             "name": "a stored matrix (with _totals and stale values): a missing cell is blank in its row",
             "answers": {
                 "grid": {
-                    "r1": { "m1": 5, "row_total": 12 },
-                    "r2": { "m2": 7, "row_total": 12 },
-                    "_totals": { "m1": 5, "m2": 7, "row_total": 24 }
+                    "r1": {
+                        "m1": 5,
+                        "row_total": 12
+                    },
+                    "r2": {
+                        "m2": 7,
+                        "row_total": 12
+                    },
+                    "_totals": {
+                        "m1": 5,
+                        "m2": 7,
+                        "row_total": 24
+                    }
                 }
             },
             "expect": {
                 "grid.r1.row_total": 5,
                 "grid.r2.row_total": 7,
                 "grid._totals.row_total": 12
+            }
+        },
+        {
+            "name": "a column with no figure in any row has no total",
+            "answers": {
+                "book": [
+                    {
+                        "name": "Mukasa",
+                        "a": 5
+                    },
+                    {
+                        "name": "Nakato",
+                        "a": 7
+                    }
+                ]
+            },
+            "expect": {
+                "book._totals.a": 12,
+                "book._totals.b": "absent",
+                "book._totals.row_total": 12
+            }
+        },
+        {
+            "name": "a table column that reads a calculated field reads its new value",
+            "answers": {
+                "main": {
+                    "factor": 3
+                },
+                "book": [
+                    {
+                        "name": "Mukasa",
+                        "a": 10
+                    }
+                ]
+            },
+            "expect": {
+                "main.factor2": 6,
+                "book.0.scaled": 60
             }
         }
     ]
