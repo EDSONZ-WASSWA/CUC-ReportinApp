@@ -369,6 +369,12 @@ Built as written here. Additive unless it says "changed".
 - `POST /app-versions` saves only the fields sent; a field left out keeps its value.
 - The IP allow-list: only a missing settings table means "no list". Any other error reading it answers a 500 page: it fails closed.
 
+**The portal after the screenshots (L283.16).** Pages only; no answer's shape moves.
+- `/accounts/{id}` offers only the actions that apply to the account as it is: Suspend for an approved account, Lift the suspension for a suspended one, Deactivate unless it is deactivated, and for a deactivated account only Reactivate; Reset the second step only when it has one; Post to an office only for a conference account that is not an IT admin or a system owner (D19); Close only with a pending deletion request. One's own account offers none and says so.
+- Roles and statuses read as labels (the app's role labels, `Approved`, `Suspended`, `Deactivated`), on `/accounts`, `/accounts/{id}`, `/users` and `/users/{id}`.
+- A refused maintenance form names its fields in words ("The message in English field is required."), never a field's key.
+- The incident form's checkboxes are a row each: the box, then its label, left-aligned.
+
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
 Design: `docs/p9/DESIGN.md` (faults G1 to G14, Lead decisions L237 to L260). Requirements: D2, D14, D19, D24, D25, D29, D31, D35, D42, D46, D47, D51, D62, D69, D76–D79, D82. **Status: contract, being built.** Every addition is additive unless it says "changed", "removed" or "renamed". Dates are `YYYY-MM-DD` in the conference timezone (D82); times are ISO 8601. Errors use the baseline envelope `{error: {code, message, details}}`; every `403` is `forbidden` unless a more specific code is named; a `422` names its `field` in `details` as before. Every new read is scoped to the caller's conference: an id of another conference answers `404 not_found`, as an unknown one. Points that went beyond or narrowed the design are marked "settled" with the Lead's decision (L256 to L260).
