@@ -199,7 +199,7 @@ it('reports the system\'s health in the contract\'s shape, every scheduled comma
 
         $response = $this->getJson('/api/v1/admin/system/status', p9oH($this->admin))->assertOk();
         $status = $response->json();
-        expect(array_keys($status))->toBe(['checked_at', 'versions', 'database', 'storage', 'queue', 'scheduler', 'tasks', 'backup', 'integrations', 'release', 'environment'])
+        expect(array_keys($status))->toBe(['checked_at', 'versions', 'database', 'storage', 'queue', 'scheduler', 'tasks', 'backup', 'integrations', 'release', 'environment', 'warnings'])
             ->and($status['versions'])->toMatchArray(['app' => '1.2.3', 'php' => PHP_VERSION, 'laravel' => app()->version()])
             ->and($status['versions']['database'])->toBeString()
             ->and($status['database']['size_bytes'])->toBeGreaterThan(0)
@@ -212,7 +212,8 @@ it('reports the system\'s health in the contract\'s shape, every scheduled comma
             ->and($status['integrations']['sms'])->toBe(['status' => 'future'])
             ->and($status['release'])->toMatchArray(['version' => '1.2.3', 'commit' => 'abc1234', 'built_at' => '2026-12-28T20:00:00+00:00'])
             ->and($status['release']['deployed_at'])->not->toBeNull()
-            ->and($status['environment'])->toBe(['name' => 'testing', 'debug' => (bool) config('app.debug')]);
+            ->and($status['environment'])->toBe(['name' => 'testing', 'debug' => (bool) config('app.debug')])
+            ->and($status['warnings'])->toBe(['owner_alert_emails_missing']);
         // Every command of routes/console.php, the ones never run with a null result.
         $tasks = collect($status['tasks'])->keyBy('command');
         expect($tasks->keys()->all())->toContain('backup:run', 'backup:remind', 'users:lift-suspensions', 'queue:work --stop-when-empty')

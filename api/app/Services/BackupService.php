@@ -18,7 +18,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Notification;
 use Throwable;
 
 /**
@@ -254,7 +253,8 @@ final class BackupService
 
     /**
      * L242.3: a failed run tells every IT admin in the app (`backup_failed`) and by email, and emails
-     * the system owners (OWNER_ALERT_EMAILS). Only the error code, never a figure.
+     * the system owners (OWNER_ALERT_EMAILS, else their own accounts, L264.1; the IT admins have
+     * their email already). Only the error code, never a figure.
      */
     private static function alert(Backup $backup): void
     {
@@ -268,18 +268,7 @@ final class BackupService
                 $admin->notify(new SystemAlertNotification('backup_failed', $replace));
             }
         }
-        $owners = self::ownerAlertEmails();
-        if ($owners !== []) {
-            Notification::route('mail', $owners)->notify(new SystemAlertNotification('backup_failed', $replace));
-        }
-    }
-
-    /** @return list<string> OWNER_ALERT_EMAILS, the valid addresses only */
-    public static function ownerAlertEmails(): array
-    {
-        $list = array_map('trim', explode(',', (string) config('backup.owner_alert_emails')));
-
-        return array_values(array_filter($list, fn (string $e) => filter_var($e, FILTER_VALIDATE_EMAIL) !== false));
+        OwnerAlerts::send(new SystemAlertNotification('backup_failed', $replace), null);
     }
 
     /** @return Collection<int, User> approved IT admins of every conference (the spatie team join sidesteps the request's team) */

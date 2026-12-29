@@ -42,7 +42,24 @@ final class SystemHealth
             'integrations' => self::integrations(),
             'release' => self::release(),
             'environment' => self::environment(),
+            'warnings' => self::warnings(),
         ];
+    }
+
+    /**
+     * L264.1: what the owner should set, as codes the app words. `owner_alert_emails_missing`: no
+     * valid OWNER_ALERT_EMAILS, so the alerts go to the system owners' accounts (or the IT admins).
+     *
+     * @return list<string>
+     */
+    public static function warnings(): array
+    {
+        $warnings = [];
+        if (OwnerAlerts::configured() === []) {
+            $warnings[] = 'owner_alert_emails_missing';
+        }
+
+        return $warnings;
     }
 
     /** @return array{app: ?string, php: string, laravel: string, database: ?string} */

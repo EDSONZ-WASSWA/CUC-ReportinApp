@@ -9,12 +9,12 @@ use App\Models\User;
 use App\Notifications\SupportEscalationNotification;
 use App\Services\AuditLogger;
 use App\Services\BackupService;
+use App\Services\OwnerAlerts;
 use App\Support\Like;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\Rule;
 
 /**
@@ -160,10 +160,11 @@ class SupportIssueAdminController extends Controller
         });
         $issue->refresh();
         if ($escalated) {
-            $owners = BackupService::ownerAlertEmails();
-            if ($owners !== []) {
-                Notification::route('mail', $owners)->notify(new SupportEscalationNotification($issue->id, (string) $issue->title, (string) $issue->category, $issue->conference_id));
-            }
+            // L264.1: OWNER_ALERT_EMAILS, else the system owners' accounts, else this conference's IT admins.
+            OwnerAlerts::send(
+                new SupportEscalationNotification($issue->id, (string) $issue->title, (string) $issue->category, $issue->conference_id),
+                BackupService::itAdmins()->where('conference_id', $issue->conference_id),
+            );
         }
 
         return response()->json(['issue' => self::row($issue->load(self::RELATIONS))]);
