@@ -1,4 +1,4 @@
-/** L241.2: what the IT admin changed on content accounts in the last 30 days, for the officers. */
+/** L241.2, L283.3: what the IT admin and the system owners changed on content accounts in the last 30 days. */
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -24,13 +24,14 @@ export function AccountChanges() {
       {list.data && rows.length === 0 ? <EmptyState title={t('account_changes.none')} /> : null}
       {rows.map((c) => {
         const target = c.posting?.target.name;
+        const byKey = c.kind === 'account_changed_by_owner' ? (c.via === 'console' ? 'by_console' : 'by_owner') : 'by';
         return (
           <GlassCard key={c.id} style={styles.card}>
             <Heading>{c.account.name}</Heading>
             <Line>{c.account.roles.map((r) => terms.role(r)).join(', ')}</Line>
             <Line soft={false}>{t(`account_changes.change.${c.change}`, c.change.replace(/_/g, ' '))}</Line>
             {c.posting ? <Line soft={false}>{[t(`accounts.position.${c.posting.position}`, c.posting.position), target].filter(Boolean).join(' · ')}</Line> : null}
-            <Line>{t('account_changes.by', { name: c.by?.name ?? '—', date: date.dateTime(c.at) })}</Line>
+            <Line>{t(`account_changes.${byKey}`, { name: c.by?.name ?? '—', date: date.dateTime(c.at) })}</Line>
           </GlassCard>
         );
       })}

@@ -3120,17 +3120,20 @@
     "done_end": "Grant ended."
   },
   "account_changes": {
-    "title": "Account changes by the IT admin",
+    "title": "Account changes",
     "directory": "Directory",
-    "hint": "The last 30 days.",
+    "hint": "Changes by the IT admin and the system owners in the last 30 days.",
     "none": "No changes in the last 30 days.",
     "by": "By {{name}} on {{date}}",
+    "by_owner": "By system owner {{name}} on {{date}}",
+    "by_console": "By {{name}} at the server console on {{date}}",
     "change": {
       "created": "Account created",
       "password_reset": "Password reset",
       "second_step_reset": "Second step reset",
       "email_changed": "Email changed",
-      "posting_changed": "Posting changed"
+      "posting_changed": "Posting changed",
+      "reactivated": "Account reactivated"
     }
   },
   "console": {
@@ -3414,6 +3417,7 @@
     },
     "actions": {
       "account_changed_by_admin": "Content account changed by the IT administrator",
+      "account_changed_by_owner": "Content account changed by a system owner",
       "announcement_create": "Announcement written",
       "announcement_delete": "Announcement deleted",
       "announcement_hide": "Announcement hidden",
