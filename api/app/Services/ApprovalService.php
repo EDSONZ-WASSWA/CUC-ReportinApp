@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Exceptions\AppException;
 use App\Models\Posting;
 use App\Models\User;
+use App\Services\Accounts\AccountControl;
 use App\Services\Postings\PostingRules;
 use App\Services\Postings\PostingService;
 use App\Support\Access;
@@ -72,11 +73,12 @@ final class ApprovalService
             PostingService::assignRole($target, $claim->position === Posting::DISTRICT_PASTOR ? Access::DISTRICT_PASTOR : Access::ASSOCIATE_PASTOR, $approver, $claim->id);
             $warnings = PostingRules::warningsFor($claim);
             if ($claim->claims_zone_leadership && $claim->district?->zone_id) {
+                // L265.8: announced as any posting the IT admin opens (L241.2).
                 $zonePosting = PostingService::open([
                     'conference_id' => $target->conference_id, 'user_id' => $target->id,
                     'post_type' => Posting::TYPE_ZONE, 'position' => Posting::ZONE_LEADER,
                     'zone_id' => $claim->district->zone_id,
-                ], $approver, true, false);
+                ], $approver, true);
                 $warnings = [...$warnings, ...$zonePosting->warnings];
             }
             $target->update(['status' => 'approved', 'decided_by' => $approver->id, 'decided_at' => now(), 'decision_note' => null]);
@@ -85,9 +87,37 @@ final class ApprovalService
             AuditLogger::record('user.approve', $approver->conference_id, $approver->id, 'user', $target->id, [
                 'district_id' => $claim->district_id, 'position' => $claim->position, 'warnings' => array_values(array_unique($warnings)),
             ]);
+            // L265.8 (N1): the approval opens a district's reports and giving, so it is announced as
+            // any account the IT admin opens is (L241.2): on the officers' feed, to the account, and
+            // to the district's pastors, who know their colleagues.
+            $target->unsetRelation('roles');
+            AccountControl::changed($approver, $target, 'registration_approved', AccountControl::postingBrief($claim));
+            $this->tellDistrict($target, $claim);
 
             return $target;
         });
+    }
+
+    /**
+     * L265.8: the district pastor and associates of the district (current postings, approved, not the
+     * new account) are told in the app who was approved into their district, as what, and where.
+     */
+    private function tellDistrict(User $target, Posting $claim): void
+    {
+        $colleagues = Posting::query()->activePastorate()->where('district_id', $claim->district_id)
+            ->where('user_id', '!=', $target->id)
+            ->whereHas('user', fn ($q) => $q->where('status', 'approved'))
+            ->distinct()->pluck('user_id')->all();
+        if ($colleagues === []) {
+            return;
+        }
+        $church = $claim->church?->name;
+        NotificationService::notify($colleagues, $target->conference_id, 'registration_approved_in_district', [
+            'name' => $target->name,
+            'role' => __('cuc.accounts.role.'.($claim->position === Posting::ASSOCIATE_PASTOR ? Posting::ASSOCIATE_PASTOR : Posting::DISTRICT_PASTOR)),
+            'district' => (string) $claim->district?->name,
+            'church' => $church !== null ? __('cuc.accounts.in_church', ['church' => $church]) : '',
+        ], ['user_id' => $target->id, 'district_id' => $claim->district_id]);
     }
 
     public function reject(User $approver, int $targetId, ?string $reason): User

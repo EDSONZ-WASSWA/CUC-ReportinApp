@@ -138,7 +138,7 @@ final class ReportingRules
      *
      * @param  array{by: string, reference: string, on: string}|null  $approval
      */
-    public static function put(User $actor, string $scope, ?string $cycle, ?Form $form, string $key, mixed $value, ?string $note = null, ?string $from = null, ?array $approval = null): ReportingPolicy
+    public static function put(User $actor, string $scope, ?string $cycle, ?Form $form, string $key, mixed $value, ?string $note = null, ?string $from = null, ?array $approval = null, bool $supersede = false): ReportingPolicy
     {
         self::assertValid($key, $value);
         $cycle = $scope === 'form' ? $form->cycle : $cycle;
@@ -147,14 +147,22 @@ final class ReportingRules
             ->where('form_id', $form?->id)->where('key', $key)->where('effective_from', '<=', $from)
             ->orderByDesc('effective_from')->value('value');
 
-        $row = ReportingPolicy::query()->updateOrCreate(
-            ['scope' => $scope, 'cycle' => $scope === 'cycle' ? $cycle : null, 'form_id' => $form?->id, 'key' => $key, 'effective_from' => $from],
-            ['value' => $value, 'created_by' => $actor->id, 'note' => $note, ...PolicyApproval::columns($approval)],
-        );
+        $match = ['scope' => $scope, 'cycle' => $scope === 'cycle' ? $cycle : null, 'form_id' => $form?->id, 'key' => $key, 'effective_from' => $from];
+        $fields = ['value' => $value, 'created_by' => $actor->id, 'note' => $note, ...PolicyApproval::columns($approval)];
+        $superseded = null;
+        if ($supersede) {
+            // L265.9: a row already on that day keeps its value and approval; it is withdrawn
+            // (soft-deleted) and a new row holds the new value.
+            $superseded = ReportingPolicy::query()->where($match)->first();
+            $superseded?->delete();
+            $row = ReportingPolicy::query()->create($match + $fields);
+        } else {
+            $row = ReportingPolicy::query()->updateOrCreate($match, $fields);
+        }
         AuditLogger::record('reporting_policy.update', $actor->conference_id, $actor->id, 'reporting_policy', $row->id, [
             'scope' => $scope, 'cycle' => $cycle, 'form' => $form?->key, 'key' => $key,
             'before' => $before, 'after' => $value, 'effective_from' => $from,
-        ] + ($approval !== null ? ['approval' => $approval] : []));
+        ] + ($approval !== null ? ['approval' => $approval] : []) + ($superseded !== null ? ['superseded_id' => $superseded->id] : []));
         if ($scope === 'cycle' && $key === 'due_rule') {
             self::recomputeDueDates($cycle, $from);
         }

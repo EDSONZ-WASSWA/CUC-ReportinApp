@@ -23,7 +23,8 @@ final class PolicyApproval
         $today = ConferenceClock::today($conferenceId);
 
         return [
-            'approval' => [$presence, 'array:by,reference,on'],
+            // L265.9: an empty or partial object is a 422, never a 500 further on.
+            'approval' => [$presence, 'array:by,reference,on', 'required_array_keys:by,reference,on'],
             'approval.by' => ['required_with:approval', 'string', 'min:2', 'max:200'],
             'approval.reference' => ['required_with:approval', 'string', 'min:1', 'max:100'],
             'approval.on' => ['required_with:approval', 'date_format:Y-m-d', 'before_or_equal:'.$today],

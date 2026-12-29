@@ -9,6 +9,7 @@ use App\Notifications\SecurityNotification;
 use App\Services\ReportScope;
 use App\Support\Access;
 use App\Support\CurrentConference;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -129,7 +130,8 @@ it('prepares a seat as pending: no role, no seat, the officer asked; confirming 
     Notification::assertSentTo($this->holder, SecurityNotification::class);
     $feed = $this->getJson('/api/v1/staff/account-changes', p9kH($this->secretary))->assertOk()->json('data');
     expect($feed)->toHaveCount(1)
-        ->and($feed[0])->toMatchArray(['change' => 'assistant_seated', 'by' => ['id' => $this->admin->id, 'name' => $this->admin->name], 'posting' => null])
+        ->and($feed[0])->toMatchArray(['change' => 'assistant_seated', 'by' => ['id' => $this->admin->id, 'name' => $this->admin->name], 'posting' => null,
+            'confirmed_by' => ['id' => $this->president->id, 'name' => $this->president->name]])
         ->and($feed[0]['account']['id'])->toBe($this->holder->id);
     expect(AuditLog::query()->where('action', 'account.changed_by_admin')->sole()->meta)
         ->toBe(['change' => 'assistant_seated', 'confirmed_by' => $this->president->id]);
@@ -286,12 +288,41 @@ it('lapses a seat when the officer answers after 7 days, with no hourly run in b
         ->and(p9kHasRole($this->holder, Access::OFFICER_ASSISTANT))->toBeFalse();
 });
 
-it('lapses a pending delegation whose last day has passed', function () {
+it('lapses a pending delegation whose last day has passed; the list leaves it out and writes nothing (L265.9)', function () {
     /** @var TestCase $this */
     $delegation = p9kDelegation($this->admin, $this->holder, $this->president, 2);
     $this->travel(3)->days();
     $this->getJson('/api/v1/me/confirmations', p9kH($this->president))->assertOk()->assertJsonCount(0, 'data');
+    expect(Delegation::withoutGlobalScope('conference')->find($delegation['id'])->confirmation)->toBe('pending')
+        ->and(AuditLog::query()->where('action', 'delegation.lapse')->exists())->toBeFalse();
+    Artisan::call('confirmations:lapse');
     expect(Delegation::withoutGlobalScope('conference')->find($delegation['id'])->confirmation)->toBe('lapsed');
+});
+
+it('leaves a seat past its 7 days out of the list without lapsing it there (L265.9)', function () {
+    /** @var TestCase $this */
+    $seat = p9kSeat($this->admin, $this->holder, $this->president);
+    $this->travel(8)->days();
+    $this->getJson('/api/v1/me/confirmations', p9kH($this->president))->assertOk()->assertJsonCount(0, 'data');
+    expect(OfficerAssistant::withoutGlobalScope('conference')->find($seat['id'])->confirmation)->toBe('pending')
+        ->and(AuditLog::query()->where('action', 'assistant.lapse')->exists())->toBeFalse()
+        ->and(p9kNotes($this->admin, 'confirmation_lapsed'))->toHaveCount(0);
+});
+
+it('reads a delegation\'s last day by the conference\'s date, not UTC\'s (L265.9)', function () {
+    /** @var TestCase $this */
+    // 01:30 in Kampala is 22:30 the day before in UTC: by the conference's date the last day has passed.
+    $local = CarbonImmutable::now(TestCase::SUITE_TIMEZONE)->addDays(6)->setTime(1, 30);
+    $lastDay = $local->subDay()->toDateString();
+    $delegation = app(CurrentConference::class)->within($this->cuc()->id, fn () => Delegation::query()->create([
+        'user_id' => $this->holder->id, 'scope_type' => 'district', 'scope_id' => $this->district('Makerere')->id, 'expires_on' => $lastDay,
+        'granted_by' => $this->admin->id, 'requested_by' => $this->president->id, 'confirmation' => 'pending', 'lapses_at' => $local->addDays(5)->utc(),
+    ]));
+    $this->travelTo($local->utc());
+    expect(now()->toDateString())->toBe($lastDay);
+    $this->getJson('/api/v1/me/confirmations', p9kH($this->president))->assertOk()->assertJsonCount(0, 'data');
+    Artisan::call('confirmations:lapse');
+    expect($delegation->fresh()->confirmation)->toBe('lapsed');
 });
 
 it('checks the officer and the holder again when the officer confirms (L265.2)', function () {

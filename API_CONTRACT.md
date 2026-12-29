@@ -61,6 +61,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-29 | p9 | `GET /admin/system/status` (`warnings`), `PUT /admin/support-issues/{id}` and the backup-failure alert (who is emailed when `OWNER_ALERT_EMAILS` is empty) | L264.1: with no valid `OWNER_ALERT_EMAILS`, the owner alerts go to the system owners' own accounts, else to the IT admins; the status answer adds `warnings: ["owner_alert_emails_missing"]`. Additive. | L264 |
 | 2026-12-29 | p9 | `GET /design/forms/{key}/impact` (`due_rule_changes`, `due_rule`), `POST /design/forms/{key}/publish` (`approval`, `422 policy_approval_required`), `POST/GET /admin/assistants` and `POST/GET /admin/delegations` (`confirmation`, `lapses_at`, `decided_at`), new `GET /me/confirmations`, new `POST /assistant-seats/{id}/confirm|decline` and `POST /delegations/{id}/confirm|decline`, `GET /staff/account-changes` (two new `change` values), `POST /interventions` (`422 report_not_sent`), `POST/DELETE /me/second-step*` (the lock), new command `confirmations:lapse`, new `users:privileged email` | After the API review (see "After the API review (L265)"): publishing a version that changes the due rule needs the policy approval; a seat or a delegation is pending until the officer named confirms, and lapses after 7 days; the client claim named as a known limit; minor fixes. No field removed or renamed. | L265 |
 | 2026-12-29 | p9 | `POST /me/deletion-request` (who is emailed for a privileged account) | After L265 (the Lead's decision): with no valid `OWNER_ALERT_EMAILS`, a privileged account's deletion request emails the system owners' own accounts, as L264.1 does, leaving out a system owner who made the request; never the IT admins. No shape change. | L264.1 |
+| 2026-12-29 | p9 | `POST /registrations/{user}/approve` (the officers' feed, the district's pastors told), `GET /staff/account-changes` (`registration_approved`, `confirmed_by`), new notification `registration_approved_in_district`, `POST /design/forms/{key}/publish` (`approval: {}` is a 422; the due rule written only when it changes, never over an existing row), `GET /me/confirmations` (writes nothing), every policy route (`approval` needs all three keys) | After the re-review (see "After the re-review (L265.8, L265.9)"): approving a registration is announced as any account the IT admin opens is (N1); minor fixes. Additive. | L265.8, L265.9 |
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
@@ -265,7 +266,8 @@ Each of these, done by an IT admin on a content account:
 - password reset;
 - second-step reset;
 - email change;
-- posting change (open, end, transfer, `POST /admin/users/{id}/posting`).
+- posting change (open, end, transfer, `POST /admin/users/{id}/posting`);
+- *new* (L265.8) a registration approved (`POST /registrations/{user}/approve`): `registration_approved`, with the district posting; a zone-leadership claim's zone posting adds `posting_changed`.
 
 Each one:
 - tells the holder with `account_changed_by_admin`, in the app and by email when there is one. An email change also emails the old address.
@@ -273,8 +275,8 @@ Each one:
 
 Only a change by an account holding `it_admin`, to another account that is a content account, does this: a system owner's change and the console's are not "the IT admin's". A new account gets one `created` notice, not one per posting; `POST /admin/users/{id}/posting` gives one `posting_changed`. **Built (parts 3 and 5).**
 
-**`GET /staff/account-changes?days=30&page=`** (new, `account_changes.view`) → `{data: [{id, at, change, account: {id, name, roles}, by: {id, name}, posting: {post_type, position, target: {type, id, name}}|null}], meta: {current_page, last_page, per_page, total}}`, newest first.
-- `change` is `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed`; *new* (L265.2) `assistant_seated` and `delegation_granted`, when the officer confirms a seat or a delegation an IT admin prepared.
+**`GET /staff/account-changes?days=30&page=`** (new, `account_changes.view`) → `{data: [{id, at, change, account: {id, name, roles}, by: {id, name}, confirmed_by: {id, name}|null, posting: {post_type, position, target: {type, id, name}}|null}], meta: {current_page, last_page, per_page, total}}`, newest first. *changed* (L265.9): `confirmed_by` is the officer who confirmed a seat or a delegation (`assistant_seated`, `delegation_granted`), else null.
+- `change` is `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed`; *new* (L265.2) `assistant_seated` and `delegation_granted`, when the officer confirms a seat or a delegation an IT admin prepared; *new* (L265.8) `registration_approved`, with the posting.
 - `days` is 1–90 (default 30).
 - Only changes made by IT admins, on content accounts.
 - `posting.target` is always an object (settled, L259.3): `type` is `zone`, `district`, `church` or `department` (a unit posting), `id` the place's id and `name` its current name (`null` only if the place is gone). Entries written before part 5 read the same way. **Built (part 5).**
@@ -873,7 +875,7 @@ Planned here first, then built; each item says **Built (L265)** once it is. All 
   - When `due_rule_changes` is true and no `approval` is sent: `422 policy_approval_required` (details `{field: "approval"}`); nothing is published.
   - The check runs after the version's own gate (`409 not_approved`, `409 approval_stale`) and the definition checks.
   - The approval, when sent, is kept on the policy row the publish writes and in its `reporting_policy.update` entry (`meta.approval`). When the publish writes no row, an approval is ignored.
-  - A publish that writes a form row without changing the rule in force (the form had no row and the version's rule equals the cycle's) needs no approval; that row's `approval` is null.
+  - *changed* (L265.9): a publish that does not change the rule in force writes no row (it wrote a form row with a null `approval` when the form had none and the version's rule equalled the cycle's).
 
 #### An officer confirms a seat or a delegation (L265.2): **Built (L265)**
 The IT admin prepares an officer assistant's seat or a delegation. It is `pending` and grants nothing until the officer named in it confirms. A pending one lapses after 7 days.
@@ -911,6 +913,18 @@ The IT admin prepares an officer assistant's seat or a delegation. It is `pendin
 - **`users:privileged email {user} --to=<address>`** (new action): changes a privileged account's email. `email_taken` when another account of the conference (or another system owner) has it. Audit `user.update {changed: ["email"]}`; then, as `PUT /admin/users/{id}` does, the email fallback is off for 72 hours and the old address is told (`auth.email_fallback_blocked`).
 - No shape changes: every reader of `audit_logs` filters by conference; the users list, the posting rights and the account-changes feed read the roles in one query per page; deciding an intervention locks the row, so two decisions cannot both pass; a recovery code is spent only once the sign-in challenge is claimed; the `mysqldump` options file is made private before anything is written to it, with the user and password quoted; a new index on `audit_logs (subject_type, subject_id)`.
 
+#### After the re-review (L265.8, L265.9): **Built (L265)**
+- **Approving a registration is announced (L265.8, N1).** `POST /registrations/{user}/approve` (the IT admin, `users.approve`, D37; the answer is unchanged):
+  - it is one of the IT admin's changes on a content account (L241.2): the officers' feed lists it as `registration_approved`, by the approver, with the district posting (`account.changed_by_admin {change: "registration_approved", posting}`), and the account is told with `account_changed_by_admin {change: "registration_approved"}`, in the app and by email, beside `account_approved`;
+  - a zone-leadership claim's zone posting is announced as any posting is: `posting_changed`, with the zone posting;
+  - the district pastor and the associate pastors of the claim's district (current postings, approved accounts, not the new account) are told in the app: *new* `registration_approved_in_district`, params `name`, `role` (worded: district pastor or associate pastor), `district`, `church` (worded, empty when the claim names none), data `{user_id, district_id}`. No email.
+  - A treasurer's approval (`POST /treasurer-registrations/{user}/approve`) is made by the district's pastors (D37): unchanged.
+- **`GET /staff/account-changes`:** `change` adds `registration_approved`; each row adds `confirmed_by` (above).
+- **`approval: {}`** on `POST /design/forms/{key}/publish` is `422 validation_failed` (the field `approval`), not a `500`. Every policy route checks the same: `approval`, when sent, has all of `by`, `reference` and `on`.
+- **Publishing writes the form's due rule only when it changes** (`due_rule_changes`, the same reckoning as the impact), at the impact's `effective_from`. It never writes over a row: when the form already has a due-rule row on that day (for a form with no reports, `2000-01-01`), that row is withdrawn (soft-deleted, its value and approval kept) and a new row holds the new rule and its approval; the `reporting_policy.update` entry adds `superseded_id`.
+- **`GET /me/confirmations` writes nothing.** A pending row past `lapses_at`, or a delegation past `expires_on`, is left out. The hourly `confirmations:lapse` and the four answer routes still lapse them.
+- **A delegation's last day** (`expires_on`) is compared with the conference's date, not UTC's, when it lapses and when it is listed.
+
 ### Notifications (new and changed types)
 In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); the push carries `data`. "Email" means the user also gets an email when they have one.
 
@@ -933,6 +947,8 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 | *new* `confirmation_declined` (L265.2) | who prepared it | `kind` (worded), `name` (the holder), `officer` | `{kind, id}` | no |
 | *new* `confirmation_lapsed` (L265.2) | who prepared it | `kind` (worded), `name` (the holder) | `{kind, id}` | no |
 | *changed* `account_changed_by_admin` (L265.2) | the account | `change` adds `assistant_seated` and `delegation_granted` | `{change}` | yes |
+| *changed* `account_changed_by_admin` (L265.8) | the account | `change` adds `registration_approved` | `{change}` | yes |
+| *new* `registration_approved_in_district` (L265.8) | the district pastor and associates of the district | `name`, `role` (worded), `district`, `church` (worded, may be empty) | `{user_id, district_id}` | no |
 
 ### Commands and schedule (new or changed)
 | Command | When |

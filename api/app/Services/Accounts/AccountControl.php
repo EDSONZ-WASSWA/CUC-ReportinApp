@@ -39,7 +39,7 @@ final class AccountControl
     ];
 
     /** The kinds of change listed on the officers' feed (and the notice's `change`). */
-    public const CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed', 'assistant_seated', 'delegation_granted'];
+    public const CHANGES = ['created', 'password_reset', 'second_step_reset', 'email_changed', 'posting_changed', 'assistant_seated', 'delegation_granted', 'registration_approved'];
 
     public static function isPrivileged(User $user): bool
     {
