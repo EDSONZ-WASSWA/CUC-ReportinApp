@@ -1,4 +1,4 @@
-import { Link, Redirect, router, Slot, usePathname } from 'expo-router';
+import { Link, Redirect, router, Slot, useGlobalSearchParams, usePathname } from 'expo-router';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -71,6 +71,9 @@ function Shell() {
   const { appName } = useConfig();
   const { theme } = useTheme();
   const pathname = usePathname();
+  const { part } = useGlobalSearchParams<{ part?: string }>();
+  // "This Sabbath" and "Declaration" open the one weekly form in two parts (L311): the menu follows the part.
+  const activePath = pathname.startsWith('/forms/') && (part === '1' || part === '2') ? `/treasury/${part === '1' ? 'sabbath' : 'declaration'}` : pathname;
   const online = useOnline();
   const { width } = useWindowDimensions();
   const layout = shellLayout(width);
@@ -123,7 +126,7 @@ function Shell() {
 
   const isActive = (href: string) => {
     const clean = href.replace('/(app)', '');
-    return pathname === clean || pathname.startsWith(`${clean}/`);
+    return activePath === clean || activePath.startsWith(`${clean}/`);
   };
 
   const posting = user.postings?.[0];

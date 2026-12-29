@@ -1,0 +1,197 @@
+import type { Page } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { USER } from './p2-mocks';
+import { API, mockP8 } from './p8-mocks';
+
+/**
+ * Mocked API for phase 11 (API_CONTRACT "Phase 11"). The weekly definition is the backend's proposed
+ * `church_weekly` file, expanded here the way a publish expands it, with made-up funds. All names and figures are
+ * invented.
+ */
+export type P11Who = 'treasurer' | 'pastor' | 'et' | 'auditor' | 'it';
+
+const CHURCH = { id: 1, name: 'Kasubi Church' };
+const DISTRICT = { id: 3, name: 'Makerere District' };
+const ZONE = { id: 1, name: 'Central Zone' };
+
+const FUNDS = [
+  { key: 'tithe', label: { en: 'Tithe' }, kind: 'trust' },
+  { key: 'offering', label: { en: 'Offering' }, kind: 'trust' },
+  { key: 'camp', label: { en: 'Camp Meeting' }, kind: 'trust' },
+  { key: 'building', label: { en: 'Church Building' }, kind: 'local' },
+];
+
+type Obj = Record<string, unknown>;
+
+function weeklyDefinition() {
+  const file = path.resolve(__dirname, '../../api/database/forms/proposed/church_weekly.json');
+  const def = JSON.parse(fs.readFileSync(file, 'utf-8')) as Obj & { sections: (Obj & { key: string; columns?: Obj[]; rows?: Obj[] })[] };
+  const book = def.sections.find((s) => s.key === 'cash_book')!;
+  const funds = [
+    ...FUNDS.map((f) => ({ key: `fund_${f.key}`, label: f.label, type: 'currency', total: 'sum', fund: { key: f.key, kind: f.kind }, generated: true })),
+    ...[1, 2].map((n) => ({ key: `local_${n}`, label: { en: `Local fund ${n}` }, type: 'currency', total: 'sum', local_slot: n, generated: true })),
+  ];
+  const sum = [...FUNDS.map((f) => `$fund_${f.key}`), '$local_1', '$local_2'].join(' + ');
+  const own = book.columns!.filter((c) => c.key !== 'combined_lcb');
+  const at = own.findIndex((c) => c.key === 'receipt_total') + 1;
+  book.columns = [...own.slice(0, at), ...funds, ...own.slice(at)].map((c) => (c.key === 'receipt_total' ? { ...c, calc: sum } : c));
+  const rem = def.sections.find((s) => s.key === 'remitted')!;
+  const trust = FUNDS.filter((f) => f.kind === 'trust');
+  rem.rows = [
+    ...trust.map((f) => ({ key: `trust_${f.key}`, label: f.label, type: 'calculated', calc: `sumcol($cash_book.fund_${f.key})`, generated: true })),
+    ...rem.rows!.map((r) => (r.key === 'total_remitted' ? { ...r, calc: trust.map((f) => `sumcol($cash_book.fund_${f.key})`).join(' + ') } : r)),
+  ];
+  const statement = def.sections.find((s) => s.key === 'statement')!;
+  statement.rows = statement.rows!.map((r) => (r.key === 'received_week' ? { ...r, calc: 'sumcol($cash_book.fund_building) + sumcol($cash_book.local_1) + sumcol($cash_book.local_2)' } : r));
+  return { ...def, title: def.title };
+}
+
+const GIVERS = [
+  { id: 11, church_id: 1, name: 'Nakato Grace', gender: 'F' },
+  { id: 12, church_id: 1, name: 'Okello Peter', gender: 'M' },
+  { id: 13, church_id: 1, name: 'Nambi Ruth', gender: 'F' },
+  { id: 14, church_id: 1, name: 'Ssali Joseph', gender: 'M' },
+];
+
+const row = (g: (typeof GIVERS)[number] | null, no: number, f: Record<string, number>) => ({
+  giver: g ? { giver_id: g.id, name: g.name, gender: g.gender } : { loose: true },
+  receipt_no: no,
+  ...f,
+  receipt_total: Object.values(f).reduce((a, b) => a + b, 0),
+});
+
+const ROWS = [
+  row(GIVERS[0]!, 101, { fund_tithe: 250000, fund_offering: 30000, fund_building: 20000 }),
+  row(GIVERS[1]!, 102, { fund_tithe: 180000, fund_camp: 15000 }),
+  row(GIVERS[2]!, 103, { fund_tithe: 320000, fund_offering: 40000, local_1: 25000 }),
+  row(null, 104, { fund_offering: 87000 }),
+];
+
+const ANSWERS = {
+  head: { book_no: '14' },
+  cash_book: ROWS,
+  participants: { participants: 3 },
+  remitted: { trust_tithe: 750000, trust_offering: 157000, trust_camp: 15000, total_remitted: 922000 },
+  funds_remitted: { cash: 0, bankslips_cash: 922000, bankslips_cheques: 0, cheques_total: 0, grand_total: 922000 },
+  statement: { brought_forward: 410000, received_week: 45000, statement_total: 455000, less_payment: 100000, balance_end: 355000, cash_in_hand: 55000, cash_at_bank: 300000 },
+  cash: [{ denomination: 50000, qty: 18, amount: 900000 }, { denomination: 20000, qty: 3, amount: 60000 }, { denomination: 1000, qty: 7, amount: 7000 }],
+  decl_totals: { total_cash: 967000, total_bankings: 967000 },
+};
+
+const SIGN_SENT = { treasurer: { by: 'Tina Treasurer', at: '2026-12-26T16:10:00Z' }, pastor: null, finalised_at: null, requires: [{ condition: 'attachment:deposit_slips', met: false }], deposit_slip_missing: true, conference_receipt: null, audited: null };
+
+function submission(id: number, sent: boolean, who: P11Who) {
+  return {
+    id, reference_no: sent ? `CUC/W/${id}/2026` : null, form: { key: 'church_weekly', title: 'Church Weekly Treasury Report' }, form_key: 'church_weekly',
+    period: { id: 400 + id, label: sent ? 'Sabbath 19 December 2026' : 'Sabbath 26 December 2026', due_on: sent ? '2026-12-22' : '2026-12-29', ends_on: sent ? '2026-12-19' : '2026-12-26' },
+    district: DISTRICT.name, district_id: DISTRICT.id, zone: ZONE.name, zone_id: ZONE.id, department: null,
+    subject: { type: 'church', id: CHURCH.id, name: CHURCH.name, church: CHURCH },
+    status: sent ? 'submitted' : 'draft', display_status: sent ? 'submitted' : 'draft', is_late: false, completeness_pct: sent ? 100 : 60,
+    submitted_at: sent ? '2026-12-19T16:10:00Z' : null, received_at: null, answers_version: 2, form_version: 1,
+    definition: weeklyDefinition(), answers: ANSWERS, attachments: [], auto_values: { 'header.church_name': CHURCH.name },
+    can: sent ? { sign_off: who === 'pastor', return: who === 'pastor' } : { edit: who === 'treasurer' },
+    sent: sent ? { by: { id: 40, name: 'Tina Treasurer' }, at: '2026-12-19T16:10:00Z' } : null,
+    sign_off: sent ? SIGN_SENT : { treasurer: null, pastor: null, requires: SIGN_SENT.requires, deposit_slip_missing: true },
+  };
+}
+
+const myForm = (id: number, sent: boolean) => ({
+  form: { key: 'church_weekly', title: 'Church Weekly Treasury Report', cycle: 'weekly' },
+  period: { id: 400 + id, label: sent ? 'Sabbath 19 December 2026' : 'Sabbath 26 December 2026', due_on: sent ? '2026-12-22' : '2026-12-29', starts_on: sent ? '2026-12-13' : '2026-12-20' },
+  submission_id: id, display_status: sent ? 'submitted' : 'draft', completeness_pct: sent ? 100 : 60, submitted_at: sent ? '2026-12-19T16:10:00Z' : null,
+  department: null, days_left: sent ? 0 : 1, send_open: true, send_opens_on: null, quarter_end: false, subject: { type: 'church', id: CHURCH.id, name: CHURCH.name },
+});
+
+const WEEKS = ['2026-12-19', '2026-12-12', '2026-12-05'].flatMap((sabbath, i) => ['Kasubi Church', 'Wandegeya Church', 'Nakulabye Church'].map((name, c) => ({
+  church: { id: c + 1, name }, district: DISTRICT, sabbath, submission_id: 800 + i * 3 + c, status: i === 0 && c === 2 ? 'not_sent' : i === 0 ? 'sent' : 'final',
+  sent_by: i === 0 && c === 2 ? null : { id: 40, name: 'Tina Treasurer' }, sent_at: null, finalised_at: null, deposit_slip_missing: i === 0 && c === 0, total: i === 0 && c === 2 ? null : `${(967000 + c * 210000 - i * 40000).toFixed(4)}`, currency: 'UGX',
+})));
+
+const EXCEPTIONS = [
+  { type: 'slip_missing', church: CHURCH, district: DISTRICT, sabbath: '2026-12-19', submission_id: 800, detail: {}, acknowledged_note: null },
+  { type: 'receipts_gap', church: { id: 2, name: 'Wandegeya Church' }, district: DISTRICT, sabbath: '2026-12-12', submission_id: 804, detail: {}, acknowledged_note: 'Receipt 57 was spoiled' },
+  { type: 'not_sent', church: { id: 3, name: 'Nakulabye Church' }, district: DISTRICT, sabbath: '2026-12-19', submission_id: null, detail: {}, acknowledged_note: null },
+];
+
+const FINDING = { id: 5, submission_id: 2, church: CHURCH, path: 'cash_book.1.fund_tithe', note: 'The receipt book shows 190,000 for receipt 102.', correction: { path: 'cash_book.1.fund_tithe', old: 180000, new: 190000 }, status: 'open', outcome: null, raised_by: { id: 60, name: 'Ann Auditor' }, raised_at: '2026-12-22T09:00:00Z', answer: null, confirmed: null };
+
+const ASSIGNMENTS = [
+  { id: 1, auditor: { id: 60, name: 'Ann Auditor' }, church: null, district: DISTRICT, starts_on: '2026-12-01', ends_on: null, status: 'confirmed', assigned_by: { id: 3, name: 'Treasurer Moses' }, confirmed_by: { id: 3, name: 'Treasurer Moses' }, confirmed_at: '2026-12-01T09:00:00Z', lapses_at: null },
+  { id: 2, auditor: { id: 61, name: 'Ben Auditor' }, church: CHURCH, district: null, starts_on: '2027-01-01', ends_on: '2027-03-31', status: 'pending', assigned_by: { id: 4, name: 'Ivan Admin' }, confirmed_by: null, confirmed_at: null, lapses_at: '2027-01-02T09:00:00Z' },
+];
+
+const REGISTER = {
+  document: {
+    organisation: 'Central Uganda Conference of the Seventh-day Adventist Church', title: 'TITHE AND OFFERING REGISTER', lines: ['Kasubi Church, Makerere District', 'December 2026'], orientation: 'landscape',
+    tables: [{ caption: null, head: ['#', "Member's Name", 'Sex', 'Age', 'Tithe', 'Offering', 'Camp Meeting'], align: ['right', 'left', 'center', 'center', 'right', 'right', 'right'], rows: [['1', 'Nakato Grace', 'F', '', '1,000,000', '120,000', '0'], ['2', 'Okello Peter', 'M', '', '720,000', '0', '60,000'], ['3', 'Loose cash', '', '', '0', '348,000', '0']], foot: ['', 'Total', '', '', '1,720,000', '468,000', '60,000'] }],
+  },
+  meta: { weeks_final: 2, weeks_expected: 4, givers: 2 },
+};
+
+const ANALYSIS = {
+  document: {
+    organisation: 'Central Uganda Conference of the Seventh-day Adventist Church', title: 'SABBATH COLLECTIONS ANALYSIS', lines: ['Makerere District, 2026'], orientation: 'landscape',
+    tables: ['Kasubi Church', 'Wandegeya Church'].map((caption) => ({ caption, head: ['Fund', 'Oct', 'Nov', 'Dec', 'Total'], align: ['left', 'right', 'right', 'right', 'right'], rows: [['Tithe', '2,100,000', '2,350,000', '2,200,000', '6,650,000'], ['Variance %', '', '11.90', '-6.38', ''], ['Offering', '400,000', '380,000', '520,000', '1,300,000']], foot: ['Total', '2,500,000', '2,730,000', '2,720,000', '7,950,000'] })),
+  },
+  meta: { district: DISTRICT.name, year: 2026 },
+};
+
+const USERS: Record<P11Who, Obj> = {
+  treasurer: { ...USER, name: 'Tina Treasurer', roles: ['church_treasurer'], permissions: ['reports.fill.church', 'reports.view.church', 'reports.export', 'giving.view', 'givers.view', 'givers.manage', 'audit.findings.answer'], views: [], postings: [], zone_leaderships: [], all_postings: [{ post_type: 'church', position: 'treasurer', church: CHURCH, unit: null }] },
+  pastor: { ...USER, name: 'Pr. Paul Pastor', roles: ['district_pastor'], permissions: ['reports.fill.district', 'reports.fill.church', 'reports.view.district', 'reports.export', 'giving.view', 'treasurers.approve', 'structure.rename', 'givers.view', 'givers.merge.confirm', 'audit.findings.confirm', 'reports.sign_off'], views: ['district'], postings: [{ position: 'district_pastor', district: DISTRICT, zone: ZONE }], zone_leaderships: [] },
+  et: { ...USER, name: 'Treasurer Moses', roles: ['executive_treasurer'], permissions: ['reports.view.all', 'reports.export', 'giving.view', 'givers.view', 'treasury.workspace', 'treasury.manage', 'auditors.assign', 'audit.findings.raise', 'targets.manage', 'staff.view'], views: ['conference'], postings: [], zone_leaderships: [] },
+  auditor: { ...USER, name: 'Ann Auditor', roles: ['church_auditor'], permissions: ['givers.view', 'giving.view', 'reports.export', 'audit.findings.raise', 'audit.periods.mark'], views: [], postings: [], zone_leaderships: [] },
+  it: { ...USER, name: 'Ivan Admin', roles: ['it_admin'], permissions: ['users.manage', 'auditors.assign', 'targets.manage', 'staff.view', 'settings.manage'], views: [], postings: [], zone_leaderships: [] },
+};
+
+export async function mockP11(page: Page, who: P11Who) {
+  const { requests } = await mockP8(page);
+  await page.route(`${API}/**`, async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fallback();
+    const url = new URL(req.url());
+    const p = url.pathname.replace('/api/v1/', '');
+    const method = req.method();
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    const json = (data: unknown, status = 200) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(data) });
+    const answer = (): unknown => {
+      if (p === 'me') return { user: USERS[who] };
+      if (p === 'treasurer-registrations') return { data: [{ id: 71, name: 'Sarah Namutebi', email: 'sarah@example.test', phone: '0700 000000', requested_at: '2026-12-27T10:00:00Z', district: DISTRICT.name, church: CHURCH, position: 'church_treasurer' }, { id: 72, name: 'David Kato', email: null, phone: '0700 000001', requested_at: '2026-12-28T10:00:00Z', district: DISTRICT.name, church: { id: 2, name: 'Wandegeya Church' }, position: 'assistant_treasurer' }] };
+      if (p === 'churches/1/givers') return { data: GIVERS, meta: { page: 1, per_page: 200, total: GIVERS.length } };
+      if (/^churches\/\d+\/local-funds$/.test(p)) return { data: p === 'churches/1/local-funds' ? [{ id: 9, slot: 1, label: 'Youth Choir', status: 'approved' }] : [], max: 2 };
+      if (p === 'givers/notice') return { version: 1, text: 'Your name, your gender and what you give are recorded by the church treasurer to keep the church accounts. (Placeholder text.)', locale: 'en', placeholder: true };
+      if (p === 'giver-merges') return { data: who === 'pastor' ? [{ id: 4, church_id: 1, keep: GIVERS[0], merge: { ...GIVERS[0], id: 19, name: 'Nakato G.' }, note: null, status: 'pending', proposed_by: { id: 40, name: 'Tina Treasurer' }, proposed_at: '2026-12-20T09:00:00Z', decided_by: null, decided_at: null, decision_note: null }] : [] };
+      if (p === 'findings') return { data: [who === 'pastor' ? { ...FINDING, status: 'accepted', answer: { by: { id: 40, name: 'Tina Treasurer' }, at: '2026-12-23T09:00:00Z', response: 'accept', note: 'Agreed.' } } : FINDING] };
+      if (/^submissions\/\d+\/findings$/.test(p)) return { data: p === 'submissions/2/findings' ? [FINDING] : [] };
+      if (p === 'my/forms') return { data: who === 'treasurer' ? [myForm(1, false), myForm(2, true)] : [], meta: { reminder_days_before: [], reminder_days_after: [] } };
+      const sub = /^submissions\/(\d+)(?:\/(\w+))?$/.exec(p);
+      if (sub) {
+        const id = Number(sub[1]);
+        const part = sub[2];
+        if (part === 'preview') return { answers: ANSWERS, completeness: { pct: 100, missing: [] }, violations: [] };
+        if (part === 'revisions') return { data: [] };
+        if (part === 'suggestions') return { cells: [] };
+        if (!part) return { submission: submission(id, id !== 1, who) };
+      }
+      if (p === 'treasury/weekly' || p === 'audit/churches/1/weekly') return { data: p.startsWith('audit') ? WEEKS.filter((w) => w.church.id === 1) : WEEKS, meta: { page: 1, per_page: 50, total: WEEKS.length } };
+      if (p === 'treasury/exceptions' || p === 'audit/churches/1/exceptions') return { data: EXCEPTIONS, meta: { page: 1, per_page: 50, total: 3 } };
+      if (p === 'treasury/ledger') return { months: ['2026-10', '2026-11', '2026-12'], currency: 'UGX', rows: [{ fund: 'Tithe', kind: 'trust', months: { '2026-10': '5100000.0000', '2026-11': '5600000.0000', '2026-12': '4900000.0000' }, total: '15600000.0000' }, { fund: 'Offering', kind: 'trust', months: { '2026-10': '900000.0000', '2026-11': '840000.0000', '2026-12': '1100000.0000' }, total: '2840000.0000' }] };
+      if (/^treasury\/(trust-local|remittances|reconciliation|trends|statements)$/.test(p)) return { data: [{ church: CHURCH, trust: '2400000.0000', local: '310000.0000', remitted: '2400000.0000', difference: '0.0000' }, { church: { id: 2, name: 'Wandegeya Church' }, trust: '3100000.0000', local: '280000.0000', remitted: '2900000.0000', difference: '200000.0000' }] };
+      if (p === 'districts/3') return { district: DISTRICT, churches: [{ id: 1, name: 'Kasubi Church', treasury_live_from: '2027-01-01' }, { id: 2, name: 'Wandegeya Church', treasury_live_from: null }] };
+      if (p === 'treasury/register') return REGISTER;
+      if (p === 'treasury/analysis') return ANALYSIS;
+      if (p === 'audit/churches') return { data: [{ church: CHURCH, district: DISTRICT, open_exceptions: 2, open_findings: 1, last_audited: { period: 'Q3 2026', at: '2026-10-12T09:00:00Z' } }, { church: { id: 2, name: 'Wandegeya Church' }, district: DISTRICT, open_exceptions: 0, open_findings: 0, last_audited: null }] };
+      if (p === 'audit/periods' && method === 'GET') return { data: [{ id: 1, church_id: 1, period: { id: 3, label: 'Q3 2026' }, starts_on: '2026-07-01', ends_on: '2026-09-30', by: { id: 60, name: 'Ann Auditor' }, at: '2026-10-12T09:00:00Z', note: null }] };
+      if (p === 'auditor-assignments') return { data: ASSIGNMENTS };
+      if (p === 'admin/targets') return { current_page: 1, per_page: 25, total: 2, data: [{ id: 1, form: { id: 2, key: 'church_monthly', name: 'Church monthly report' }, field_key: 'tithe', scope_type: 'church', scope_id: 1, scope_name: 'Kasubi Church', year: 2026, quarter: null, value: '48000000.0000', currency: 'UGX' }, { id: 2, form: { id: 2, key: 'church_monthly', name: 'Church monthly report' }, field_key: 'tithe', scope_type: 'church', scope_id: 2, scope_name: 'Wandegeya Church', year: 2026, quarter: 4, value: '15000000.0000', currency: 'UGX' }] };
+      return undefined;
+    };
+    const data = answer();
+    if (data === undefined) return route.fallback();
+    requests.push({ method, path: p, search: url.search, body: req.postData() ? req.postDataJSON() : null });
+    return json(data);
+  });
+  return { requests };
+}

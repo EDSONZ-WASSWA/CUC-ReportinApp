@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { mayOpen } from '../../../lib/adminAccess';
 import { useAuth } from '../../../lib/auth';
 import { useConfDate } from '../../../lib/useConfDate';
-import { Combobox } from '../../../ui/Combobox';
 import { DatePicker } from '../../../ui/DatePicker';
 import { Modal } from '../../../ui/Modal';
 import { NeuButton } from '../../../ui/NeuButton';

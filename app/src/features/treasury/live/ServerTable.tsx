@@ -1,5 +1,4 @@
 import { useTranslation } from 'react-i18next';
-import i18n from 'i18next';
 
 import { useConfDate } from '../../../lib/useConfDate';
 import { DataTable, type DataColumn } from '../../../ui/DataTable';
@@ -12,7 +11,7 @@ import { useAmount } from './parts';
  * heading; another shows its key.
  */
 export function ServerTable({ data, emptyTitle, onRowPress }: { data: unknown; emptyTitle: string; onRowPress?: (row: Record<string, unknown>) => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { amount } = useAmount();
   const cd = useConfDate();
   const { columns: keys, rows } = rowsOf(data);

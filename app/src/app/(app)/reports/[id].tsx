@@ -91,6 +91,16 @@ export default function ReportDetailScreen() {
     }
   };
 
+  // B5: the cash declaration alone, as a portrait PDF from the same paper model.
+  const exportDeclaration = async () => {
+    setActionError(null);
+    try {
+      await downloadExport(`submissions/${numId}/pdf?part=declaration${exportLocale ? `&locale=${exportLocale}` : ''}`, `${submission.reference_no ?? `submission-${numId}`}-declaration.pdf`);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Export failed');
+    }
+  };
+
   const run = (mut: typeof doReturn, body: { id: number; note?: string }, after?: () => void) => {
     setActionError(null);
     mut.mutate(body, {
@@ -183,6 +193,7 @@ export default function ReportDetailScreen() {
           ) : null}
           {canExport ? <NeuButton title={t('reports.download_pdf')} variant="secondary" onPress={() => void exportFile('pdf')} /> : null}
           {canExport ? <NeuButton title={t('reports.download_xlsx')} variant="secondary" onPress={() => void exportFile('xlsx')} /> : null}
+          {canExport && treasury ? <NeuButton title={t('p11.register.declaration_pdf')} variant="secondary" onPress={() => void exportDeclaration()} /> : null}
           {canExport && enabledLanguages.length > 1 ? (
             <View accessibilityLabel={t('reports.download_language')}>
               <SegmentedControl

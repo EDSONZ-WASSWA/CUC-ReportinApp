@@ -3,9 +3,11 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { mayOpen } from '../../../lib/adminAccess';
+import { mayOpenRegister } from './model';
 import { useAuth } from '../../../lib/auth';
 import { useConfDate } from '../../../lib/useConfDate';
 import { GlassCard } from '../../../ui/GlassCard';
+import { NeuButton } from '../../../ui/NeuButton';
 import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
 import { StatusBadge } from '../../../ui/StatusBadge';
@@ -15,7 +17,7 @@ import { Line } from './parts';
 
 /** History (L311): the church's weeks, newest first; each opens as the paper (the report page). */
 export function HistoryScreen() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { t } = useTranslation();
   const cd = useConfDate();
   const list = useMyForms(true, true);
@@ -25,7 +27,11 @@ export function HistoryScreen() {
     .sort((a, b) => b.period.due_on.localeCompare(a.period.due_on));
   return (
     <Screen>
-      <PageHeader title={t('p11.history.title')} description={t('p11.history.subtitle')} />
+      <PageHeader
+        title={t('p11.history.title')}
+        description={t('p11.history.subtitle')}
+        actions={user && mayOpenRegister(user.roles, can) ? <NeuButton title={t('p11.register.title')} size="sm" variant="secondary" onPress={() => router.push('/(app)/treasury/register' as never)} /> : undefined}
+      />
       <LoadNotice of={list} />
       {list.isLoading ? <SkeletonBlock lines={6} /> : null}
       {!list.isLoading && weeks.length === 0 ? <EmptyState title={t('p11.history.empty')} /> : null}
