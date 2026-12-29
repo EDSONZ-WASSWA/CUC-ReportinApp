@@ -830,10 +830,14 @@ class SubmissionController extends Controller
     public function show(Request $request, Submission $submission): JsonResponse
     {
         $this->canView($request, $submission);
+        // L318, L320.3: the offline store's read is not an opening: no receipt, its own audit context.
+        $forStore = $request->query('for') === 'offline';
         // D75: opening a sent report marks it received for the opener's receiving units. Officers
         // and viewers outside a recipient unit never count (receivingUnitsOf is empty for them);
         // interventions read through InterventionService and never reach this.
-        ReceiptService::autoOnOpen($submission, $request->user());
+        if (! $forStore) {
+            ReceiptService::autoOnOpen($submission, $request->user());
+        }
         $submission->refresh();
 
         $lastEdit = DraftFieldEdit::where('submission_id', $submission->id)
@@ -853,7 +857,7 @@ class SubmissionController extends Controller
         $payload = $this->present($submission, true);
         if ($showsGiving) {
             // L318 (L220.4): the offline store's read is recorded as one; the parameter changes only the context.
-            GivingAccess::record($request->user(), $submission, $request->query('for') === 'offline' ? 'offline_store' : 'submission.show');
+            GivingAccess::record($request->user(), $submission, $forStore ? 'offline_store' : 'submission.show');
         }
         $payload['last_edit'] = $lastEdit ? [
             'user_name' => $lastEdit->user?->name,

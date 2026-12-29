@@ -13,6 +13,7 @@ use App\Models\Form;
 use App\Models\Period;
 use App\Models\Posting;
 use App\Models\Submission;
+use App\Models\SubmissionReceipt;
 use App\Models\SubmissionRevision;
 use App\Models\TreasuryWeekTotal;
 use App\Models\User;
@@ -580,4 +581,17 @@ test('the offline store\'s read is audited as offline_store; the parameter widen
         $read($who, '?for=offline')->assertForbidden();
         expect($rows($who))->toBe([]);
     }
+});
+
+test('the offline store\'s read of a sent report records no receipt; an opening does (L320.3, D75)', function () {
+    [, $treasurer, , $form] = p315Setup('Receipt Church');
+    $sent = p315Send($treasurer, $form, '2026-10-31', 5000);
+    $recipient = $this->makeUser('executive_treasurer');
+    $this->postToUnit($recipient, 'executive_treasurer');
+    $receipts = fn () => SubmissionReceipt::withoutGlobalScope('conference')->where('submission_id', $sent->id)->get();
+
+    $this->getJson("/api/v1/submissions/{$sent->id}?for=offline", p315H($recipient))->assertOk();
+    expect($receipts())->toHaveCount(0)->and($sent->refresh()->received_at)->toBeNull();
+    $this->getJson("/api/v1/submissions/{$sent->id}", p315H($recipient))->assertOk();
+    expect($receipts())->toHaveCount(1)->and($receipts()->first()->source)->toBe('auto');
 });
