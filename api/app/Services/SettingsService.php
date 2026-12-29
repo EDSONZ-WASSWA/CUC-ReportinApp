@@ -11,6 +11,7 @@ use App\Models\PeriodWaiver;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\Translations\FormLabels;
+use App\Services\Treasury\TreasuryRollups;
 use App\Support\ConferenceClock;
 use App\Support\FiscalCalendar;
 use App\Support\Settings\Registry;
@@ -90,6 +91,10 @@ final class SettingsService
                 AuditLogger::record('settings.update', $conferenceId, $actor->id, 'conference', $conferenceId,
                     ['key' => $key, 'old' => $old, 'new' => $value]);
                 $changed[] = $key;
+                // Phase 11 (D47): each change of the giver notice is a new version; givers keep the one they were told.
+                if ($key === 'privacy.giver_notice') {
+                    $settings->write($conferenceId, 'privacy.giver_notice_version', (int) $settings->get('privacy.giver_notice_version', $conferenceId) + 1);
+                }
             }
         });
         $settings->forget($conferenceId);
@@ -180,6 +185,18 @@ final class SettingsService
 
             return preg_match($control, $text) === 1 ? [null, $entry['type'] === 'text' ? 'Remove the control characters.' : 'Write this on one line, without control characters.'] : [$text, null];
         }
+        if ($key === 'privacy.giver_notice') {
+            // Phase 11 (D47): a short notice, read aloud to a new giver.
+            [$text, $error] = self::localizedText($value);
+            if ($error === null && ($text['en'] ?? '') === '') {
+                return [null, 'Write the notice in English.'];
+            }
+            if ($error === null && array_filter($text, fn ($t) => mb_strlen($t) > 2000) !== []) {
+                return [null, 'Each text can have at most 2,000 characters.'];
+            }
+
+            return [$text, $error];
+        }
         if ($entry['type'] === 'integer') {
             return [(int) $value, null];
         }
@@ -209,6 +226,8 @@ final class SettingsService
             'localized_text' => self::localizedText($value),
             'currencies' => self::denominations($conferenceId, $value),
             'fund_columns' => self::fundColumns($value),
+            // Phase 11 (L303.6).
+            'retention' => self::retention($value),
             'figures' => self::figures($conferenceId, $value),
             default => [null, 'This setting cannot be changed here.'],
         };
@@ -286,21 +305,64 @@ final class SettingsService
             'columns.*.label' => ['required', 'array'],
             'columns.*.label.en' => ['required', 'string', 'max:120'],
             'columns.*.label.lg' => ['nullable', 'string', 'max:120'],
-            'columns.*.kind' => ['required', 'in:trust,local'],
+            // Phase 11 (L304.1, D92): `combined` funds belong to a group whose sum is split by money.combined_local_pct.
+            'columns.*.kind' => ['required', 'in:trust,local,combined'],
+            'columns.*.group' => ['nullable', 'string', 'regex:/^[a-z][a-z0-9_]{0,31}$/'],
             'columns.*.order' => ['required', 'integer', 'min:0', 'max:999'],
             'columns.*.active' => ['required', 'boolean'],
         ]);
         if ($validator->fails()) {
             return [null, $validator->errors()->first()];
         }
-        $out = array_map(fn ($c) => [
+        foreach ($value as $c) {
+            $group = $c['group'] ?? null;
+            if ($c['kind'] === 'combined' && ($group === null || $group === '')) {
+                return [null, "{$c['key']}: a combined fund needs its group."];
+            }
+            if ($c['kind'] !== 'combined' && $group !== null && $group !== '') {
+                return [null, "{$c['key']}: only a combined fund has a group."];
+            }
+            if (preg_match('/^local_\d+$/', $c['key']) === 1) {
+                return [null, "{$c['key']}: local_1, local_2 … are the churches' own columns."];
+            }
+        }
+        $out = array_map(fn ($c) => array_filter([
             'key' => $c['key'],
             'label' => array_filter(['en' => $c['label']['en'], 'lg' => $c['label']['lg'] ?? null], fn ($v) => $v !== null && $v !== ''),
             'kind' => $c['kind'],
+            'group' => $c['kind'] === 'combined' ? $c['group'] : null,
             'order' => (int) $c['order'],
             'active' => (bool) $c['active'],
-        ], $value);
+        ], fn ($v) => $v !== null), $value);
         usort($out, fn ($a, $b) => [$a['order'], $a['key']] <=> [$b['order'], $b['key']]);
+
+        return [$out, null];
+    }
+
+    /**
+     * Phase 11 (L303.6, D47): `{giving_rows: {years, action}}`, one entry per known record type.
+     *
+     * @return array{0: mixed, 1: ?string}
+     */
+    private static function retention(mixed $value): array
+    {
+        if (! is_array($value) || ($value !== [] && array_is_list($value))) {
+            return [null, 'Give the retention per record type.'];
+        }
+        $out = [];
+        foreach ($value as $type => $rule) {
+            if (! in_array($type, Registry::RETENTION_TYPES, true)) {
+                return [null, "{$type} is not a record type that is kept."];
+            }
+            $years = is_array($rule) ? ($rule['years'] ?? null) : null;
+            if (! is_int($years) || $years < 1 || $years > 50) {
+                return [null, "{$type}: keep for 1 to 50 years."];
+            }
+            if (($rule['action'] ?? null) !== 'anonymise') {
+                return [null, "{$type}: the only action is anonymise."];
+            }
+            $out[$type] = ['years' => $years, 'action' => 'anonymise'];
+        }
 
         return [$out, null];
     }
@@ -316,6 +378,19 @@ final class SettingsService
             $kind = Registry::FIGURES[$figure] ?? null;
             if ($kind === null) {
                 return [null, "{$figure} is not a dashboard figure."];
+            }
+            // Phase 11 (D81, L307.3): a money figure may come from the treasurers' final weekly totals.
+            if (is_array($source) && ($source['source'] ?? null) === 'treasury') {
+                if ($kind !== 'money') {
+                    return [null, "{$figure}: only a money figure can come from the weekly reports."];
+                }
+                $error = TreasuryRollups::sourceError($conferenceId, $source);
+                if ($error !== null) {
+                    return [null, "{$figure}: {$error}"];
+                }
+                $out[$figure] = TreasuryRollups::normaliseSource($source);
+
+                continue;
             }
             if (! is_array($source) || ! is_string($source['form_key'] ?? null)) {
                 return [null, "{$figure}: choose a form."];

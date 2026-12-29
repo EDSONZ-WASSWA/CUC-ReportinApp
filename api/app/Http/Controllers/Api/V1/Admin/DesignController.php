@@ -9,6 +9,7 @@ use App\Forms\DefinitionUpgrader;
 use App\Forms\Formula\ArrayContext;
 use App\Forms\Formula\Evaluator;
 use App\Forms\Formula\FormulaException;
+use App\Forms\FundExpansion;
 use App\Http\Controllers\Api\V1\ConfigController;
 use App\Http\Controllers\Controller;
 use App\Models\Department;
@@ -297,12 +298,19 @@ class DesignController extends Controller
             $previous = $form->currentVersion;
             $before = ['current_version' => $previous?->version, 'status' => $form->status];
             $def = $draft->definition;
+            // Phase 11 (L302.5): the fund list is expanded into the version as it is published (the
+            // owner approved the unexpanded draft); the app never reads the setting to draw a form.
+            $expanded = FundExpansion::needed($def) ? FundExpansion::expand($def, (int) $form->conference_id) : null;
+            if ($expanded !== null) {
+                $def = $expanded;
+            }
             $department = isset($def['owner_department'])
                 ? Department::query()->where('key', $def['owner_department'])->first()
                 : null;
             // D65, D70: the version carries its cycle and subject level and the date it applies
             // from; the form row follows the version that governs today.
             $draft->update([
+                ...($expanded !== null ? ['definition' => $expanded, 'checksum' => FormVersion::checksumOf($expanded)] : []),
                 'published_at' => now(),
                 'state' => FormVersion::STATE_PUBLISHED,
                 'cycle' => $def['cycle'] ?? $form->cycle,

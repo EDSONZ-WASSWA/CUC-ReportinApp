@@ -65,7 +65,14 @@ final class Definition
     /** @return list<array<string, mixed>> */
     public function checks(): array
     {
-        return $this->data['checks'] ?? [];
+        // Phase 11 (L306.5): server checks have no expression; the server runs them (ServerChecks).
+        return array_values(array_filter($this->data['checks'] ?? [], fn ($c) => ! (is_array($c) && array_key_exists('server', $c))));
+    }
+
+    /** Phase 11 (L306.5): the checks the server runs at the dry run and at send. @return list<array<string, mixed>> */
+    public function serverChecks(): array
+    {
+        return array_values(array_filter($this->data['checks'] ?? [], fn ($c) => is_array($c) && array_key_exists('server', $c)));
     }
 
     /**

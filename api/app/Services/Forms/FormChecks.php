@@ -5,6 +5,7 @@ namespace App\Services\Forms;
 use App\Exceptions\AppException;
 use App\Forms\DefinitionUpgrader;
 use App\Forms\DefinitionValidator;
+use App\Forms\FundExpansion;
 use App\Forms\GivingMarker;
 use App\Http\Controllers\Api\V1\ConfigController;
 use App\Models\Department;
@@ -48,7 +49,8 @@ final class FormChecks
      */
     public static function errors(array $definition, ?Form $form = null): array
     {
-        $v2 = DefinitionUpgrader::toV2($definition);
+        // Phase 11 (L302.5): a draft with `columns_from` / `rows_from` is checked as it will be published.
+        $v2 = FundExpansion::expand(DefinitionUpgrader::toV2($definition));
 
         return [
             ...DefinitionValidator::review($v2, self::unitKeys()),
@@ -59,7 +61,7 @@ final class FormChecks
     /** @return list<array<string, mixed>> every issue the builder shows: errors, then warnings */
     public static function all(array $definition, int $conferenceId, ?Form $form = null): array
     {
-        $v2 = DefinitionUpgrader::toV2($definition);
+        $v2 = FundExpansion::expand(DefinitionUpgrader::toV2($definition), $conferenceId);
 
         return [
             ...self::errors($v2, $form),
