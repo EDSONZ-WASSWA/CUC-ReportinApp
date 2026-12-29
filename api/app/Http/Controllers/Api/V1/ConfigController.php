@@ -8,6 +8,9 @@ use App\Models\Setting;
 use App\Models\Translation;
 use App\Models\User;
 use App\Services\SettingsService;
+use App\Services\System\AppVersions;
+use App\Services\System\Maintenance;
+use App\Services\System\Releases;
 use App\Services\Translations\Terms;
 use App\Services\Translations\TranslationVersion;
 use App\Support\Settings\Registry;
@@ -56,6 +59,9 @@ class ConfigController extends Controller
             ],
             'languages' => self::languages($conferenceId),
             'translations_version' => TranslationVersion::for($conferenceId),
+            // Phase 10 (L274.3, L274.4): the forced update, the deployed release and maintenance.
+            'app' => self::app(),
+            'maintenance' => Maintenance::forConfig(),
         ];
 
         if ($user !== null) {
@@ -71,10 +77,26 @@ class ConfigController extends Controller
                 ],
                 'denominations' => (object) $settings->get('money.denominations', $conferenceId),
                 'fund_columns' => array_values((array) $settings->get('money.fund_columns', $conferenceId)),
+                // Phase 10 (L279.1): minutes in the background before the app locks.
+                'app_lock_minutes' => (int) $settings->get('security.app_lock_minutes', $conferenceId),
             ];
         }
 
         return response()->json($body);
+    }
+
+    /**
+     * Phase 10 (L274.4): the minimum version and store link per phone platform, and the release.
+     *
+     * @return array{min_version: array{android: ?string, ios: ?string}, store_url: array{android: ?string, ios: ?string}, release: array{version: ?string, commit: ?string}|null}
+     */
+    private static function app(): array
+    {
+        $release = Releases::current();
+
+        return AppVersions::all() + [
+            'release' => $release === null ? null : ['version' => $release['version'], 'commit' => $release['commit']],
+        ];
     }
 
     /** GET /privacy (L254.1, public): the owner's approved privacy notice, null until it is set. */

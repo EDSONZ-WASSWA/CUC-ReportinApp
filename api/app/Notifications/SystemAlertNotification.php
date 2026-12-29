@@ -17,8 +17,11 @@ final class SystemAlertNotification extends Notification implements ShouldQueue
 {
     use Queueable;
 
-    /** @param  array<string, string>  $replace */
-    public function __construct(public readonly string $type, public readonly array $replace = [])
+    /**
+     * @param  array<string, string>  $replace
+     * @param  string|null  $url  where the button leads (phase 10: the owner portal); the app's admin pages by default
+     */
+    public function __construct(public readonly string $type, public readonly array $replace = [], public readonly ?string $url = null)
     {
         $this->afterCommit();
     }
@@ -39,6 +42,6 @@ final class SystemAlertNotification extends Notification implements ShouldQueue
             ->subject(__("cuc.mail.{$this->type}.subject", $replace))
             ->line(__("cuc.mail.{$this->type}.line", $replace))
             ->line(__("cuc.mail.{$this->type}.next", $replace))
-            ->action(__("cuc.mail.{$this->type}.action"), rtrim((string) config('app.frontend_url'), '/').'/admin');
+            ->action(__("cuc.mail.{$this->type}.action"), $this->url ?? rtrim((string) config('app.frontend_url'), '/').'/admin');
     }
 }

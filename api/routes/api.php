@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\V1\ExportController;
 use App\Http\Controllers\Api\V1\FormController;
 use App\Http\Controllers\Api\V1\FormRequestController;
 use App\Http\Controllers\Api\V1\FormReviewController;
+use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\InterventionController;
 use App\Http\Controllers\Api\V1\MeSummaryController;
 use App\Http\Controllers\Api\V1\MyFormsController;
@@ -33,6 +34,7 @@ use App\Http\Controllers\Api\V1\SecondStepController;
 use App\Http\Controllers\Api\V1\SessionController;
 use App\Http\Controllers\Api\V1\StaffController;
 use App\Http\Controllers\Api\V1\SubmissionController;
+use App\Http\Controllers\Api\V1\SyncHealthController;
 use App\Http\Controllers\Api\V1\TreasurerRegistrationController;
 use Illuminate\Support\Facades\Route;
 
@@ -430,4 +432,12 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         });
         Route::post('admin/purge', [Admin\OpsAdminController::class, 'purge'])->middleware('permission:data.purge');
     });
+});
+
+// ---- Phase 10 (L276.2, L270.6).
+// The owners' external uptime check: public, no request line, never refused for maintenance.
+Route::get('health', HealthController::class)->middleware('throttle:health');
+Route::middleware(['auth:sanctum', 'conference', 'password.changed', 'second.step', 'approved'])->group(function () {
+    // The offline queue's state of this session (counts and codes only).
+    Route::post('me/sync-health', [SyncHealthController::class, 'store'])->middleware('throttle:sync-health');
 });

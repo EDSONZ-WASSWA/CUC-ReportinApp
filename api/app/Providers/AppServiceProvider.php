@@ -10,6 +10,7 @@ use App\Services\Structure\StructureTimeline;
 use App\Services\Translations\Terms;
 use App\Support\CurrentConference;
 use App\Support\IdleTokens;
+use App\Support\Observability\SlowQueries;
 use App\Support\Security\BreachedPasswordVerifier;
 use App\Support\Settings\Settings;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -80,5 +81,16 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('announcement-uploads', fn (Request $request) => $request->hasFile('attachment')
             ? Limit::perMinute(10)->by('announcement-uploads:'.($request->user()?->id ?? $request->ip()))
             : Limit::none());
+
+        // ---- Phase 10.
+        // L268.6: a query slower than health.slow_query_ms is written to the slow-query file.
+        SlowQueries::listen();
+        // L270.6: the offline queue's state, 30 an hour per session.
+        RateLimiter::for('sync-health', fn (Request $request) => Limit::perHour(30)
+            ->by('sync-health:'.($request->user()?->currentAccessToken()?->getKey() ?? $request->ip())));
+        // L276.2: the uptime check, 60 a minute per address.
+        RateLimiter::for('health', fn (Request $request) => Limit::perMinute(60)->by('health:'.$request->ip()));
+        // L267.2: the portal's sign-in forms, 20 a minute per address (the account locks still apply).
+        RateLimiter::for('owner-sign-in', fn (Request $request) => Limit::perMinute(20)->by('owner-sign-in:'.$request->ip()));
     }
 }

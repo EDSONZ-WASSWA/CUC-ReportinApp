@@ -177,6 +177,9 @@ return [
         'backup_key_missing' => 'Backups cannot run: the system owners\' backup key (BACKUP_PUBLIC_KEY) is not set or not valid.',
         'encryption_unavailable' => 'Backups cannot run: the server cannot encrypt them (the PHP sodium extension is missing).',
         'backup_failed' => 'The backup could not be made (:error_code). The system owners and IT admins have been told.',
+        // ---- Phase 10 (L274.3, L274.4).
+        'maintenance' => 'We are updating the system. Please try again shortly.',
+        'update_required' => 'Please update the app to continue.',
     ],
 
     'password_reset' => [
@@ -260,6 +263,19 @@ return [
             'line' => ':name asked to close their account.',
             'next' => 'Once their posts are handed over, close the request at the console (users:privileged close).',
             'action' => 'Open the console',
+        ],
+        // ---- Phase 10 (L276.3, L276.4): route patterns, error codes and percentages only.
+        'error_spike' => [
+            'subject' => ':app: many server errors',
+            'line' => ':count of the last :total requests (:pct %) failed with a server error in the last :minutes minutes.',
+            'next' => 'Routes: :routes. Error codes: :codes. Open the owner portal\'s Requests and Logs pages to see them.',
+            'action' => 'Open the owner portal',
+        ],
+        'disk_nearly_full' => [
+            'subject' => ':app: the disk is nearly full',
+            'line' => 'The :disk disk is :pct % full (the alert is set at :limit %).',
+            'next' => 'Free some space or raise the hosting quota soon: backups and uploads fail when the disk is full.',
+            'action' => 'Open the owner portal',
         ],
     ],
 
@@ -421,6 +437,16 @@ return [
             'title' => 'A database backup failed',
             'body' => 'The backup could not be made (:error). Open Backups to run it again.',
         ],
+        // ---- Phase 10 (L274.3): the IT admins are told when maintenance starts and ends.
+        'maintenance_started' => [
+            'title' => 'Maintenance mode is on',
+            'body' => 'The system owners turned maintenance on: ":message". Expected end: :until. You can still sign in and use the app.',
+        ],
+
+        'maintenance_ended' => [
+            'title' => 'Maintenance mode is off',
+            'body' => 'The system owners turned maintenance off. Everyone can use the app again.',
+        ],
     ],
 
     // Phase 9: words the security notices fill in.
@@ -521,5 +547,10 @@ return [
         'draft' => 'Draft',
         // L190: a field the sender marked not applicable.
         'na' => 'N/A',
+    ],
+
+    // ---- Phase 10 (L274.3): words the maintenance notice fills in.
+    'maintenance' => [
+        'no_end' => 'not set',
     ],
 ];

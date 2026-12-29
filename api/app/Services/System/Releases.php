@@ -23,6 +23,14 @@ final class Releases
         return is_array($data) && ! array_is_list($data) ? self::entry($data) : null;
     }
 
+    /** Phase 10 (L272.1): the Expo SDK the build used (`expo_sdk` in the release file), or null. */
+    public static function expoSdk(): ?string
+    {
+        $data = self::readJson((string) config('cuc.release.file'));
+
+        return is_array($data) ? self::text($data['expo_sdk'] ?? null, 20, '/^[0-9A-Za-z.~^\-]+$/') : null;
+    }
+
     /**
      * The history, newest first.
      *
