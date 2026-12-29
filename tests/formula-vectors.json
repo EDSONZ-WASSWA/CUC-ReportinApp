@@ -560,6 +560,42 @@
             "expect": null
         },
         {
+            "name": "countdistinct counts a record once, by its id",
+            "expr": "countdistinct($t.giver)",
+            "values": {
+                "t": {
+                    "r1": { "giver": { "id": 1, "name": "Nakato", "gender": "F" } },
+                    "r2": { "giver": { "id": 2, "name": "Okello", "gender": "M" } },
+                    "r3": { "giver": { "id": 1, "name": "Nakato", "gender": "F" } },
+                    "r4": { "giver": null }
+                }
+            },
+            "expect": 2
+        },
+        {
+            "name": "countdistinct same id with another name is one entry",
+            "expr": "countdistinct($t.giver)",
+            "values": {
+                "t": {
+                    "r1": { "giver": { "id": 5, "name": "Achan" } },
+                    "r2": { "giver": { "id": 5, "name": "Achan Grace" } }
+                }
+            },
+            "expect": 1
+        },
+        {
+            "name": "countdistinct records without an id compare whole",
+            "expr": "countdistinct($t.g)",
+            "values": {
+                "t": {
+                    "r1": { "g": { "kind": "loose", "n": 1 } },
+                    "r2": { "g": { "kind": "loose", "n": 1 } },
+                    "r3": { "g": { "kind": "loose", "n": 2 } }
+                }
+            },
+            "expect": 2
+        },
+        {
             "name": "monthly_sum reads cross-form total",
             "expr": "monthly_sum('e.e1')",
             "values": [],
