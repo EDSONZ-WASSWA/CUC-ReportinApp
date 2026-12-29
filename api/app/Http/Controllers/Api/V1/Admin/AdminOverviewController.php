@@ -64,6 +64,7 @@ class AdminOverviewController extends Controller
             $out['teams'] = [
                 'departments' => Department::query()->count(),
                 'active_delegations' => Delegation::query()
+                    ->where('confirmation', Delegation::CONFIRMED)
                     ->whereNull('revoked_at')
                     ->where(fn ($q) => $q->whereNull('expires_on')->orWhere('expires_on', '>=', ConferenceClock::today($user->conference_id)))
                     ->count(),

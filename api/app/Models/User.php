@@ -285,6 +285,8 @@ class User extends Authenticatable
         return $this->rememberPosting('assistant_seats', fn () => OfficerAssistant::withoutGlobalScope('conference')
             ->where('conference_id', $this->conference_id)
             ->where('assistant_user_id', $this->id)
+            // L265.2: a seat the officer has not confirmed grants nothing.
+            ->where('confirmation', OfficerAssistant::CONFIRMED)
             ->pluck('permissions'))
             ->flatMap(fn (?array $json) => $json ?? Access::grants()[Access::OFFICER_ASSISTANT])
             ->contains($model->name);

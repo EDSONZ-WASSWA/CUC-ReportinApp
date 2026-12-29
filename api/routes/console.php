@@ -39,6 +39,8 @@ Schedule::command('backup:remind')->dailyAt('08:00')->timezone($tz);
 
 // Expired password-reset tokens: the broker deletes a token when it is used, never when it lapses.
 Schedule::command('auth:clear-resets')->hourly();
+// L265.2: seats and delegations their officer has not confirmed within 7 days lapse.
+Schedule::command('confirmations:lapse')->hourly();
 
 // Failed jobs are kept a week for diagnosis, then pruned.
 Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:00')->timezone($tz);

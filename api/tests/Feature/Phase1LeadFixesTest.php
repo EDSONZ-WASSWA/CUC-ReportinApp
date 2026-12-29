@@ -128,6 +128,7 @@ test('the assistant role grants nothing without a live seat (fail closed)', func
     $officer = $this->makeUser('president');
     $seat = OfficerAssistant::withoutGlobalScope('conference')->create([
         'conference_id' => $this->cuc()->id, 'assistant_user_id' => $user->id, 'officer_user_id' => $officer->id, 'permissions' => null,
+        'confirmation' => 'confirmed',
     ]);
     lfTeam();
     expect($user->fresh()->hasPermissionTo('reports.view.all'))->toBeTrue();
@@ -254,7 +255,7 @@ test('the PHP dumper leaves out only real generated columns', function () {
 
 // ---------------------------------------------------------------- 6: D67 accountability
 
-test('granting a delegation tells the officer who asked, and the audit records it', function () {
+test('preparing a delegation tells the officer who asked, and the audit records it', function () {
     $admin = $this->makeUser('it_admin');
     $president = $this->makeUser('president');
     $delegate = $this->makeUser('district_pastor', $this->district('Masaka'));
@@ -265,10 +266,11 @@ test('granting a delegation tells the officer who asked, and the audit records i
         'scope_id' => $district->id, 'expires_on' => now()->addDays(10)->toDateString(),
     ], lfh($admin))->assertCreated()->json('delegation.id');
 
-    $note = AppNotification::withoutGlobalScope('conference')->where('user_id', $president->id)->where('type', 'delegation_granted')->sole();
+    // L265.2: the officer is asked to confirm it; the delegate hears nothing until then.
+    $note = AppNotification::withoutGlobalScope('conference')->where('user_id', $president->id)->where('type', 'delegation_requested')->sole();
     expect($note->data['delegation_id'])->toBe($id)
         ->and($note->body)->toContain($delegate->name)->toContain($district->name)
-        ->and(AppNotification::withoutGlobalScope('conference')->where('user_id', $delegate->id)->where('type', 'delegation_granted')->exists())->toBeFalse();
+        ->and(AppNotification::withoutGlobalScope('conference')->where('user_id', $delegate->id)->exists())->toBeFalse();
     $audit = AuditLog::withoutGlobalScope('conference')->where('action', 'delegation.create')->sole();
     expect($audit->meta['notified'])->toBe([$president->id])->and($audit->meta['requested_by'])->toBe($president->id);
 });

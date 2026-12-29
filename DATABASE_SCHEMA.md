@@ -10,6 +10,8 @@ Every new migration is described here **before** it is written: date, phase, fil
 
 | Date | Phase | Migration | Change | Why |
 |---|---|---|---|---|
+| 2026-12-29 | p9 | `2026_12_29_980002_add_subject_index_to_audit_logs.php` | Index only, no data change: `audit_logs` gains `audit_logs_subject_index (subject_type, subject_id)`. It serves the readers that look an entry up by what it is about, without the person: an intervention's views (`intervention.view` on its report), the audit log's `subject_type`/`subject_id` filter and a report's history, which would otherwise read every row of the conference; the log is never deleted and grows for 20 years (D55). In place and non-blocking on MariaDB. `down()` drops the index. | D55, L265.4 |
+| 2026-12-29 | p9 | `2026_12_29_980001_add_confirmation_to_seats_and_delegations.php` | Additive, with a data step. `officer_assistants` gains `confirmation` varchar(12) not null default `pending` (`pending`, `confirmed`, `declined`, `lapsed`), `prepared_by` bigint unsigned null FK → `users` (the IT admin who prepared the seat; null on older rows), `lapses_at` timestamp null and `decided_at` timestamp null, and the index `officer_assistants_confirmation_index (conference_id, confirmation)`. `delegations` gains `confirmation`, `lapses_at` and `decided_at` (the same; `granted_by` already names who prepared it, `requested_by` the officer who confirms) and `delegations_confirmation_index (conference_id, confirmation)`. Existing rows are set to `confirmed` with `decided_at` = `created_at`, so every live seat and delegation stays live; a new row is `pending` unless the code says otherwise (fail closed). `down()` drops the columns and indexes. | L265.2, D19, D62, D67, L241 |
 | 2026-12-29 | p9 | `2026_12_29_970003_add_support_manage_permission.php` | Data only (spatie permission rows), no schema change: the permission `support.manage`, granted to `it_admin` in every conference. The permission cache is cleared. No other grant is touched. `down()` removes the permission and its grants. | L253.1 |
 | 2026-12-29 | p9 | `2026_12_29_970002_create_support_issues_table.php` | New table `support_issues` (below): the IT admin's support log. No existing data. `down()` drops the table. | L251.5, L253 |
 | 2026-12-29 | p9 | `2026_12_29_970001_create_scheduled_task_runs_table.php` | New table `scheduled_task_runs` (below): the last run of each scheduled command, written by the scheduler's hooks, read by `GET /admin/system/status`. One row per command, updated in place (not one row per run). No existing data. `down()` drops the table. | L252.1 |
@@ -403,7 +405,7 @@ All tenant tables: `conference_id` FK with the global scope; soft deletes; `aliv
 | meta | longtext | YES |  |
 | created_at | timestamp | NO |  |
 
-Indexes: `(conference_id, created_at)` (baseline); `audit_logs_read_dedupe_index` `(user_id, action, subject_type, subject_id, created_at)` (p6, L196: the autosave's 30-minute `giving.view` check); `audit_logs_conference_action_index` `(conference_id, action)` (p9, L243: the audit log's action and category filters and its action menu). The `conference_id` foreign key uses the first, the `user_id` foreign key the second (InnoDB dropped the index it had made for that key when the second was added).
+Indexes: `(conference_id, created_at)` (baseline); `audit_logs_read_dedupe_index` `(user_id, action, subject_type, subject_id, created_at)` (p6, L196: the autosave's 30-minute `giving.view` check); `audit_logs_conference_action_index` `(conference_id, action)` (p9, L243: the audit log's action and category filters and its action menu). The `conference_id` foreign key uses the first, the `user_id` foreign key the second (InnoDB dropped the index it had made for that key when the second was added). `audit_logs_subject_index` `(subject_type, subject_id)` (p9, L265.4).
 
 ### `backups`
 
@@ -520,6 +522,11 @@ Indexes: `(conference_id, created_at)` (baseline); `audit_logs_read_dedupe_index
 | created_at | timestamp | YES |  |
 | updated_at | timestamp | YES |  |
 | deleted_at | timestamp | YES |  |
+| confirmation | varchar(12) | NO | MUL (p9, L265.2; default `pending`) |
+| lapses_at | timestamp | YES | (p9, L265.2) |
+| decided_at | timestamp | YES | (p9, L265.2) |
+
+(`requested_by`, added in p1, names the officer who asked.) A delegation grants only when `confirmation` is `confirmed` by that officer (L265.2), it is not revoked and `expires_on` has not passed.
 
 ### `departments`
 
@@ -732,6 +739,12 @@ Rows older than 7 days are pruned daily by the scheduled `queue:prune-failed --h
 | created_at | timestamp | YES |  |
 | updated_at | timestamp | YES |  |
 | deleted_at | timestamp | YES |  |
+| confirmation | varchar(12) | NO | MUL (p9, L265.2; default `pending`) |
+| prepared_by | bigint(20) unsigned | YES | MUL FK→users (p9, L265.2) |
+| lapses_at | timestamp | YES | (p9, L265.2) |
+| decided_at | timestamp | YES | (p9, L265.2) |
+
+A seat grants only when `confirmation` is `confirmed`: the officer named in `officer_user_id` confirms it (L265.2). A pending one lapses at `lapses_at` (7 days after it was prepared).
 
 ### `periods`
 

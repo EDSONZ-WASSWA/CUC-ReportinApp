@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\BackupController;
 use App\Http\Controllers\Api\V1\ChurchController;
 use App\Http\Controllers\Api\V1\ChurchFiguresController;
 use App\Http\Controllers\Api\V1\ConfigController;
+use App\Http\Controllers\Api\V1\ConfirmationController;
 use App\Http\Controllers\Api\V1\DashboardController;
 use App\Http\Controllers\Api\V1\DeletionRequestController;
 use App\Http\Controllers\Api\V1\DeviceController;
@@ -218,6 +219,13 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         Route::get('reports/routed', [RoutedReportsController::class, 'index']);
 
         Route::get('directory/org', [DirectoryController::class, 'org']);
+        // L265.2: the officer named in a seat or a delegation confirms or declines it.
+        Route::get('me/confirmations', [ConfirmationController::class, 'index']);
+        Route::post('assistant-seats/{id}/confirm', [ConfirmationController::class, 'confirmSeat'])->whereNumber('id');
+        Route::post('assistant-seats/{id}/decline', [ConfirmationController::class, 'declineSeat'])->whereNumber('id');
+        Route::post('delegations/{id}/confirm', [ConfirmationController::class, 'confirmDelegation'])->whereNumber('id');
+        Route::post('delegations/{id}/decline', [ConfirmationController::class, 'declineDelegation'])->whereNumber('id');
+
         Route::get('announcements', [AnnouncementController::class, 'index']);
         // L203.5: one announcement, the inbox item's shape; 404 for anyone it is not for.
         Route::get('announcements/{announcement}', [AnnouncementController::class, 'show'])->whereNumber('announcement');

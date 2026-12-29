@@ -114,7 +114,7 @@ test('the pastor and a fill delegate keep the draft on every screen', function (
     [$grid, $youth] = p7dDrafts();
     $delegate = $this->makeUser('district_pastor', $this->district('Masaka'));
     app(CurrentConference::class)->within($this->cuc()->id, fn () => Delegation::query()->create([
-        'user_id' => $delegate->id, 'form_id' => null, 'scope_type' => 'district', 'scope_id' => $this->district->id, 'granted_by' => $this->officer->id,
+        'user_id' => $delegate->id, 'form_id' => null, 'scope_type' => 'district', 'scope_id' => $this->district->id, 'granted_by' => $this->officer->id, 'confirmation' => 'confirmed',
     ]));
     $drafting = ['draft', 'due_soon', 'overdue'];
 

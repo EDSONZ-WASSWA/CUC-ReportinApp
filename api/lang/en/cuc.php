@@ -41,6 +41,9 @@ return [
         'no_email' => 'Your account has no email address to send the test to.',
         'mail_failed' => 'The test email could not be sent. Check the mail settings of the server.',
         'resolution_required' => 'Write what was done before marking the issue resolved.',
+        // L265 (after the API review).
+        'policy_approval_required' => 'This version changes the due date. Say who approved the change, the minute or letter, and the day.',
+        'report_not_sent' => 'This report has not been sent yet. An intervention is asked for on a sent report only.',
         'account_exists' => 'An account with this email address or phone number already exists.',
         'invalid_phone' => 'Enter a valid phone number.',
         'district_not_in_zone' => 'That district does not belong to the zone you chose.',
@@ -340,6 +343,23 @@ return [
             'title' => 'Delegation granted at your request',
             'body' => ':name may fill :form for :district until :until.',
         ],
+        // L265.2: the officer named confirms or declines what the IT admin prepared.
+        'delegation_requested' => [
+            'title' => 'A delegation waits for your confirmation',
+            'body' => ':name would fill :form for :district until :until. Confirm or decline it; it lapses in 7 days.',
+        ],
+        'assistant_seat_requested' => [
+            'title' => 'An assistant\'s seat waits for your confirmation',
+            'body' => ':name would become your officer assistant. Confirm or decline it; it lapses in 7 days.',
+        ],
+        'confirmation_declined' => [
+            'title' => 'Declined by the officer',
+            'body' => ':officer declined the :kind for :name.',
+        ],
+        'confirmation_lapsed' => [
+            'title' => 'Lapsed without an answer',
+            'body' => 'The :kind for :name was not confirmed within 7 days and has lapsed.',
+        ],
         'form_review_requested' => [
             'title' => 'Please review :form',
             'body' => 'Version :version of :form is ready for your approval.',
@@ -440,6 +460,9 @@ return [
             'posting_changed' => 'The IT admin changed your posting.',
             'unlocked' => 'The IT admin unlocked sign-in to your account.',
             'signed_out' => 'The IT admin signed your account out on every device.',
+            // L265.2: told when the officer confirms what the IT admin prepared.
+            'assistant_seated' => 'You were given an officer assistant\'s seat, prepared by the IT admin and confirmed by the officer.',
+            'delegation_granted' => 'You were given a delegation to fill a district\'s reports, prepared by the IT admin and confirmed by the officer.',
         ],
     ],
 
@@ -449,6 +472,14 @@ return [
 
     'delegation' => [
         'all_forms' => 'all forms',
+    ],
+
+    // L265.2: what an officer confirms, as the notices word it.
+    'confirmation' => [
+        'kind' => [
+            'assistant_seat' => 'officer assistant\'s seat',
+            'delegation' => 'delegation',
+        ],
     ],
 
     // L197: the compiled zone summary and Union report (never late or on time, D53).

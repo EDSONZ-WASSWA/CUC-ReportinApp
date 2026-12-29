@@ -259,10 +259,13 @@ class DesignController extends Controller
     {
         $this->mustDesign($request->user(), $form);
         $user = $request->user();
+        // L265.1: a version that changes the due rule in force names the policy approval too.
+        $input = $request->validate(PolicyApproval::rules($user->conference_id, false));
+        $policyApproval = isset($input['approval']) ? PolicyApproval::from($input) : null;
 
         // Every check runs again on the rows locked for the write (P5R-06): of two publishes at
         // once, the second finds no version in review and is refused.
-        $result = DB::transaction(function () use ($form, $user) {
+        $result = DB::transaction(function () use ($form, $user, $policyApproval) {
             [$form, $draft] = FormReviewFlow::lockDraft($form);
             if ($draft === null) {
                 throw AppException::invalid('no_draft', 'form', [], 'No draft version to publish');
@@ -275,6 +278,10 @@ class DesignController extends Controller
             }
             // L213.1: another form may have taken the display name since the draft was saved.
             FormChecks::assertDisplayNameFree($draft->definition ?? [], $form);
+            // L265.1: the owner's approval of the version is not the policy approval of a new due date.
+            if ((FormImpact::dueRule($form, $draft)['changes'] ?? false) && $policyApproval === null) {
+                throw AppException::invalid('policy_approval_required', 'approval');
+            }
 
             $cycle = FormImpact::cycleOf($draft, $form);
             $own = $draft->definition['applies_from'] ?? null;
@@ -311,7 +318,7 @@ class DesignController extends Controller
                 'status' => $form->status === 'retired' ? 'retired' : 'published',
             ]);
             $form->syncGoverningShape();
-            $this->syncDueRule($form->fresh(), $def, $user);
+            $this->syncDueRule($form->fresh(), $def, $user, $policyApproval);
             $linked = $draft->request;
             if ($linked && ! $linked->isClosed()) {
                 FormRequests::follow($linked, FormRequest::PUBLISHED, $user, 'form.publish');
@@ -619,13 +626,16 @@ class DesignController extends Controller
     }
 
     /** Effective date for a form that has no reports yet: its own rules apply to every period. */
-    private const FROM_START = '2000-01-01';
+    private const FROM_START = FormImpact::FROM_START;
 
     /**
      * D33: the definition's due_rule becomes a form reporting-policy row, effective from the next
-     * period (or at once for a form with no reports), only when it differs from the rule in force.
+     * period (or at once for a form with no reports), only when it differs from the form's row.
+     * L265.1: the policy approval, when the publish names one, goes on the row and its audit entry.
+     *
+     * @param  array{by: string, reference: string, on: string}|null  $approval
      */
-    private function syncDueRule(Form $form, array $definition, User $user): void
+    private function syncDueRule(Form $form, array $definition, User $user, ?array $approval = null): void
     {
         $days = $definition['due_rule']['offset_days'] ?? null;
         if (! is_numeric($days)) {
@@ -637,7 +647,7 @@ class DesignController extends Controller
         $stored = ReportingPolicy::query()->where('scope', 'form')->where('form_id', $form->id)->where('key', 'due_rule')
             ->where('effective_from', '<=', $from)->orderByDesc('effective_from')->orderByDesc('id')->value('value');
         if ($stored != $value) {
-            ReportingRules::put($user, 'form', null, $form, 'due_rule', $value, 'Published in the form builder', $hasReports ? null : self::FROM_START);
+            ReportingRules::put($user, 'form', null, $form, 'due_rule', $value, 'Published in the form builder', $hasReports ? null : self::FROM_START, $approval);
         }
     }
 
