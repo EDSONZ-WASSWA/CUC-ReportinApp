@@ -528,6 +528,21 @@ She never edits a church's record. A correction goes to the treasurer as a findi
 5. **The field search never enters a block's table (nit 3),** with or without `_totals`, as the rule says.
 6. **The app repeats its passes until nothing changes (nit 4),** as the server does. So a table column that reads a calculated field gets the new value.
 7. **Shared cases.** `tests/row-calc-vectors.json` gains two cases: a column with no figure has no total, and a table column reads a calculated field's new value. Both sides run them.
+**L331. The app reads other sections as the server does, on every form (the review of 7fd61cc, 30 December 2026: changes required, 1 major).**
+1. **The fault.** The fill screen gave the calculator access to other sections (`across`) only on treasury forms. On every other form, a plain name could not read a field in another section, while the server's search reads every non-table section.
+   - `district_monthly`'s `e_not_submitted = $a_organised_churches - $e_submitted` gave blank in the app and 2 on the server.
+   - So the first edit marked it changed, the server answered 2, and the report saved itself every 1.5 seconds without end: the L329 fault on a second form.
+   - `land_q`'s defaults that count other sections' tables have the same cause.
+2. **The rule: every form gets `across`, and it matches the server.**
+   - A plain name reads a field in any section that is not a table.
+   - `$table.col` reads the column of a repeating table, a matrix or a church table.
+   - A field hidden by `visible_if` reads as blank (L122).
+   - A row reads its own cells for its table's columns (L325), and form fields for other names.
+3. **The server's value wins after a save.** A calculated path is never kept marked as changed after a save: the answer replaces it, as `editedPaths` already does for edits. A future disagreement between the two calculators can then never set off a save loop, though it would still be a fault to fix.
+4. **Proof:**
+   - Vitest runs `district_monthly`'s `e_not_submitted` and one `land_q` default as the fill screen calls them.
+   - Vitest saves with a calculated path that differs from the answer, and nothing more is saved.
+   - A real test on the district pastor's `district_monthly` types in section E, saves, then types elsewhere, and exactly one save follows.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
