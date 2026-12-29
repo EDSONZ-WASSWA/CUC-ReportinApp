@@ -285,6 +285,29 @@ She never edits a church's record. A correction goes to the treasurer as a findi
 9. **The register (#19) and the analysis (#20) follow D91 as built:** every active fund is its own column or row. The paper's single "Combined Offering" column and its eight categories stay the owner's questions P61 to P67.
 10. **No formula vectors are added.** The engine did not change: the new totals are written with the existing `sum`, `sumcol` and `round`.
 
+**L314. L313 as built (29 December 2026).**
+1. **The backend's choices B15 to B17 are accepted:**
+   - B15: a new correction on an audited period is refused when the finding is raised, not only when it is confirmed. Raising, confirming and marking lock the church's row, so a mark and a finding cannot cross. A finding with only a note is still allowed after the mark.
+   - B16: a dashboard figure with `source: treasury` is summed month by month from the final week totals of the live churches in scope, in the default currency. A month counts for a church that is live on its first day. A target cannot be a treasury figure.
+   - B17: a rolled-up field's measure follows its label: "Received" is the total, and "Remitted" is the remitted part.
+2. **The church-figures report and the quarter tab keep reading the forms' figures.** For a live church those figures are already filled from the weekly reports and locked (L307), so the forms and the treasury agree, and a figure has one source.
+3. **No rule is added for an accepted correction stuck in an audited period.** Marking is refused while a finding is open (L313.3), so through the API that state cannot arise.
+4. **The fields filled from the weekly reports (L313.7), for the owner to check:**
+
+   | Form | Field | Filled from |
+   |---|---|---|
+   | church_tithe_q | `m1_received`, `m2_received`, `m3_received` | tithe, total, each month of the quarter |
+   | church_tithe_q | `m1_remitted`, `m2_remitted`, `m3_remitted` | tithe, remitted, each month of the quarter |
+   | stewardship_q | row `tithe_returned` | tithe, total, each month of the quarter |
+   | church_monthly | `tithe_ytd` | tithe, total, the period |
+   | church_monthly | `kireka_ytd` | Kireka Hospital, total, the period |
+   | church_monthly | `camp_offering_ytd`, `camp_expense_ytd` | camp meeting offering and expense, total, the year to date |
+   | monthly_financial | `tithe`, `camp_off`, `sabbath_13`, `prime`, `hope_tv`, `adra` | the fund of that name, remitted, the period |
+
+   - These stay typed: stewardship_q `offering_given`, church_monthly `offering_ytd`, monthly_financial `combined_offering` and `kah`, church_tithe_q `quarterly_target`, and every calculated field.
+   - Their questions are for the owner: which funds count as "offering"; whether monthly_financial's "Combined offering" is the whole offering or the remitted half; what KAH stands for (P29); the church_tithe_q headings (P26); and whether the camp meeting year is the calendar year.
+   - Proof: `tools/verify_forms.py` found 0 problems. Before and after, each form's paper model is identical, and its PDF is pixel-identical page by page.
+
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
 The proposed `church_weekly` follows INVENTORY #17 and #18. These are the choices that stand in for the open questions. Each is marked in the definition as `"proposal": "Pnn"`:
