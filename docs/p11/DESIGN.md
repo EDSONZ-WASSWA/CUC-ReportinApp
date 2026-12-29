@@ -308,6 +308,45 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - Their questions are for the owner: which funds count as "offering"; whether monthly_financial's "Combined offering" is the whole offering or the remitted half; what KAH stands for (P29); the church_tithe_q headings (P26); and whether the camp meeting year is the calendar year.
    - Proof: `tools/verify_forms.py` found 0 problems. Before and after, each form's paper model is identical, and its PDF is pixel-identical page by page.
 
+**L315. After the independent review (technical-reviewer, 29 December 2026: 4 major, 13 minor, nits).**
+1. **Ending an auditor assignment only shortens it (M1, L310.2, D2).**
+   - `POST /auditor-assignments/{id}/end` takes a date no later than the current end and no earlier than today or the start.
+   - It is refused on a declined or lapsed assignment.
+   - A longer assignment is a new assignment, which waits for the Executive Treasurer when the IT admin makes it.
+   - The audit records `{from, to}`.
+2. **The client never names a church in a report (M2).**
+   - `_church_id` and `_church_name` are never taken from the client. A church-table row or a block whose key is not in the report's stored structure is dropped.
+   - The roll-up fill also skips any church that is not in the report's district for the period, or is not its own church.
+3. **Reading corrections on giving is audited (M3, D2).**
+   - An answer that shows a reader an unmasked correction on a giver cell or a giver row writes `giving.view` (deduplicated per report and reader, as the givers search does). It is sent `no-store`, with no ETag.
+   - This covers `GET /findings`, `GET /submissions/{id}/findings` and the raise, answer and confirm answers.
+4. **Nothing reopens an audited period (M4, L313.3).**
+   - Returning a treasury report whose week is in an audited period is refused with `409 period_audited`. So is any other path that clears a confirmation, or saves a draft of such a week.
+   - Marking a period "Audited" is refused with `409 weeks_open` while a week of it is sent but not yet final. An auditor marks a complete period.
+5. **Minors:**
+   1. "Similar names" is for the church's treasurer and assistant only. Reading the merge proposals writes `giving.view`.
+   2. Merge proposals are filtered in SQL before the limit.
+   3. Retention also strips the names in `previous_answers` and in findings' corrections. Lowering `privacy.retention` after a system owner confirmed it clears the confirmation, so a system owner must confirm again (D47, D55).
+   4. An auditor gets one notice for one confirmation (`tellAccount: false`).
+   5. The weeks list shows a total only for a final week.
+   6. Alignment: the API sends `left`, `center` or `right`, the schema's words, and the app reads them as they are.
+   7. The N+1 queries are removed: sign-off summaries, visible findings, kept ids and live churches, loaded once per request.
+   8. The races are closed:
+      - an edit of a treasury report locks the church row, as marks and findings do;
+      - the slip check runs inside the pastor's sign-off transaction;
+      - two treasurer approvals lock the church row.
+   9. A correction's staleness check is strict after normalising, so a typed 0 is not taken for a blank.
+   10. The app opens the analysis to everyone the API lets read it: the API names that right in the account's abilities, and the app's guard uses it.
+   11. The Excel exports of the register, the analysis and the statements write money as numbers, with the paper's page setup, column widths and a frozen header (D30), as the paper exports do.
+   12. Labels holding `{local_pct}` keep the token in the definition and are filled from the version's own percentage. A test proves a republish after a change of percentage.
+   13. The validator checks a matrix-row roll-up's `parts` against the columns, refuses one outside `blocks`, and checks server-check `params`.
+6. **Nits:**
+   - Fixed:
+     - `?part=declaration` tries the letterhead section first, then a page break;
+     - `weeks_final` counts weeks whatever the fund filter;
+     - a fund with no `active` key counts as active everywhere.
+   - Kept, as decided earlier: Note 2's wording (P60, the owner's to confirm); every active fund as a cash-book column (D91), which the IT admin can switch off fund by fund; the seeded fund list (a default in settings data, only for an empty list); the register and the analysis in English, as their papers are.
+
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
 The proposed `church_weekly` follows INVENTORY #17 and #18. These are the choices that stand in for the open questions. Each is marked in the definition as `"proposal": "Pnn"`:
