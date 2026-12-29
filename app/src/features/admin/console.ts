@@ -21,7 +21,7 @@ export type Queues = {
 export type Download = { backup_never_downloaded?: boolean; backup_days_since_download?: number | null };
 
 export type QueueLine = { key: string; count?: number };
-export type QueueItem = { key: string; lines: QueueLine[]; href: string | null; urgent: boolean };
+export type QueueItem = { key: string; lines: QueueLine[]; href: string; urgent: boolean };
 
 const COUNTS = [
   // key, page, urgent
@@ -31,8 +31,7 @@ const COUNTS = [
   ['form_requests', '/(app)/admin/forms', false],
   ['interventions', '/(app)/admin/interventions', false],
   ['backups', '/(app)/admin/backups', true],
-  // The support log's screen is a later part: the count shows without a link until it exists.
-  ['support_issues', null, false],
+  ['support_issues', '/(app)/admin/support', false],
   ['locked_accounts', '/(app)/admin/users?locked=1', true],
   ['deletion_requests', '/(app)/admin/deletion-requests', false],
 ] as const;
@@ -67,7 +66,7 @@ export type ConsoleSection = { key: string; links: ConsoleLink[] };
 const link = (labelKey: string, href: string, permissions: readonly string[], danger?: boolean): ConsoleLink => ({ labelKey, href, permissions, danger });
 
 /**
- * L250.2's sections. Security and Support join when their screens are built. A section's first link the person
+ * L250.2's sections, in its order. A section's first link the person
  * may open is where the side list goes.
  */
 const SECTIONS: ConsoleSection[] = [
@@ -92,12 +91,15 @@ const SECTIONS: ConsoleSection[] = [
     link('console.link.translations', '/(app)/admin/translations', ['settings.manage']),
     link('console.link.terminology', '/(app)/admin/terminology', ['settings.manage']),
   ] },
-  { key: 'audit', links: [link('console.link.audit', '/(app)/admin/system?tab=audit', ['audit.view'])] },
+  { key: 'security', links: [link('console.link.security', '/(app)/admin/security', ['audit.view'])] },
+  { key: 'audit', links: [link('console.link.audit', '/(app)/admin/audit', ['audit.view'])] },
   { key: 'backups', links: [link('console.link.backups', '/(app)/admin/backups', ['backups.manage'])] },
   { key: 'system', links: [
+    link('console.link.status', '/(app)/admin/status', ['settings.manage']),
     link('console.link.import', '/(app)/admin/system?tab=import', ['settings.manage']),
     link('console.link.purge', '/(app)/admin/system?tab=support', ['data.purge'], true),
   ] },
+  { key: 'support', links: [link('console.link.support', '/(app)/admin/support', ['support.manage'])] },
   { key: 'interventions', links: [link('console.link.interventions', '/(app)/admin/interventions', ['interventions.request'])] },
 ];
 

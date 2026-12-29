@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { apiToken, signInHere } from './second-step';
 
 /**
  * Phase 7 against a real API and a scratch database (no mocks). Skipped unless P7_E2E=1.
@@ -16,11 +17,7 @@ const API = process.env.E2E_API_BASE_URL ?? 'http://127.0.0.1:8001/api/v1';
 const OUT = process.env.P7_REAL_DIR ?? path.resolve(__dirname, '../../design/p7/final');
 const PASSWORD = 'demo123';
 
-async function tokenFor(request: APIRequestContext, identifier: string): Promise<string> {
-  const res = await request.post(`${API}/auth/login`, { data: { identifier, password: PASSWORD, device_name: 'p7-real' }, headers: { Accept: 'application/json' }, timeout: 300_000 });
-  expect(res.status(), `sign-in ${identifier}`).toBe(200);
-  return (await res.json()).token as string;
-}
+const tokenFor = (request: APIRequestContext, identifier: string): Promise<string> => apiToken(request, API, identifier, PASSWORD, 'p7-real');
 
 async function openAs(page: Page, request: APIRequestContext, identifier: string, route: string, scheme: 'light' | 'dark' = 'light', width = 1440, height = 1000) {
   const token = await tokenFor(request, identifier);
@@ -203,9 +200,7 @@ test.describe('phase 7 real API', () => {
     const meCalls: string[] = [];
     const posts: string[] = [];
     page.on('request', (r) => { if (['POST', 'PUT', 'PATCH'].includes(r.method()) && /\/(submissions|my)\//.test(r.url())) posts.push(`${r.method()} ${r.url()}`); });
-    await page.getByLabel(/Email or phone/i).fill('associate@cuc.org');
-    await page.getByLabel(/^Password/i).fill(PASSWORD);
-    await page.getByRole('button', { name: /^Sign in$/ }).click();
+    await signInHere(page, 'associate@cuc.org', PASSWORD);
     await page.waitForURL(/\/dashboard|\/forms/, { timeout: 240_000 });
     await page.waitForTimeout(40_000);
     facts.writesWhileAssociate = posts.slice();
@@ -223,9 +218,7 @@ test.describe('phase 7 real API', () => {
     if (await page.getByText('Sign out?').count()) await page.getByRole('button', { name: /^Sign out$/ }).last().click();
     await page.waitForURL(/\/login/, { timeout: 60_000 });
     posts.length = 0;
-    await page.getByLabel(/Email or phone/i).fill('pastor@cuc.org');
-    await page.getByLabel(/^Password/i).fill(PASSWORD);
-    await page.getByRole('button', { name: /^Sign in$/ }).click();
+    await signInHere(page, 'pastor@cuc.org', PASSWORD);
     await page.waitForURL(/\/dashboard|\/forms/, { timeout: 240_000 });
     await page.waitForTimeout(60_000);
     facts.writesAfterPastorSignsIn = posts.slice();

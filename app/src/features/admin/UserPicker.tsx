@@ -12,12 +12,13 @@ export type PickedUser = { id: number; name: string };
  * Searchable single-user picker for admin forms: type 2+ letters of a name, email or phone,
  * tap a result. Only approved (active) accounts are offered.
  */
-export function UserPicker({ label, value, onChange }: { label: string; value: PickedUser | null; onChange: (u: PickedUser | null) => void }) {
+/** `status` null offers accounts in any state (the audit log and support issues are about those too). */
+export function UserPicker({ label, value, onChange, status = 'approved' }: { label: string; value: PickedUser | null; onChange: (u: PickedUser | null) => void; status?: string | null }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const [search, setSearch] = useState('');
   const term = search.trim();
-  const { data, isFetching } = useAdminUsers({ search: term.length >= 2 ? term : undefined, status: 'approved' });
+  const { data, isFetching } = useAdminUsers({ search: term.length >= 2 ? term : undefined, status: status ?? undefined });
   const results = term.length >= 2 ? (data?.data ?? []).slice(0, 8) : [];
 
   return (

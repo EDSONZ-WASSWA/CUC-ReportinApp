@@ -128,28 +128,6 @@ export function useCurrencies() {
   });
 }
 
-export type AuditLogRow = {
-  id: number;
-  action: string;
-  subject_type: string | null;
-  subject_id: string | null;
-  created_at: string;
-  user?: { name: string } | null;
-  /** `{before, after, ...}` (docs/p5/DESIGN.md 7); null on older rows. */
-  meta?: Record<string, unknown> | null;
-};
-
-export function useAuditLogs(params: { action?: string; user_id?: number; page?: number }) {
-  const qs = new URLSearchParams();
-  if (params.action) qs.set('action', params.action);
-  if (params.user_id) qs.set('user_id', String(params.user_id));
-  qs.set('page', String(params.page ?? 1));
-  return useQuery({
-    queryKey: ['admin-audit', params],
-    queryFn: () => api<{ data: AuditLogRow[]; meta: { last_page: number } }>(`admin/audit-logs?${qs}`),
-  });
-}
-
 export type CsvPreviewRow = {
   line: number; ok: boolean; errors: string[]; error_codes?: string[]; district: string | null;
   church_name: string; type: string; active: boolean; action: 'create' | 'update';

@@ -269,7 +269,7 @@ test.describe('p9 interventions', () => {
     await expect(page.getByText('Your access to this report has ended.')).toBeVisible();
     await expect(page.getByText('•••')).toHaveCount(0);
     await page.goto('/access-requests');
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(/\/admin$/); // the IT admin's Home is the console
   });
 
   test('the officer Home has the card only while requests wait, and an idle sign-out says so', async ({ page }) => {

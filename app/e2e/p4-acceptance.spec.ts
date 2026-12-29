@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { apiToken } from './second-step';
 
 /**
  * Phase 4 acceptance images (L119) against a real API and database (never production). Skipped unless P4_ACCEPT=1.
@@ -35,11 +36,7 @@ const OUT = process.env.ACCEPT_DIR ?? path.resolve(__dirname, '../../design/p4')
 const LIST: List = ENABLED && process.env.ACCEPT_LIST ? JSON.parse(fs.readFileSync(process.env.ACCEPT_LIST, 'utf8')) : { viewer: { identifier: '', password: '' }, reports: [], fills: [] };
 const MAX_HEIGHT = 30000;
 
-async function signIn(request: APIRequestContext, who: Login): Promise<string> {
-  const res = await request.post(`${API}/auth/login`, { data: { ...who, device_name: 'p4-acceptance' }, headers: { Accept: 'application/json' } });
-  expect(res.status(), 'sign-in').toBe(200);
-  return (await res.json()).token as string;
-}
+const signIn = (request: APIRequestContext, who: Login): Promise<string> => apiToken(request, API, who.identifier, who.password, 'p4-acceptance');
 
 async function useToken(page: Page, token: string) {
   await page.addInitScript((t) => window.localStorage.setItem('auth.token', t), token);

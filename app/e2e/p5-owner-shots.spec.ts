@@ -55,7 +55,8 @@ async function mockApi(page: Page, who: Who, builder: Builder = 'draft') {
     if (p === 'design/forms/youth_q/paper-preview') return json({ paper: null });
     if (p === 'admin/departments') return json({ data: UNITS });
     if (p === 'admin/forms/youth_q/audiences') return json({ ...DETAIL.audiences, staged: null });
-    if (p === 'admin/audit-logs') return json({ data: AUDIT, meta: { last_page: 1 } });
+    if (p === 'admin/audit-logs') return json({ data: AUDIT, meta: { current_page: 1, last_page: 1, per_page: 50, total: AUDIT.length } });
+    if (p === 'admin/audit-logs/actions') return json({ categories: [], actions: [] });
     if (p === 'form-requests') return json({ data: [REQUEST_NEW, REQUEST_OPEN, REQUEST_DECLINED] });
     if (p === 'form-reviews') return json({ data: REVIEWS });
     if (p === 'form-reviews/21') return json(REVIEW);
@@ -93,8 +94,8 @@ test.describe('p5 owner and admin screens', () => {
         await open(page, scheme, w, h, '/admin/forms', 'Health clinic monthly return');
         await expect(page.getByText('In review').first()).toBeVisible();
         await shot(page, 'p5-admin-forms', w, scheme);
-        await page.goto('/admin/system', { waitUntil: 'load' });
-        await page.getByRole('button', { name: /form\.review\.approve/ }).first().click();
+        await page.goto('/admin/audit', { waitUntil: 'load' });
+        await page.getByRole('button', { name: /^Form review approve/ }).first().click();
         await expect(page.getByText('Before and after')).toBeVisible();
         await page.waitForTimeout(500);
         await shot(page, 'p5-audit-detail', w, scheme, false);

@@ -110,10 +110,10 @@ export const REVIEW = {
 };
 
 export const AUDIT = [
-  { id: 91, action: 'form.review.approve', subject_type: 'form_version', subject_id: '21', created_at: '2026-12-24 14:20:11', user: { name: 'Dir. Mukasa' }, meta: { version: 2, checksum: 'abcdef0123456789', applies_to_current_period: true, note: 'Looks right. Please start this quarter.', before: { state: 'in_review', approval: null }, after: { state: 'in_review', approval: 'approved' } } },
-  { id: 90, action: 'form.draft.save', subject_type: 'form', subject_id: '14', created_at: '2026-12-23 09:41:02', user: { name: 'Ivy Admin' }, meta: { version: 2, seq: 6, changes: [{ path: 'sections[general].fields[members].label.en', kind: 'changed', before: 'Members', after: 'Youth members at end of quarter' }, { path: 'sections[general].fields[camp]', kind: 'added', before: null, after: 'Held a camp this quarter' }] } },
-  { id: 89, action: 'form.retire', subject_type: 'form', subject_id: '9', created_at: '2026-12-20 10:00:00', user: { name: 'Ivy Admin' }, meta: { request_id: 5, before: { status: 'published', retired_from: null }, after: { status: 'retired', retired_from: '2027-01-01' } } },
-  { id: 88, action: 'user.login', subject_type: null, subject_id: null, created_at: '2026-12-20 08:00:00', user: { name: 'Ivy Admin' }, meta: null },
+  { id: 91, action: 'form.review.approve', category: 'forms', subject: { type: 'form_version', id: '21' }, at: '2026-12-24T14:20:11Z', user: { id: 1, name: 'Dir. Mukasa' }, ip: null, user_agent: null, redacted: [], meta: { version: 2, checksum: 'abcdef0123456789', applies_to_current_period: true, note: 'Looks right. Please start this quarter.', before: { state: 'in_review', approval: null }, after: { state: 'in_review', approval: 'approved' } } },
+  { id: 90, action: 'form.draft.save', category: 'forms', subject: { type: 'form', id: '14' }, at: '2026-12-23T09:41:02Z', user: { id: 1, name: 'Ivy Admin' }, ip: null, user_agent: null, redacted: [], meta: { version: 2, seq: 6, changes: [{ path: 'sections[general].fields[members].label.en', kind: 'changed', before: 'Members', after: 'Youth members at end of quarter' }, { path: 'sections[general].fields[camp]', kind: 'added', before: null, after: 'Held a camp this quarter' }] } },
+  { id: 89, action: 'form.retire', category: 'forms', subject: { type: 'form', id: '9' }, at: '2026-12-20T10:00:00Z', user: { id: 1, name: 'Ivy Admin' }, ip: null, user_agent: null, redacted: [], meta: { request_id: 5, before: { status: 'published', retired_from: null }, after: { status: 'retired', retired_from: '2027-01-01' } } },
+  { id: 88, action: 'user.login', category: 'forms', subject: { type: null, id: null }, at: '2026-12-20T08:00:00Z', user: { id: 1, name: 'Ivy Admin' }, ip: null, user_agent: null, redacted: [], meta: null },
 ];
 
 export const UNIT_LIST = UNITS;

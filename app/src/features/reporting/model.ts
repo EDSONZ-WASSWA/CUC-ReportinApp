@@ -5,8 +5,8 @@ export type Cycle = (typeof CYCLES)[number];
 export const SEND_GATES = ['any_time', 'after_period_end', 'after_monthlies', 'after_period_end_and_monthlies'] as const;
 export const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 
-/** The rules this screen edits; the list of a conference's monthly forms is set up with the forms. */
-export const RULES = ['due_rule', 'reminders', 'send_gate', 'edit_window_hours'] as const;
+/** The rules this screen edits; `send_gate_monthly_forms` names the monthly reports the send gate waits for (L261.2). */
+export const RULES = ['due_rule', 'reminders', 'send_gate', 'send_gate_monthly_forms', 'edit_window_hours'] as const;
 export type Rule = (typeof RULES)[number];
 
 export type Approval = { by: string; reference: string; on: string };
@@ -57,10 +57,10 @@ export function inForce(policies: Policies, target: Target, rule: Rule, today: s
 export const pendingRows = (policies: Policies, target: Target, rule: Rule, today: string): PolicyRow[] =>
   rowsOf(policies.data, target, rule).filter((r) => r.effective_from > today).reverse();
 
-export type Draft = { days: string; start: string; every: string; after: string; weekdays: string[]; enabled: boolean; gate: string; hours: string };
+export type Draft = { days: string; start: string; every: string; after: string; weekdays: string[]; enabled: boolean; gate: string; hours: string; forms: string[] };
 
 export function draftOf(rule: Rule, value: unknown): Draft {
-  const d: Draft = { days: '', start: '', every: '1', after: '', weekdays: [], enabled: true, gate: 'any_time', hours: '' };
+  const d: Draft = { days: '', start: '', every: '1', after: '', weekdays: [], enabled: true, gate: 'any_time', hours: '', forms: [] };
   if (rule === 'due_rule') d.days = String((value as { days?: number } | null)?.days ?? '');
   if (rule === 'reminders') {
     const r = (value ?? {}) as Partial<Reminders>;
@@ -72,6 +72,7 @@ export function draftOf(rule: Rule, value: unknown): Draft {
   }
   if (rule === 'send_gate') d.gate = String(value ?? 'any_time');
   if (rule === 'edit_window_hours') d.hours = String(value ?? '');
+  if (rule === 'send_gate_monthly_forms') d.forms = Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
   return d;
 }
 
@@ -90,6 +91,8 @@ export function valueOf(rule: Rule, d: Draft): unknown {
   }
   if (rule === 'send_gate') return (SEND_GATES as readonly string[]).includes(d.gate) ? d.gate : null;
   if (rule === 'edit_window_hours') return whole(d.hours, 0, 720);
+  // An empty list is a rule too: no monthly report is waited for.
+  if (rule === 'send_gate_monthly_forms') return [...d.forms].sort();
   const start = whole(d.start, 0, 366);
   const every = whole(d.every, 1, 366);
   const after = whole(d.after, 0, 366);

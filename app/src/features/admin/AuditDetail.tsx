@@ -3,27 +3,36 @@ import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-n
 import { useTranslation } from 'react-i18next';
 
 import { FontSize } from '../../constants/theme';
-import { useConfig } from '../../lib/ConfigProvider';
-import { formatDateTime } from '../../lib/format';
+import { useConfDate } from '../../lib/useConfDate';
 import { useTheme } from '../../lib/theme';
 import { NeuButton } from '../../ui/NeuButton';
 import { Overlay } from '../../ui/Overlay';
+import { actionName, type AuditRow as Entry } from '../audit/model';
 import { auditDetail, type AuditRow } from './auditMeta';
-import type { AuditLogRow } from './api';
 
-export function AuditDetail({ row, onClose }: { row: AuditLogRow | null; onClose: () => void }) {
-  const { t, i18n } = useTranslation();
-  const { config } = useConfig();
+export function useSubjectText() {
+  const { t } = useTranslation();
+  return (row: Entry): string | null =>
+    row.subject.type ? `${t(`audit.subjects.${row.subject.type}`, { defaultValue: row.subject.type })} #${row.subject.id ?? ''}` : null;
+}
+
+export function AuditDetail({ row, onClose }: { row: Entry | null; onClose: () => void }) {
+  const { t } = useTranslation();
+  const date = useConfDate();
+  const subject = useSubjectText();
   const { theme } = useTheme();
   const { height } = useWindowDimensions();
-  const d = auditDetail(row?.meta);
+  const d = auditDetail(row?.meta, row?.redacted, t('audit.note_hidden'));
   return (
-    <Overlay visible={row !== null} onClose={onClose} variant="sheet" title={row?.action ?? ''} panelStyle={{ maxHeight: Math.round(height * 0.9) }}>
+    <Overlay visible={row !== null} onClose={onClose} variant="sheet" title={row ? actionName(t, row.action) : ''} panelStyle={{ maxHeight: Math.round(height * 0.9) }}>
       <ScrollView style={styles.scroll}>
         {row ? (
           <View>
             <Text style={[styles.meta, { color: theme.textSoft }]}>
-              {row.user?.name ?? t('admin.system_actor')} · {formatDateTime(row.created_at, i18n.language, config.signed_in?.calendar.timezone)}{row.subject_type ? ` · ${row.subject_type}#${row.subject_id}` : ''}
+              {[row.user?.name ?? t('admin.system_actor'), date.dateTime(row.at), subject(row)].filter(Boolean).join(' · ')}
+            </Text>
+            <Text style={[styles.meta, { color: theme.textSoft }]} selectable>
+              {[t(`audit.categories.${row.category}`, { defaultValue: row.category }), row.action, row.ip, row.user_agent].filter(Boolean).join(' · ')}
             </Text>
             {d.rows.length > 0 ? <Table title={t('builder.audit.before_after')} rows={d.rows} /> : null}
             {d.changes.length > 0 ? <Table title={t('builder.audit.changes', { count: d.changes.length })} rows={d.changes} /> : null}

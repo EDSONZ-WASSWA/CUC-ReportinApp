@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { apiToken } from './second-step';
 
 /**
  * Phase 6 against a real API and a scratch database (no mocks). Skipped unless P6_E2E=1.
@@ -34,11 +35,7 @@ const FILLER = 'harriet.nakato@cuc.org';
 
 type Json = Record<string, any>;
 
-async function tokenFor(request: APIRequestContext, identifier: string): Promise<string> {
-  const res = await request.post(`${API}/auth/login`, { data: { identifier, password: PASSWORD, device_name: 'p6-real' }, headers: { Accept: 'application/json' } });
-  expect(res.status(), `sign-in ${identifier}`).toBe(200);
-  return (await res.json()).token as string;
-}
+const tokenFor = (request: APIRequestContext, identifier: string): Promise<string> => apiToken(request, API, identifier, PASSWORD, 'p6-real');
 
 const auth = (token: string) => ({ Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' });
 

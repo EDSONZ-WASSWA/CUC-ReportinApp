@@ -59,16 +59,24 @@ export default function ReportingPolicies() {
       </GlassCard>
       {policies.isLoading ? <SkeletonList rows={3} /> : null}
       {policies.data && target ? (
-        <Editor key={`${target.scope}-${target.scope === 'cycle' ? target.cycle : target.form}-${rule}`} policies={policies.data} target={target} rule={rule} names={new Map((forms.data ?? []).map((f) => [f.key, f.name]))} />
+        <Editor
+          key={`${target.scope}-${target.scope === 'cycle' ? target.cycle : target.form}-${rule}`}
+          policies={policies.data}
+          target={target}
+          rule={rule}
+          names={new Map((forms.data ?? []).map((f) => [f.key, f.name]))}
+          monthly={(forms.data ?? []).filter((f) => f.cycle === 'monthly').map((f) => f.key)}
+        />
       ) : null}
     </Screen>
   );
 }
 
-function useRuleText(rule: Rule) {
+function useRuleText(rule: Rule, names: Map<string, string>) {
   const { t } = useTranslation();
   return (value: unknown): string => {
     const d = draftOf(rule, value);
+    if (rule === 'send_gate_monthly_forms') return d.forms.map((k) => names.get(k) ?? k).join(', ') || t('reporting.no_monthly_forms');
     if (rule === 'due_rule') return t('reporting.value_due', { count: Number(d.days) });
     if (rule === 'edit_window_hours') return t('reporting.value_hours', { count: Number(d.hours) });
     if (rule === 'send_gate') return t(`reporting.gates.${d.gate}`);
@@ -78,13 +86,13 @@ function useRuleText(rule: Rule) {
   };
 }
 
-function Editor({ policies, target, rule, names }: { policies: Policies; target: Target; rule: Rule; names: Map<string, string> }) {
+function Editor({ policies, target, rule, names, monthly }: { policies: Policies; target: Target; rule: Rule; names: Map<string, string>; monthly: string[] }) {
   const { t } = useTranslation();
   const date = useConfDate();
   const today = date.today();
   const qc = useQueryClient();
   const failText = useFailText();
-  const text = useRuleText(rule);
+  const text = useRuleText(rule, names);
   const current = inForce(policies, target, rule, today);
   const pending = pendingRows(policies, target, rule, today);
   const [draft, setDraft] = useState<Draft>(() => draftOf(rule, pending.at(-1)?.value ?? current.value));
@@ -131,6 +139,14 @@ function Editor({ policies, target, rule, names }: { policies: Policies; target:
         {rule === 'edit_window_hours' ? number('hours', t('reporting.edit_window')) : null}
         {rule === 'send_gate' ? (
           <NeuSelect label={t('reporting.rules.send_gate')} value={draft.gate} options={SEND_GATES.map((g) => ({ value: g, label: t(`reporting.gates.${g}`) }))} onChange={(gate) => set({ gate })} />
+        ) : null}
+        {rule === 'send_gate_monthly_forms' ? (
+          <>
+            <Line>{t('reporting.monthly_forms_hint')}</Line>
+            {[...new Set([...monthly, ...draft.forms])].map((k) => (
+              <NeuCheckbox key={k} label={names.get(k) ?? k} value={draft.forms.includes(k)} onChange={(on) => set({ forms: on ? [...draft.forms, k] : draft.forms.filter((x) => x !== k) })} />
+            ))}
+          </>
         ) : null}
         {rule === 'reminders' ? (
           <>
