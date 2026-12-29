@@ -12,7 +12,7 @@ Every new migration is described here **before** it is written: date, phase, fil
 |---|---|---|---|---|
 | 2026-12-30 | p11 | `2026_12_30_200007_seed_fund_columns.php` | Data only, no schema change: for each conference whose `money.fund_columns` setting row is missing or holds `[]`, the 15 funds of every paper (L304.1, D91) in the cash book's order, each active, with their kinds and the `combined_offering` group (frozen constants in the migration, no app code). A conference that already saved its own list is left as it is. `down()` removes only a row still equal to the seeded list. | D91, D92, L304.1 |
 | 2026-12-30 | p11 | `2026_12_30_200006_add_phase11_roles_and_permissions.php` | Data only (spatie rows), no schema change: the role `church_auditor` in every conference, and the permissions `givers.view`, `givers.manage`, `givers.merge.confirm`, `givers.rights.log`, `givers.rights.carry_out`, `treasury.workspace`, `treasury.manage`, `auditors.assign`, `audit.findings.raise`, `audit.findings.answer`, `audit.findings.confirm`, `audit.periods.mark`, granted as `RBAC_MATRIX.md` says (the auditor also gets `giving.view` and `reports.export`). No other grant is touched. The permission cache is cleared. `down()` removes the grants, the permissions and the role (only when no account holds it). | D2, D51, L303, L309, L310 |
-| 2026-12-30 | p11 | `2026_12_30_200005_create_audit_tables.php` | New tables `auditor_assignments`, `audit_findings` and `audited_periods` ("Tables and columns added in phase 11"). No existing data. `down()` drops them. | D51, L310 |
+| 2026-12-30 | p11 | `2026_12_30_200005_create_audit_tables.php` | New tables `auditor_assignments` (with the Executive Treasurer's confirmation columns, L310.2), `audit_findings` and `audited_periods` ("Tables and columns added in phase 11"). No existing data. `down()` drops them. | D51, L310, L265.10 |
 | 2026-12-30 | p11 | `2026_12_30_200004_create_treasury_week_totals_table.php` | New table `treasury_week_totals` (below): the per-fund totals of each final weekly report, read by the roll-ups. No existing data (no weekly form is published). `down()` drops it. | D13, L307 |
 | 2026-12-30 | p11 | `2026_12_30_200003_add_treasury_columns.php` | Additive, nullable, no data change: `churches.treasury_live_from` date, `submissions.conference_receipt` json, `attachments.banking_date` date, `attachments.amount` decimal(20,4), `attachments.currency_code` varchar(8). Existing rows keep nulls. `down()` drops the columns. | L305.2, L305.4, L307.4 |
 | 2026-12-30 | p11 | `2026_12_30_200002_create_church_local_funds_table.php` | New table `church_local_funds` (below): a church's own local funds heading the cash book's blank columns. No existing data. `down()` drops it. | L304.2, P49 |
@@ -205,6 +205,11 @@ Unique `(submission_id, line, fund_key, alive_key)`: one live row per fund per r
 | `starts_on` | date | no | |
 | `ends_on` | date | yes | open = until ended |
 | `assigned_by` | bigint unsigned | no | FK → `users` |
+| `lapses_at` | timestamp | yes | L310.2 (L265.10): set when the IT admin prepares it, 7 days on; null when the Executive Treasurer made it |
+| `confirmed_at` | timestamp | yes | set when the Executive Treasurer confirms it, or at once when she made it; only a confirmed assignment grants anything |
+| `confirmed_by` | bigint unsigned | yes | FK → `users` (the Executive Treasurer) |
+| `declined_at` | timestamp | yes | she declined it |
+| `lapsed_at` | timestamp | yes | not answered by `lapses_at` (hourly `confirmations:lapse`) |
 | `ended_by` | bigint unsigned | yes | FK → `users` |
 | `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
 
@@ -223,6 +228,7 @@ Unique `(submission_id, line, fund_key, alive_key)`: one live row per fund per r
 | `raised_by` | bigint unsigned | no | FK → `users` |
 | `answered_by` | bigint unsigned | yes | FK → `users` (the treasurer) |
 | `answered_at` | timestamp | yes | |
+| `answer_response` | varchar(8) | yes | `accept` or `dispute` (kept after the finding is closed) |
 | `answer_note` | text | yes | |
 | `confirmed_by` | bigint unsigned | yes | FK → `users` (the pastor or associate) |
 | `confirmed_at` | timestamp | yes | |
