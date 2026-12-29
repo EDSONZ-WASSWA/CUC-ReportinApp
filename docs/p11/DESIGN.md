@@ -227,6 +227,7 @@ She never edits a church's record. A correction goes to the treasurer as a findi
 1. **The role.** A new role, `church_auditor`. Its accounts are created by the IT admin: auditors do not register themselves, and their names are entered in the app, never in code (Q37).
    - The second sign-in step is required, because auditors see giving (D46).
 2. **Assignments.** An auditor is assigned to churches or districts, with start and end dates, by the IT admin or the Executive Treasurer.
+   - **An assignment the IT admin makes waits for the Executive Treasurer (L265.10).** It is `pending` and grants nothing until the Executive Treasurer, or whoever holds her office, confirms it in the app. It lapses after 7 days, as officer seats do (L265.2). An assignment she makes herself takes effect at once. This way, the IT admin alone can never open members' giving by name (D2).
    - The IT admin assigns without seeing giving.
    - Assignments are audited.
    - An assignment to a district covers its churches as they are on each day.
