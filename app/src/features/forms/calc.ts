@@ -16,6 +16,8 @@ type Host = {
   hidden?: HiddenItems | null;
   /** Phase 11: a treasury report's totals read other sections (`$cash.amount`, `$total_remitted`): all answers, flattened. */
   across?: Record<string, unknown> | null;
+  /** L330.6: the fields of the whole form, which a row reads for a name that is not one of its table's columns. */
+  found?: Record<string, unknown> | null;
 };
 
 /**
@@ -165,9 +167,19 @@ function recalcScalars(
 }
 
 function recalcColumns(section: SectionDef, row: Record<string, unknown>, host: Host): void {
+  const columns = new Set((section.columns ?? []).map((c) => c.key));
   for (const column of section.columns ?? []) {
     if (column.calc) {
-      const ctx = contextFor(maskedRow(row, section, host), host, column.blank_as_zero === true);
+      const base = contextFor(maskedRow(row, section, host), host, column.blank_as_zero === true);
+      // L325 and the server's order of looking: a column is read from this row only; another name is a field of the form.
+      const ctx: FormulaContext = {
+        ...base,
+        resolve: (path) => {
+          const name = path[0]!;
+          const field = path.length === 1 && !columns.has(name) && !(name in row) ? host.found?.[name] : undefined;
+          return field !== undefined && field !== null && typeof field !== 'object' ? field : base.resolve(path);
+        },
+      };
       const value = evalSafe(column.calc, ctx);
       row[column.key] = isBlank(value) ? null : value;
     }
@@ -176,52 +188,36 @@ function recalcColumns(section: SectionDef, row: Record<string, unknown>, host: 
 
 function recalcGrid(section: SectionDef, data: Record<string, Record<string, unknown>>, host: Host): void {
   const columns = section.columns ?? [];
-  const totals: Record<string, number> = {};
-  for (const column of columns) {
-    if (column.total === 'sum') totals[column.key] = 0;
-  }
+  const summed = columns.filter((c) => c.total === 'sum');
+  const counted: Record<string, unknown>[] = [];
 
   for (const [rowKey, row] of Object.entries(data)) {
     if (rowKey === '_totals' || !row || typeof row !== 'object') continue;
     // A hidden row adds nothing to a total and a hidden column has no total (L122); stored values stay.
     if (host.hidden?.rows.has(`${section.key}.${rowKey}`)) continue;
     recalcColumns(section, row, host);
-    for (const key of Object.keys(totals)) {
-      if (host.hidden?.columns.has(`${section.key}.${key}`)) continue;
-      const v = row[key];
-      if (typeof v === 'number') totals[key] += v;
-      else if (v != null && v !== '' && !Number.isNaN(Number(v))) totals[key] += Number(v);
-    }
+    counted.push(row);
   }
+  const totals = tableTotals(section, counted, host.hidden);
 
-  const hasTotals = Object.keys(totals).length > 0 || columns.some((c) => c.calc || c.total);
+  const hasTotals = summed.length > 0 || columns.some((c) => c.calc || c.total);
   if (hasTotals) {
     data._totals = data._totals ?? {};
     for (const column of columns) {
-      if (column.calc) {
-        // calculated column: compute the totals cell over the column context
-        const colValues: Record<string, unknown> = {};
-        for (const [rowKey, row] of Object.entries(data)) {
-          if (rowKey === '_totals' || !row || typeof row !== 'object') continue;
-          colValues[rowKey] = row;
-        }
-        data._totals[column.key] = column.total === 'sum' ? totals[column.key] ?? null : null;
-      } else if (host.hidden?.columns.has(`${section.key}.${column.key}`)) {
-        delete data._totals[column.key];
-      } else if (column.total === 'sum') {
-        data._totals[column.key] = totals[column.key];
-      }
+      if (column.key in totals) data._totals[column.key] = totals[column.key];
+      else if (column.total === 'sum' || column.calc || host.hidden?.columns.has(`${section.key}.${column.key}`)) delete data._totals[column.key];
     }
   }
 }
 
-/** A repeating table's totals as the server adds them: each column with `total`, over every row, blank as nothing. */
+/** A table's totals as the server adds them: each column with `total`, over every row. A column with no figure has none (L330.3). */
 export function tableTotals(section: SectionDef, rows: Record<string, unknown>[], hidden?: HiddenItems | null): Record<string, number> {
   const totals: Record<string, number> = {};
   for (const column of section.columns ?? []) {
     if (column.total !== 'sum' || hidden?.columns.has(`${section.key}.${column.key}`)) continue;
+    const figures = rows.map((row) => row?.[column.key]).filter((v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(Number(v)));
     // Money has four decimals: the rounding keeps 0.1 + 0.2 at 0.3.
-    totals[column.key] = Math.round(rows.reduce((sum, row) => sum + (Number(row?.[column.key]) || 0), 0) * 10000) / 10000;
+    if (figures.length > 0) totals[column.key] = Math.round(figures.reduce<number>((sum, v) => sum + Number(v), 0) * 10000) / 10000;
   }
   return totals;
 }
@@ -233,10 +229,17 @@ export function recalculate(sections: SectionDef[], answers: Answers, host: Host
   const hostMasked: Host = { ...host, hidden: host.hidden === undefined ? hiddenItems(sections, answers) : host.hidden };
   // L326.3: tables first, so a field reads a table after it is recalculated, wherever the field sits.
   const tablesFirst = [...sections].sort((a, b) => Number(TABLE_LAYOUTS.includes(b.layout)) - Number(TABLE_LAYOUTS.includes(a.layout)));
-  for (const section of tablesFirst) {
-    if (section.review_panel) continue;
-    if (hostMasked.hidden?.sections.has(section.key)) continue;
-    recalcSection(section, answers, host.across ? { ...hostMasked, across: acrossSections(answers) } : hostMasked);
+  // L330.6: again until nothing changes, as the server does, so a column that reads a calculated field gets its new
+  // value. The limit only stops a formula that reads itself.
+  let before = '';
+  for (let pass = 0; pass < 10 && before !== JSON.stringify(answers); pass++) {
+    before = JSON.stringify(answers);
+    for (const section of tablesFirst) {
+      if (section.review_panel) continue;
+      if (hostMasked.hidden?.sections.has(section.key)) continue;
+      const found = acrossSections(answers);
+      recalcSection(section, answers, { ...hostMasked, found, across: host.across ? found : hostMasked.across });
+    }
   }
   return answers;
 }
