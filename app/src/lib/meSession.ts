@@ -5,6 +5,7 @@
  * the server checks every request. Free of React and Expo imports, so Vitest runs it in node.
  */
 import { cacheGet, cachePut } from '../offline/cache';
+import { sweepCopies } from '../offline/copies';
 import { getOwner, setOwner, userKey } from '../offline/owner';
 import { abandonLegacy, adoptLegacy, clearServerData, dropStoredMe, usersMatching, unwipe, wipeUser } from '../offline/person';
 import { storage } from '../offline/storage';
@@ -130,6 +131,7 @@ export async function rememberSignIn(user: Me): Promise<void> {
   if (closed(user)) await wipeUser(user.id);
   else await keep(user);
   setOwner(user.id);
+  await sweepCopies();
 }
 
 export type Loaded<U> = { user: U | null; stale: boolean; serverDown?: boolean; closed?: boolean; suspended?: boolean };
@@ -161,6 +163,7 @@ export async function loadUser<U extends Me>(deps: TokenStore & { fetchMe: () =>
     }
     await adoptLegacy(user.id);
     await keep(user);
+    await sweepCopies();
     return { user, stale: false };
   } catch (error) {
     const status = (error as { status?: number }).status ?? -1;
@@ -177,6 +180,7 @@ export async function loadUser<U extends Me>(deps: TokenStore & { fetchMe: () =>
     if (status !== 0 && status < 500) return null;
     const stored = await storedUser<U>();
     if (stored) setOwner(stored.id);
+    await sweepCopies();
     return { user: stored, stale: true, serverDown: status >= 500 };
   }
 }

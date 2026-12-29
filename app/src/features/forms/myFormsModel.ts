@@ -9,6 +9,9 @@ import type { MyFormItem } from './types';
 
 export const BASE_FILTERS = ['monthly', 'quarterly', 'biannual'] as const;
 
+/** Still to be sent. A draft of an audited period is closed (L319.2): listed, but nothing is owed for it. */
+export const isOwed = (i: MyFormItem): boolean => !isSent(i.display_status) && !i.closed;
+
 /** The filters shown: the three fixed ones, plus one for any other cycle the user has a form in. */
 export function filtersFor(items: MyFormItem[]): string[] {
   const out: string[] = [...BASE_FILTERS];
@@ -28,13 +31,13 @@ export function inFilter(item: MyFormItem, filter: string): boolean {
 
 /** The dot on the Quarterly filter: a quarter-end report is not yet sent. */
 export function quarterEndPending(items: MyFormItem[]): boolean {
-  return items.some((i) => i.quarter_end === true && !isSent(i.display_status));
+  return items.some((i) => i.quarter_end === true && isOwed(i));
 }
 
 /** The filter to open on: the one holding the most urgent unsent report; else Monthly, else the first with anything. */
 export function defaultFilter(items: MyFormItem[]): string {
   const filters = filtersFor(items);
-  const unsent = items.filter((i) => !isSent(i.display_status))
+  const unsent = items.filter(isOwed)
     .sort((a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999));
   for (const item of unsent) {
     // A monthly form that closes a quarter sits under both; Monthly wins the tie.
@@ -77,7 +80,7 @@ export function departmentGroups(items: MyFormItem[]): DepartmentGroup[] {
       map.set(key, g);
     }
     g.items.push(item);
-    if (!isSent(item.display_status)) {
+    if (isOwed(item)) {
       g.toSend += 1;
       const tone = reportTone({ sent: false, daysLeft: item.days_left });
       if (g.tone === 'sent' || (tone === 'urgent')) g.tone = tone;
@@ -86,7 +89,7 @@ export function departmentGroups(items: MyFormItem[]): DepartmentGroup[] {
   const list = [...map.values()];
   // Unsent work first inside a card: the soonest due date on top.
   for (const g of list) {
-    g.items = [...attentionOrder(g.items), ...g.items.filter((i) => isSent(i.display_status))];
+    g.items = [...attentionOrder(g.items), ...g.items.filter((i) => !isOwed(i))];
   }
   return list.sort((a, b) => (a.key === 'officers' ? 1 : 0) - (b.key === 'officers' ? 1 : 0)
     || b.toSend - a.toSend || (a.name ?? '').localeCompare(b.name ?? ''));
@@ -99,7 +102,7 @@ export function departmentGroups(items: MyFormItem[]): DepartmentGroup[] {
  */
 export function attentionOrder(items: MyFormItem[]): MyFormItem[] {
   const d = (i: MyFormItem) => i.days_left ?? 9999;
-  const unsent = items.filter((i) => !isSent(i.display_status));
+  const unsent = items.filter(isOwed);
   const current = unsent.filter((i) => d(i) >= 0).sort((a, b) => d(a) - d(b) || a.period.due_on.localeCompare(b.period.due_on));
   const overdue = unsent.filter((i) => d(i) < 0).sort((a, b) => d(a) - d(b) || a.period.due_on.localeCompare(b.period.due_on));
   return [...current.slice(0, 1), ...overdue, ...current.slice(1)];
@@ -110,7 +113,7 @@ export const itemKey = (i: MyFormItem): string => `${i.form.key}-${i.period.id}-
 /** Reminders list for Home (L172): every unsent report, soonest first. */
 export function reminders(items: MyFormItem[]): MyFormItem[] {
   return items
-    .filter((i) => !isSent(i.display_status))
+    .filter(isOwed)
     .sort((a, b) => (a.days_left ?? 9999) - (b.days_left ?? 9999) || a.period.due_on.localeCompare(b.period.due_on));
 }
 

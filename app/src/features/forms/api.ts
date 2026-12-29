@@ -5,7 +5,8 @@ import { api, API_BASE, ApiError, tokenRefused } from '../../lib/api';
 import { askSession, readThrough } from '../../lib/askSession';
 import { getToken } from '../../lib/storage';
 import { REQUEST_MS, withTimeLimit } from '../../lib/timeLimit';
-import { cacheKeys, cachePut } from '../../offline/cache';
+import { cacheKeys } from '../../offline/cache';
+import { keepCopy } from '../../offline/copies';
 import { upgradeSubmission } from './upgradeSubmission';
 import type { EditReview } from './editReview';
 import type { FieldChange } from './historyChanges';
@@ -44,7 +45,7 @@ export function useSubmission(id: number | null) {
     // Status changes externally (an officer returns a report, a co-editor's
     // merge lands) — never serve a cached copy on mount.
     staleTime: 0,
-    queryFn: () => readThrough(getToken, () => cacheKeys.submission(id!), () => api<{ submission: Submission }>(`submissions/${id}`)),
+    queryFn: () => readThrough(getToken, () => cacheKeys.submission(id!), () => api<{ submission: Submission }>(`submissions/${id}`), (key, answer, owner) => keepCopy(key, answer, owner, id!)),
     // The API sends v2; an offline-cached older copy is upgraded here (no-op on v2).
     select: (d) => upgradeSubmission(d.submission),
   });
@@ -86,7 +87,7 @@ export async function pollSubmission(id: number, etag: string | null): Promise<P
   if (!(await asked.unchanged())) throw new ApiError(0, 'session_changed', 'Cannot reach the server. Check your connection and try again.');
   if (res.status === 304) return { notModified: true };
   if (!body) throw new ApiError(res.status, 'poll_failed', `Poll failed (${res.status})`);
-  void cachePut(key, body);
+  void keepCopy(key, body, asked.owner, id);
   return { notModified: false, submission: upgradeSubmission(body.submission), etag: res.headers.get('ETag') };
 }
 

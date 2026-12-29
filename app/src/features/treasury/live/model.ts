@@ -2,6 +2,7 @@
  * Phase 11 treasury rules (pure, L300 to L312). Everything that depends on the weekly report's columns reads the
  * published definition: fund names and columns are never written here.
  */
+import { addDaysYmd } from '../../../lib/confDate';
 import type { PaperModel, SectionTitleBlock } from '../../forms/paper/types';
 import type { Answers, ColumnDef, FormDefinition, Label, SectionDef } from '../../forms/types';
 
@@ -207,8 +208,8 @@ export function screenTitles(definition: FormDefinition, words: SectionWords): F
  * The week "This Sabbath" opens: a returned report first, else the newest Sabbath that has been, sent or not
  * (an older week still unsent stays in History), else the week now open.
  */
-export function currentWeek<T extends { form: { cycle?: string }; display_status: string; period: { ends_on?: string; due_on: string } }>(items: readonly T[] | undefined, today: string): T | undefined {
-  const weekly = (items ?? []).filter((i) => i.form.cycle === 'weekly').sort((a, b) => a.period.due_on.localeCompare(b.period.due_on));
+export function currentWeek<T extends { form: { cycle?: string }; display_status: string; closed?: string | null; period: { ends_on?: string; due_on: string } }>(items: readonly T[] | undefined, today: string): T | undefined {
+  const weekly = (items ?? []).filter((i) => i.form.cycle === 'weekly' && !i.closed).sort((a, b) => a.period.due_on.localeCompare(b.period.due_on));
   const returned = weekly.find((i) => i.display_status === 'returned');
   const ended = weekly.filter((i) => i.period.ends_on !== undefined && i.period.ends_on <= today);
   return returned ?? ended[ended.length - 1] ?? weekly.find((i) => ['draft', 'due_soon', 'overdue', 'not_started'].includes(i.display_status)) ?? weekly[weekly.length - 1];
@@ -222,8 +223,22 @@ export function pathWords(path: string): string {
   return path.split('.').map((part) => (/^\d+$/.test(part) ? String(Number(part) + 1) : part.replace(/_/g, ' '))).join(' · ');
 }
 
-/** The day "End" sends: today, or the start of an assignment that has not begun (the server only shortens, L315.1). */
-export const assignmentEndDate = (startsOn: string, today: string): string => (startsOn > today ? startsOn : today);
+/** An assignment that has not begun is cancelled, not ended (L319.5). */
+export const notStarted = (startsOn: string, today: string): boolean => startsOn > today;
+
+/**
+ * L319.5: "cancel" or "end", or neither. A confirmed one not yet begun is cancelled; so is a pending one, whatever its
+ * date, by whoever made it (it never took effect). A running one is ended.
+ */
+export function assignmentClose(a: { status: string; starts_on: string; ends_on: string | null }, today: string, mine: boolean): 'cancel' | 'end' | null {
+  if (a.status === 'pending') return mine ? 'cancel' : null;
+  if (a.status !== 'confirmed') return null;
+  if (notStarted(a.starts_on, today)) return 'cancel';
+  return a.ends_on === null || a.ends_on >= today ? 'end' : null;
+}
+
+/** The day sent: today to end; the day before the start to cancel. */
+export const assignmentEndDate = (startsOn: string, today: string, close: 'cancel' | 'end'): string => (close === 'cancel' ? addDaysYmd(startsOn, -1) : today);
 
 /** The open proposal for these two names, in either direction (one per pair, `409 merge_pending`). */
 export function pendingMerge<T extends { status: string; keep?: { id: number } | null; merge?: { id: number } | null }>(merges: readonly T[] | undefined, a: number, b: number): T | undefined {

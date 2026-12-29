@@ -570,9 +570,9 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
   const statuses = Object.fromEntries(rowKeys.map((rk) => [rk, shownStatus(
     data?.[rk], columns, rk, props.churchRows, (props.pendingPaths?.() ?? []).some((p) => p.startsWith(`${prefix}.${rk}.`) || p === `${prefix}.${rk}`),
   )])) as Record<string, ChurchStatus>;
-  const summary = summaryOf(rowKeys.map((rk) => statuses[rk]));
   // L316.3.1: a church whose figures come from its weekly reports says so, not "Not started".
   const weeklyOf = (rk: string) => weeklyFigures(rk, statuses[rk], props.churchRows);
+  const summary = summaryOf(rowKeys.map((rk) => statuses[rk]), rowKeys.map((rk) => !!weeklyOf(rk)));
   const activeWeeks = activeRow ? weeklyOf(activeRow) : null;
   const weeksText = (w: { confirmed: number; expected: number }) => t('forms.weeks_confirmed', w);
 

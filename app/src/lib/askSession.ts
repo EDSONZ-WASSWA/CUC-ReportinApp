@@ -26,12 +26,14 @@ export async function readThrough<T>(
   getToken: () => Promise<string | null>,
   cacheKey: () => string | null,
   request: () => Promise<T>,
+  /** How the answer is saved; reports are saved by the rule of L320.1. */
+  save: (key: string | null, answer: T, owner: number | null) => unknown = cachePut,
 ): Promise<T> {
   const key = cacheKey();
   const asked = await askSession(getToken);
   try {
     const answer = await request();
-    if (await asked.unchanged()) void cachePut(key, answer);
+    if (await asked.unchanged()) void save(key, answer, asked.owner);
     return answer;
   } catch (error) {
     if ((error as { status?: number }).status === 0 && (await asked.unchanged())) {

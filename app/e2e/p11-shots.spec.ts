@@ -98,6 +98,45 @@ test.describe('p11 treasury', () => {
   }
 
   for (const { size, scheme } of LOOKS) {
+    test(`closed draft and cancel ${size} ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width: Number(size), height: size === '1440' ? 1100 : 1400 });
+      await page.emulateMedia({ colorScheme: scheme });
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      const give = (data: unknown) => async (route: Parameters<Parameters<Page['route']>[1]>[0]) =>
+        route.request().method() === 'OPTIONS' ? route.fallback() : route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify(data) });
+
+      await mockP11(page, 'treasurer');
+      const closed = {
+        form: { key: 'church_weekly', title: 'Church Weekly Treasury Report', cycle: 'weekly' },
+        period: { id: 301, label: 'Sabbath 26 September 2026', due_on: '2026-09-29', ends_on: '2026-09-26' },
+        submission_id: 1, display_status: 'overdue', closed: 'period_audited', completeness_pct: 60, days_left: -92, send_open: true,
+        department: null, subject: { type: 'church', id: 1, name: 'Kasubi Church' },
+      };
+      await page.route(/\/my\/forms/, give({ data: [closed], meta: { reminder_days_before: [], reminder_days_after: [] } }));
+      // The treasurer's weeks are listed in History; a closed draft there only reads.
+      await page.goto('/treasury/history');
+      await expect(page.getByText('Period audited')).toBeVisible({ timeout: 60_000 });
+      await page.screenshot({ path: path.join(OUT, `closed-draft-${size}-${scheme}.png`) });
+      await page.goto('/forms/1');
+      await expect(page).toHaveURL(/\/reports\/1$/, { timeout: 60_000 });
+      await expect(page.getByRole('button', { name: /^(Continue|Send)/ })).toHaveCount(0);
+
+      await mockP11(page, 'et');
+      const base = { church: null, district: { id: 3, name: 'Makerere District' }, ends_on: null, status: 'confirmed', assigned_by: { id: 3, name: 'Treasurer Moses' }, confirmed_by: { id: 3, name: 'Treasurer Moses' }, confirmed_at: '2026-12-01T09:00:00Z', lapses_at: null };
+      await page.route(/\/auditor-assignments$/, give({ data: [
+        { ...base, id: 1, auditor: { id: 60, name: 'Ann Auditor' }, starts_on: '2099-01-01' },
+        { ...base, id: 2, auditor: { id: 61, name: 'Ben Auditor' }, starts_on: '2026-01-01' },
+        { ...base, id: 3, auditor: { id: 62, name: 'Carol Auditor' }, starts_on: '2099-01-01', ends_on: '2098-12-31', status: 'cancelled' },
+      ] }));
+      await page.goto('/auditors');
+      await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(1, { timeout: 60_000 });
+      await expect(page.getByRole('button', { name: 'End today', exact: true })).toHaveCount(1);
+      await expect(page.getByText('Cancelled', { exact: true })).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `auditor-cancel-${size}-${scheme}.png`) });
+    });
+  }
+
+  for (const { size, scheme } of LOOKS) {
     test(`merge already waiting ${size} ${scheme}`, async ({ page }) => {
       await page.setViewportSize({ width: Number(size), height: size === '1440' ? 1100 : 1400 });
       await page.emulateMedia({ colorScheme: scheme });

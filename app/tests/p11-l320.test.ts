@@ -1,0 +1,110 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  const data = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
+    key: (i: number) => [...data.keys()][i] ?? null,
+    get length() { return data.size; },
+  };
+});
+
+const server = vi.hoisted(() => ({ answer: {} as unknown }));
+vi.mock('@tanstack/react-query', async (actual) => ({ ...(await actual<typeof import('@tanstack/react-query')>()), useQuery: (options: unknown) => options }));
+vi.mock('../src/lib/api', () => ({ API_BASE: '', ApiError: class extends Error {}, tokenRefused: () => undefined, api: async () => server.answer }));
+vi.mock('../src/lib/storage', () => ({ getToken: async () => 't' }));
+
+import { useSubmission } from '../src/features/forms/api';
+import { summaryOf } from '../src/features/forms/churchStatus';
+import { attentionOrder, departmentGroups, quarterEndPending, reminders } from '../src/features/forms/myFormsModel';
+import type { MyFormItem } from '../src/features/forms/types';
+import { assignmentClose, currentWeek } from '../src/features/treasury/live/model';
+import { refusalText, waitingReports } from '../src/features/treasury/refusals';
+import { cacheGet, cacheKeys } from '../src/offline/cache';
+import { sweepCopies } from '../src/offline/copies';
+import { setOwner, userKey } from '../src/offline/owner';
+import { storage } from '../src/offline/storage';
+
+const report = (status: string, giving = true) => ({ submission: { status, definition: { sections: [{ key: 'book', ...(giving ? { personal_data: 'giving' } : {}) }] } } });
+const listed = (id: number, display_status: string) => ({ data: [{ submission_id: id, display_status }] });
+const read = async (id: number, answer: unknown) => {
+  server.answer = answer;
+  await (useSubmission(id) as unknown as { queryFn: () => Promise<unknown> }).queryFn();
+  await new Promise((done) => setTimeout(done, 0));
+  return cacheGet(cacheKeys.submission(id));
+};
+
+beforeEach(async () => {
+  for (const key of await storage.keys()) await storage.remove(key);
+  setOwner(1);
+});
+
+describe('L320.1: giving by name stays off the device except for the person filling it', () => {
+  it('does not store a sent weekly report opened from the report page, and drops an earlier copy', async () => {
+    await storage.set(userKey(1, 'sub:5'), report('draft'));
+    expect(await read(5, report('submitted'))).toBeNull();
+  });
+
+  it('stores the person\'s own draft, and a returned report that is theirs to send', async () => {
+    expect(await read(5, report('draft'))).toBeTruthy();
+    await storage.set(userKey(1, 'my-forms'), listed(6, 'returned'));
+    expect(await read(6, report('returned'))).toBeTruthy();
+    expect(await read(7, report('returned'))).toBeNull();
+  });
+
+  it('stores a report with no giving section as before', async () => {
+    expect(await read(8, report('submitted', false))).toBeTruthy();
+  });
+
+  it('sweeps old copies that break the rule, and keeps a queued report until it is sent', async () => {
+    await storage.set(userKey(1, 'sub:1'), report('submitted'));
+    await storage.set(userKey(2, 'sub:2'), report('returned'));
+    await storage.set(userKey(1, 'sub:3'), report('draft'));
+    await storage.set(userKey(1, 'my-forms'), listed(3, 'submitted'));
+    await storage.set(userKey(1, 'sub:4'), report('submitted'));
+    await storage.set(userKey(1, 'queue:4'), [{ paths: [] }]);
+    await storage.set(userKey(1, 'sub:5'), report('draft'));
+    await storage.set(userKey(1, 'sub:6'), report('submitted', false));
+    await sweepCopies();
+    expect((await storage.keys()).filter((k) => k.includes(':sub:')).sort()).toEqual(['offline:u1:sub:4', 'offline:u1:sub:5', 'offline:u1:sub:6']);
+  });
+});
+
+const item = (id: number, extra: Partial<MyFormItem> = {}): MyFormItem => ({
+  form: { key: 'church_weekly', title: 'W', cycle: 'weekly' }, period: { id, label: 'W', due_on: '2026-12-20', ends_on: '2026-12-19' },
+  submission_id: id, display_status: 'overdue', completeness_pct: 10, days_left: -9, quarter_end: true, ...extra,
+});
+
+describe('L319', () => {
+  it('counts a closed draft in no reminder or owed figure, and still lists it', () => {
+    const closed = item(1, { closed: 'period_audited' });
+    expect(reminders([closed])).toEqual([]);
+    expect(attentionOrder([closed])).toEqual([]);
+    expect(quarterEndPending([closed])).toBe(false);
+    const [group] = departmentGroups([closed]);
+    expect(group.toSend).toBe(0);
+    expect(group.items).toEqual([closed]);
+    expect(currentWeek([closed], '2026-12-29')).toBeUndefined();
+  });
+
+  it('counts a church row filled from weekly reports as filled', () => {
+    expect(summaryOf(['not_started', 'started', 'filled', 'not_started'], [true, true, false, false])).toEqual({ filled: 3, started: 0, total: 4 });
+  });
+
+  it('cancels an assignment not started or a pending one of my own, and ends a running one', () => {
+    const a = (status: string, starts_on: string, ends_on: string | null = null) => ({ status, starts_on, ends_on });
+    expect(assignmentClose(a('confirmed', '2027-01-01'), '2026-12-29', false)).toBe('cancel');
+    expect(assignmentClose(a('confirmed', '2026-12-29'), '2026-12-29', false)).toBe('end');
+    expect(assignmentClose(a('confirmed', '2026-01-01', '2026-02-01'), '2026-12-29', false)).toBeNull();
+    expect(assignmentClose(a('pending', '2026-01-01'), '2026-12-29', true)).toBe('cancel');
+    expect(assignmentClose(a('pending', '2027-01-01'), '2026-12-29', false)).toBeNull();
+    expect(assignmentClose(a('cancelled', '2027-01-01'), '2026-12-29', true)).toBeNull();
+  });
+
+  it('names the reports a mark waits for, and words an audit with no name', () => {
+    expect(waitingReports({ code: 'weeks_open', details: { submission_ids: [3, 4] } })).toEqual([3, 4]);
+    expect(refusalText({ code: 'period_audited', details: { by: null } }, (key) => key)).toBe('p11.refused.period_audited_unnamed');
+  });
+});

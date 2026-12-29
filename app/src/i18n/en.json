@@ -363,6 +363,7 @@
     "device_preferences": "Preferences"
   },
   "forms": {
+    "period_audited": "Period audited",
     "title": "My Forms",
     "empty": "No forms are assigned to you right now.",
     "empty_title": "Nothing to fill",
@@ -3782,9 +3783,11 @@
   },
   "p11": {
     "refused": {
+      "open_waiting": "Open waiting report {{n}}",
+      "period_audited_unnamed": "An auditor has audited this period, so its reports can no longer be changed, sent, sent back or confirmed.",
       "assignment_closed": "This assignment was declined or has lapsed, so there is nothing to end. Assign the auditor again if needed.",
-      "weeks_open_one": "{{count}} week of this period has been sent but is not yet confirmed. It must be confirmed before the period can be marked audited.",
-      "weeks_open_other": "{{count}} weeks of this period have been sent but are not yet confirmed. They must be confirmed before the period can be marked audited.",
+      "weeks_open_one": "{{count}} week of this period has been sent or returned and is not yet final. It must be final before the period can be marked audited.",
+      "weeks_open_other": "{{count}} weeks of this period have been sent or returned and are not yet final. They must be final before the period can be marked audited.",
       "period_audited": "{{name}} has audited this period, so its reports can no longer be changed, sent, sent back or confirmed."
     },
     "approvals": {
@@ -4093,6 +4096,9 @@
       "change_pct": "Change %"
     },
     "auditors": {
+      "cancel": "Cancel",
+      "status_cancelled": "Cancelled",
+      "dates_cancelled": "Was to begin {{from}}",
       "title": "Auditors",
       "subtitle": "Which churches and districts each auditor reads.",
       "assign": "Assign",

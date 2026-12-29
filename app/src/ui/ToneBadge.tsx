@@ -9,9 +9,10 @@ import { Icon } from './Icon';
  * The report colour rule drawn (L173): green with a tick when sent, red when urgent or overdue, orange
  * otherwise. The tick and the words carry the meaning too, so colour is never the only signal.
  */
-export function ToneBadge({ tone, label }: { tone: ReportTone; label: string }) {
+/** `closed` is neutral: nothing is owed (L319.2). */
+export function ToneBadge({ tone, label }: { tone: ReportTone | 'closed'; label: string }) {
   const { theme } = useTheme();
-  const tint = tone === 'sent' ? theme.report.pillGood : tone === 'urgent' ? theme.report.pillBad : theme.report.pillWarn;
+  const tint = tone === 'closed' ? { bg: theme.hover, fg: theme.textSoft } : tone === 'sent' ? theme.report.pillGood : tone === 'urgent' ? theme.report.pillBad : theme.report.pillWarn;
   return (
     <View style={[styles.pill, { backgroundColor: tint.bg }]}>
       {tone === 'sent' ? <Icon name="check" size={14} color={tint.fg} /> : null}

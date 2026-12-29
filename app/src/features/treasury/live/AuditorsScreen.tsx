@@ -18,7 +18,7 @@ import { EmptyState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { useAllAdminUsers } from '../../admin/api';
 import { useStaff } from '../../staff/api';
 import { useAssign, useAssignmentAction, useAssignments, type Assignment } from './api';
-import { assignmentEndDate, AUDITOR_ROLE } from './model';
+import { assignmentClose, assignmentEndDate, AUDITOR_ROLE } from './model';
 import { Line, Panel, Pill, useErrorText, NoAccess } from './parts';
 import { dateParam, PlacePicker, type Place } from './pickers';
 
@@ -53,7 +53,7 @@ export function AssignmentsList() {
   );
 }
 
-const TONE = { pending: 'due_soon', confirmed: 'received', declined: 'returned', lapsed: 'not_started' } as const;
+const TONE = { pending: 'due_soon', confirmed: 'received', declined: 'returned', lapsed: 'not_started', cancelled: 'not_started' } as const;
 
 function AssignmentCard({ a }: { a: Assignment }) {
   const { user } = useAuth();
@@ -66,19 +66,21 @@ function AssignmentCard({ a }: { a: Assignment }) {
   // Only the Executive Treasurer confirms an IT admin's assignment (L310.2).
   const decides = a.status === 'pending' && !!user?.roles.includes('executive_treasurer');
   const today = todayIn(calendar.timezone);
-  const running = a.status === 'confirmed' && (a.ends_on === null || a.ends_on >= today);
+  const close = assignmentClose(a, today, a.assigned_by?.id === user?.id);
   return (
     <Panel title={a.auditor.name} testID={`assignment-${a.id}`}>
       <Pill tone={TONE[a.status]} label={t(`p11.auditors.status_${a.status}`)} />
       <Line strong>{a.church ? `${terms.level('church')}: ${a.church.name}` : `${terms.level('district')}: ${a.district?.name ?? ''}`}</Line>
-      <Line soft>{t('p11.auditors.dates', { from: cd.day(a.starts_on, true), to: a.ends_on ? cd.day(a.ends_on, true) : t('p11.auditors.open_ended') })}</Line>
+      <Line soft>{a.status === 'cancelled'
+        ? t('p11.auditors.dates_cancelled', { from: cd.day(a.starts_on, true) })
+        : t('p11.auditors.dates', { from: cd.day(a.starts_on, true), to: a.ends_on ? cd.day(a.ends_on, true) : t('p11.auditors.open_ended') })}</Line>
       <Line soft>{t('p11.auditors.assigned_by', { name: a.assigned_by?.name ?? '' })}{a.confirmed_by ? ` · ${t('p11.auditors.confirmed_by', { name: a.confirmed_by.name })}` : ''}</Line>
       {a.status === 'pending' && a.lapses_at ? <Line soft>{t('p11.auditors.lapses', { date: cd.dateTime(a.lapses_at) })}</Line> : null}
       {action.error ? <Line>{errorText(action.error)}</Line> : null}
       <View style={styles.actions}>
         {decides ? <NeuButton title={t('p11.auditors.confirm')} size="sm" disabled={action.isPending} onPress={() => action.mutate({ id: a.id, action: 'confirm' })} /> : null}
         {decides ? <NeuButton title={t('p11.auditors.decline')} size="sm" variant="secondary" disabled={action.isPending} onPress={() => action.mutate({ id: a.id, action: 'decline' })} /> : null}
-        {running ? <NeuButton title={t('p11.auditors.end')} size="sm" variant="ghost" disabled={action.isPending} onPress={() => action.mutate({ id: a.id, action: 'end', ends_on: assignmentEndDate(a.starts_on, today) })} /> : null}
+        {close ? <NeuButton title={t(close === 'cancel' ? 'p11.auditors.cancel' : 'p11.auditors.end')} size="sm" variant="ghost" disabled={action.isPending} onPress={() => action.mutate({ id: a.id, action: 'end', ends_on: assignmentEndDate(a.starts_on, today, close) })} /> : null}
       </View>
     </Panel>
   );

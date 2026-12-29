@@ -60,10 +60,11 @@ export function shownStatus(
   return churchStatus(row, columns);
 }
 
-export function summaryOf(statuses: ChurchStatus[]): { filled: number; started: number; total: number } {
+/** `weekly` marks, row by row, those filled from the weekly reports: they count as filled (L319.8). */
+export function summaryOf(statuses: ChurchStatus[], weekly: boolean[] = []): { filled: number; started: number; total: number } {
   return {
-    filled: statuses.filter((s) => s === 'filled').length,
-    started: statuses.filter((s) => s === 'started').length,
+    filled: statuses.filter((s, i) => s === 'filled' || weekly[i]).length,
+    started: statuses.filter((s, i) => s === 'started' && !weekly[i]).length,
     total: statuses.length,
   };
 }

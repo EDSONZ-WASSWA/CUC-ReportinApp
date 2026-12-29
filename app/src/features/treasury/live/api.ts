@@ -151,7 +151,7 @@ export function useWorkspace<T>(path: 'trust-local' | 'remittances' | 'reconcili
 
 // ---- auditors (L310)
 
-export type Assignment = { id: number; auditor: Named; church: Named | null; district: Named | null; starts_on: string; ends_on: string | null; status: 'pending' | 'confirmed' | 'declined' | 'lapsed'; assigned_by: Named | null; confirmed_by: Named | null; confirmed_at: string | null; lapses_at: string | null };
+export type Assignment = { id: number; auditor: Named; church: Named | null; district: Named | null; starts_on: string; ends_on: string | null; status: 'pending' | 'confirmed' | 'declined' | 'lapsed' | 'cancelled'; assigned_by: Named | null; confirmed_by: Named | null; confirmed_at: string | null; lapses_at: string | null };
 export const useAssignments = (enabled = true) =>
   useQuery({ queryKey: ['auditor-assignments'], enabled, queryFn: () => api<{ data: Assignment[] }>('auditor-assignments'), select: (d) => d.data });
 export const useAssign = () => useWrite((body: { user_id: number; church_id?: number; district_id?: number; starts_on: string; ends_on?: string }) => api<{ assignment: Assignment }>('auditor-assignments', { method: 'POST', body }), [['auditor-assignments']]);
