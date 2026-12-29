@@ -509,6 +509,17 @@ She never edits a church's record. A correction goes to the treasurer as a findi
 2. **Accepted: removed rows are renumbered once, after all the paths are applied.** Renumbering inside `removePath` would shift the rows that later paths in the same save name. Removing rows 2 and 3 of four would then keep the wrong row. The final renumbering ignores `_totals`, so no gap is left.
 3. **Accepted: the server's order was already right.** `Calculator::recalculate` clears every calculated target, then repeats passes until nothing changes, so a field before a table reads the recalculated table. The app now recalculates tables before fields (L326.3), and both give 41,001 on the shared stored case.
 4. **A calculated money column without `blank_as_zero` stays blank in a row with nothing to add up.** For example, `combined_lcb` on a tithe-only row is blank, not 0. This matches the paper, where an empty cell is blank.
+**L329. The last real add-row test (test 13, 7fd61cc, 29 December 2026).** It passed on the real server:
+- a fourth row was added, giving 46,001;
+- a middle row's figures were cleared and the row removed, giving 26,001;
+- no row was doubled;
+- the TOTAL row matched the server at each step.
+1. **A plain name never reads a table, on both sides.** The weekly form names a row of "Trust Funds Remitted" `cash`, and its cash declaration table is also `cash`.
+   - **The fault:** the app read `$cash` as the table, so `grand_total` came out blank where the server gave 0. The path never stopped being "changed", and the report saved itself every 1.5 seconds without end.
+   - **The fix:** `calc.ts` follows the server's L325 rule; a one-name reference never reads a table. Each edit now makes one save.
+   - **The name stays:** the rule makes the reference clear, and renaming a proposed key would touch the checks and roll-ups for no gain.
+2. **A Name cell is not cleared; the row is removed.** The giver picker offers a giver or loose cash. A row without a giver is removed with its × button.
+3. **The desktop × that removes a row has an accessible name,** as the phone card's does ("Remove row n").
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
