@@ -193,6 +193,8 @@ return [
         'finalised' => 'This report is final. Its deposit slips can no longer change.',
         'period_audited' => 'This period was audited by :name on :date. It can no longer change.',
         'findings_open' => 'Settle the findings of this period first: :count still open.',
+        'weeks_open' => 'Every sent week of this period must be confirmed first: :count still waiting.',
+        'assignment_closed' => 'This assignment was declined or has lapsed. Make a new assignment instead.',
         'finding_answered' => 'This finding was already answered.',
         'finding_not_answered' => 'The treasurer has not answered this finding yet.',
         'correction_stale' => 'The report has changed since this finding was raised. Raise a new finding.',

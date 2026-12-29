@@ -59,7 +59,7 @@ class AuditController extends Controller
     public function endAssignment(Request $request, int $id): JsonResponse
     {
         $data = $request->validate(['ends_on' => ['required', 'date_format:Y-m-d']]);
-        $assignment = AuditorAssignments::end($request->user(), AuditorAssignment::query()->findOrFail($id), (string) $data['ends_on']);
+        $assignment = AuditorAssignments::end($request->user(), $id, (string) $data['ends_on']);
 
         return response()->json(['assignment' => AuditorAssignments::present($assignment->fresh(['auditor:id,name', 'church', 'district', 'assigner:id,name', 'confirmer:id,name', 'ender:id,name']))]);
     }
@@ -76,7 +76,7 @@ class AuditController extends Controller
         ]);
         $finding = AuditWork::raise($request->user(), $submission, $data);
 
-        return response()->json(['finding' => AuditWork::present($finding->load(['church', 'raiser:id,name', 'submission']), $request->user())], 201);
+        return response()->json(['finding' => AuditWork::presentAll([$finding->load(['church', 'raiser:id,name', 'submission.formVersion'])], $request->user())[0]], 201);
     }
 
     public function submissionFindings(Request $request, Submission $submission): JsonResponse
@@ -84,7 +84,7 @@ class AuditController extends Controller
         abort_unless(ReportScope::canView($request->user(), $submission), 403);
         $list = AuditWork::visibleTo($request->user(), ['submission_id' => $submission->id]);
 
-        return response()->json(['data' => $list->map(fn (AuditFinding $f) => AuditWork::present($f, $request->user()))->values()]);
+        return response()->json(['data' => AuditWork::presentAll($list, $request->user())]);
     }
 
     public function findings(Request $request): JsonResponse
@@ -95,7 +95,7 @@ class AuditController extends Controller
         ]);
         $list = AuditWork::visibleTo($request->user(), $data);
 
-        return response()->json(['data' => $list->map(fn (AuditFinding $f) => AuditWork::present($f, $request->user()))->values()]);
+        return response()->json(['data' => AuditWork::presentAll($list, $request->user())]);
     }
 
     public function answer(Request $request, int $id): JsonResponse
@@ -103,7 +103,7 @@ class AuditController extends Controller
         $data = $request->validate(['response' => ['required', Rule::in(['accept', 'dispute'])], 'note' => ['required', 'string', 'min:2', 'max:5000']]);
         $finding = AuditWork::answer($request->user(), AuditFinding::query()->findOrFail($id), (string) $data['response'], (string) $data['note']);
 
-        return response()->json(['finding' => AuditWork::present($finding->fresh(['church', 'raiser:id,name', 'answerer:id,name', 'submission']), $request->user())]);
+        return response()->json(['finding' => AuditWork::presentAll([$finding->fresh(['church', 'raiser:id,name', 'answerer:id,name', 'submission.formVersion'])], $request->user())[0]]);
     }
 
     public function confirm(Request $request, int $id): JsonResponse
@@ -111,7 +111,7 @@ class AuditController extends Controller
         $data = $request->validate(['note' => ['nullable', 'string', 'max:5000']]);
         $finding = AuditWork::confirm($request->user(), AuditFinding::query()->findOrFail($id), $data['note'] ?? null);
 
-        return response()->json(['finding' => AuditWork::present($finding->fresh(['church', 'raiser:id,name', 'answerer:id,name', 'confirmer:id,name', 'submission']), $request->user())]);
+        return response()->json(['finding' => AuditWork::presentAll([$finding->fresh(['church', 'raiser:id,name', 'answerer:id,name', 'confirmer:id,name', 'submission.formVersion'])], $request->user())[0]]);
     }
 
     public function markPeriod(Request $request): JsonResponse

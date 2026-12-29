@@ -32,6 +32,8 @@ final class TreasuryReports
             ->filter(fn (Submission $s) => $s->finalised_at !== null && ($d = GiverRows::sabbathOf($s->period)) !== null && $d >= $from && $d <= $to);
         $funds = [];
         $rows = [];
+        // L315.5.7: the church's givers once, so a merged giver's kept one is found in memory.
+        $merges = Giver::query()->withTrashed()->where('church_id', $church->id)->pluck('merged_into_id', 'id')->all();
         $kept = [];
         foreach ($weeks as $submission) {
             $answers = (array) $submission->answers;
@@ -44,7 +46,7 @@ final class TreasuryReports
                         continue;
                     }
                     $cell = (array) ($row[$table['giver']] ?? []);
-                    $id = isset($cell['giver_id']) ? ($kept[(int) $cell['giver_id']] ??= self::keptId((int) $cell['giver_id'])) : null;
+                    $id = isset($cell['giver_id']) ? ($kept[(int) $cell['giver_id']] ??= self::keptId((int) $cell['giver_id'], $merges)) : null;
                     $key = $id === null ? 'loose' : 'g'.$id;
                     $rows[$key] ??= ['giver_id' => $id, 'name' => $id === null ? __('cuc.treasury.loose_cash') : '', 'gender' => $cell['gender'] ?? '', 'amounts' => []];
                     foreach ($table['money'] as $m) {
@@ -90,7 +92,7 @@ final class TreasuryReports
         ], [[
             // The paper's order: No., Member's Name, Age (blank, D93), Sex, then the funds.
             'head' => ['#', $t('member_name'), $t('age'), $t('sex'), ...array_values($funds)],
-            'align' => ['r', 'l', 'l', 'l', ...array_fill(0, count($funds), 'r')],
+            'align' => ['right', 'left', 'left', 'left', ...array_fill(0, count($funds), 'right')],
             'rows' => $tableRows,
             'foot' => ['', $t('total'), '', '', ...array_map(fn ($v) => TreasuryDocument::money((string) $v->toScale(4)), array_values($totals))],
             'empty' => $t('none'),
@@ -111,7 +113,7 @@ final class TreasuryReports
             $months[] = $m->format('Y-m');
         }
         $funds = collect((array) Settings::instance()->get('money.fund_columns', $conferenceId))
-            ->filter(fn ($f) => ! empty($f['active']))->sortBy('order')->values();
+            ->filter(fn ($f) => is_array($f) && ($f['active'] ?? true))->sortBy('order')->values(); // L315.6: no `active` is active
         $churchIds = StructureTimeline::churchIds((int) $district->id, $end->toDateString());
         $churches = Church::query()->withTrashed()->whereIn('id', $churchIds)->orderBy('sort')->orderBy('name')->get(['id', 'name']);
         $sums = TreasuryWeekTotal::query()->where('is_final', true)->where('line', TreasuryWeekTotal::LINE_FUND)
@@ -155,7 +157,7 @@ final class TreasuryReports
             $tables[] = [
                 'caption' => $church->name,
                 'head' => [$t('fund'), ...$labels, $t('total')],
-                'align' => ['l', ...array_fill(0, count($months) + 1, 'r')],
+                'align' => ['left', ...array_fill(0, count($months) + 1, 'right')],
                 'rows' => $rows,
                 'foot' => [$t('total'), ...array_map(fn ($v) => TreasuryDocument::money((string) $v->toScale(4)), array_values($columnTotals)), TreasuryDocument::money((string) $grand->toScale(4))],
             ];
@@ -172,10 +174,21 @@ final class TreasuryReports
         ], $tables, 'landscape'), 'meta' => $meta];
     }
 
-    private static function keptId(int $giverId): int
+    /** @param  array<int, int|null>  $merges  merged_into_id by giver id */
+    private static function keptId(int $giverId, array $merges): int
     {
-        $giver = Giver::query()->withTrashed()->find($giverId);
+        if (! array_key_exists($giverId, $merges)) {
+            $giver = Giver::query()->withTrashed()->find($giverId);
 
-        return $giver === null ? $giverId : $giver->keptId();
+            return $giver === null ? $giverId : $giver->keptId();
+        }
+        $seen = [];
+        $id = $giverId;
+        while (($merges[$id] ?? null) !== null && ! isset($seen[$id]) && array_key_exists((int) $merges[$id], $merges)) {
+            $seen[$id] = true;
+            $id = (int) $merges[$id];
+        }
+
+        return $id;
     }
 }

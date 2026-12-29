@@ -91,6 +91,16 @@ final class SettingsService
                 AuditLogger::record('settings.update', $conferenceId, $actor->id, 'conference', $conferenceId,
                     ['key' => $key, 'old' => $old, 'new' => $value]);
                 $changed[] = $key;
+                // L315.5.3 (D47, D55): a shorter retention is a new decision; a system owner confirms it again.
+                if ($key === 'privacy.retention' && $settings->get('privacy.retention_confirmed', $conferenceId) === true) {
+                    $years = fn (mixed $v) => (int) (((array) $v)['giving_rows']['years'] ?? 7);
+                    if ($years($value) < $years($old)) {
+                        $settings->write($conferenceId, 'privacy.retention_confirmed', false);
+                        AuditLogger::record('privacy.retention.confirm', $conferenceId, $actor->id, 'conference', $conferenceId, [
+                            'confirmed' => false, 'reason' => 'retention_lowered', 'years' => ['old' => $years($old), 'new' => $years($value)],
+                        ]);
+                    }
+                }
                 // Phase 11 (D47): each change of the giver notice is a new version; givers keep the one they were told.
                 if ($key === 'privacy.giver_notice') {
                     $settings->write($conferenceId, 'privacy.giver_notice_version', (int) $settings->get('privacy.giver_notice_version', $conferenceId) + 1);

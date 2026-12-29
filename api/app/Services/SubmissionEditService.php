@@ -8,12 +8,16 @@ use App\Forms\Checks;
 use App\Forms\Completeness;
 use App\Forms\Definition;
 use App\Forms\NaFlags;
+use App\Models\AuditedPeriod;
+use App\Models\Church;
 use App\Models\DraftFieldEdit;
 use App\Models\EditRequest;
+use App\Models\Period;
 use App\Models\Submission;
 use App\Models\SubmissionChange;
 use App\Models\SubmissionRevision;
 use App\Models\User;
+use App\Services\Treasury\GiverRows;
 use App\Services\Treasury\RollupFill;
 use App\Services\Treasury\SignOffRequirements;
 use App\Services\Treasury\TreasuryRollups;
@@ -56,6 +60,8 @@ final class SubmissionEditService
         }
 
         return DB::transaction(function () use ($submission, $user, $answers, $changedPaths, $note, $acknowledgedWarnings, $naFlags, $warningNotes, $baseVersion) {
+            // L315.5.8: the church row first, as the mark and the findings take it.
+            self::lockTreasuryChurch($submission);
             $submission = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);
             $grant = self::liveGrant($submission);
             if ($submission->status !== 'submitted' || (! $submission->editWindowOpen() && $grant === null)) {
@@ -235,7 +241,28 @@ final class SubmissionEditService
     /** Phase 11 (L310.5): `409 period_audited {by, at}` when the report's Sabbath is in an audited period. */
     public static function assertNotAudited(Submission $submission): void
     {
-        $mark = SignOffRequirements::auditedPeriod($submission);
+        self::refuseIfMarked(SignOffRequirements::auditedPeriod($submission));
+    }
+
+    /** L315.4 (B20): the same for a week not started yet: the church and the weekly period. */
+    public static function assertDayNotAudited(int $churchId, Period $period): void
+    {
+        self::refuseIfMarked(SignOffRequirements::auditedOn($churchId, GiverRows::sabbathOf($period)));
+    }
+
+    /**
+     * L315.5.8: a church's treasury report takes its church row before its own, as the mark and
+     * the findings do, so an edit, a return, a save or a send never crosses a mark.
+     */
+    public static function lockTreasuryChurch(Submission $submission): void
+    {
+        if ($submission->church_id !== null && SignOffRequirements::isTreasury($submission)) {
+            Church::withTrashed()->whereKey($submission->church_id)->lockForUpdate()->first(['id']);
+        }
+    }
+
+    private static function refuseIfMarked(?AuditedPeriod $mark): void
+    {
         if ($mark !== null) {
             throw new AppException(409, 'period_audited', ['name' => (string) $mark->auditor?->name, 'date' => (string) $mark->audited_at?->format('j M Y')],
                 details: ['by' => $mark->auditor?->name, 'at' => $mark->audited_at?->toIso8601String()]);

@@ -84,7 +84,8 @@ final class AuditorAssignments
             $assignment->forceFill(['confirmed_at' => now(), 'confirmed_by' => $treasurer->id])->save();
             AuditLogger::record('auditor.confirm', $assignment->conference_id, $treasurer->id, 'user', $auditor->id, ['auditor_assignment_id' => $assignment->id]);
             // The officers' feed (L241.2): the IT admin prepared it, the Executive Treasurer confirmed it.
-            AccountControl::changed($assignment->assigner, $auditor, 'auditor_assigned', null, ['confirmed_by' => $treasurer->id, 'auditor_assignment_id' => $assignment->id]);
+            // L315.5.4: the auditor gets one notice (auditor_assigned below), not the feed's as well.
+            AccountControl::changed($assignment->assigner, $auditor, 'auditor_assigned', null, ['confirmed_by' => $treasurer->id, 'auditor_assignment_id' => $assignment->id], tellAccount: false);
 
             return $assignment;
         });
@@ -137,15 +138,33 @@ final class AuditorAssignments
         return $count;
     }
 
-    public static function end(User $actor, AuditorAssignment $assignment, string $endsOn): AuditorAssignment
+    /**
+     * L315.1 (D2): ending only shortens an assignment, to a day no later than its end and no earlier
+     * than today or its start. A longer one is a new assignment, which waits for the Executive
+     * Treasurer when the IT admin makes it. A declined or lapsed assignment is closed.
+     */
+    public static function end(User $actor, int $id, string $endsOn): AuditorAssignment
     {
-        if ($endsOn < $assignment->starts_on->toDateString()) {
-            throw AppException::invalid('validation_failed', 'ends_on');
-        }
-        $assignment->forceFill(['ends_on' => $endsOn, 'ended_by' => $actor->id])->save();
-        AuditLogger::record('auditor.end', $assignment->conference_id, $actor->id, 'user', $assignment->user_id, ['auditor_assignment_id' => $assignment->id]);
+        self::lapse((int) $actor->conference_id);
 
-        return $assignment;
+        return DB::transaction(function () use ($actor, $id, $endsOn) {
+            $assignment = AuditorAssignment::query()->whereKey($id)->lockForUpdate()->first() ?? throw AppException::notFound();
+            $status = $assignment->confirmation();
+            if (in_array($status, [AuditorAssignment::DECLINED, AuditorAssignment::LAPSED], true)) {
+                throw AppException::conflict('assignment_closed', details: ['status' => $status]);
+            }
+            $current = $assignment->ends_on?->toDateString();
+            $floor = max(ConferenceClock::today((int) $assignment->conference_id), $assignment->starts_on->toDateString());
+            if ($endsOn < $floor || ($current !== null && $endsOn > $current)) {
+                throw AppException::invalid('validation_failed', 'ends_on');
+            }
+            $assignment->forceFill(['ends_on' => $endsOn, 'ended_by' => $actor->id])->save();
+            AuditLogger::record('auditor.end', $assignment->conference_id, $actor->id, 'user', $assignment->user_id, [
+                'auditor_assignment_id' => $assignment->id, 'from' => $current, 'to' => $endsOn,
+            ]);
+
+            return $assignment;
+        });
     }
 
     public static function list(array $filters): Collection

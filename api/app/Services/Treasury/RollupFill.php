@@ -5,6 +5,7 @@ namespace App\Services\Treasury;
 use App\Exceptions\AppException;
 use App\Models\Period;
 use App\Models\Submission;
+use App\Models\TreasuryWeekTotal;
 use App\Services\Structure\StructureTimeline;
 use App\Support\FiscalCalendar;
 use Carbon\CarbonImmutable;
@@ -34,21 +35,26 @@ final class RollupFill
         $meta = [];
         $start = $period->starts_on->toDateString();
         $currency = TreasuryRollups::currency((int) $submission->conference_id);
+        // L315.2: a church row or block is read only for the report's own church or a church listed
+        // in its district on the period's start; which of them are live is read once (L315.5.7).
+        $districtChurches = $submission->district_id !== null
+            ? StructureTimeline::churchIds((int) $submission->district_id, $start, (int) $submission->conference_id) : [];
+        $allowed = array_values(array_unique(array_merge($submission->church_id !== null ? [(int) $submission->church_id] : [], $districtChurches)));
+        $live = array_flip(TreasuryRollups::liveChurchIds($allowed, $start));
         foreach ($definition['sections'] ?? [] as $section) {
             $key = $section['key'];
             $layout = $section['layout'] ?? null;
             if ($layout === 'fields') {
-                $churches = $submission->church_id !== null ? [(int) $submission->church_id]
-                    : ($submission->district_id !== null ? StructureTimeline::churchIds((int) $submission->district_id, $start) : []);
+                $churches = $submission->church_id !== null ? [(int) $submission->church_id] : $districtChurches;
+                $liveHere = array_values(array_filter($churches, fn (int $id) => isset($live[$id])));
                 foreach ($section['fields'] ?? [] as $field) {
                     if (! is_array($field['rollup'] ?? null)) {
                         continue;
                     }
-                    $live = TreasuryRollups::liveChurchIds($churches, $start);
-                    if ($churches === [] || count($live) !== count($churches)) {
+                    if ($churches === [] || count($liveHere) !== count($churches)) {
                         continue;
                     }
-                    $figure = self::figure($submission, $period, $live, $field['rollup'], $field['rollup']['part'] ?? 'period');
+                    $figure = self::figure($submission, $period, $liveHere, $field['rollup'], $field['rollup']['part'] ?? 'period');
                     $answers[$key][$field['key']] = self::answer($field, $figure['value']);
                     $meta["{$key}.{$field['key']}"] = $figure + ['currency' => $currency, 'locked' => true];
                 }
@@ -59,7 +65,7 @@ final class RollupFill
                 }
                 foreach ((array) ($answers[$key] ?? []) as $rowKey => $row) {
                     $churchId = is_array($row) ? (int) ($row['_church_id'] ?? 0) : 0;
-                    if ($churchId === 0 || TreasuryRollups::liveChurchIds([$churchId], $start) === []) {
+                    if ($churchId === 0 || ! isset($live[$churchId])) {
                         continue;
                     }
                     foreach ($columns as $column) {
@@ -71,7 +77,7 @@ final class RollupFill
             } elseif ($layout === 'blocks') {
                 foreach ((array) ($answers[$key] ?? []) as $blockKey => $block) {
                     $churchId = is_array($block) ? (int) ($block['_church_id'] ?? 0) : 0;
-                    if ($churchId === 0 || TreasuryRollups::liveChurchIds([$churchId], $start) === []) {
+                    if ($churchId === 0 || ! isset($live[$churchId])) {
                         continue;
                     }
                     foreach ($section['block_sections'] ?? [] as $sub) {
@@ -96,6 +102,43 @@ final class RollupFill
         }
 
         return [$answers, $meta];
+    }
+
+    /**
+     * L316.3.1: `weekly` on each entry of `church_rows`: `{weeks_final, weeks_expected}` over the
+     * report's period when the server fills any of the church's figures from its weekly reports (a
+     * path of the `rollups` marker names a row or a block of that church), else null.
+     *
+     * @param  list<array<string, mixed>>  $rows  church_rows
+     * @param  array<string, mixed>  $marker  the `rollups` marker, by answer path
+     * @return list<array<string, mixed>>
+     */
+    public static function churchSources(Submission $submission, array $rows, array $marker): array
+    {
+        $answers = (array) ($submission->answers ?? []);
+        $filled = [];
+        foreach (array_keys($marker) as $path) {
+            $parts = explode('.', (string) $path);
+            $row = count($parts) >= 3 ? ($answers[$parts[0]][$parts[1]] ?? null) : null;
+            if (is_array($row) && isset($row['_church_id'])) {
+                $filled[(int) $row['_church_id']] = true;
+            }
+        }
+        $weeks = [];
+        $expected = 0;
+        $submission->loadMissing('period');
+        if ($filled !== [] && $submission->period !== null) {
+            $from = $submission->period->starts_on->toDateString();
+            $to = $submission->period->ends_on->toDateString();
+            $weeks = TreasuryWeekTotal::query()->where('is_final', true)->whereIn('church_id', array_keys($filled))
+                ->whereBetween('sabbath_on', [$from, $to])
+                ->selectRaw('church_id, count(distinct submission_id) as weeks')->groupBy('church_id')
+                ->pluck('weeks', 'church_id')->map(fn ($n) => (int) $n)->all();
+            $expected = self::sabbaths($from, $to);
+        }
+
+        return array_map(fn (array $row) => $row + ['weekly' => isset($filled[(int) $row['church_id']])
+            ? ['weeks_final' => $weeks[(int) $row['church_id']] ?? 0, 'weeks_expected' => $expected] : null], $rows);
     }
 
     /** Whether a definition has any `rollup` (cheap: the JSON is searched once). */

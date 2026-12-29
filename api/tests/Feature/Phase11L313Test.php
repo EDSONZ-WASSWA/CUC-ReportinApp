@@ -21,7 +21,9 @@ use App\Support\Access;
 use App\Support\CurrentConference;
 use App\Support\Settings\Settings;
 use Database\Seeders\ProposedFormsSeeder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 
 /*
  * Phase 11, the Lead's decisions L313.3 to L313.6: an audited period is closed (no audit adjustment
@@ -110,6 +112,7 @@ function p313Assign(User $et, User $auditor, Church $church): void
 }
 
 test('a period is marked only once its findings are settled, and nothing changes after the mark (L313.3, B15)', function () {
+    Storage::fake('local');
     [$church, $treasurer, $pastor, $form] = p313Setup('Settled Church');
     $et = $this->makeUser('executive_treasurer');
     $auditor = $this->makeUser(Access::CHURCH_AUDITOR);
@@ -134,6 +137,12 @@ test('a period is marked only once its findings are settled, and nothing changes
     $this->postJson("/api/v1/findings/{$note['id']}/answer", ['response' => 'accept', 'note' => 'Yes'], p313H($treasurer))->assertOk();
     $mark()->assertStatus(409)->assertJsonPath('error.details.finding_ids', [$note['id']]);
     $this->postJson("/api/v1/findings/{$note['id']}/confirm", [], p313H($pastor))->assertOk();
+    // L315.4: and once October's sent week is final (its slip, then the pastor).
+    $mark()->assertStatus(409)->assertJsonPath('error.code', 'weeks_open')->assertJsonPath('error.details.submission_ids', [$october->id]);
+    $this->post("/api/v1/submissions/{$october->id}/attachments", [
+        'file' => UploadedFile::fake()->create('slip.pdf', 20, 'application/pdf'), 'field_key' => 'deposit_slips', 'banking_date' => '2026-11-02', 'amount' => '5000',
+    ], p313H($treasurer))->assertCreated();
+    $this->postJson("/api/v1/submissions/{$october->id}/sign-off", [], p313H($pastor))->assertOk();
     $mark()->assertCreated();
 
     // After the mark: a correction is refused at once (B15); a finding without one may still be raised (B6).

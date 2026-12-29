@@ -14,6 +14,7 @@ use App\Services\Treasury\TreasuryRollups;
 use App\Support\ConferenceClock;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -97,13 +98,18 @@ class AttachmentController extends Controller
         $submission = $attachment->submission;
         abort_unless($submission && ReportScope::canFillSubmission($request->user(), $submission), 403);
         if ($submission->status === 'submitted' && in_array((string) $attachment->field_key, $this->slipFields($submission), true)) {
-            $this->open($submission);
+            // L315.5.8: under the report's row lock, as the pastor's sign-off checks the slip.
+            DB::transaction(function () use ($submission, $attachment) {
+                $locked = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);
+                $this->open($locked);
+                $attachment->delete();
+            });
         } else {
             abort_unless(in_array($submission->status, ['draft', 'returned'], true), 422, 'Attachments can only be removed from an open draft.');
+            $attachment->delete();
         }
 
         Storage::delete($attachment->path);
-        $attachment->delete();
 
         return response()->json(['deleted' => true]);
     }

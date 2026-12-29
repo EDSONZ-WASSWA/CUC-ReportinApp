@@ -41,13 +41,21 @@ final class SignOffService
         if (! $user->hasPermissionTo('reports.sign_off') || ! $user->currentDistrictIds()->contains((int) $submission->district_id)) {
             throw AppException::forbidden();
         }
-        // Phase 11 (L305.2): the version's `sign_off_requires` (the deposit slip) is met first.
-        $missing = SignOffRequirements::firstMissing($submission);
-        if ($missing !== null) {
-            throw AppException::conflict('deposit_slip_required', ['field' => $missing]);
-        }
 
         return DB::transaction(function () use ($submission, $user) {
+            // L315.5.8: the church row, then the report, so the slip is checked where no removal can cross it.
+            SubmissionEditService::lockTreasuryChurch($submission);
+            $submission = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);
+            if ($submission->status !== 'submitted') {
+                throw AppException::invalid('not_submitted', 'submission');
+            }
+            // L315.4 (B20): a week of an audited period is not confirmed again.
+            SubmissionEditService::assertNotAudited($submission);
+            // Phase 11 (L305.2): the version's `sign_off_requires` (the deposit slip) is met first.
+            $missing = SignOffRequirements::firstMissing($submission);
+            if ($missing !== null) {
+                throw AppException::conflict('deposit_slip_required', ['field' => $missing]);
+            }
             self::sign($submission, $user, self::PASTOR);
             AuditLogger::record('submission.sign_off', $submission->conference_id, $user->id, 'submission', $submission->id, [
                 'reference_no' => $submission->reference_no, 'side' => self::PASTOR,
@@ -60,8 +68,12 @@ final class SignOffService
     /** N4 (recommended, unconfirmed): an edit or a return clears the pastor's confirmation; it is asked again. */
     public static function clear(Submission $submission, string $reason, array $sides = [self::TREASURER, self::PASTOR]): void
     {
-        $cleared = SubmissionSignoff::query()->where('submission_id', $submission->id)->whereIn('side', $sides)
-            ->whereNull('cleared_at')->update(['cleared_at' => now(), 'cleared_reason' => $reason]);
+        $live = SubmissionSignoff::query()->where('submission_id', $submission->id)->whereIn('side', $sides)->whereNull('cleared_at');
+        // L315.4: nothing reopens an audited period; a confirmation there is never cleared.
+        if ((clone $live)->exists()) {
+            SubmissionEditService::assertNotAudited($submission);
+        }
+        $cleared = $live->update(['cleared_at' => now(), 'cleared_reason' => $reason]);
         if ($cleared > 0 && $submission->finalised_at !== null) {
             $submission->forceFill(['finalised_at' => null])->save();
             // Phase 11 (L307.1): the week's totals stop counting until it is final again.
@@ -101,12 +113,14 @@ final class SignOffService
         $byId = collect($submissions)->keyBy('id');
         $live = $byId->isEmpty() ? collect() : SubmissionSignoff::query()->with('user:id,name')->whereIn('submission_id', $byId->keys())
             ->whereNull('cleared_at')->get()->groupBy('submission_id');
+        // L315.5.7: the slips, receipts and marks of all the reports in a few queries.
+        $extra = SignOffRequirements::summaries($byId->values()->all());
         $out = [];
         foreach ($byId as $id => $submission) {
             $sides = $live->get($id, collect())->keyBy('side');
             $side = fn (string $s) => $sides->has($s) ? ['by' => $sides[$s]->user?->name, 'at' => $sides[$s]->signed_at->toIso8601String()] : null;
             $out[$id] = ['treasurer' => $side(self::TREASURER), 'pastor' => $side(self::PASTOR), 'finalised_at' => $submission->finalised_at?->toIso8601String()]
-                + SignOffRequirements::summary($submission);
+                + ($extra[$id] ?? []);
         }
 
         return $out;

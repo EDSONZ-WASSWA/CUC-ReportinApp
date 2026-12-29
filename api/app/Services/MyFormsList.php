@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\AppException;
+use App\Models\Church;
 use App\Models\Department;
 use App\Models\Form;
 use App\Models\Period;
@@ -103,8 +104,9 @@ final class MyFormsList
             foreach ($this->cyclesOf($form) as $cycle) {
                 $ofCycle = $periods->get($cycle, collect())->values();
                 // include_past: the current period and the 4 before it; else the current one and
-                // every one that ended within the last 12 months (L194).
-                $ofCycle = $includePast ? $ofCycle->take(self::PERIODS_BACK + 1)->values()
+                // every one that ended within the last 12 months (L194). A treasury form's weeks keep
+                // to the 4 before the current one (L316.1.4).
+                $ofCycle = $includePast || $form->filler === 'treasury' ? $ofCycle->take(self::PERIODS_BACK + 1)->values()
                     : $ofCycle->filter(fn (Period $p, int $i) => $i === 0 || $p->ends_on->toDateString() >= $owedFrom)->values();
                 if ($ofCycle->isEmpty()) {
                     continue;
@@ -170,6 +172,8 @@ final class MyFormsList
 
         $items = [];
         $startsOn = ReportingStart::on((int) $this->user->conference_id);
+        // L316.1.4: a church's treasury reports are owed from its treasury start (B21: started ones are listed).
+        $liveFrom = $this->treasuryStarts($wanted);
         foreach ($wanted as [$form, $subject, $list, $current, $postedOn]) {
             $key = SubmissionService::subjectKeyOf($subject);
             // L194: the day the form's first version applies from; L201: null when a version with no
@@ -177,7 +181,9 @@ final class MyFormsList
             $firstApplies = $form->firstAppliesOn();
             $neverPublished = $form->versions->whereNotNull('published_at')->isEmpty();
             // L194, L215.2: the later of the caller's posting start and the conference's reporting start.
-            $bound = collect([$postedOn, $startsOn])->filter()->max();
+            $bound = collect([$postedOn, $startsOn,
+                $form->filler === 'treasury' && $subject['subject_type'] === 'church' ? ($liveFrom[(int) $subject['church_id']] ?? null) : null,
+            ])->filter()->max();
             foreach ($list as $period) {
                 $pair = $form->id.'|'.$period->id.'|'.$key;
                 $submission = $submissions->get($pair);
@@ -206,6 +212,25 @@ final class MyFormsList
         }
 
         return $items;
+    }
+
+    /**
+     * L316.1.4: `treasury_live_from` of the churches a treasury form is listed for, by church id
+     * (one query; a church without the date has no entry).
+     *
+     * @param  list<array{0: Form, 1: array<string, mixed>}>  $wanted
+     * @return array<int, string>
+     */
+    private function treasuryStarts(array $wanted): array
+    {
+        $ids = collect($wanted)->filter(fn ($w) => $w[0]->filler === 'treasury' && $w[1]['subject_type'] === 'church' && ! empty($w[1]['church_id']))
+            ->map(fn ($w) => (int) $w[1]['church_id'])->unique()->values()->all();
+        if ($ids === []) {
+            return [];
+        }
+
+        return Church::query()->withTrashed()->whereIn('id', $ids)->whereNotNull('treasury_live_from')->get(['id', 'treasury_live_from'])
+            ->mapWithKeys(fn (Church $c) => [(int) $c->id => $c->treasury_live_from->toDateString()])->all();
     }
 
     /**

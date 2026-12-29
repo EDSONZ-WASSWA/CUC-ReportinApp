@@ -50,7 +50,8 @@ class GiverController extends Controller
 
     public function similar(Request $request, Church $church): JsonResponse
     {
-        $this->readable($request, $church);
+        // L315.5.1: part of adding a giver, so the church's treasurer and assistant only.
+        abort_unless(TreasuryAccess::isTreasurerOf($request->user(), (int) $church->id), 403);
         $data = $request->validate(['name' => ['required', 'string', 'min:2', 'max:120']]);
         $found = Givers::similar($church, (string) $data['name']);
         GivingAccess::shown();
@@ -136,6 +137,10 @@ class GiverController extends Controller
             'church' => ['nullable', 'integer'],
         ]);
         $list = GiverMerges::visibleTo($request->user(), $data['status'] ?? null, isset($data['church']) ? (int) $data['church'] : null);
+        // L315.5.1 (B18): proposals name givers, as the givers list: audited per church listed.
+        foreach ($list->groupBy('church_id') as $proposals) {
+            Givers::auditView($request->user(), $proposals->first()->church, 'merges', $proposals->count());
+        }
         GivingAccess::shown();
 
         return response()->json(['data' => $list->map(fn (GiverMergeProposal $p) => GiverMerges::present($p))->values()]);

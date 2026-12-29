@@ -18,12 +18,14 @@
     th, td { border: 0.6pt solid #000; padding: 2px 3px; vertical-align: top; }
     th { background: #eee; font-weight: bold; }
     td.r, th.r { text-align: right; }
+    td.c, th.c { text-align: center; }
     tfoot td { font-weight: bold; }
     tr { page-break-inside: avoid; }
     .footer { position: fixed; bottom: -10mm; left: 0; right: 0; font-size: 7pt; color: #333; }
 </style>
 </head>
 <body>
+@php($cls = fn (array $table, int $i) => ['right' => 'r', 'center' => 'c'][$table['align'][$i] ?? 'left'] ?? '')
 @if(!empty($organisation))<div class="org">{{ $organisation }}</div>@endif
 <h1>{{ $title }}</h1>
 @if(!empty($lines))
@@ -32,16 +34,16 @@
 @foreach($tables as $table)
 <table>
     @if(!empty($table['caption']))<caption>{{ $table['caption'] }}</caption>@endif
-    <thead><tr>@foreach($table['head'] as $i => $h)<th class="{{ ($table['align'][$i] ?? 'l') === 'r' ? 'r' : '' }}">{{ $h }}</th>@endforeach</tr></thead>
+    <thead><tr>@foreach($table['head'] as $i => $h)<th class="{{ $cls($table, $i) }}">{{ $h }}</th>@endforeach</tr></thead>
     <tbody>
     @forelse($table['rows'] as $row)
-        <tr>@foreach($row as $i => $cell)<td class="{{ ($table['align'][$i] ?? 'l') === 'r' ? 'r' : '' }}">{{ $cell }}</td>@endforeach</tr>
+        <tr>@foreach($row as $i => $cell)<td class="{{ $cls($table, $i) }}">{{ $cell }}</td>@endforeach</tr>
     @empty
         <tr><td colspan="{{ max(1, count($table['head'])) }}">{{ $table['empty'] ?? '' }}</td></tr>
     @endforelse
     </tbody>
     @if(!empty($table['foot']))
-    <tfoot><tr>@foreach($table['foot'] as $i => $cell)<td class="{{ ($table['align'][$i] ?? 'l') === 'r' ? 'r' : '' }}">{{ $cell }}</td>@endforeach</tr></tfoot>
+    <tfoot><tr>@foreach($table['foot'] as $i => $cell)<td class="{{ $cls($table, $i) }}">{{ $cell }}</td>@endforeach</tr></tfoot>
     @endif
 </table>
 @endforeach

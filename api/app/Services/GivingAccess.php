@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AuditLog;
 use App\Models\Church;
 use App\Models\Submission;
 use App\Models\User;
@@ -72,6 +73,21 @@ final class GivingAccess
             'church_id' => $submission->church_id, 'district_id' => $submission->district_id,
             'context' => $context, 'rows' => $rows,
         ]);
+    }
+
+    /**
+     * L315.3: record() at most once an hour per reader, report and context (as the givers search),
+     * for answers a screen asks for again and again (the findings). The answer is no-store either way.
+     */
+    public static function recordOnce(User $user, Submission $submission, string $context, int $rows = 0): void
+    {
+        self::shown();
+        $seen = AuditLog::query()->where('user_id', $user->id)->where('action', 'giving.view')
+            ->where('subject_type', 'submission')->where('subject_id', (string) $submission->id)
+            ->where('meta->context', $context)->where('created_at', '>=', now()->subHour())->exists();
+        if (! $seen) {
+            self::record($user, $submission, $context, $rows);
+        }
     }
 
     /** D69: keep amounts and totals but hide every member's name (fields/columns marked member_name). */

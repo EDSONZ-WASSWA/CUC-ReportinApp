@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\AppException;
+use App\Models\Church;
 use App\Models\Posting;
 use App\Models\User;
 use App\Services\Accounts\AccountControl;
@@ -166,6 +167,8 @@ final class ApprovalService
         return DB::transaction(function () use ($approver, $targetId) {
             $target = $this->lockPending($approver, $targetId);
             $claim = $this->treasurerClaim($approver, $target);
+            // L315.5.8: two approvals for one church are taken one at a time.
+            Church::withTrashed()->whereKey($claim->church_id)->lockForUpdate()->first(['id']);
             // Phase 11 (D63, L301.3): one approved holder per seat (treasurer, assistant) and church today.
             $holder = Posting::query()->current()->where('post_type', Posting::TYPE_CHURCH)
                 ->where('church_id', $claim->church_id)->where('position', $claim->position)
