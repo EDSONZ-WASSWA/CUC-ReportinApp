@@ -416,6 +416,17 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - "n of m filled" counts a church row filled from weekly reports as filled.
    - `PUT /admin/settings` takes a fund with no `active` key as active, as the contract says.
    - The M2 test gains a blocks case (`stewardship_q`).
+**L320. After the re-check's second part (0f82df9 and L318, 29 December 2026).**
+1. **Giving by name is kept on a device only for the person who fills it (D2, L318.1).** Until now, the report page saved every report it opened to the device store: a pastor, officer, Executive Treasurer or auditor opening a sent weekly report kept its giver names and amounts in `localStorage` until sign-out.
+   - **The rule now:** a report whose definition has a giving section is saved to the device only when it is a draft or a returned report that the person may fill. Every other read of such a report is held in memory only, as the givers list already is (`treasury/live/api.ts`).
+   - **Offline:** a pastor cannot open a sent weekly report offline. Confirming it needs the network anyway (the slip check, L305), so nothing is lost.
+   - **The sweep:** at start and at each sign-in, the app drops any stored copy that breaks the rule. Copies saved before this change go with it. A queued report and its copy are kept until they are sent (L210).
+   - Reports with no giving section are stored as before.
+2. **Cancel before the start:** as decided in L319.5. Until then, End on an assignment that has not started is not offered.
+3. **Nits:**
+   - `weeks_open` says "sent or returned and not yet final", as the API counts them;
+   - `period_audited` says "An auditor has audited this period" when the auditor's name is gone;
+   - `GET /submissions/{id}?for=offline` skips `ReceiptService::autoOnOpen`, because a store read is not an opening.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
