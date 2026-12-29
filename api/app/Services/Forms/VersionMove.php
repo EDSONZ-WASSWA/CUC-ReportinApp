@@ -84,7 +84,8 @@ final class VersionMove
         $stored = $submission->answers ?? [];
         $carried = self::carry($old, $new, $stored);
 
-        $answers = $carried['answers'];
+        // L332 N2: the move closes any gap older data left in a repeating table's rows.
+        $answers = SubmissionService::renumberRows($new, $carried['answers']);
         $meta = is_array($stored['_meta'] ?? null) ? $stored['_meta'] : [];
         if ($carried['removed'] !== []) {
             $meta['removed'][(string) $from->version] = $carried['removed'];
@@ -271,12 +272,8 @@ final class VersionMove
                         $keep("{$key}.{$rowKey}.{$column}", $value, $fromGiving);
                     }
                 }
-                if ($list) {
-                    // A row keeps its key (L330.2): with changed paths the client's keys are the paths'.
-                    $out[$key][$rowKey] = $kept;
-                } else {
-                    $out[$key][$rowKey] = $kept;
-                }
+                // A row keeps its key (L330.2): with changed paths the client's keys are the paths'.
+                $out[$key][$rowKey] = $kept;
             }
         }
         // Sections of tables or blocks the new version no longer has (or now lays out otherwise).
