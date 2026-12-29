@@ -143,7 +143,17 @@ function recalcScalars(
 ): void {
   for (const field of fields) {
     const scalars = maskedScalars(data, section, host);
-    const ctx = contextFor(host.across ? { ...host.across, ...scalars } : scalars, host, field.blank_as_zero === true);
+    const base = contextFor(host.across ? { ...host.across, ...scalars } : scalars, host, field.blank_as_zero === true);
+    // L325, as on the server: a one-name reference never reads a table. The weekly form has both a `cash` table and a
+    // `cash` field; with the field blank, reading the table made a figure the server never agreed with, saved for ever.
+    const ctx: FormulaContext = {
+      ...base,
+      resolve: (path) => {
+        const other = path.length === 1 && !(path[0]! in scalars) ? host.across?.[path[0]!] : null;
+        if (other && typeof other === 'object') return field.blank_as_zero === true ? 0 : null;
+        return base.resolve(path);
+      },
+    };
     if (field.calc) {
       const value = evalSafe(field.calc, ctx);
       data[field.key] = isBlank(value) ? null : value;

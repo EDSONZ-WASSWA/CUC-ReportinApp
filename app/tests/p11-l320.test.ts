@@ -26,7 +26,7 @@ import { cacheGet, cacheKeys } from '../src/offline/cache';
 import { noteStarted, sweepCopies } from '../src/offline/copies';
 import { upgradeSubmission } from '../src/features/forms/upgradeSubmission';
 import { asAnswers } from '../src/features/forms/answers';
-import { acrossSections } from '../src/features/forms/calc';
+import { acrossSections, recalculate } from '../src/features/forms/calc';
 import { loadUser } from '../src/lib/meSession';
 import { setOwner, userKey } from '../src/offline/owner';
 import { storage } from '../src/offline/storage';
@@ -182,5 +182,17 @@ describe('a repeating table with totals is read as its rows', () => {
 
   it('keeps null answers null (L327.3)', () => {
     expect(upgradeSubmission({ answers: null } as never).answers).toBeNull();
+  });
+});
+
+describe('a one-name reference never reads a table (L325)', () => {
+  it('reads a blank field as blank when a table has the same name, as the server does', () => {
+    const sections = [
+      { key: 'sums', layout: 'table', rows: [{ key: 'grand_total', calc: '$cash + $cheques_total', blank_as_zero: true }] },
+      { key: 'cash', layout: 'repeating_table', columns: [{ key: 'amount' }] },
+    ] as never;
+    const answers: Record<string, unknown> = { sums: { cheques_total: 5 }, cash: [] };
+    recalculate(sections, answers as never, { across: {} });
+    expect(answers.sums).toEqual({ cheques_total: 5, grand_total: 5 });
   });
 });
