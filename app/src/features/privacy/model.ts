@@ -1,0 +1,33 @@
+/** The privacy notice, the help contact and account deletion (L254, L255), pure. */
+export type Privacy = { text: { en?: string; lg?: string } | null; updated_at: string | null };
+
+/** The notice in the app's language, else in English (never translated here); null while none is set. */
+export function privacyText(privacy: Privacy | undefined, language: string): string | null {
+  const text = privacy?.text;
+  if (!text) return null;
+  return (language === 'lg' ? text.lg : '') || text.en || null;
+}
+
+export type HelpContact = { name?: string; phone?: string; email?: string };
+export type HelpLine = { kind: 'name' | 'phone' | 'email'; value: string; href: string | null };
+
+/** What the help contact has filled in; an empty list means there is no contact to show. */
+export function helpLines(help: HelpContact | undefined): HelpLine[] {
+  const out: HelpLine[] = [];
+  if (help?.name) out.push({ kind: 'name', value: help.name, href: null });
+  if (help?.phone) out.push({ kind: 'phone', value: help.phone, href: `tel:${help.phone.replace(/[^\d+]/g, '')}` });
+  if (help?.email) out.push({ kind: 'email', value: help.email, href: `mailto:${help.email}` });
+  return out;
+}
+
+export type DeletionRequest = { id: number; status: 'pending' | 'closed' | 'refused' | 'withdrawn'; requested_at: string };
+
+export type AdminDeletionRequest = DeletionRequest & {
+  account: { id: number; name: string; roles: string[] };
+  reason: string;
+  decided_at: string | null;
+  decided_by: { id: number; name: string } | null;
+  note: string | null;
+};
+
+export const lengthOk = (text: string, min: number, max: number): boolean => text.trim().length >= min && text.trim().length <= max;

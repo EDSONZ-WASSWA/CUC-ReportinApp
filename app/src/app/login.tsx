@@ -1,6 +1,6 @@
 import { Link, Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { Colors, FontSize, Fonts } from '../constants/theme';
@@ -8,6 +8,9 @@ import { ApiError } from '../lib/api';
 import { shortDate } from '../lib/calendar';
 import { useAuth } from '../lib/auth';
 import { useConfig } from '../lib/ConfigProvider';
+import { HelpContactLines } from '../features/privacy/HelpContactLines';
+import { helpLines } from '../features/privacy/model';
+import { Modal } from '../ui/Modal';
 import { takeReturnTo } from '../lib/return-to';
 import { endedForIdleness, homeFor } from '../lib/session';
 import { waitingPeople } from '../offline/person';
@@ -37,6 +40,9 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // L255: the help link shows only while a contact is set.
+  const help = helpLines(config.organisation.help);
+  const [helpOpen, setHelpOpen] = useState(false);
 
   async function submit() {
     setError(null);
@@ -106,7 +112,20 @@ export default function Login() {
         <Link href="/register" style={[styles.link, { color: theme.link }]}>
           {t('auth.need_account')}
         </Link>
+        <View style={styles.footer}>
+          {help.length > 0 ? (
+            <Pressable accessibilityRole="button" onPress={() => setHelpOpen(true)}>
+              <Text style={[styles.link, { color: theme.link }]}>{t('privacy.help')}</Text>
+            </Pressable>
+          ) : null}
+          <Link href={'/privacy' as never} style={[styles.link, { color: theme.link }]} accessibilityRole="link">
+            {t('privacy.title')}
+          </Link>
+        </View>
       </GlassCard>
+      <Modal visible={helpOpen} title={t('privacy.help')} onClose={() => setHelpOpen(false)}>
+        <HelpContactLines lines={help} />
+      </Modal>
     </Screen>
   );
 }
@@ -118,6 +137,7 @@ const styles = StyleSheet.create({
   brand: { fontSize: FontSize.xl, fontFamily: Fonts.headingExtra, color: Colors.navy, marginTop: 12 },
   brandSub: { fontSize: FontSize.sm, fontFamily: Fonts.body, marginTop: 2 },
   card: { width: '100%', maxWidth: 420 },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 24 },
   heading: { fontSize: FontSize.lg, fontFamily: Fonts.heading, marginBottom: 16 },
   errorBanner: {
     borderRadius: 12,

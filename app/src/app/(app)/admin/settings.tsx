@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
 import { shownGroups } from '../../../features/settings/model';
 import { useSettingsRegistry } from '../../../features/settings/api';
+import { HistoryButton } from '../../../features/settings/history';
 import { LetterheadPreview } from '../../../features/settings/LetterheadPreview';
 import { LogoBlock } from '../../../features/settings/LogoBlock';
 import { SettingsNav } from '../../../features/settings/parts';
@@ -78,6 +79,7 @@ export default function AdminSettings() {
                   aside={group.key === 'organisation' ? (ctx) => (
                     <View>
                       <LogoBlock logoUrl={String(group.items.find((i) => i.key === 'org.logo')?.value ?? '') || null} />
+                      <HistoryButton settingKey="org.logo" label={t('settings.logo')} />
                       <Text style={[styles.previewTitle, { color: theme.text }]}>{t('settings.preview_title')}</Text>
                       <LetterheadPreview
                         values={Object.fromEntries(group.items.map((i) => [i.key, String(ctx.valueOf(i.key) ?? '')]))}

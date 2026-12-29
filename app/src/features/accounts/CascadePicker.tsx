@@ -24,15 +24,29 @@ type Props = {
 const id = (v: string | null) => (v ? Number(v) : null);
 const str = (v: number | null) => (v === null ? null : String(v));
 
-export function CascadePicker({ options, value, onChange, errorAt }: Props) {
-  const { t } = useTranslation();
-  const terms = useTerms();
+/** The pickers over the signed-in reads. */
+export function CascadePicker(props: Props) {
   const zones = useOrgDirectory().data ?? [];
   const departments = useDepartments().data ?? [];
+  const option = props.options.find((o) => o.role === props.value.role && o.can_create);
+  const churches = useChurches(props.value.district_id ?? undefined, { activeOnly: true, enabled: props.value.district_id !== null && asks(option, 'church') }).data ?? [];
+  return <CascadeFields {...props} zones={zones} departments={departments} churches={churches} />;
+}
+
+type Data = {
+  zones: { id: number; name: string; type?: string; districts: { id: number; name: string }[] }[];
+  /** Those of the chosen district. */
+  churches: { id: number; name: string }[];
+  departments?: { id: number; key: string; name: string; kind?: string }[];
+};
+
+/** The same steps over data the caller holds: self-registration has only its public directory (L259.2). */
+export function CascadeFields({ options, value, onChange, errorAt, zones, churches, departments = [] }: Props & Data) {
+  const { t } = useTranslation();
+  const terms = useTerms();
   const offered = options.filter((o) => o.can_create);
   const option = offered.find((o) => o.role === value.role);
   const zone = zones.find((z) => z.id === value.zone_id);
-  const churches = useChurches(value.district_id ?? undefined, { activeOnly: true, enabled: value.district_id !== null && asks(option, 'church') }).data ?? [];
   const error = (field: string) => (errorAt?.field === field ? errorAt.message : undefined);
   const optionalLabel = (label: string, optional: boolean) => (optional ? t('accounts.optional', { label }) : label);
 

@@ -7,7 +7,12 @@ import { cacheGet, cachePut } from '../offline/cache';
 export type Currency = { code: string; symbol: string; decimals: number };
 
 export type AppConfig = {
-  organisation: { name: string; short_name: string; app_name: string; logo_url: string | null };
+  organisation: {
+    name: string; short_name: string; app_name: string; logo_url: string | null;
+    /** L255 and L254.1; missing from a copy cached before phase 9. */
+    help?: { name?: string; phone?: string; email?: string };
+    privacy_published?: boolean;
+  };
   languages: { enabled: string[]; default: string };
   translations_version: string | null;
   signed_in?: {
