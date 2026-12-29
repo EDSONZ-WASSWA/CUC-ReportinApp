@@ -397,6 +397,42 @@ Q3 is answered by D62 and D69. The other "Ask first" item (which parts of backup
    - Reason: one way out of each state means that lifting a suspension always records the end of the suspension and its reason.
    - This changes the contract's G4 line, which also allowed reactivating from `suspended`.
 
+### L260 After the no-content rule and the interventions API (backend parts 3 and 4)
+
+1. **`nette/utils` 4.1.6 → 4.1.7** (GHSA-hccp-p4jh-xqp3, low severity, a slowdown). It is updated on its own, as in L257.1: a patch update of a library already in the tree, which reaches production through `league/commonmark`.
+2. **Retention never deletes plaintext backups.** This replaces L256.12's "the sweep removes them in time". No code ever deletes a backup with `encrypted: false`, and removing those is the owners' choice.
+   - Production goes live after phase 9, so none will exist there. The only copies are on the development machine.
+3. **`AuditLog` has no global scope.** Every reader adds the conference itself, for two reasons:
+   - the tenancy trait would fill in a conference on system-wide entries as they are written;
+   - the audit log is never edited.
+
+   The reviewers check every reader of `audit_logs` for that filter.
+4. **System owners do not get `users.manage`.** Until phase 10's portal, they manage privileged accounts through `users:privileged`.
+5. **What `users:privileged` refuses:**
+   - `not_privileged` (except `post`);
+   - `last_system_owner`, which stops anyone deactivating the last system owner who can sign in;
+   - `email_taken`;
+   - `ambiguous_target`.
+6. **Seeders write no role audit entries**, and `seeder` is not a `via` value.
+7. **The intervention status filters.** `status=approved` lists only live grants. `status=expired` also takes in approved grants past their end.
+8. **The intervention paper view hides members' names only (D69).** Staff names (the sender, the sign-offs) still show, as in the JSON view.
+9. **The audit `from` and `to` filters** are conference calendar days, and both are included.
+
+### L261 After the console and configuration screens (frontend part 6)
+
+1. **The approval on the settings shortcuts is one field:** `approval: {by, reference, on}`. It is the same object as on `PUT /admin/reporting-policies` (L256.15). The contract names it on every route that writes policy.
+2. **The send gate's monthly forms are policy.** `send_gate_monthly_forms` decides which monthly reports must be in before a quarterly report can be sent.
+   - It is edited on the reporting screen with the other policy keys, and it needs the same approval.
+   - Reason: the setting changes what every pastor must send, so it is the officers' decision, as due rules are.
+3. **Recording restore tests in the app.**
+   - The Backups screen gets "Record a restore test" (`POST /backups/{id}/restore-tests`), shown only with `system.portal`. The IT admin reads the tests but does not record them.
+   - Reason: the 90-day warning (L242) cannot be cleared without a way to record a test, and phase 10 is a phase away.
+4. **`GET /admin/overview` drops three fields.**
+   - `attention.returned_open` is report content (L250.4).
+   - `duplicate_pastor_districts` and `pending_approvals` are replaced by the work queues.
+
+   The contract lists all three as removed.
+
 ## 4. Work order
 
 The work is done in parts, each with its Pest files, Vitest and screens, and a pull request every five commits (D88).

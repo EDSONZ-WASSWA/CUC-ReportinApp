@@ -56,7 +56,7 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
-Design: `docs/p9/DESIGN.md` (faults G1 to G14, Lead decisions L237 to L255). Requirements: D2, D14, D19, D24, D25, D29, D31, D35, D42, D46, D47, D51, D62, D69, D76–D79, D82. **Status: contract, being built.** Every addition is additive unless it says "changed", "removed" or "renamed". Dates are `YYYY-MM-DD` in the conference timezone (D82); times are ISO 8601. Errors use the baseline envelope `{error: {code, message, details}}`; every `403` is `forbidden` unless a more specific code is named; a `422` names its `field` in `details` as before. Every new read is scoped to the caller's conference: an id of another conference answers `404 not_found`, as an unknown one. Items marked **Lead to confirm** go beyond or narrow the design and wait for the Lead's answer.
+Design: `docs/p9/DESIGN.md` (faults G1 to G14, Lead decisions L237 to L260). Requirements: D2, D14, D19, D24, D25, D29, D31, D35, D42, D46, D47, D51, D62, D69, D76–D79, D82. **Status: contract, being built.** Every addition is additive unless it says "changed", "removed" or "renamed". Dates are `YYYY-MM-DD` in the conference timezone (D82); times are ISO 8601. Errors use the baseline envelope `{error: {code, message, details}}`; every `403` is `forbidden` unless a more specific code is named; a `422` names its `field` in `details` as before. Every new read is scoped to the caller's conference: an id of another conference answers `404 not_found`, as an unknown one. Points that went beyond or narrowed the design are marked "settled" with the Lead's decision (L256 to L260).
 
 **No report content for the IT admin (D2, D62, L244).** No answer in this section carries a report's answers, a member's name or a giving amount, except `GET /interventions/{id}/report` and `GET /interventions/{id}/paper` while an approved intervention is live (names hidden, D69). Free text people wrote about a report (return notes, edit reasons) is hidden from readers who do not receive that report (L243.3).
 
@@ -78,7 +78,7 @@ Unchanged: the officers keep `targets.manage` (L249); `users.manage`, `users.app
 
 #### `POST /auth/login` (changed)
 **Request.** `identifier`, `password` and `device_name?` as before, plus:
-- *new* `client`: `web` | `ios` | `android` (`422 validation_failed` otherwise). Optional, default `web`, the strictest limits. **Lead to confirm:** optional keeps older clients and the test suite working; the app always sends it (G13).
+- *new* `client`: `web` | `ios` | `android` (`422 validation_failed` otherwise). Optional, default `web`, the strictest limits (settled, L256.1): optional keeps older clients and the test suite working; the app always sends it (G13).
 - *new* `device_id`: the random id the app keeps on the device (web: local storage; phones: the secure store), 16–128 characters of `A–Z a–z 0–9 _ -`. Only its sha256 is stored. Without it the sign-in counts as from a new device every time.
 
 **Checks, in order** (the first four as before): the IP and identifier lockouts (`429 too_many_attempts {minutes}`, now growing, below); the password (`401 invalid_credentials`); the status (`403 account_rejected`, `403 account_deactivated`, *new* `403 account_suspended {until}`); an expired temporary password (`401 temporary_password_expired`). Then one of two answers.
@@ -117,7 +117,7 @@ Unchanged: the officers keep `targets.manage` (L249); `users.manage`, `users.app
 #### `POST /auth/second-step/email` (new, public)
 `{challenge}` → `202 {sent: true, expires_at, resend_after}`, `no-store`.
 - `resend_after`: a whole number of seconds before another code may be asked for (`60` just after a send). **Settled by the Lead (2026-12-28).**
-- A 6-digit code valid 10 minutes goes to the account's email. It is sent at once, not queued: the queue drains only once a minute. **Lead to confirm.**
+- A 6-digit code valid 10 minutes goes to the account's email. It is sent at once, not queued: the queue drains only once a minute (settled, L256.18).
 - A new code replaces the previous one, and the challenge's `expires_at` moves to the code's expiry. Tries are the challenge's 5.
 - At most one email a minute and 5 an hour per account: `429 too_many_requests` with `Retry-After`.
 - `401 second_step_challenge_expired`; `422 second_step_method_unavailable {reason: no_email|email_recently_changed, until?}`; `503 mail_unavailable` when the mail transport fails.
@@ -189,7 +189,7 @@ Every token is one session. Its class and limits come from sign-in's `client`:
 | `web` | `other`: everyone else | `session.web_idle_minutes_other` (30) | `session.web_max_hours` (12) |
 | `ios`, `android` | `native` | none | `session.native_days` (30) from sign-in |
 
-- **Lead to confirm:** phones have no idle limit. D46 says they "stay signed in … up to 30 days with the app lock"; until the app lock exists (L237.2), the device's own screen lock stands in.
+- Phones have no idle limit (settled, L256.2). D46 says they "stay signed in … up to 30 days with the app lock"; until the app lock exists (L237.2), the device's own screen lock stands in.
 - Idle limits are read on every request, so a changed setting applies at once. The absolute limit is fixed when the token is made, so it applies to new sign-ins.
 - An idle or an absolute expiry answers `401 session_expired` (changed: the absolute one was the plain `401 unauthenticated`).
 - *removed:* the setting `session.idle_timeout_minutes`. Its stored rows stay, unread.
@@ -198,7 +198,7 @@ Every token is one session. Its class and limits come from sign-in's `client`:
 - **`GET /me/sessions`** → `{data: [{id, client, label, ip_hint, created_at, last_used_at, expires_at, current}]}`, last used first.
   - `label`: for web, the browser and system read from the user agent ("Chrome on Windows"); for phones, the `device_name` sent at sign-in.
   - `ip_hint`: the first two parts of the address (`41.210.x.x`; IPv6: the first four groups).
-  - **Lead to confirm:** L239.3's "rough place" is read as this label and hint. A place from the IP address needs a GeoIP database, which is not planned.
+  - L239.3's "rough place" is this label and hint (settled, L256.3). A place from the IP address needs a GeoIP database, which is not planned.
 - **`DELETE /me/sessions/{id}`** → `200 {ok: true}`. Own sessions only, else `404`; removing the current one signs out. Audit `auth.session_revoked {session_id}`.
 - **`POST /me/sessions/sign-out-others`** → `200 {revoked: n}`. Audit `auth.sessions_revoked {count}`.
 - **`POST /auth/logout`** (answer unchanged) now writes `auth.logout {session_id}`.
@@ -376,7 +376,7 @@ The panel's actions:
   - Reports, sign-offs and church records keep the id and show "Former user #<id>".
   - Errors: `409 not_pending`; `403 privileged_account`.
   - Audit `account.closed`, with no old name, email or phone. The person is told by email first when they have one.
-- **`POST /admin/deletion-requests/{id}/refuse {note}`** (`note`: 3–500 characters): for a request that cannot be closed yet, for example a post not yet handed over. The person is told with `account_deletion_decided`. **Lead to confirm:** L254 has no refuse.
+- **`POST /admin/deletion-requests/{id}/refuse {note}`** (`note`: 3–500 characters): for a request that cannot be closed yet, for example a post not yet handed over. The person is told with `account_deletion_decided` (settled, L256.9).
 
 ### Postings and edit requests (L247)
 **`GET /admin/postings`** (changed):
@@ -483,7 +483,7 @@ Permission `backups.manage` as before, except restore tests. **Built (part 3).**
 - It keeps the newest `keep_daily` succeeded backups, plus the newest of each of the last `keep_monthly` months (conference time). It runs after each successful run.
 - Failed rows are kept 90 days.
 - A removed backup's file is deleted and its row soft-deleted.
-- Plaintext backups (`encrypted: false`, made before phase 9) are never touched by the sweep, so no code deletes them; removing them is the owners' choice. **Lead to confirm:** L256.12 says the sweep removes them in time; this build leaves them, so that no plaintext file is ever deleted by code and the development machine's are kept.
+- Plaintext backups (`encrypted: false`, made before phase 9) are never touched by the sweep, so no code deletes them; removing them is the owners' choice (settled, L260.2, which replaces L256.12's "the sweep removes them in time").
 - *removed:* `backups.retention`.
 - Deletions are audited `backup.retention_delete {ids}`.
 
@@ -540,7 +540,7 @@ Permission `backups.manage` as before, except restore tests. **Built (part 3).**
 
 A missing or invalid value is `422 validation_failed` (fields `approval.by`, …). The approval is kept in the `reporting_policy.update` audit entry, under `meta.approval`. `POST /admin/reporting-policies/preview` needs none.
 
-**Lead to confirm** two extensions:
+Two extensions (settled, L256.15):
 - also keep the approval on the policy row (three columns), so the rows of `GET /admin/reporting-policies` carry `approval` without reading the log;
 - require it on the other routes that write policies: the `PUT /admin/settings` shortcuts (`due_offset_days`, `reminder_days_*`) and `POST /design/forms {due_offset_days}`.
 
@@ -549,7 +549,7 @@ A missing or invalid value is `422 validation_failed` (fields `approval.by`, …
   - A unit with current members, or that owns or receives a readable form: `409 department_in_use {members, forms: [key]}`.
   - An office (`kind: office`): `422 office_not_retirable`.
   - A retired department takes no new posting (`422 item_retired`) and leaves the pickers; past records keep it.
-  - **Lead to confirm:** this in-use rule.
+  - This in-use rule is settled (L256.16).
 - `GET /admin/departments` rows add `retired_on`; `include_retired=1` lists retired ones too.
 - **`GET /admin/departments/{id}/history`** (new) → `{data: [{id, action, at, by: {id, name}|null, before, after}]}`, newest first.
 - `PUT /admin/departments/{id}` now audits `before` and `after` (changed).
@@ -559,7 +559,7 @@ A missing or invalid value is `422 validation_failed` (fields `approval.by`, …
 
 **Currencies.** `PUT /admin/currencies/{id}` takes the same fields (`name`, `symbol`, `decimals` 0–4, `is_default`, `active`).
 - Changed: the `currency.update` audit records `before` and `after` (it recorded field names).
-- Changed: unsetting the only default without naming another answers `422 default_currency_required` (it was ignored silently). **Lead to confirm.**
+- Changed: unsetting the only default without naming another answers `422 default_currency_required` (it was ignored silently; settled, L256.17).
 
 Report categories, financial setup and reporting periods get no new endpoint (L248.5–L248.7).
 
@@ -633,7 +633,7 @@ The overview carries no report content (L250.4).
 - No secret, host name, user name or password is ever shown; `mailer` is only the driver's name.
 - `release` is null when no release file exists.
 - `sms` is listed as future work (D14).
-- **Lead to confirm:** the permission. L252 names none; this contract uses `settings.manage`.
+- The permission is `settings.manage` (settled, L256.19); phase 10's portal has its own.
 
 **`GET /admin/system/releases`** → `{data: [{version, commit, built_at, deployed_at}]}`, newest first, read from `storage/app/releases.json`. The build writes the release file and `deploy/post-deploy.sh` appends it.
 
@@ -703,7 +703,7 @@ In-app rows as before (`{id, type, title, body, data, read_at, created_at}`); th
 | *new* `security_second_step_changed` | the account | `change`: `enrolled`, `disabled`, `recovery_codes_regenerated` or `reset` (someone else reset it: the console now, the IT admin with part 5) | `{change}` | yes |
 | *new* `account_changed_by_admin` | the account | `change`: `created`, `password_reset`, `second_step_reset`, `email_changed` or `posting_changed` | `{change}` | yes (an email change: the old address too) |
 | *new* `account_deletion_requested` | IT admins | `name` | `{deletion_request_id}` | no |
-| *new* `account_deletion_decided` | the account | `decision`: `refused` (Lead to confirm), `note` | `{deletion_request_id}` | yes |
+| *new* `account_deletion_decided` | the account | `decision`: `refused` (L256.9), `note` | `{deletion_request_id}` | yes |
 | *new* `backup_failed` | IT admins (owners by email, `OWNER_ALERT_EMAILS`) | `error` | `{backup_id}` | yes |
 | *new* `edit_request_made` | IT admins (`edit_requests.decide`) | `form`, `subject`, `period`, `name` | `{edit_request_id}` | no |
 | *new* `edit_grant_ended` | the requester | `form`, `subject`, `period` | `{submission_id}` | no |
