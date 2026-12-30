@@ -99,12 +99,16 @@ class SubmissionController extends Controller
             isset($input['base_version']) ? (int) $input['base_version'] : null,
             $input['resolved_paths'] ?? null,
             isset($input['form_version']) ? (int) $input['form_version'] : null,
+            $droppedRows,
         );
-        $response = $this->withAnswers($request, $submission, 'save');
+        // L334: the rows the save dropped as blank, so the app never works them out.
+        $response = $this->withAnswers($request, $submission, 'save', ['dropped_rows' => (object) ($droppedRows ?? [])]);
         // Phase 11 (L307.4, B7): a value typed into a locked roll-up field is ignored, with a warning.
         if (RollupFill::has((array) ($submission->formVersion?->definition ?? []))) {
-            $response->setData($response->getData(true)
-                + ['rollup_ignored' => RollupFill::ignored($submission, (array) $input['answers'], $input['changed_paths'] ?? null)]);
+            // Read back as objects, so an empty object (`dropped_rows`, `na_flags`) stays `{}`.
+            $data = $response->getData();
+            $data->rollup_ignored = RollupFill::ignored($submission, (array) $input['answers'], $input['changed_paths'] ?? null);
+            $response->setData($data);
         }
 
         return $response;
@@ -874,9 +878,10 @@ class SubmissionController extends Controller
      * caller (D2), that is a read of it, audited as `giving.view` with the action as context (L193).
      * An autosave writes at most one such row per user and report in 30 minutes.
      */
-    private function withAnswers(Request $request, Submission $submission, string $context): JsonResponse
+    /** @param  array<string, mixed>  $extra  keys added to the report's object (the save's `dropped_rows`, L334) */
+    private function withAnswers(Request $request, Submission $submission, string $context, array $extra = []): JsonResponse
     {
-        $payload = $this->present($submission, true);
+        $payload = $this->present($submission, true) + $extra;
         $user = $request->user();
         if (GivingAccess::givingSections($submission->formVersion->definition) !== []
             && GivingAccess::canViewSubmission($user, $submission)) {

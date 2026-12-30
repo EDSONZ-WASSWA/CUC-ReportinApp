@@ -20,6 +20,7 @@ use App\Support\CurrentConference;
 use App\Support\Settings\Settings;
 use Database\Seeders\ProposedFormsSeeder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Testing\TestResponse;
 
 /*
  * Phase 11, the Lead's decisions L322: "Total No. of Participants" counts the named givers once
@@ -256,7 +257,8 @@ test('a concurrent edit of a row after a cleared middle row is a conflict, not a
     $this->putJson("/api/v1/submissions/{$draft->id}", [
         'answers' => ['cash_book' => $mine], 'changed_paths' => ['cash_book.2.fund_tithe'], 'base_version' => $base,
     ], p322H($assistant))->assertStatus(409)->assertJsonPath('error.code', 'draft_conflict')
-        ->assertJsonPath('error.details.paths.0.path', 'cash_book.2.fund_tithe');
+        ->assertJsonPath('error.details.paths.0.path', 'cash_book.2.fund_tithe')
+        ->assertJsonPath('error.details.dropped_rows', []);
 
     $rows = p325Rows($draft->refresh());
     expect(array_column($rows, 'receipt_no'))->toBe([1, 3])
@@ -365,4 +367,108 @@ test('an empty declaration table never stands in for the funds remitted cash: gr
     expect($draft->answers['funds_remitted']['grand_total'] + 0)->toBe(900)
         ->and($again['cash'])->toBe([])
         ->and($again['funds_remitted']['grand_total'] + 0)->toBe(900);
+});
+
+/** PUT the draft save; returns the response. */
+function p334Put(User $user, Submission $draft, array $answers, ?array $paths, ?int $formVersion = null): TestResponse
+{
+    return test()->putJson("/api/v1/submissions/{$draft->id}", array_filter([
+        'answers' => $answers, 'changed_paths' => $paths, 'base_version' => $draft->refresh()->answers_version, 'form_version' => $formVersion,
+    ], fn ($v) => $v !== null), p322H($user))->assertOk();
+}
+
+/** The save's `dropped_rows`, checked to be a JSON object, as an array. */
+function p334Dropped(TestResponse $response): array
+{
+    $dropped = json_decode($response->getContent())->submission->dropped_rows ?? null;
+    expect($dropped)->toBeInstanceOf(stdClass::class);
+
+    return json_decode(json_encode($dropped), true);
+}
+
+test('the save names the rows it dropped: a cleared middle row is {"cash_book": [1]}; nothing dropped is {} (L334)', function () {
+    [, $treasurer, $form] = p322Setup('Dropped Middle Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    $rows = p325Rows($draft);
+
+    // Nothing dropped: an object with no keys, with and without paths.
+    $rows[0]['fund_tithe'] = 1100;
+    expect(p334Dropped(p334Put($treasurer, $draft, ['cash_book' => $rows], ['cash_book.0.fund_tithe'])))->toBe([]);
+    expect(p334Dropped(p334Put($treasurer, $draft, ['cash_book' => $rows, 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], null)))->toBe([]);
+
+    $rows[1] = ['giver' => null, 'receipt_no' => null, 'fund_tithe' => null];
+    $response = p334Put($treasurer, $draft, ['cash_book' => $rows], ['cash_book.1.giver', 'cash_book.1.receipt_no', 'cash_book.1.fund_tithe']);
+    expect(p334Dropped($response))->toBe(['cash_book' => [1]])
+        ->and(array_column(p325Rows($draft->refresh()), 'receipt_no'))->toBe([1, 3]);
+});
+
+test('the save names a trailing blank row: [A, B, C, {}] is {"cash_book": [3]}, with and without paths (L334)', function () {
+    [, $treasurer, $form] = p322Setup('Dropped Trailing Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    $rows = [...p325Rows($draft), []];
+
+    expect(p334Dropped(p334Put($treasurer, $draft, ['cash_book' => $rows], ['cash_book.3'])))->toBe(['cash_book' => [3]]);
+    expect(p334Dropped(p334Put($treasurer, $draft, ['cash_book' => $rows, 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], null)))->toBe(['cash_book' => [3]])
+        ->and(array_column(p325Rows($draft->refresh()), 'receipt_no'))->toBe([1, 2, 3]);
+});
+
+test('a block\'s table is named <section>.<block>.<table>, with and without paths (L334)', function () {
+    $submission = new Submission;
+    $submission->answers = ['church' => ['church_1' => ['items' => [['name' => 'a'], ['name' => 'b']]]]];
+    $submission->setRelation('formVersion', new FormVersion(['definition' => [
+        'schema_version' => 2, 'key' => 'block_rows', 'title' => ['en' => 'BLOCK ROWS'],
+        'cycle' => 'quarterly', 'subject_level' => 'district', 'entry_mode' => 'district',
+        'sections' => [['key' => 'church', 'layout' => 'blocks', 'block_sections' => [
+            ['key' => 'items', 'layout' => 'repeating_table', 'columns' => [['key' => 'name', 'type' => 'text']]],
+        ]]],
+    ]]));
+    $sent = ['church' => ['church_1' => ['items' => [['name' => 'a'], ['name' => null], ['name' => 'c']]]]];
+
+    foreach ([['church.church_1.items.1.name', 'church.church_1.items.2.name'], null] as $paths) {
+        $moved = [];
+        $dropped = [];
+        $out = SubmissionService::applyPaths($submission, $sent, $paths, $moved, $dropped);
+        expect($dropped)->toBe(['church.church_1.items' => [1]])
+            ->and($out['church']['church_1']['items'])->toBe([['name' => 'a'], ['name' => 'c']]);
+    }
+});
+
+test('a save across a version move names the rows it dropped, with and without paths (L334, D45)', function () {
+    [, $treasurer, $form] = p322Setup('Dropped Moved Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    $seen = p325Rows($draft);
+    $old = p322In(fn () => FormVersion::query()->findOrFail($draft->form_version_id));
+    $new = p322In(function () use ($old) {
+        $copy = $old->replicate(['alive_key']);
+        $copy->forceFill(['version' => $old->version + 1, 'published_at' => now()])->save();
+
+        return $copy;
+    });
+    p322In(fn () => Submission::query()->whereKey($draft->id)->update(['form_version_id' => $new->id]));
+
+    $cleared = $seen;
+    $cleared[1] = ['giver' => null, 'receipt_no' => null, 'fund_tithe' => null];
+    $response = p334Put($treasurer, $draft, ['cash_book' => $cleared], ['cash_book.1.giver', 'cash_book.1.receipt_no', 'cash_book.1.fund_tithe'], $old->version);
+    expect(p334Dropped($response))->toBe(['cash_book' => [1]])
+        ->and(array_column(p325Rows($draft->refresh()), 'receipt_no'))->toBe([1, 3]);
+
+    // A whole document from the old screen with an empty last row.
+    $whole = [...p325Rows($draft), ['giver' => null, 'receipt_no' => null]];
+    $response = p334Put($treasurer, $draft, ['cash_book' => $whole, 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], null, $old->version);
+    expect(p334Dropped($response))->toBe(['cash_book' => [2]])
+        ->and(array_column(p325Rows($draft->refresh()), 'receipt_no'))->toBe([1, 3]);
+});
+
+test('a roll-up form\'s save keeps dropped_rows an object beside rollup_ignored (L334)', function () {
+    p322Setup('Rollup Save Church');
+    $pastor = $this->makeUser('district_pastor', $this->district('Makerere'));
+    $q4 = Period::withoutGlobalScope('conference')->where('cycle', 'quarterly')->where('year', 2026)->where('number', 4)->firstOrFail();
+    $id = $this->postJson("/api/v1/forms/stewardship_q/periods/{$q4->id}/draft", [], p322H($pastor))->assertSuccessful()->json('submission.id');
+    $answers = $this->getJson("/api/v1/submissions/{$id}", p322H($pastor))->assertOk()->json('submission.answers');
+
+    $saved = $this->putJson("/api/v1/submissions/{$id}", ['answers' => $answers], p322H($pastor))->assertOk();
+    $body = json_decode($saved->getContent());
+    expect($body->submission->dropped_rows)->toBeInstanceOf(stdClass::class)
+        ->and((array) $body->submission->dropped_rows)->toBe([])
+        ->and($saved->json())->toHaveKey('rollup_ignored');
 });
