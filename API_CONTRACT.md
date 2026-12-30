@@ -61,6 +61,8 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-29 | p9 | `GET /admin/system/status` (`warnings`), `PUT /admin/support-issues/{id}` and the backup-failure alert (who is emailed when `OWNER_ALERT_EMAILS` is empty) | L264.1: with no valid `OWNER_ALERT_EMAILS`, the owner alerts go to the system owners' own accounts, else to the IT admins; the status answer adds `warnings: ["owner_alert_emails_missing"]`. Additive. | L264 |
 | 2026-12-29 | p9 | `GET /design/forms/{key}/impact` (`due_rule_changes`, `due_rule`), `POST /design/forms/{key}/publish` (`approval`, `422 policy_approval_required`), `POST/GET /admin/assistants` and `POST/GET /admin/delegations` (`confirmation`, `lapses_at`, `decided_at`), new `GET /me/confirmations`, new `POST /assistant-seats/{id}/confirm|decline` and `POST /delegations/{id}/confirm|decline`, `GET /staff/account-changes` (two new `change` values), `POST /interventions` (`422 report_not_sent`), `POST/DELETE /me/second-step*` (the lock), new command `confirmations:lapse`, new `users:privileged email` | After the API review (see "After the API review (L265)"): publishing a version that changes the due rule needs the policy approval; a seat or a delegation is pending until the officer named confirms, and lapses after 7 days; the client claim named as a known limit; minor fixes. No field removed or renamed. | L265 |
 | 2026-12-29 | p9 | `POST /me/deletion-request` (who is emailed for a privileged account) | After L265 (the Lead's decision): with no valid `OWNER_ALERT_EMAILS`, a privileged account's deletion request emails the system owners' own accounts, as L264.1 does, leaving out a system owner who made the request; never the IT admins. No shape change. | L264.1 |
+| 2026-12-30 | p11 | `GET /submissions/{id}` (`attachments[]` slip fields, the `rollups` marker), `PUT /submissions/{id}` and `PATCH /districts/{district}/churches/{church}/monthly` (`rollup_ignored`), `POST /submissions/{id}/edits` (`422 rollup_locked`), `GET /treasury/rollups` (`by=week`; the shape as written), `GET /treasury/ledger` (`by=church`, `label`, `by`), `GET /treasury/weekly` (`exceptions`), `GET /treasury/exceptions` (which checks count as which type; `acknowledged_note`), the shapes of `GET /treasury/trust-local`, `…/remittances`, `…/reconciliation`, `…/trends`, `…/statements[.pdf\|.xlsx]` and `GET /audit/churches/{church}/report.pdf`, `POST /submissions/{id}/findings` (the path grammar, 0-based rows, validated against the version; a correction on any input field), new setting `treasury.declaration_total` | After the app's first pass (the Lead's four gaps): each shape written with an example, and the code follows the contract. Additive, except `GET /treasury/rollups`, whose first build (never released) answered other keys. | L305.2, L307.4, L309, L310.4, L310.6 |
+| 2026-12-30 | p11 | `GET /submissions/{id}/pdf?part=declaration` (new query parameter) | B5 as the Lead changed it: the cash declaration alone as a portrait PDF from the same paper model; the whole weekly report stays landscape. | B5, D9, D30 |
 | 2026-12-30 | p11 | `/auditor-assignments*` (changed before build: `status`, `POST …/{id}/confirm`, `…/decline`); error codes `giver_not_in_church`, `not_an_auditor`, `no_receipt_entry`; notifications `giver_rights_request_closed`, `auditor_assignment_waiting`; `PATCH /attachments/{id}` scope | L310.2 (the Lead, 7efb201): an IT admin's auditor assignment is pending until the Executive Treasurer confirms it and lapses after 7 days, as officer seats (L265.2, L265.10); hers applies at once. The codes and notices the build needed, written down. | L310.2, L265.10, D2, D51 |
 | 2026-12-30 | p11 | new `/churches/{church}/givers*`, `/givers/*`, `/giver-merges*`, `/admin/giver-rights-requests*`, `/giver-rights-requests*`, `POST /admin/privacy/retention-confirmed`, `/churches/{church}/local-funds`, `/local-funds/*`, `PUT/DELETE /submissions/{id}/conference-receipt`, `PATCH /attachments/{id}`, `/treasury/*`, `/auditor-assignments*`, `/audit/*`, `/submissions/{id}/findings`, `/findings*`; changed `POST /submissions/{id}/submit`, `…/preview`, `…/sign-off`, `…/attachments`, `…/edits`, `GET /submissions/{id}` (`sign_off`, `rollups`), `POST /treasurer-registrations/{user}/approve`, `PUT /admin/structure/churches/{church}`, `GET/PUT /admin/settings` (group `treasury`, `money.fund_columns`), definitions (expansion at publish) | Phase 11 contract (see "Phase 11"): the givers list with notice, consent, merge, rights and retention; the fund list with kinds, groups and the 50% rule; church local funds; the proposed weekly report; the slip before the pastor confirms; the Official Use record; server checks; week totals and roll-ups into downstream forms and dashboard figures; the register (#19) and the analysis (#20); the Executive Treasurer's workspace; church auditors with findings, audit adjustments and audited periods; `treasurer_seat_taken`. Backend decisions B1 to B6 at the end of the section. | D1, D2, D3, D12, D13, D24, D32, D37, D39, D47, D50, D51, D53, D63, D69, D72, D81, D91, D92, D93, L300–L312 |
 
@@ -177,6 +179,7 @@ The notice the treasurer reads to a new giver (D47): `200 {version: 2, text: "�
 | `money.combined_local_pct` | money | integer | 50 | 0 to 100: the share of a combined group that stays in the local church budget (D92). Read at publish (`rows_from`). |
 | `treasury.local_columns_max` | treasury | integer | 4 | 0 to 8: church-defined local funds (L304.2, P49). Read at publish. |
 | `treasury.banking_days` | treasury | integer | 3 | 0 to 14: days after the Sabbath before a week with no slip is on the exceptions list (L305.5). |
+| `treasury.declaration_total` | treasury | string | `total_bankings` | `^[a-z][a-z0-9_]{0,63}$`: the key of the weekly report's field that holds the declaration's total, read by the reconciliation (L309). A version with no such field shows `declaration: null`. |
 | `treasury.usual_range.lookback` | treasury | integer | 12 | 6 to 52 final weeks. |
 | `treasury.usual_range.min_weeks` | treasury | integer | 6 | 3 to 52; below it the check is silent. |
 | `treasury.usual_range.mad` | treasury | integer | 4 | 1 to 10: the median ± this many MADs. |
@@ -207,7 +210,7 @@ New group `treasury` in `GET /admin/settings`.
   - `"combined_local": true` (column or row): the local share of each combined group, `sum(group) − round(sum(group) × (100 − pct) / 100, 4)`.
   - `seed_rows_from: {setting: "money.denominations", column: "<key>"}` on a repeating table: expanded into `seed_rows` (one row per note and coin of the conference's currency, largest first, the value in that column, read-only). A new draft starts with those rows (the cash declaration's fixed denominations, D29).
 - **`rollup` on a matrix row (B4).** Besides section 6.5, a matrix row may carry `rollup: {fund|kind|group, measure, parts: {<column key>: <part>}}`: each listed cell of that row is filled (stewardship_q's tithe and offering, m1 to m3).
-- **`pages[].orientation` (B5).** Not added: dompdf cannot change orientation inside one PDF. The weekly report prints landscape throughout, the declaration starting on its own page (P45 stays open).
+- **`pages[].orientation` (B5).** Not added: dompdf cannot change orientation inside one PDF. The weekly report prints landscape throughout, the declaration starting on its own page (P45 stays open). **The cash declaration alone, portrait as its paper (the Lead, B5):** `GET /submissions/{id}/pdf?part=declaration` prints, from the same paper model, the blocks from the first section with `page_break_before` (the weekly report's `decl_head`) to the end, in portrait: one dompdf document per orientation, no new library. `422` when the form has no such section. Same permission, scope and audit (`submission.export`) as the whole PDF.
 - Validation codes as the schema names them: `invalid_sign_off_requires`, `invalid_giver_column`, `invalid_columns_from`, `invalid_rows_from`, `invalid_rollup`, `invalid_server_check`. The keys of B3 and B4 report `invalid_columns_from`, `invalid_rows_from` and `invalid_rollup`.
 
 ### The proposed weekly report, `church_weekly` (L300, L302, design section 3)
@@ -253,7 +256,31 @@ Not published anywhere but test and screenshot databases (`ProposedFormsSeeder`,
   "audited": {"by": "…", "at": "…", "period": "January 2027"} | null
 }
 ```
-A report carries `rollups` when its version has `rollup` fields and its church (or every church of its district) is live: `{"<answer path>": {"value": "3500000.0000", "currency": "UGX", "weeks_final": 3, "weeks_expected": 4, "locked": true}}`. A `locked` path is filled by the server on every save and send, and a typed value there is replaced (L307.4). The paper prints the value and no note.
+`attachments` (every report) lists each file as `{id, field_key, mime, size, banking_date, amount, currency}`. The last three are set on a slip (a file of a field named in the version's `sign_off_requires`) and `null` on other files:
+```jsonc
+"attachments": [
+  {"id": 31, "field_key": "deposit_slips", "mime": "image/jpeg", "size": 184220,
+   "banking_date": "2027-01-11", "amount": "1250000.0000", "currency": "UGX"},
+  {"id": 12, "field_key": "minutes", "mime": "application/pdf", "size": 90211,
+   "banking_date": null, "amount": null, "currency": null}
+]
+```
+
+**The locked marker (L307.4).** `rollups` is present on every report whose version has `rollup` fields (`{}` when none is filled today). It holds one entry for each field the server fills, keyed by the field's answer path. The paths are those of `answers` and of the N/A marks: `section.field`, `section.<row key>.column` in a church table, and `section.<block key>.<sub-section>.<row>.<column>` in a block's matrix.
+```jsonc
+"rollups": {
+  "tithe.church_3.m2_received": {"value": "3500000.0000", "currency": "UGX",
+                                 "weeks_final": 3, "weeks_expected": 4, "locked": true}
+}
+```
+- A field is filled, and listed, only for a church whose `treasury_live_from` is on or before the period's start. A district scalar needs every church of the district to be live. The other fields are typed as before and are not listed.
+- `locked` is always `true`. The app shows the field read-only, with "from the treasurer's weekly reports: `weeks_final` of `weeks_expected` Sabbaths confirmed". `value` is the exact 4-place sum; `answers` holds the same figure as a number.
+- **On a draft,** the server fills these fields on every save, at the dry run and at the send. A value typed into a locked field is **ignored, with a warning**, never replaced silently. `PUT /submissions/{id}` and `PATCH /districts/{district}/churches/{church}/monthly` answer `200` with `rollup_ignored` next to their other keys: `[{path, typed, value}]`, where `typed` is what was sent and `value` is the 4-place figure the server kept. The list is empty when nothing was ignored, and it is present only on forms with `rollup` fields.
+```jsonc
+{"submission": {…}, "rollup_ignored": [{"path": "tithe.church_3.m2_received", "typed": 3400000, "value": "3500000.0000"}]}
+```
+- **On a sent report,** `rollups` shows today's sums, and `answers` keep the figures that were sent. An edit (`POST /submissions/{id}/edits`) whose `changed_paths` names a locked path, or a path inside or around one, answers `422 rollup_locked` with `details.paths` (the locked paths named). A finding's correction on a locked path is refused in the same way.
+- The paper prints the value, with no note.
 
 #### `POST /submissions/{id}/sign-off` (changed, L305.2)
 `409 deposit_slip_required` with `details.field: "deposit_slips"` while a condition of `sign_off_requires` is not met. Unchanged otherwise. When both sides have confirmed, the week's totals are written (L307.1).
@@ -281,7 +308,23 @@ A report carries `rollups` when its version has `rollup` fields and its church (
 - **Dashboard figures (D81).** A money figure of `dashboard.figures` may be `{source: "treasury", fund?|kind?|group?, measure}` instead of a form field. It sums the final weeks of the churches in view that are live, plus the form figure of the others, so a pilot changes nothing for the rest.
 
 #### `GET /treasury/rollups?church=|district=&from=&to=&by=week|month|quarter|year&fund=` (new; `treasury.workspace`, or the D2 and auditor scope of the church or district)
-`200 {data: [{period: "2027-01", from, to, church_id?, totals: [WeekTotal], weeks_final, weeks_expected}], currency_totals: {UGX: "…"}}`. No names.
+`from` and `to` are required (`YYYY-MM-DD`); `by` defaults to `month`. A bucket is a calendar month, a calendar quarter, a calendar year or, for `week`, one Sabbath (its `from` is six days before it, clipped to `from`); the first and last buckets are clipped to the range. With neither `church` nor `district` the sums cover every church the reader may see. `403` when the reader sees none of them.
+```jsonc
+{"data": [
+   {"period": "2027-01", "from": "2027-01-01", "to": "2027-01-31", "church_id": 3,   // null unless `church=`
+    "totals": [
+      {"line": "fund", "fund": "tithe", "kind": "trust", "group": null, "label": "Tithe",
+       "amount": "1250000.0000", "remitted": "1250000.0000", "local": "0.0000", "currency": "UGX"},
+      {"line": "fund", "fund": "sabbath_school", "kind": "combined", "group": "combined_offering", "label": "Sabbath School",
+       "amount": "30001.0000", "remitted": "15000.5000", "local": "15000.5000", "currency": "UGX"},
+      {"line": "group", "fund": "combined_offering", "kind": "combined", "group": "combined_offering", "label": "Combined Offerings",
+       "amount": "30001.0000", "remitted": "15000.5000", "local": "15000.5000", "currency": "UGX"}
+    ],
+    "weeks_final": 3, "weeks_expected": 4}
+ ],
+ "currency_totals": {"UGX": "1280001.0000"}}
+```
+`totals` is the WeekTotal shape with `line`: one `fund` line per fund with final weeks in the bucket (in the setting's order; `fund=` keeps that fund only), then one `group` line per combined group, which repeats its funds with the shares rounded as the paper's "Combined Offerings − 50%" row. Sum the `fund` lines for an amount; take a group's shares from its `group` line. A church's own local fund columns are `fund: "local_<n>"`, `kind: "local"`, labelled "Local fund <n>". `currency_totals` sums the `fund` lines' amounts of the whole range per currency. `weeks_expected` is the Sabbaths of the bucket times the churches counted. No names.
 
 ### Derived reports (L308)
 
@@ -293,15 +336,106 @@ The Sabbath collections analysis (#20) of a district for a fiscal year: one bloc
 
 ### The Executive Treasurer's workspace (L309, `treasury.workspace`, read-only)
 
-Every list takes `district`, `church` (ids), `from`, `to` (dates; default the current fiscal year to today), `page`, `per_page` (default 50, at most 200).
-- `GET /treasury/weekly?status=draft|sent|final|returned|not_sent`: each church's weekly reports, one row per church and Sabbath: `{church, district, sabbath, submission_id, status, sent_by, sent_at, finalised_at, deposit_slip_missing, total, currency, exceptions: n}`. Drafts are listed as `draft` with no figures (L199). The report opens with `GET /submissions/{id}` and its paper view (officers already read every report).
-- `GET /treasury/ledger?by=fund|church`: totals per fund (rows) by month (columns), or per church by fund.
-- `GET /treasury/trust-local`: trust, combined (remitted and local shares) and local totals per month.
-- `GET /treasury/remittances`: per church and month, `due` (the remitted measure of the final weeks) and `received` (the weeks with an Official Use record, and their receipt numbers).
-- `GET /treasury/reconciliation?church=`: per week, the cash book total, the declaration total and the slips' total, with the differences.
-- `GET /treasury/exceptions?type=&sort=sabbath|church|type&dir=asc|desc`: `type` one or a comma list of `receipts_gap`, `receipts_repeated`, `declaration_mismatch`, `slip_missing`, `late_banking`, `unusual_amount`, `not_sent`, `check_warning`. Each `{type, church, district, sabbath, submission_id, detail: {…}, acknowledged_note}`. `late_banking`: no slip, or the first slip's banking date, more than `treasury.banking_days` days after the Sabbath. `not_sent`: a Sabbath past its due date with no sent report, from the church's `treasury_live_from` (or the first weekly report) on.
-- `GET /treasury/trends?by=month|quarter`: totals per fund against the same period of the year before.
-- `GET /treasury/statements?church=&period=` · `.pdf` · `.xlsx`: a church's statement for a month, quarter or year period: the weeks with their totals per fund, trust and local, remitted and received. No names.
+Every route takes `district`, `church` (ids) and `from`, `to` (dates; default the current fiscal year to today). The lists marked **paged** also take `page` and `per_page` (default 50, at most 200) and answer `meta {page, per_page, total}`; the others are not paged. Money is a 4-place string; `currency` is the conference's default currency. Fund labels come from `money.fund_columns` in the reader's language (English when it has none); a church's own local fund columns are `local_<n>`, labelled "Local fund <n>" (their names differ by church). Only final weeks (L305.3) are summed, unless a route says otherwise. No route below carries a giver's name.
+
+#### `GET /treasury/weekly?status=draft|sent|final|returned|not_sent` (paged)
+Each church's weekly reports, one row per church and Sabbath, newest first:
+```jsonc
+{"data": [{"church": {"id": 3, "name": "Kireka"}, "district": {"id": 1, "name": "Makerere"},
+           "sabbath": "2027-01-09", "submission_id": 41, "status": "final",
+           "sent_by": {"id": 51, "name": "…"}, "sent_at": "…", "finalised_at": "…",
+           "deposit_slip_missing": false, "total": "1280001.0000", "currency": "UGX", "exceptions": 1}],
+ "meta": {"page": 1, "per_page": 50, "total": 1}}
+```
+Drafts are listed as `draft` with no figures and no sender (L199). `total` is the week's total of the fund lines once final, else `null`. `exceptions` counts the week's rows in `/treasury/exceptions` (0 for a draft). `status=not_sent` lists instead the Sabbaths of the exceptions' `not_sent` rows, with `submission_id: null` and the figures `null`; the unfiltered list never holds them. The report opens with `GET /submissions/{id}` and its paper view (officers already read every report).
+
+#### `GET /treasury/ledger?by=fund|church`
+`by` defaults to `fund`. Per fund (rows) by month (columns):
+```jsonc
+{"by": "fund", "months": ["2026-10", "2026-11"],
+ "rows": [{"fund": "tithe", "kind": "trust", "label": "Tithe",
+           "months": {"2026-10": "0.0000", "2026-11": "1250000.0000"}, "total": "1250000.0000"}],
+ "totals": {"months": {"2026-10": "0.0000", "2026-11": "1250000.0000"}, "total": "1250000.0000"},
+ "currency": "UGX"}
+```
+`by=church`: per church (rows) by fund (columns), for the churches with a final week in the range, by district and name:
+```jsonc
+{"by": "church", "funds": [{"fund": "tithe", "kind": "trust", "label": "Tithe"}],
+ "rows": [{"church": {"id": 3, "name": "Kireka"}, "district": {"id": 1, "name": "Makerere"},
+           "funds": {"tithe": "1250000.0000"}, "total": "1250000.0000"}],
+ "totals": {"funds": {"tithe": "1250000.0000"}, "total": "1250000.0000"},
+ "currency": "UGX"}
+```
+Funds are in the setting's order, then the local columns; a fund appears when it has a final week in the range.
+
+#### `GET /treasury/trust-local`
+Per month of the range (every month, zeros where there is nothing):
+```jsonc
+{"data": [{"month": "2026-11", "from": "2026-11-01", "to": "2026-11-30",
+           "trust": "1250000.0000", "combined_remitted": "15000.5000", "combined_local": "15000.5000",
+           "local": "40000.0000", "remitted": "1265000.5000", "retained": "55000.5000", "total": "1320001.0000"}],
+ "totals": {"trust": "…", "combined_remitted": "…", "combined_local": "…", "local": "…",
+            "remitted": "…", "retained": "…", "total": "…"},
+ "currency": "UGX"}
+```
+`trust`: the trust funds; `combined_remitted` and `combined_local`: the two shares of the combined groups (their `group` lines); `local`: the local funds and local columns. `remitted` = `trust` + `combined_remitted`; `retained` = `combined_local` + `local`; `total` = `remitted` + `retained`.
+
+#### `GET /treasury/remittances` (paged)
+Per church and month with a final week, newest month first, then by church:
+```jsonc
+{"data": [{"church": {"id": 3, "name": "Kireka"}, "district": {"id": 1, "name": "Makerere"}, "month": "2026-11",
+           "weeks_final": 4, "due": "5060002.0000", "received_weeks": 3, "received": "3795001.5000",
+           "outstanding": "1265000.5000", "receipts": ["R-0042", "R-0043", "R-0051"]}],
+ "totals": {"due": "…", "received": "…", "outstanding": "…"},
+ "meta": {"page": 1, "per_page": 50, "total": 1}, "currency": "UGX"}
+```
+`due` is the remitted measure of the final weeks (trust funds plus the remitted shares). `received` is the `due` of those weeks whose report has an Official Use record (L305.4), whose receipt numbers are `receipts`. Nothing is paid or moved (D12): these are records. `totals` covers every row, not only the page.
+
+#### `GET /treasury/reconciliation?church=` (paged; `church` required, `422` without it)
+Per sent or final week of the church, newest first:
+```jsonc
+{"data": [{"sabbath": "2026-11-14", "submission_id": 41, "status": "final",
+           "cash_book": "1280001.0000", "declaration": "1280001.0000", "slips": "1250000.0000", "slips_count": 2,
+           "cash_book_less_declaration": "0.0000", "declaration_less_slips": "30001.0000", "cash_book_less_slips": "30001.0000"}],
+ "meta": {"page": 1, "per_page": 50, "total": 1}, "currency": "UGX"}
+```
+`cash_book` is the sum of the report's fund columns (the week total, from its answers, so sent weeks count too); `declaration` is the report's field named by `treasury.declaration_total` (`null`, with its differences, when the version has none); `slips` is the sum of the slips' `amount`. Each difference is the first minus the second.
+
+#### `GET /treasury/exceptions?type=&sort=sabbath|church|type&dir=asc|desc` (paged)
+`type` is one type or a comma list of `receipts_gap`, `receipts_repeated`, `declaration_mismatch`, `slip_missing`, `late_banking`, `unusual_amount`, `not_sent`, `check_warning` (`422` for another). Each row is `{type, church, district, sabbath, submission_id, detail: {…}, acknowledged_note}`:
+```jsonc
+{"data": [{"type": "receipts_gap", "church": {"id": 3, "name": "Kireka"}, "district": {"id": 1, "name": "Makerere"},
+           "sabbath": "2026-11-14", "submission_id": 41, "detail": {"check": "receipts_follow_on"}, "acknowledged_note": "new book"}],
+ "meta": {"page": 1, "per_page": 50, "total": 1}}
+```
+- The warnings a sent week carries (those of its latest send or edit) count as: `receipts_repeated` (check `receipts_repeated`), `receipts_gap` (`receipts_gap_within`, `receipts_follow_on`), `declaration_mismatch` (`declaration_vs_cash_book`), `unusual_amount` (`usual_range.<fund>`, `detail.fund`), and `check_warning` for any other warning. `detail.check` is the check's id; `acknowledged_note` is the note the treasurer gave for it.
+- `slip_missing`: no slip, more than `treasury.banking_days` days after the Sabbath (`detail.banking_days`). `late_banking`: no slip, or the first slip's banking date, more than `treasury.banking_days` days after the Sabbath (`detail.banking_date`, `detail.banking_days`). `acknowledged_note` is `null` for these.
+- `not_sent`: a weekly period whose due date has passed with no sent report, from the church's `treasury_live_from` on, or, for a church with none, from its first sent weekly report. `submission_id: null`, `detail: {}`.
+
+#### `GET /treasury/trends?by=month|quarter`
+`by` defaults to `month`. Per bucket of the range (calendar months or quarters, clipped to the range) and fund, against the same dates a year before:
+```jsonc
+{"by": "month",
+ "data": [{"period": "2026-11", "from": "2026-11-01", "to": "2026-11-30",
+           "fund": "tithe", "kind": "trust", "label": "Tithe",
+           "amount": "1250000.0000", "previous": "1100000.0000", "change": "150000.0000", "change_pct": "13.64"}],
+ "currency": "UGX"}
+```
+A fund is listed for a bucket when either year has a final week. `change` = `amount` − `previous`; `change_pct` is that over `previous`, in percent, two places half up, `null` when `previous` is 0.
+
+#### `GET /treasury/statements?church=&period=` · `/treasury/statements.pdf` · `/treasury/statements.xlsx`
+A church's statement for a monthly, quarterly or annual period (`period` a period id, both required; `422` for another cycle). Its final weeks, oldest first:
+```jsonc
+{"weeks": [{"sabbath": "2026-11-07", "submission_id": 40, "funds": {"tithe": "1250000.0000", "sabbath_school": "30001.0000"},
+            "total": "1280001.0000", "remitted": "1265000.5000", "retained": "15000.5000", "receipt_no": "R-0042"}],
+ "funds": [{"fund": "tithe", "kind": "trust", "label": "Tithe"}, {"fund": "sabbath_school", "kind": "combined", "label": "Sabbath School"}],
+ "totals": {"funds": {"tithe": "…", "sabbath_school": "…"}, "total": "…", "remitted": "…", "retained": "…", "received": "…"},
+ "document": {"organisation": "…", "title": "Church Treasury Statement", "lines": ["…"], "tables": [{"caption": null, "head": ["…"], "align": ["…"], "rows": [["…"]], "foot": ["…"]}], "orientation": "landscape"},
+ "meta": {"church": {"id": 3, "name": "Kireka"}, "district": {"id": 1, "name": "Makerere"}, "period": {"id": 88, "label": "November 2026"},
+          "from": "2026-11-01", "to": "2026-11-30", "weeks_final": 4, "weeks_expected": 4},
+ "currency": "UGX"}
+```
+`remitted` is the week's remitted measure, `retained` its local measure; `receipt_no` is its Official Use record's number (`null` when none), and `totals.received` sums the `remitted` of the weeks with one. `document` is the paper model the PDF and the Excel print (one model, D30): Sabbath, one column per fund, Total, Remitted, Retained, Receipt No., with the totals in the footer. The files are named `statement-<church>-<period>.pdf|xlsx`.
 - Targets: the screen uses `GET/POST/PUT/DELETE /admin/targets` (`targets.manage`, the officers) as built (L249).
 
 The Executive Treasurer never edits a church's record: a correction goes to the treasurer as a finding (below).
@@ -325,7 +459,20 @@ The Executive Treasurer never edits a church's record: a correction goes to the 
 - The reports, their history (`GET /submissions/{id}/revisions`, `…/changes`), slips and givers open with the routes above; each read is audited as for the D2 roles.
 
 #### Findings (L310.4)
-- `POST /submissions/{id}/findings` (`audit.findings.raise`; an assigned auditor, or the Executive Treasurer) `{note, path?, correction?: {path, value}}`. `path` names a cell (`cash_book.3.fund_tithe`); a correction names an input cell of the report and its new value, and the server records the old value. `201 {finding}`. The church's treasurers are told (`finding_raised`).
+- `POST /submissions/{id}/findings` (`audit.findings.raise`; an assigned auditor, or the Executive Treasurer) `{note, path?, correction?: {path, value}}`. `201 {finding}`. The church's treasurers are told (`finding_raised`).
+  - **Paths** are the answer paths of the report's own version, as in `answers` and the N/A marks. A row of a repeating table is its **0-based** index in the JSON array (`cash_book.0` is the first row; `cash_book.3.fund_tithe` the fourth row's tithe):
+
+    | Layout | Cell | Also allowed for `path` alone |
+    |---|---|---|
+    | `fields` (and `items`) | `section.field` | `section` |
+    | `table` | `section.row` | `section` |
+    | `repeating_table` | `section.<index>.column` (a row that exists) | `section`, `section.<index>` |
+    | `matrix` | `section.row.column` | `section`, `section.row` |
+    | `church_table` | `section.<row key>.column` (a row that exists, e.g. `church_3`) | `section`, `section.<row key>` |
+    | `blocks` | `section.<block key>.<sub>.field`, `section.<block key>.<sub>.row.column` | `section`, `section.<block key>` |
+
+    A `path` that names nothing in the version is `422 validation_failed` (`field: "path"`). Without a `path`, the finding takes the correction's.
+  - **A correction (L310.4)** may name any input field of the report, not only cash-book cells: a cell as above whose field or column is not calculated, read-only, automatic, an attachment, a sign-off or a heading, and is not a seeded cell (the denomination of a seeded declaration row). Else `422 validation_failed` (`field: "correction.path"`); a locked roll-up field is `422 rollup_locked`. `value` must suit the type: a number for `integer`, `decimal`, `currency` and `percent` (an integer for `integer`), a string of at most 1,000 characters for text types, one of the options for a choice, `{giver_id}` of a giver of the church or `{loose: true}` for a `giver` cell (`422 giver_not_in_church`), or `null` to clear it. Else `422 validation_failed` (`field: "correction.value"`). The server records the old value.
 - `GET /submissions/{id}/findings` and `GET /findings?status=&church=&district=`: for whoever reads the report.
 - `POST /findings/{id}/answer {response: "accept"|"dispute", note}` (`audit.findings.answer`, a treasurer of the church): only `open` (`409 finding_answered`). The district's pastors are told (`finding_answered`).
 - `POST /findings/{id}/confirm {note?}` (`audit.findings.confirm`, a pastor or associate of the district): only `accepted` or `disputed`. An accepted correction is applied as an **audit adjustment**: a new revision under the same reference (`action: "audit_adjustment"`, with the auditor, the finding, the reason, and the old and new values in `submission_changes`), the "Edited" badge (D50), the week's totals written again. The status and the confirmations are not changed. If the cell no longer holds the old value: `409 correction_stale`. The auditor and the treasurers are told (`finding_closed`).
@@ -337,7 +484,7 @@ The Executive Treasurer never edits a church's record: a correction goes to the 
 - The reports of that church whose Sabbath falls in the period show `sign_off.audited` and print "Audited by … on …" in the sign-off area of their PDF. Edits answer `409 period_audited`.
 
 #### The audit report (L310.6)
-`GET /audit/churches/{church}/report.pdf?period=` (an assigned auditor, or `treasury.workspace`): the church's period, its exceptions, the findings and their outcomes. No names of givers (findings name cells, not people).
+`GET /audit/churches/{church}/report.pdf?period=` (an assigned auditor, or `treasury.workspace`; `period` a monthly or quarterly period id, required, `422` otherwise): the church's period, its exceptions, the findings and their outcomes. One PDF from the shared document model (portrait): a header (organisation, "Church Audit Report", the church, district and period, the final weeks of the expected ones, and "Audited by … on …" when the period is marked), a table of the exceptions of the period's Sabbaths (Sabbath, type, detail), and a table of the findings on the church's reports of the period (Sabbath, reference, cell, note, proposed correction, status, outcome, answer). No names of givers: findings name cells, and a correction of a giver cell prints "(giver)" for its values. No exception is worded "late" (D53): `late_banking` prints "Slip banked more than N days after the Sabbath". Audited `audit.report` (church and period ids). File `audit-<church>-<period>.pdf`.
 
 ### Treasurer registrations (D63, L301.3)
 `POST /treasurer-registrations/{user}/approve` answers `409 treasurer_seat_taken` with `details.holder {id, name}` when the church already has an approved holder of the same seat (treasurer or assistant) whose posting is live today. Refusing is unchanged.
@@ -350,15 +497,18 @@ The Executive Treasurer never edits a church's record: a correction goes to the 
 - `forms:seed-proposed`: runs `ProposedFormsSeeder` (refuses production and live database names).
 
 ### Error codes (new in phase 11)
-`consent_required` (422), `giver_not_in_church` (422: a cash-book giver cell, a merge or a rights match naming a giver of another church, or an unknown one; `field` is the path), `not_an_auditor` (422), `no_receipt_entry` (422: the Official Use record on a report whose form has no `conference_receipt` entry, or not sent), `not_pending` (409, existing, L310.2), `notice_outdated` (409), `similar_givers` (409), `giver_merged` (409), `giver_anonymised` (409), `merge_pending` (409), `merge_decided` (409), `local_columns_full` (409), `local_fund_decided` (409), `deposit_slip_required` (409), `finalised` (409), `period_audited` (409), `finding_answered` (409), `finding_not_answered` (409), `correction_stale` (409), `assignment_overlaps` (409), `treasurer_seat_taken` (409), `not_a_treasury_form` (422, existing), `rights_request_closed` (409).
+`consent_required` (422), `rollup_locked` (422: an edit or a correction naming a field the server fills from the weekly totals, `details.paths`), `giver_not_in_church` (422: a cash-book giver cell, a merge or a rights match naming a giver of another church, or an unknown one; `field` is the path), `not_an_auditor` (422), `no_receipt_entry` (422: the Official Use record on a report whose form has no `conference_receipt` entry, or not sent), `not_pending` (409, existing, L310.2), `notice_outdated` (409), `similar_givers` (409), `giver_merged` (409), `giver_anonymised` (409), `merge_pending` (409), `merge_decided` (409), `local_columns_full` (409), `local_fund_decided` (409), `deposit_slip_required` (409), `finalised` (409), `period_audited` (409), `finding_answered` (409), `finding_not_answered` (409), `correction_stale` (409), `assignment_overlaps` (409), `treasurer_seat_taken` (409), `not_a_treasury_form` (422, existing), `rights_request_closed` (409).
 
 ### Backend decisions while writing this contract (for the Lead, D89)
 - **B1.** D47 names the IT admin for rights requests and D2 forbids it giving by name, so a new permission `givers.rights.carry_out` gives the carrying out to the pastors, associates and officers (L303.6); the IT admin only logs (`givers.rights.log`).
 - **B2.** One permission, `treasury.manage`, for the Executive Treasurer's two writes (the Official Use record and the church start date), so neither the other officers nor the IT admin records a conference receipt. The IT admin sets the start date with the church register (`structure.manage`).
 - **B3.** `columns_from.after`, `sum_of_funds`, `combined_local` on columns and `seed_rows_from` are needed to lay the cash book and the declaration out as the papers do; they are expansion keys only, so the engine and the app see ordinary columns, calcs and rows.
 - **B4.** stewardship_q holds its tithe and offering in a matrix (rows by measure, columns by month), so `rollup` also goes on a matrix row with `parts` per column.
-- **B5.** No per-page orientation (dompdf): the weekly report prints landscape throughout.
+- **B5.** No per-page orientation (dompdf): the weekly report prints landscape throughout; the declaration is also offered alone in portrait (`?part=declaration`, the Lead's change).
 - **B6.** "Audited" is final: a mistaken mark is a new finding, as for any audited figure. Unmarking would need the owner's word (Q45).
+- **B7.** A typed value in a locked roll-up field of a draft is ignored with a warning (`rollup_ignored`) rather than refused: the app's autosave and an offline save resend the whole document, often holding the figure the server filled a moment before, and a refusal there would lose the treasurer's other changes. An edit after the send names its paths, so there a locked path is refused (`422 rollup_locked`).
+- **B8.** The reconciliation reads the declaration's total from the field named by a setting (`treasury.declaration_total`), so no field key of a proposed form is written in code; the cash book total is the fund columns' sum, as the week totals.
+- **B9.** The exceptions list types a week's warnings by their check ids (`receipts_repeated`, `receipts_gap_within`, `receipts_follow_on`, `declaration_vs_cash_book`, `usual_range.*`); any other warning is `check_warning`. If the owner's weekly form renames those checks, this list follows it.
 
 ## Phase 9: IT admin console (contract, 2026-12-28)
 

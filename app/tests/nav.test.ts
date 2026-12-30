@@ -12,8 +12,8 @@ const labels = (roles: string[], perms: string[]) => navFor({ roles, can: (p) =>
 
 describe('navFor', () => {
   it('pastors and associates: Home, My Forms, Reports, Churches', () => {
-    expect(labels(['district_pastor'], PASTOR)).toEqual(['home', 'my_forms', 'reports', 'churches']);
-    expect(labels(['associate_pastor'], PASTOR)).toEqual(['home', 'my_forms', 'reports', 'churches']);
+    expect(labels(['district_pastor'], PASTOR)).toEqual(['home', 'my_forms', 'reports', 'churches', 'treasurer_approvals']);
+    expect(labels(['associate_pastor'], PASTOR)).toEqual(['home', 'my_forms', 'reports', 'churches', 'treasurer_approvals']);
   });
   it('departmental directors: Home, My Reports, Union reports, Announcements (L197, L200)', () => {
     expect(labels(['departmental_director'], DEPARTMENTAL)).toEqual(['home', 'my_reports', 'union_reports', 'announcements']);
@@ -24,12 +24,12 @@ describe('navFor', () => {
   it('a director who also pastors follows the view: the pastor menu in the district view, the director menu in the department view', () => {
     const who = { roles: ['district_pastor', 'departmental_director'], can: (p: string) => [...PASTOR, ...DEPARTMENTAL].includes(p) };
     const at = (view: 'district' | 'department') => navFor({ ...who, view }).map((i) => i.labelKey.replace('nav.', ''));
-    expect(at('district')).toEqual(['home', 'my_forms', 'reports', 'churches', 'announcements']);
+    expect(at('district')).toEqual(['home', 'my_forms', 'reports', 'churches', 'treasurer_approvals', 'announcements']);
     expect(at('department')).toEqual(['home', 'my_reports', 'union_reports', 'announcements']);
   });
   it('officers (L23): Home, My Reports, Churches, Staff, Announcements; no Approvals or Admin', () => {
     for (const role of ['president', 'executive_secretary', 'executive_treasurer']) {
-      expect(labels([role], OFFICER)).toEqual(['home', 'my_reports', 'churches', 'staff', 'announcements']);
+      expect(labels([role], OFFICER)).toEqual(['home', 'my_reports', 'churches', 'staff', 'announcements', 'targets']);
     }
   });
   it('an officer never gets Approvals or Admin even holding those permissions', () => {
@@ -38,8 +38,8 @@ describe('navFor', () => {
     expect(l).not.toContain('admin');
     expect(l).not.toContain('backups');
   });
-  it('church treasurers: Home and Reports until D39 screens are approved', () => {
-    expect(labels(['church_treasurer'], TREASURER)).toEqual(['home', 'reports']);
+  it('church treasurers (L311): Home, This Sabbath, Declaration, Givers, History', () => {
+    expect(labels(['church_treasurer'], TREASURER)).toEqual(['home', 'this_sabbath', 'declaration', 'givers', 'history']);
   });
   it('IT admin: the console is Home; approvals and backups are inside it (L250.3)', () => {
     expect(labels(['it_admin'], IT)).toEqual(['home', 'churches', 'staff', 'announcements']);
@@ -72,7 +72,7 @@ describe('navFor', () => {
 
 describe('splitTabs', () => {
   it('keeps up to five entries as tabs', () => {
-    const items = navFor({ roles: ['president'], can: (p) => OFFICER.includes(p) });
+    const items = navFor({ roles: ['president'], can: (p) => OFFICER.includes(p) && p !== 'targets.manage' });
     expect(items).toHaveLength(MAX_TABS);
     expect(splitTabs(items)).toEqual({ tabs: items, more: [] });
   });

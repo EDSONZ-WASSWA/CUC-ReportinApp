@@ -18,6 +18,9 @@ import { answerChurchNames } from '../../../../features/forms/naFlags';
 import { NOTE_MAX, noteErrors } from '../../../../features/forms/noteErrors';
 import { useConfDate } from '../../../../lib/useConfDate';
 import { useTheme } from '../../../../lib/theme';
+import { TreasuryProvider } from '../../../../features/treasury/live/context';
+import { DepositSlips } from '../../../../features/treasury/live/DepositSlips';
+import { isTreasuryDefinition } from '../../../../features/treasury/live/model';
 import { isOnline } from '../../../../offline/net';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
@@ -63,7 +66,7 @@ export default function PreviewScreen() {
   const { t } = useTranslation();
   const cd = useConfDate();
   const { theme } = useTheme();
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const numId = Number(id);
   const { data: submission, error: loadError, refetch } = useSubmission(numId);
   const preview = usePreview();
@@ -125,6 +128,11 @@ export default function PreviewScreen() {
             const problems = noteErrors(e);
             setNoteProblems(problems);
             if (Object.keys(problems).length > 0) { setSubmitError(null); return; }
+            // D63: the other treasurer sent it first.
+            if (e instanceof ApiError && e.code === 'already_sent') {
+              setSubmitError(t('p11.send.already_sent', { name: (e.details as { sent_by?: { name?: string } } | undefined)?.sent_by?.name ?? '' }));
+              return;
+            }
             setSubmitError(e instanceof ApiError && e.code === 'already_submitted' ? t('fill.already_submitted') : e.message);
           },
         },
@@ -132,7 +140,11 @@ export default function PreviewScreen() {
     });
   };
 
+  const treasury = isTreasuryDefinition(submission.definition);
+  const slipField = submission.definition?.sign_off_requires?.find((c) => c.startsWith('attachment:'))?.slice('attachment:'.length);
+
   return (
+    <TreasuryProvider submission={submission} editable={false}>
     <Screen>
       <Pressable accessibilityRole="button" onPress={() => (router.canGoBack() ? router.back() : router.replace('/(app)/forms' as never))}>
         <Text style={[styles.backLink, { color: theme.textSoft }]}>‹ {t('fill.back_to_form')}</Text>
@@ -269,7 +281,15 @@ export default function PreviewScreen() {
             );
           })}
 
-          {(submission.status === 'draft' || submission.status === 'returned') ? (
+          {treasury && slipField ? (
+            <GlassCard style={{ marginTop: 12 }}>
+              <Text style={[styles.attachTitle, { color: theme.text }]}>{t('p11.slip.title')}</Text>
+              <Text style={[styles.attachLine, { color: theme.textSoft }]}>{t('p11.slip.send_without')}</Text>
+              <DepositSlips submission={submission} fieldKey={slipField} mayFill={can('reports.fill.church')} />
+            </GlassCard>
+          ) : null}
+
+          {!treasury && (submission.status === 'draft' || submission.status === 'returned') ? (
             <GlassCard style={{ marginTop: 12 }}>
               <Text style={[styles.attachTitle, { color: theme.text }]}>{t('fill.stamped_page')}</Text>
               {(submission.attachments ?? []).map((a) => (
@@ -338,6 +358,7 @@ export default function PreviewScreen() {
         </>
       )}
     </Screen>
+    </TreasuryProvider>
   );
 }
 

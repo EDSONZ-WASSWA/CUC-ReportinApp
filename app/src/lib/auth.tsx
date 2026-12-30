@@ -40,7 +40,7 @@ export type User = {
   second_step?: { required: boolean; enabled: boolean; enrolment_required: boolean };
   /** L239: the session of this device's token. */
   session?: { id: number; client: string; class: 'privileged' | 'other' | 'native'; idle_minutes: number | null; expires_at: string };
-  all_postings?: { post_type: string; position: string; unit: { id: number; key: string; name: string; kind: string } | null }[];
+  all_postings?: { post_type: string; position: string; church?: { id: number; name: string } | null; unit: { id: number; key: string; name: string; kind: string } | null }[];
 };
 
 type AuthState = {
