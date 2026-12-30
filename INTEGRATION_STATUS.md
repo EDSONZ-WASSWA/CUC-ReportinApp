@@ -2,6 +2,193 @@
 
 What is done, in progress and open. Every agent updates this at the end of its work. Newest first.
 
+## Branch `p11/treasury` (phase 11, in PRs #67, #69, #71, #75, #76, #79–#92 and the final part): the church treasurer's weekly report, givers, roll-ups, the Executive Treasurer's workspace and church auditors — ready for review
+
+### Done (Lead decisions L300–L338 in `docs/p11/DESIGN.md` section 2; `API_CONTRACT.md` "Phase 11", as built)
+The goal: the church treasurer's weekly entry becomes the single source of tithe and offerings on every report and dashboard.
+
+#### The weekly report is a proposal until the owner answers (L300, D1)
+- **Where it lives:** `church_weekly` is written from the cash book (#17) and the cash declaration (#18) as INVENTORY reads them. Every open P-question (P45–P68) is marked in the definition as `"proposal": "Pnn"`.
+- **It is not live:**
+  - it lives in `api/database/forms/proposed/`;
+  - `FormSeeder` does not publish it;
+  - `ProposedFormsSeeder` loads it into test and screenshot databases only, and refuses production and live database names.
+- **Everything else is built for real** and does not depend on the open cells. Publishing the weekly report is one step once the owner and the Executive Treasurer have answered section 3 of the design.
+
+#### The weekly report (L302, L304, L305, L306, L311, L312)
+- **The form:** one per church per Sabbath, in four parts: the cash book, the statements, the cash declaration and the deposit slips.
+  - The cash book has a giver column (name and gender, D93) and a column for every active fund, each switchable by the IT admin (D91), plus up to 4 church-defined local funds.
+  - Combined offerings are split by D92: half kept, half sent. The split rounds to whole shillings, the halves add up, and the per-fund lines are shared out so they add up to the paper's line (L319.4, L321).
+- **Sign-off (D3, D63):** the treasurer sends, and a sent week is locked. The pastor confirms only once a deposit slip is attached, and the Executive Treasurer's office records the Official Use receipt. Slips are kept with the report, never on the paper (L316.1.3).
+- **Cross-checks (D13):** declaration against cash book, the receipt sequence, the usual range, and the statement balance. Each is a warning acknowledged with a note, and each appears on the exceptions list.
+- **Other currencies:** the declaration records foreign money in its own currency and the UGX amount the bank credited (L312).
+- **The treasurer's screens:** Home, This Sabbath, Declaration, Givers and History, from the phase 3 samples. On a sent week, the Declaration tab shows the declaration alone (L316.2.3).
+
+#### Givers (L303, D2, D47, D93)
+- **The list:** a church's givers list with the D47 notice and consent. A type-ahead warns about similar names. The treasurer proposes a merge and the pastor confirms it; history stays with the church.
+- **Rights:** access and correction requests are logged. Retention settings strip names, but only after a system owner confirms (L303.6, L315.5.3).
+- **Audit:**
+  - every read that shows giving by name writes `giving.view`, as D2 requires;
+  - merge proposals show names and no amounts, so reading them is audited as `givers.view` (L317.2);
+  - giving answers are `no-store`.
+
+#### Roll-ups (L307, L314, L316.3.1, L319.3)
+- **What rolls up:** final weekly totals fill the monthly, quarterly and annual forms and the dashboards, from each church's `treasury_live_from` date.
+- **The four shared forms** get new versions with a roll-up key only on the fields whose paper label names exactly one fund: `church_tithe_q`, `stewardship_q`, `church_monthly` and `monthly_financial`. Their printed papers are pixel-identical before and after. A filled figure is locked, and the form says "n of m Sabbaths confirmed".
+- **On district reports:** the "Church by church" list says when a church's figures come from its weekly reports.
+- **Section routing:** roll-ups follow it, so a viewer gets no figures from a section they are not routed.
+
+#### Derived reports and the Executive Treasurer's workspace (L308, L309)
+- **The register (#19) and the Sabbath collections analysis (#20)** are generated from the weekly data, with PDF and Excel. The analysis title takes the conference's short name from settings.
+  - The district pastor reaches the analysis by a button (L316.5).
+  - The real check matched the analysis with the confirmed weekly reports: October 351,000; November 1,509,300; December 807,300.
+- **The workspace (D39):** ledgers, trust and local, remittances, reconciliation, exceptions, trends, statements, exports and targets. It is read-only for her office. Excel files hold numbers with the paper's page setup (L315.5.11).
+
+#### Church auditors (L310, D51)
+- **Findings name rows by id (L336.8, L337.7):**
+  - the auditor's screen sends the row's id and the value it saw, so a correction lands on the right giver even when the report was edited after the screen loaded;
+  - a changed cell refuses the raise;
+  - if the row is gone, the pastor's confirm closes the finding as not applied, and the auditor is told why (L336.9).
+- **Assignments:** the auditor role is assigned per church for a period. An assignment made by the IT admin waits for the Executive Treasurer.
+  - Ending one only shortens it (L315.1).
+  - One that has not started can be cancelled, so the auditor never sees giving (L319.5).
+- **Findings and the mark:**
+  - findings with corrections are answered and confirmed;
+  - "Audited" marks a period, and is refused while a finding is open or a week is sent but not final;
+  - nothing then changes the period: no return, sign-off, draft, save, send, edit or edit request (L315.4, L319.1);
+  - a report says itself when it is closed (L322.2).
+- **The audit report:** it is a PDF. It writes `giving.view` when it prints corrections to giving (L319.8).
+
+#### Giving and the device (L318, L320, L220.4)
+- **The treasurer's own drafts** are saved on the phone for offline entry. The read that saves them asks with `?for=offline` and is audited as "stored for offline", and it counts as no opening (L320.3).
+- **Every other read of a report with giving** is held in memory only. A sweep at start and at each sign-in removes any copy that breaks the rule.
+
+#### The formula language (L322)
+- `countdistinct` counts a record, such as a giver, as one entry, so "Total No. of Participants" counts givers.
+- The rule is in `docs/formula-spec.md`, with three new shared vectors.
+
+#### Tables in the form engine (L324–L338)
+The real checks on the cash book found faults in how every form's tables are saved and calculated. They are fixed for every form, not only the weekly report.
+- **Saved rows come back:** a saved repeating table opens with its rows (L324).
+- **A row reads its own row:** a row's calculation reads only its own cells for its table's columns, and form fields for other names (L325). Before, a row could add up other rows' values, and a 41,001 total stored as 83,003. One draft in the screenshot database was recounted. No live data exists yet, so nothing else was.
+- **Order does not matter:** calculations repeat until nothing changes, so a total placed before its table still reads the finished rows (L326.3, L330.6).
+- **Removing rows:** a cleared middle row is removed and the rest close up, without overwriting the next row (L327.2). Only repeating tables are read as lists (L327.1).
+- **A plain name never reads a table** (L329, L333), and the app reads other sections as the server does on every form (L331).
+- **Every row of a repeating table has an id (L335, L336).** A migration gives one to every row stored before. A save names the row by its id, not by its place. The treasurer and the assistant treasurer can type in different rows at once, online or from a phone that was offline, and neither touches the other's rows. A row someone else removed is shown as a conflict, with "Restore my row" or "Leave it removed".
+- **After a save the app works from facts (L334, L335):** what it sent, the rows the server dropped, and each row's id.
+  - A value unchanged since it was sent is settled.
+  - A draft stores text as typed, and the app sends only complete dates and whole numbers, so nothing the user is typing is replaced.
+  - A conflict waits for the user's choice, and is never sent first.
+  - So a report never saves itself in a loop, and no row is doubled, lost or moved onto another giver's row.
+  - A blank row just added stays on the screen and is sent once typed in (L332.1, L335.3).
+- **The district block** is recalculated as the pastor types, as on the server (L332.2).
+- **Shared vectors:** `tests/row-calc-vectors.json` holds the cases, and both the API and the app run them (L325, L330).
+
+#### Data
+- 7 migrations, `2026_12_30_200001` to `200007`: the givers tables, church local funds, treasury columns, `treasury_week_totals`, the audit tables, the phase 11 roles and permissions, and the seeded fund columns.
+- Two data migrations, `200008` and `200009`: the first gives every stored repeating row an id (L336), and the second turns audit findings' row paths into ids where it can be sure of the row (L336.8, L337.7, L338). They change only the shape the data is kept in, never a figure, version or timestamp, and they write a record only if it has not changed since they read it. On a live site they run in maintenance mode (`docs/deployment.md` §5).
+- `200010` adds the reason a finding closed without a change (L336.9).
+- No library was added.
+
+### Tests (D85, D94: what phase 11 changed)
+- **Engineers, API:**
+  - **L313:**
+    - run 8: 59 passed, 2 failed (a validator fault, fixed);
+    - run 9: 223 passed, 1 failed (a fault in the test itself, fixed and re-run: 1 of 1).
+  - **The paper revision:** 14 of 14, and settings 34 of 34.
+  - **The review fixes (L315, L316.1):**
+    - run 10: 122 passed, 2 failed (6089 assertions). Both were in the new file and both were fixed: the treasury Excel files printed one row off, and an expectation was wrong.
+    - the new file's 13 cases all passed across runs 11 and 12;
+    - the other Excel tests: 2 of 2;
+    - the paper tests that read calculated money: 40 of 40.
+  - **L318:** 14 of 14. **L320.3:** 2 of 2.
+  - **L319:** 108 passed, 1 failed (6205 assertions). The failure was an older expectation of a new field; corrected, it passes.
+  - **L321:** 35 of 35. **L322:** 90 of 90, with the formula vectors.
+  - **L325 to L328:**
+    - the row vectors and the saving cases: 10 of 10;
+    - the weekly, review, row-status, totals, formula, paper, scope and visibility files: 181 of 181 (5,629 assertions);
+    - the fixture, once corrected: 5 of 5.
+  - **L330:**
+    - the row vectors, the saving cases, the scope file and the draft-move file: 49 passed and 1 failed. The failure was in the row-vector runner, which did not yet read the fixture's `absent`;
+    - fixed, the row vectors pass 8 of 8.
+  - **L332:** the draft-move file and the L322 file, with a new case for a version move that renumbers rows: 14 of 14 (191 assertions).
+  - **L333:** the two new cases failed before the fix (the save threw on an empty declaration), then the L322 and row-vector files passed 19 of 19 (212 assertions).
+  - **L334:** the L322 file and the file that asserts the save answer's shape, with `dropped_rows` checked exactly for a cleared middle row, a trailing blank row, a block's table, a version move, a roll-up form and the 409: 49 of 49 (499 assertions).
+  - **L335:**
+    - the L322, paper, paging, scope, draft-move, save-shape, weekly, review and structure files: 183 passed and 1 failed (7,006 assertions). The failure was in a new print case, which looked for the text `_row` that the paper's own key `header_rows` contains;
+    - corrected, it passes. Its cases include ids kept and given, a co-editor's removal, the removed-row 409 from another user and from the same treasurer's other device, "Restore my row", two people editing different rows at once, text kept in a draft and trimmed when sent, and no id on any paper, PDF or Excel sheet.
+    - the real test found that Laravel's TrimStrings middleware still trimmed draft text. It is now skipped for the draft save only. Two cases through HTTP show the text kept and then trimmed when sent: the L322 file passed 24 of 24, and its first new case failed with the skip forced off.
+  - **L336:** the migration that names every stored row, with the L322 and paper model files: 33 of 33 (4,680 assertions). After a change to its guard, the migration case passed again, 1 of 1. On the screenshot database it named 160 of 172 rows. No figure, version, revision or audit row changed, and a second run changes nothing.
+  - **L336.8, findings by id:** the workspace, weekly, L322, review and marking files: 68 passed and 1 failed (1,164 assertions). The failure was in a new case, which counted the cash book's `_totals` as a row; corrected, it passes. A correction raised before an earlier row was removed lands on the right giver.
+  - **L336.9:** the workspace and marking files: 14 passed and 1 failed (448 assertions). The new mark case had used November, which had not ended on the tests' day; moved to October, it passes. A finding whose row is gone closes as not applied, and the period can then be marked audited. The same work fixed three audit notices that showed a literal ":reference" and ":name".
+  - **L337.7:** the workspace file: 10 of 10 (364 assertions). A raise from a screen loaded before an edit is refused as stale, and the findings migration leaves by place what it cannot be sure of.
+  - Pint and `composer audit` are clean throughout.
+- **Engineers, app:**
+  - **The third pass:** Vitest 155 of 155, mock e2e 33 of 33.
+  - **L316:** `p11-l316` (8 tests), `p11-pass2`, `p11-treasury`, `i18n-parity`, `p8-admin-access` and `no-fixed-colours` pass, with the new mock shots.
+  - **L317:** 47 + 72 passed.
+  - **L318 and L320:** 233 passed over 16 files. **L319:** 105 more. Then 26 after the last change.
+  - **L322:** 256 passed, with the formula and definition vectors.
+  - **L324 to L330:** the whole Vitest suite, run after each change: 1,462, then 1,471, 1,472 and 1,474 passed.
+  - **L331 and L332:** the whole Vitest suite, 105 files: 1,482 passed, with the new cases in `tests/p11-l331.test.ts`.
+  - **L334:** the whole Vitest suite: 1,490 passed. The new cases cover a row typed or cleared during a save, the stewardship report in both scopes, `''` and a trailing space, the 409, the poll and the L333 cases.
+  - **L335:** the whole Vitest suite, 106 files: 1,509 passed. The new cases are in `tests/p11-l335.test.ts`: the ghost row, a co-editor's removal, rows stored before L335, held conflicts, the poll rule, typed text and Add row.
+  - **L336:** the whole Vitest suite, 107 files: 1,516 passed. Three older path cases expected paths by place and were rewritten.
+  - **L337 and L337.7:** the whole Vitest suite, 108 files: 1,526 passed.
+  - **L338:** the L337 and path test files: 18 of 18.
+  - **Mock e2e:** only the new specs (D94).
+- **Real-API checks** on `cuc_v3_p11shots`. `p11-real.spec.ts` has tests 1 to 16:
+  - treasurer, pastor, Executive Treasurer, auditor, roll-ups and paper;
+  - the analysis against the weekly reports;
+  - the pastor's device holding no giving;
+  - cancelling an assignment;
+  - the whole-shilling split;
+  - the audited month;
+  - adding, clearing and removing cash book rows (L324–L329);
+  - the district pastor's monthly report saving once per edit, and Add row saving nothing until typed in (L331, L332);
+  - the cash book and the district report again after L334, and the district stewardship report saving exactly once per edit, with only the typed field (L334);
+  - the treasurer and the assistant treasurer on one cash book: one removes a row while the other types in another; the removed row stays removed, the typing lands on its own row, and the conflict is not sent before the choice (L335, test 16; run again after L336 on the migrated database, with the "Waiting for your choice" header, and again after L337).
+
+  After L335, tests 13 and 14 ran on the app code before its last change, which touches only rows stored without ids. Test 16 leaves the screenshot draft with two rows, while 13 needs three, so 13 runs again in the full run after the database is rebuilt (L322.3).
+
+  They found 4 API faults (L316.1), the participants count (L322.1), the tables that opened empty or added up other rows (L324, L325) and the save loops (L329, L331, L334). All are fixed.
+- **Lead (D94):**
+  - `tsc` clean;
+  - `expo lint` 0 errors, with 2 older warnings in `src/i18n/index.ts`;
+  - `python tools/verify_forms.py`: 670 strings checked, 77 excepted, 0 problems;
+  - the four shared forms' PDFs are pixel-identical before and after their roll-up versions.
+- **Screenshots** (gitignored, in `design/p11/`): mock and `real-` shots at 1440 px and 390 px, in light and dark.
+- **Review:**
+  - The independent review found 4 major and 13 minor problems, decided as L315.
+  - The re-check approved with nits: M1 to M4 closed with each path traced, and no D2 leak or tenancy gap. Its 7 minors and 5 nits are decided as L319.
+  - Its second part found giving saved on readers' devices, fixed by L320.
+  - The final check of L319 to L322 approved with nits (L323).
+  - The reviews of the table fixes approved with nits twice (L327, L330). A third found the second save loop, fixed by L331.
+  - The final look at L330 approved with nits. Its traces found no way for a moved row, a version move or the app's pass limit to go wrong. It found two older faults in the app, Add row's loop and the district block, decided as L332.
+  - The reviews of L331 to L334 each found faults in matching rows by their place after a save, with co-editors or during a save: a doubled row, a lost clear, a stewardship loop, then a ghost row. L334 and then L335, row ids, replaced the matching.
+  - The review of L335 found the id model right for rows with ids, and two gaps: the moment after a 409, and rows stored before L335. Both are closed by L336, which holds a 409's conflicts at once and adds a migration that names every stored row.
+  - The final look at L336 approved with nits. It found the migration sound and no value on another giver's row. Its three minors are fixed as L337: a reused blank-row id, older answers at two more places, and the deploy window, which is handled in `docs/deployment.md` §5 and in the app.
+  - The look at L336.8 approved with nits. The auditor's screen still chose rows by place, and the findings migration could not be sure of an edited report; both are fixed as L337.7.
+  - The last check of L336.9, L337 and L337.7 approved with nits. Every minor is closed. Nothing loses, doubles or misplaces a value, and neither the conflict view nor the notices show giving by name outside D2. Its two small nits are fixed as L338.
+
+### Open (for the owner; `docs/p11/DESIGN.md` section 3)
+- **The weekly report's contents (D1):** P45–P68. The proposal stands in for each, and nothing goes live until you and the Executive Treasurer answer. Note 2's wording (P60) is among them.
+- **From L314:**
+  - which funds count as "offering";
+  - whether `monthly_financial`'s "Combined offering" is the whole offering or the remitted half;
+  - KAH (P29);
+  - the `church_tithe_q` headings (P26);
+  - whether the camp meeting year is the calendar year.
+- **The fund list:**
+  - the kinds of the last five funds (L304.1);
+  - the 5 fund columns not on paper #17: Hope Channel, Hope TV, CUC Media Center, ADRA and Local Offering.
+- **Giving data (Q29, D47):**
+  - the giver notice text and the 7-year retention;
+  - whether the church registers as a data controller with the Personal Data Protection Office;
+  - the D2 and D47 conflict on access requests (L303.6).
+- **Not built:** importing past figures and givers lists from Excel (Q41). Opening balances are typed in the first week.
+- **Luganda:** 365 app keys and 142 API messages, in `docs/luganda-review.md`.
+
 ## Branch `p9/admin-console` (phase 9, in PRs #53–#66, #70 and the final part): the IT admin console, sign-in security and the no-content rule — ready for review
 
 ### Done (Lead decisions L237–L265 in `docs/p9/DESIGN.md` section 3; `API_CONTRACT.md` "Phase 9", as built)

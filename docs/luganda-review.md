@@ -387,3 +387,27 @@ The API side added 139 messages, all in `api/lang/en/cuc.php`. None were removed
 - **The treasury documents** (`cuc.treasury`, 80): titles, headings and lines of the register, the analysis, the statements, the audit report and a giver's rights export, and the exceptions' and findings' words.
   - The register and the analysis print in English, as their papers do (L315.6). Translate these only if the owner wants Luganda copies.
 - **Words put into other messages** (2): `cuc.accounts.change.auditor_assigned` and `cuc.confirmation.kind.auditor_assignment`.
+
+**Added after that count (30 Dec 2026).** Sixteen more app keys, each in `lg.json` with its English text.
+
+**Translate first** (treasurers and district pastors see them, and the conflict words appear on every form):
+- `forms.period_audited`: the "Period audited" mark on My Forms;
+- `forms.err_date`: a half-typed date;
+- the conflict dialog and banner (L335 to L337): `fill.conflict_row_removed`, `fill.conflict_restore_row`, `fill.conflict_leave_removed`, `fill.conflicts_waiting`, `fill.conflicts_choose`, `fill.waiting_choice` and `fill.finish_field`;
+- `p11.refused.open_waiting` and `p11.refused.period_audited_unnamed`.
+
+**Then:**
+- `audit.offline_store`: the audit log's "Stored for offline";
+- `p11.findings.removed_row`;
+- `p11.auditors.cancel`, `p11.auditors.status_cancelled` and `p11.auditors.dates_cancelled`.
+
+Two keys changed their English text: `p11.refused.weeks_open_one` and `p11.refused.weeks_open_other`. They now say a week must be final before the period can be marked audited. Neither had a Luganda text.
+
+Phase 11 now has 365 app keys: 166 to translate first and 199 then.
+
+The API added 3 messages in `api/lang/en/cuc.php`, for a correction whose row was removed (L336.8, L336.9):
+- `cuc.errors.finding_row_removed`;
+- `cuc.treasury.outcome_row_removed`;
+- `cuc.treasury.row_removed`.
+
+That makes 142 in all: errors 28, notifications 24, print 6, treasury 82 and other 2.
