@@ -347,6 +347,13 @@ test('an auditor\'s accepted finding is an audit adjustment; an audited period r
     expect($sent->answers['cash_book'][0]['fund_tithe'])->toEqual(2500)->and($sent->status)->toBe('submitted')->and($sent->edit_count)->toBe(1);
     expect(SubmissionRevision::withoutGlobalScope('conference')->where('submission_id', $sent->id)->where('action', 'audit_adjustment')->exists())->toBeTrue();
 
+    // L315.4: an auditor marks a complete period, so October's week is confirmed first.
+    $this->post("/api/v1/submissions/{$sent->id}/attachments", [
+        'file' => UploadedFile::fake()->create('slip.pdf', 20, 'application/pdf'), 'field_key' => 'deposit_slips', 'banking_date' => '2026-11-02', 'amount' => '2500',
+    ], p11wH($treasurer))->assertCreated();
+    $this->postJson("/api/v1/submissions/{$sent->id}/sign-off", [], p11wH($pastor))->assertOk();
+    $sent->refresh();
+
     // October is audited: edits answer 409 period_audited.
     $october = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')->where('starts_on', '2026-10-01')->firstOrFail();
     $this->postJson('/api/v1/audit/periods', ['church_id' => $church->id, 'period_id' => $october->id], p11wH($auditor))->assertCreated();

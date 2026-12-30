@@ -2,6 +2,7 @@
 
 namespace App\Services\Treasury;
 
+use App\Models\AuditFinding;
 use App\Models\Church;
 use App\Models\Giver;
 use App\Models\Submission;
@@ -100,10 +101,37 @@ final class Retention
             SubmissionRevision::query()->where('submission_id', $submission->id)->get(['id', 'snapshot'])
                 ->each(function (SubmissionRevision $revision) use ($tables) {
                     $snapshot = (array) $revision->snapshot;
-                    [$stripped, $count] = self::strip((array) ($snapshot['answers'] ?? []), $tables);
+                    // L315.5.3: an edit's revision keeps the answers before it too.
+                    $count = 0;
+                    foreach (['answers', 'previous_answers'] as $part) {
+                        if (! is_array($snapshot[$part] ?? null)) {
+                            continue;
+                        }
+                        [$stripped, $n] = self::strip($snapshot[$part], $tables);
+                        if ($n > 0) {
+                            $snapshot[$part] = $stripped;
+                            $count += $n;
+                        }
+                    }
                     if ($count > 0) {
-                        $snapshot['answers'] = $stripped;
                         SubmissionRevision::query()->whereKey($revision->id)->update(['snapshot' => json_encode($snapshot, JSON_UNESCAPED_UNICODE)]);
+                    }
+                });
+            // L315.5.3: a finding's correction of a giver cell keeps the old and the new giver.
+            AuditFinding::withoutGlobalScope('conference')->where('submission_id', $submission->id)->whereNotNull('correction')->get(['id', 'correction'])
+                ->each(function (AuditFinding $finding) use ($tables) {
+                    $correction = (array) $finding->correction;
+                    $path = (string) ($correction['path'] ?? '');
+                    foreach ($tables as $table) {
+                        if (preg_match('/^'.preg_quote($table['section'], '/').'\.\d+\.'.preg_quote($table['giver'], '/').'$/', $path) !== 1) {
+                            continue;
+                        }
+                        foreach (['old', 'new'] as $side) {
+                            if (is_array($correction[$side] ?? null) && isset($correction[$side]['giver_id'])) {
+                                $correction[$side] = self::ANONYMISED;
+                            }
+                        }
+                        AuditFinding::withoutGlobalScope('conference')->whereKey($finding->id)->update(['correction' => json_encode($correction, JSON_UNESCAPED_UNICODE)]);
                     }
                 });
             // The change log keeps old and new values of a cell: a giver cell loses its name too.

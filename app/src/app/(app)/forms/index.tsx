@@ -106,7 +106,7 @@ export default function MyFormsScreen() {
 
       <LoadNotice of={myForms} />
       {isLoading ? <SkeletonBlock lines={4} /> : null}
-      {draft.error ? <Text accessibilityRole="alert" style={[styles.startError, { color: theme.danger }]}>{startFailText(draft.error, (k) => t(k), t('fill.start_failed'))}</Text> : null}
+      {draft.error ? <Text accessibilityRole="alert" style={[styles.startError, { color: theme.danger }]}>{startFailText(draft.error, (k, v) => t(k, v ?? {}), t('fill.start_failed'))}</Text> : null}
       {!isLoading && !error && items.length === 0 && notSent.length === 0 ? (
         <EmptyState title={t('forms.empty_title')} hint={t('forms.empty_hint')} />
       ) : null}

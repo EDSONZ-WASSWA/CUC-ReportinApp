@@ -203,10 +203,11 @@ final class Givers
     public static function auditView(User $user, Church $church, string $context, int $rows, ?int $giverId = null): void
     {
         GivingAccess::shown();
-        if ($context === 'search') {
+        // Once an hour per person and church for the type-ahead and the merge proposals (L315.5.1).
+        if (in_array($context, ['search', 'merges'], true)) {
             $seen = AuditLog::query()->where('conference_id', $church->conference_id)->where('action', 'givers.view')
                 ->where('user_id', $user->id)->where('subject_type', 'church')->where('subject_id', (string) $church->id)
-                ->where('meta->context', 'search')->where('created_at', '>=', now()->subHour())->exists();
+                ->where('meta->context', $context)->where('created_at', '>=', now()->subHour())->exists();
             if ($seen) {
                 return;
             }

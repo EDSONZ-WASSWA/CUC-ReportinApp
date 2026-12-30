@@ -4,6 +4,7 @@ namespace App\Services\Treasury;
 
 use App\Models\AuditorAssignment;
 use App\Models\Church;
+use App\Models\District;
 use App\Models\Form;
 use App\Models\User;
 use App\Services\Structure\StructureTimeline;
@@ -76,6 +77,31 @@ final class TreasuryAccess
     public static function isPastorOf(User $user, Church $church): bool
     {
         return $user->hasPermissionTo('reports.sign_off') && $user->currentDistrictIds()->contains((int) $church->district_id);
+    }
+
+    /**
+     * L308, L315.5.10: who reads the Sabbath collections analysis of a district (null: of any):
+     * the workspace, a pastor or associate of the district, an auditor of one of its churches, and
+     * a member of the unit that owns a weekly treasury form. Never an IT admin or system owner (D37).
+     */
+    public static function readsAnalysis(User $user, ?District $district = null): bool
+    {
+        if ($user->can('treasury.workspace')) {
+            return true;
+        }
+        $districts = $user->currentDistrictIds();
+        if ($user->hasPermissionTo('reports.sign_off') && ($district === null ? $districts->isNotEmpty() : $districts->contains((int) $district->id))) {
+            return true;
+        }
+        $audited = self::auditedChurchIds($user);
+        if ($audited !== [] && ($district === null
+            || array_intersect(StructureTimeline::churchIds((int) $district->id, ConferenceClock::today((int) $district->conference_id)), $audited) !== [])) {
+            return true;
+        }
+        $units = $user->currentUnitIds();
+
+        return $units->isNotEmpty() && ! $user->holdsAdminRole()
+            && Form::query()->where('filler', 'treasury')->where('cycle', 'weekly')->whereIn('department_id', $units)->exists();
     }
 
     /** The ids of the treasury forms (`filler: treasury`): the only reports auditors read. */

@@ -1,3 +1,4 @@
+import { refusalText } from '../treasury/refusals';
 import type {
   HistoryEntry, Kind, MovePreview, RefList, RetirePreview, SentRef, StructureChurch, StructureTree, TreeDistrict, TreeZone,
 } from './api';
@@ -317,9 +318,11 @@ export function errorField(error: unknown): string | null {
 }
 
 /** The sentence for a failed "start a report": ours for a retired subject, else the API's message, else the fallback. */
-export function startFailText(error: unknown, say: (key: string) => string, fallback: string): string {
+export function startFailText(error: unknown, say: (key: string, values?: Record<string, unknown>) => string, fallback: string): string {
   const key = retiredErrorKey(error);
   if (key) return say(key);
+  const refused = refusalText(error, say);
+  if (refused) return refused;
   return error instanceof Error && error.message ? error.message : fallback;
 }
 

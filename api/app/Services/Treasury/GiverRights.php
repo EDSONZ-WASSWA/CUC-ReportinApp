@@ -107,7 +107,7 @@ final class GiverRights
         $rowTable = [
             'caption' => $t('rows'),
             'head' => array_merge([$t('sabbath'), $t('reference'), $t('receipt'), $t('name')], array_values($labels)),
-            'align' => array_merge(['l', 'l', 'l', 'l'], array_fill(0, count($labels), 'r')),
+            'align' => array_merge(array_fill(0, 4, 'left'), array_fill(0, count($labels), 'right')),
             'rows' => array_map(fn ($row) => array_merge(
                 [(string) $row['sabbath'], (string) $row['reference_no'], (string) ($row['receipt_no'] ?? ''), $row['name']],
                 array_map(fn ($key) => isset($row['amounts'][$key]) ? TreasuryDocument::money($row['amounts'][$key]) : '', array_keys($labels)),

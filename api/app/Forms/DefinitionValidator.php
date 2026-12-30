@@ -90,6 +90,12 @@ final class DefinitionValidator
     /** False for the engine's structural check of a stored version (see the class comment). */
     private bool $strict = true;
 
+    /** @var list<string> the document's section keys, for a server check's `of` (L315.5.13) */
+    private array $sectionKeyList = [];
+
+    /** L315.5.13: `usual_range`'s numeric params and their bounds (the `treasury.usual_range.*` settings'). */
+    private const SERVER_PARAMS = ['lookback' => [6, 52], 'min_weeks' => [3, 52], 'mad' => [1, 10], 'ratio' => [2, 10]];
+
     /**
      * @param  bool  $complete  a whole publishable form (title and subject level required); false
      *                          for the engine's fragments (block definitions, test fixtures)
@@ -196,6 +202,7 @@ final class DefinitionValidator
             $sections = [];
         }
         $sectionKeys = [];
+        $this->sectionKeyList = array_values(array_filter(array_map(fn ($s) => is_array($s) ? ($s['key'] ?? null) : null, $sections), 'is_string'));
         foreach ($sections as $i => $section) {
             $path = "sections[{$i}]";
             if (! is_array($section)) {
@@ -307,6 +314,7 @@ final class DefinitionValidator
             $sections = [];
         }
         $sectionKeys = [];
+        $this->sectionKeyList = array_values(array_filter(array_map(fn ($s) => is_array($s) ? ($s['key'] ?? null) : null, $sections), 'is_string'));
         foreach ($sections as $i => $section) {
             if (! is_array($section)) {
                 $this->add("sections[{$i}]", 'invalid_section', 'a section must be an object');
@@ -512,6 +520,20 @@ final class DefinitionValidator
             }
         }
 
+        // L315.5.13: a matrix row's roll-up names columns of its matrix, and only inside blocks,
+        // whose block names the church it reads.
+        if ($layout === 'matrix') {
+            $matrixColumns = array_values(array_filter(array_map(fn ($c) => is_array($c) ? ($c['key'] ?? null) : null, (array) ($section['columns'] ?? [])), 'is_string'));
+            foreach ((array) ($section['rows'] ?? []) as $j => $row) {
+                if (! is_array($row) || ! array_key_exists('rollup', $row)) {
+                    continue;
+                }
+                $parts = is_array($row['rollup']['parts'] ?? null) ? array_map('strval', array_keys($row['rollup']['parts'])) : [];
+                if (! $inBlock || array_diff($parts, $matrixColumns) !== []) {
+                    $this->add("{$base}.rows[{$j}].rollup", 'invalid_rollup', "a matrix row's rollup names columns of its matrix, in a matrix inside blocks");
+                }
+            }
+        }
         foreach (['row_checks', 'block_checks', 'checks'] as $container) {
             foreach ((array) ($section[$container] ?? []) as $j => $check) {
                 $this->check($check, "{$base}.{$container}[{$j}]");
@@ -650,6 +672,29 @@ final class DefinitionValidator
         }
     }
 
+    /** L315.5.13: `of` a section key of the form, the numbers integers within their settings' bounds, nothing else. */
+    private function serverParams(mixed $params): bool
+    {
+        if (! is_array($params) || ($params !== [] && array_is_list($params))) {
+            return false;
+        }
+        foreach ($params as $key => $value) {
+            if ($key === 'of') {
+                if (! is_string($value) || ! in_array($value, $this->sectionKeyList, true)) {
+                    return false;
+                }
+
+                continue;
+            }
+            $range = self::SERVER_PARAMS[$key] ?? null;
+            if ($range === null || ! is_int($value) || $value < $range[0] || $value > $range[1]) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private function options(array $element, string $path): void
     {
         $options = $element['options'] ?? null;
@@ -714,7 +759,7 @@ final class DefinitionValidator
         // Phase 11 (L306.5): a server check names what the server runs instead of an expression.
         if (array_key_exists('server', $check)) {
             if (array_key_exists('expr', $check) || ! in_array($check['server'], self::SERVER_CHECKS, true)
-                || ($check['severity'] ?? null) !== 'warning' || (array_key_exists('params', $check) && ! is_array($check['params']))) {
+                || ($check['severity'] ?? null) !== 'warning' || (array_key_exists('params', $check) && ! $this->serverParams($check['params']))) {
                 $this->add("{$path}.server", 'invalid_server_check', 'a server check is a warning naming one of '.implode(', ', self::SERVER_CHECKS).', without expr');
             }
             if (empty($check['id'])) {

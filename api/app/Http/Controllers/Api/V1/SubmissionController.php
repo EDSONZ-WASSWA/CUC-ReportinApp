@@ -36,6 +36,7 @@ use App\Services\SubmissionEditService;
 use App\Services\SubmissionService;
 use App\Services\Translations\FormLabels;
 use App\Services\Treasury\RollupFill;
+use App\Services\Treasury\SignOffRequirements;
 use App\Support\ConferenceClock;
 use App\Support\Rules\WarningNotes;
 use Carbon\CarbonImmutable;
@@ -166,7 +167,8 @@ class SubmissionController extends Controller
     {
         $user = $request->user();
         $this->canView($request, $submission);
-        abort_unless(Gate::forUser($user)->allows('return', $submission), 403);
+        // L315.4: a week of an audited period is refused with 409 period_audited, not 403.
+        abort_unless(self::mayReturn($user, $submission, evenIfAudited: true), 403);
         $input = $request->validate(['note' => ['required', 'string', 'max:2000']]);
         $submission = SubmissionService::returnToAuthor($submission, $user, $input['note']);
 
@@ -275,15 +277,17 @@ class SubmissionController extends Controller
     }
 
     /** Return rights: a recipient of the form, or the district pastorate for treasury forms. */
-    public static function mayReturn(User $user, Submission $submission): bool
+    public static function mayReturn(User $user, Submission $submission, bool $evenIfAudited = false): bool
     {
         if (! $user->hasPermissionTo('reports.return') || $submission->status !== 'submitted') {
             return false;
         }
-
-        return RecipientResolver::canActOn($user, $submission)
+        $may = RecipientResolver::canActOn($user, $submission)
             || ($submission->form->filler === 'treasury' && $submission->district_id !== null
                 && $user->currentDistrictIds()->contains((int) $submission->district_id));
+
+        // L315.4: nothing reopens an audited period (the return itself answers 409 period_audited).
+        return $may && ($evenIfAudited || SignOffRequirements::auditedPeriod($submission) === null);
     }
 
     /** Version history: action, actor, note, created_at. */
@@ -1040,17 +1044,24 @@ class SubmissionController extends Controller
             $out['sign_off'] = SignOffService::summary($s);
             // Phase 11 (L307.4): the figures filled from the final weekly totals, with their weeks.
             if (RollupFill::has((array) ($s->formVersion?->definition ?? []))) {
-                $out['rollups'] = (object) RollupFill::apply($s, (array) $s->formVersion->definition, (array) ($s->answers ?? []))[1];
+                $filled = RollupFill::apply($s, (array) $s->formVersion->definition, (array) ($s->answers ?? []))[1];
+                $out['rollups'] = (object) $filled;
             }
+            // L316.3.1: a church whose figures come from its weekly reports says so, with its Sabbaths.
+            $out['church_rows'] = RollupFill::churchSources($s, $out['church_rows'], $filled ?? []);
             $out['receipts'] = ReceiptService::summary($s);
             $isRecipient = RecipientResolver::canActOn($user, $s);
             $sent = $s->status === 'submitted';
+            // L315.4: nothing reopens an audited period, so neither a return nor a confirmation is offered.
+            $closed = ($out['sign_off']['audited'] ?? null) !== null;
+            // L316.1.1: a report the pastor has confirmed, or a final one, asks for no confirmation.
+            $confirmed = ($out['sign_off']['pastor'] ?? null) !== null || $s->finalised_at !== null;
             // L193: `edit` and `request_edit` are rowState's, from the one helper (editRights).
             $out['can'] = $out['can'] + [
-                'return' => self::mayReturn($user, $s),
+                'return' => ! $closed && self::mayReturn($user, $s, evenIfAudited: true),
                 'receive' => $sent && $isRecipient && $user->hasPermissionTo('reports.mark_received'),
                 'waive' => $isRecipient && $user->hasPermissionTo('reports.waive'),
-                'sign_off' => $sent && $s->form->requires_sign_off && $user->hasPermissionTo('reports.sign_off')
+                'sign_off' => $sent && ! $closed && ! $confirmed && $s->form->requires_sign_off && $user->hasPermissionTo('reports.sign_off')
                     && $s->district_id !== null && $user->currentDistrictIds()->contains((int) $s->district_id),
                 'review' => $sent && $isRecipient,
             ];

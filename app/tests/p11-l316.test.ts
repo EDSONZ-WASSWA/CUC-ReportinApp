@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { PaperModel } from '../src/features/forms/paper/types';
 import { hasWeeklyRow, weeklyFigures } from '../src/features/forms/churchStatus';
-import { declarationPaper, pendingMerge } from '../src/features/treasury/live/model';
+import { assignmentEndDate, declarationPaper, pendingMerge } from '../src/features/treasury/live/model';
+import { setProp } from '../src/features/builder/setProp';
+import { startFailText } from '../src/features/structure/model';
+import { refusalText } from '../src/features/treasury/refusals';
 import { AnalysisButton } from '../src/features/treasury/live/AnalysisButton';
 import { mayOpenAnalysis } from '../src/lib/adminAccess';
 
@@ -78,4 +81,30 @@ it('leads from a church list to the analysis only when a row has figures from we
   expect(hasWeeklyRow([{ ...row, weekly: null }, row])).toBe(false);
   expect(hasWeeklyRow(undefined)).toBe(false);
   expect(hasWeeklyRow([row, { ...row, church_id: 2, weekly: { weeks_final: 1, weeks_expected: 4 } }])).toBe(true);
+});
+
+describe('the treasury refusals in words (L317.6)', () => {
+  const say = (key: string, values?: Record<string, unknown>) => `${key} ${JSON.stringify(values ?? {})}`;
+  it('names each, with its figures', () => {
+    expect(refusalText({ code: 'assignment_closed', details: { status: 'lapsed' } }, say)).toBe('p11.refused.assignment_closed {}');
+    expect(refusalText({ code: 'weeks_open', details: { count: 2, submission_ids: [1, 2] } }, say)).toBe('p11.refused.weeks_open {"count":2}');
+    expect(refusalText({ code: 'period_audited', details: { by: 'Ann', at: '2027-01-02' } }, say)).toBe('p11.refused.period_audited {"name":"Ann"}');
+    expect(refusalText({ code: 'forbidden' }, say)).toBeNull();
+  });
+  it('says it when a week cannot be started', () => {
+    expect(startFailText({ code: 'period_audited', details: { by: 'Ann' } }, say, 'no')).toBe('p11.refused.period_audited {"name":"Ann"}');
+  });
+});
+
+it('ends an assignment today, or on its first day when it has not begun', () => {
+  expect(assignmentEndDate('2026-01-01', '2026-12-29')).toBe('2026-12-29');
+  expect(assignmentEndDate('2027-02-01', '2026-12-29')).toBe('2027-02-01');
+});
+
+it('keeps label_template and title_template through a builder edit', () => {
+  const template = { label: { en: 'Kept {local_pct}%' }, pct: 50 };
+  const definition = { sections: [{ key: 's', title: { en: 'Kept 50%' }, title_template: template, fields: [{ key: 'f', label: { en: 'Kept 50%' }, label_template: template }] }] } as never;
+  const edited = setProp(setProp(definition, ['sections', 0], 'instructions', { en: 'x' }), ['sections', 0, 'fields', 0], 'required', true) as unknown as { sections: { title_template: unknown; fields: { label_template: unknown }[] }[] };
+  expect(edited.sections[0]!.title_template).toEqual(template);
+  expect(edited.sections[0]!.fields[0]!.label_template).toEqual(template);
 });

@@ -687,6 +687,7 @@ final class PaperData
      */
     private static function blocks(array $definition, array $answers, array $context): array
     {
+        $definition = self::moneyMarked(self::withoutSlips($definition));
         $sections = [];
         foreach ($definition['sections'] ?? [] as $section) {
             if (is_array($section) && isset($section['key'])) {
@@ -736,6 +737,115 @@ final class PaperData
         }
 
         return $out;
+    }
+
+    /**
+     * L305.2, L316.1.3 (D9, D30): the files a confirmation waits for (the deposit slips, the
+     * version's `sign_off_requires`) are kept with the report, never on the paper; a section left
+     * with no field is left out with its title.
+     */
+    private static function withoutSlips(array $definition): array
+    {
+        $slips = array_flip(SignOffRequirements::slipFields($definition));
+        if ($slips === [] || ! is_array($definition['sections'] ?? null)) {
+            return $definition;
+        }
+        $isSlip = fn ($f) => is_array($f) && ($f['type'] ?? null) === 'attachment' && isset($slips[(string) ($f['key'] ?? '')]);
+        foreach ($definition['sections'] as $i => $section) {
+            if (! is_array($section) || ! is_array($section['fields'] ?? null) || ! collect($section['fields'])->contains($isSlip)) {
+                continue;
+            }
+            $fields = array_values(array_filter($section['fields'], fn ($f) => ! $isSlip($f)));
+            if ($fields === []) {
+                unset($definition['sections'][$i]);
+            } else {
+                $definition['sections'][$i]['fields'] = $fields;
+            }
+        }
+        $definition['sections'] = array_values($definition['sections']);
+
+        return $definition;
+    }
+
+    /**
+     * L316.1.2: a calculated cell that works out money is marked `_money`, so it prints and exports
+     * as typed money does: its formula reads a money field (a currency field, or a calculated one
+     * that is money), or it sums fund columns (`sum_of_funds`, `combined_local`, a fund's row).
+     */
+    private static function moneyMarked(array $definition): array
+    {
+        $byKey = [];
+        $bySection = [];
+        $index = function (array $sections) use (&$index, &$byKey, &$bySection): void {
+            foreach ($sections as $section) {
+                if (! is_array($section)) {
+                    continue;
+                }
+                $sectionKey = (string) ($section['key'] ?? '');
+                foreach (['fields', 'columns', 'rows'] as $container) {
+                    foreach ((array) ($section[$container] ?? []) as $element) {
+                        if (is_array($element) && is_string($element['key'] ?? null)) {
+                            $byKey[$element['key']] ??= $element;
+                            $bySection[$sectionKey][$element['key']] = $element;
+                        }
+                    }
+                }
+                $index((array) ($section['block_sections'] ?? []));
+            }
+        };
+        $index((array) ($definition['sections'] ?? []));
+        $memo = [];
+        $isMoney = function (array $element) use (&$isMoney, &$memo, $byKey, $bySection): bool {
+            $type = $element['type'] ?? null;
+            if ($type === 'currency') {
+                return true;
+            }
+            if ($type !== 'calculated') {
+                return false;
+            }
+            // The same key and formula give the same answer wherever they stand.
+            $id = (string) ($element['key'] ?? '').'|'.(string) ($element['calc'] ?? '');
+            if (array_key_exists($id, $memo)) {
+                return $memo[$id];
+            }
+            $memo[$id] = false; // a formula that reads itself again is not money
+            if (isset($element['sum_of_funds']) || ! empty($element['combined_local']) || isset($element['fund'])) {
+                return $memo[$id] = true;
+            }
+            preg_match_all('/\$([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?/', (string) ($element['calc'] ?? ''), $refs, PREG_SET_ORDER);
+            foreach ($refs as $ref) {
+                $target = isset($ref[2]) && $ref[2] !== '' ? ($bySection[$ref[1]][$ref[2]] ?? null) : ($byKey[$ref[1]] ?? null);
+                if (is_array($target) && $isMoney($target)) {
+                    return $memo[$id] = true;
+                }
+            }
+
+            return $memo[$id];
+        };
+        $mark = function (array $sections) use (&$mark, $isMoney): array {
+            foreach ($sections as $s => $section) {
+                if (! is_array($section)) {
+                    continue;
+                }
+                foreach (['fields', 'columns', 'rows'] as $container) {
+                    foreach ((array) ($section[$container] ?? []) as $e => $element) {
+                        if (is_array($element) && ($element['type'] ?? null) === 'calculated' && $isMoney($element)) {
+                            $sections[$s][$container][$e]['_money'] = true;
+                        }
+                    }
+                }
+                if (is_array($section['block_sections'] ?? null)) {
+                    $sections[$s]['block_sections'] = $mark($section['block_sections']);
+                }
+            }
+
+            return $sections;
+        };
+        if (is_array($definition['sections'] ?? null)) {
+            $definition['sections'] = $mark($definition['sections']);
+        }
+
+        return $definition;
     }
 
     /**
@@ -963,7 +1073,7 @@ final class PaperData
             'value' => ['', 2.4, 'right'],
         ];
         $money = $rows !== [] && collect($rows)->filter(fn ($r) => ! in_array($r['type'] ?? 'integer', ['heading', 'blank', 'static_text'], true))
-            ->every(fn ($r) => ($r['type'] ?? 'integer') === 'currency');
+            ->every(fn ($r) => ($r['type'] ?? 'integer') === 'currency' || ! empty($r['_money']));
         $columns = [];
         foreach ($keys as $i => $key) {
             $c = $declared[$i] ?? [];
@@ -1345,7 +1455,7 @@ final class PaperData
         $type = $c['type'] ?? 'integer';
         $align = $c['align'] ?? (in_array($type, self::NUMERIC_TYPES, true) || ! empty($c['calc']) && $type !== 'text' ? 'right' : 'left');
 
-        return self::column($c['key'], self::label($c['label'] ?? null), is_numeric($c['width'] ?? null) ? $c['width'] + 0 : 1, $align, $type === 'currency');
+        return self::column($c['key'], self::label($c['label'] ?? null), is_numeric($c['width'] ?? null) ? $c['width'] + 0 : 1, $align, $type === 'currency' || ! empty($c['_money']));
     }
 
     /** One header row of plain column labels. */
@@ -1560,7 +1670,8 @@ final class PaperData
         }
         if (is_numeric($value) && (in_array($type, self::NUMERIC_TYPES, true) || ! empty($field['calc']))) {
             $number = $value + 0;
-            if ($type === 'currency') {
+            // L316.1.2: a calculated money cell is grouped by the same formatter as a typed one.
+            if ($type === 'currency' || ! empty($field['_money'])) {
                 return ['text' => number_format((float) $number, 0), 'num' => $number, 'money' => true];
             }
             if ($type === 'percent') {

@@ -16,6 +16,7 @@ use App\Services\ReportScope;
 use App\Services\SubmissionEditService;
 use App\Support\Access;
 use App\Support\ConferenceClock;
+use Brick\Math\BigDecimal;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -129,7 +130,8 @@ final class AuditWork
                 $submission = Submission::query()->findOrFail($locked->submission_id);
                 // L313.3: an audited period is closed, even for a finding accepted before the mark.
                 SubmissionEditService::assertNotAudited($submission);
-                if (data_get($submission->answers ?? [], $correction['path']) != $correction['old']) {
+                // L315.5.9: compared exactly once numbers are normalised, so a typed 0 is never a blank.
+                if (! self::sameValue(data_get($submission->answers ?? [], $correction['path']), $correction['old'])) {
                     throw AppException::conflict('correction_stale');
                 }
                 $version = SubmissionEditService::auditAdjustment($submission, $actor, (int) $locked->id, (string) $correction['path'], $correction['new']);
@@ -152,25 +154,62 @@ final class AuditWork
         return $closed;
     }
 
-    /** The findings a person may read: those on reports they may view. */
+    /** The findings a person may read: those on reports they may view (each report decided once, L315.5.7). */
     public static function visibleTo(User $user, array $filters): Collection
     {
-        return AuditFinding::query()->with(['church', 'raiser:id,name', 'answerer:id,name', 'confirmer:id,name', 'submission'])
+        $seen = [];
+
+        return AuditFinding::query()->with(['church', 'raiser:id,name', 'answerer:id,name', 'confirmer:id,name', 'submission.formVersion', 'submission.form'])
             ->when(isset($filters['submission_id']), fn ($q) => $q->where('submission_id', (int) $filters['submission_id']))
             ->when(isset($filters['status']), fn ($q) => $q->where('status', $filters['status']))
             ->when(isset($filters['church']), fn ($q) => $q->where('church_id', (int) $filters['church']))
             ->when(isset($filters['district']), fn ($q) => $q->whereIn('church_id', Church::query()->where('district_id', (int) $filters['district'])->select('id')))
             ->latest('id')->limit(500)->get()
-            ->filter(fn (AuditFinding $f) => $f->submission !== null && ReportScope::canView($user, $f->submission))->values();
+            ->filter(fn (AuditFinding $f) => $f->submission !== null && ($seen[$f->submission_id] ??= ReportScope::canView($user, $f->submission)))->values();
     }
 
-    /** @return array<string, mixed> */
-    public static function present(AuditFinding $f, User $viewer): array
+    /**
+     * L315.3 (D2): the findings as the reader sees them. A correction of a giving cell shown
+     * unmasked is a read of members' giving: one `giving.view` (context `findings`) per report, at
+     * most once an hour per reader and report, and the answer is no-store.
+     *
+     * @param  iterable<AuditFinding>  $findings
+     * @return list<array<string, mixed>>
+     */
+    public static function presentAll(iterable $findings, User $viewer): array
+    {
+        $rows = [];
+        $shown = [];
+        $reads = [];
+        foreach ($findings as $f) {
+            $unmasked = false;
+            $rows[] = self::present($f, $viewer, $unmasked, $reads);
+            if ($unmasked && $f->submission !== null) {
+                $shown[$f->submission_id] = [$f->submission, ($shown[$f->submission_id][1] ?? 0) + 1];
+            }
+        }
+        foreach ($shown as [$submission, $count]) {
+            GivingAccess::recordOnce($viewer, $submission, 'findings', $count);
+        }
+
+        return $rows;
+    }
+
+    /**
+     * @param  array<int, bool>  $reads  memo of readsGiving by church id
+     * @return array<string, mixed>
+     */
+    public static function present(AuditFinding $f, User $viewer, bool &$unmasked = false, array &$reads = []): array
     {
         $person = fn (?User $u) => $u ? ['id' => $u->id, 'name' => $u->name] : null;
         $correction = is_array($f->correction) ? $f->correction : null;
-        if ($correction !== null && $f->church !== null && self::isGivingPath($f, (string) $correction['path']) && ! TreasuryAccess::readsGiving($viewer, $f->church)) {
-            $correction = ['path' => $correction['path'], 'old' => GivingAccess::MASK, 'new' => GivingAccess::MASK];
+        $unmasked = false;
+        if ($correction !== null && $f->church !== null && self::isGivingPath($f, (string) $correction['path'])) {
+            if ($reads[$f->church->id] ??= TreasuryAccess::readsGiving($viewer, $f->church)) {
+                $unmasked = true;
+            } else {
+                $correction = ['path' => $correction['path'], 'old' => GivingAccess::MASK, 'new' => GivingAccess::MASK];
+            }
         }
 
         return [
@@ -211,6 +250,11 @@ final class AuditWork
             if ($open !== []) {
                 throw new AppException(409, 'findings_open', ['count' => count($open)], details: ['count' => count($open), 'finding_ids' => $open]);
             }
+            // L315.4: an auditor marks a complete period: no week of it sent and not yet final.
+            $waiting = self::weeksOpenIn($church, $period->starts_on->toDateString(), $period->ends_on->toDateString());
+            if ($waiting !== []) {
+                throw new AppException(409, 'weeks_open', ['count' => count($waiting)], details: ['count' => count($waiting), 'submission_ids' => $waiting]);
+            }
             $mark = AuditedPeriod::query()->create([
                 'conference_id' => $church->conference_id, 'church_id' => $church->id, 'period_id' => $period->id,
                 'starts_on' => $period->starts_on->toDateString(), 'ends_on' => $period->ends_on->toDateString(),
@@ -243,10 +287,58 @@ final class AuditWork
             ->map(fn (AuditFinding $f) => (int) $f->id)->values()->all();
     }
 
+    /**
+     * L315.4: the church's treasury reports whose Sabbath falls in [$from, $to] that were sent and
+     * are not final: waiting for the pastor, or returned and not sent again. Oldest first.
+     *
+     * @return list<int>
+     */
+    public static function weeksOpenIn(Church $church, string $from, string $to): array
+    {
+        $forms = TreasuryAccess::treasuryFormIds();
+        if ($forms === []) {
+            return [];
+        }
+
+        return Submission::query()->with('period')->where('church_id', $church->id)->whereIn('form_id', $forms)
+            ->where(fn ($q) => $q->where(fn ($s) => $s->where('status', 'submitted')->whereNull('finalised_at'))->orWhere('status', 'returned'))
+            ->whereHas('period', fn ($p) => $p->where('ends_on', '>=', $from)->where('starts_on', '<=', $to))
+            ->orderBy('id')->get()
+            ->filter(function (Submission $s) use ($from, $to) {
+                $day = GiverRows::sabbathOf($s->period);
+
+                return $day !== null && $day >= $from && $day <= $to;
+            })
+            ->map(fn (Submission $s) => (int) $s->id)->values()->all();
+    }
+
     /** B15: the mark and a finding's raise or confirmation are taken one at a time per church. */
     private static function lockChurch(int $churchId): void
     {
         Church::withTrashed()->whereKey($churchId)->lockForUpdate()->first(['id']);
+    }
+
+    /** L315.5.9: two cell values are the same when equal once numbers are written one way; null, "" and 0 differ. */
+    private static function sameValue(mixed $a, mixed $b): bool
+    {
+        return self::normalised($a) === self::normalised($b);
+    }
+
+    private static function normalised(mixed $value): mixed
+    {
+        if (is_int($value) || is_float($value)) {
+            return 'n:'.BigDecimal::of((string) $value)->stripTrailingZeros();
+        }
+        if (is_array($value)) {
+            $out = array_map(fn ($v) => self::normalised($v), $value);
+            if (! array_is_list($out)) {
+                ksort($out);
+            }
+
+            return $out;
+        }
+
+        return $value;
     }
 
     /** The church's treasurer and assistant today (D63). */

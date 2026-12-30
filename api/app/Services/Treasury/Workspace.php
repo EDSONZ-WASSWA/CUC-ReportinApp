@@ -428,7 +428,7 @@ final class Workspace
             $t('period_line', ['period' => $period->label]), $t('weeks_line', ['final' => $meta['weeks_final'], 'expected' => $meta['weeks_expected']]),
         ], [[
             'head' => [$t('sabbath'), ...array_map(fn ($k) => TreasuryRollups::label($k, $funds), $keys), $t('total'), $t('remitted'), $t('retained'), $t('receipt_no')],
-            'align' => ['l', ...array_fill(0, count($keys), 'r'), 'r', 'r', 'r', 'l'],
+            'align' => ['left', ...array_fill(0, count($keys), 'right'), 'right', 'right', 'right', 'left'],
             'rows' => array_map(fn ($w) => [
                 CarbonImmutable::parse($w['sabbath'])->format('j M Y'), ...array_map($money, array_values($w['funds'])),
                 $money($w['total']), $money($w['remitted']), $money($w['retained']), (string) ($w['receipt_no'] ?? ''),
@@ -491,7 +491,7 @@ final class Workspace
             [
                 'caption' => $t('exceptions'),
                 'head' => [$t('sabbath'), $t('type'), $t('detail')],
-                'align' => ['l', 'l', 'l'],
+                'align' => ['left', 'left', 'left'],
                 'rows' => array_map(fn ($e) => [
                     $day($e['sabbath']), $t('exception_'.$e['type'], ['days' => $days]),
                     trim(implode(' · ', array_filter([
@@ -505,7 +505,7 @@ final class Workspace
             [
                 'caption' => $t('findings'),
                 'head' => [$t('sabbath'), $t('reference'), $t('cell'), $t('note'), $t('correction'), $t('status'), $t('outcome'), $t('answer')],
-                'align' => ['l', 'l', 'l', 'l', 'l', 'l', 'l', 'l'],
+                'align' => array_fill(0, 8, 'left'),
                 'rows' => $findings->map(fn (AuditFinding $f) => [
                     $day(GiverRows::sabbathOf($f->submission->period)), (string) $f->submission->reference_no, (string) $f->path, (string) $f->note,
                     is_array($f->correction) ? $value($f->correction['old'] ?? null).' → '.$value($f->correction['new'] ?? null) : '',
@@ -577,7 +577,7 @@ final class Workspace
             return [];
         }
         $ids = $submissions->pluck('id')->all();
-        $totals = TreasuryWeekTotal::query()->whereIn('submission_id', $ids)->where('line', TreasuryWeekTotal::LINE_FUND)
+        $totals = TreasuryWeekTotal::query()->whereIn('submission_id', $ids)->where('is_final', true)->where('line', TreasuryWeekTotal::LINE_FUND)
             ->selectRaw('submission_id, sum(amount) as total')->groupBy('submission_id')->pluck('total', 'submission_id');
         $slips = self::slipsOf($submissions);
         // The warnings of each report's latest send or edit, without loading its answers.
@@ -613,7 +613,8 @@ final class Workspace
                 'sent_by' => $draft || $s->submitter === null ? null : ['id' => $s->submitter->id, 'name' => $s->submitter->name],
                 'sent_at' => $draft ? null : $s->submitted_at?->toIso8601String(), 'finalised_at' => $s->finalised_at?->toIso8601String(),
                 'deposit_slip_missing' => $draft ? null : collect($fields)->contains(fn ($f) => ! $mine->contains('field_key', $f)),
-                'total' => $draft || ! isset($totals[$s->id]) ? null : (string) BigDecimal::of((string) $totals[$s->id])->toScale(4),
+                // L315.5.5: a total only for a final week.
+                'total' => $state !== 'final' || ! isset($totals[$s->id]) ? null : (string) BigDecimal::of((string) $totals[$s->id])->toScale(4),
                 'currency' => $currency,
                 '_slips' => $mine->sortBy(fn (Attachment $a) => $a->banking_date?->toDateString() ?? '9999-12-31')->values(),
                 '_warnings' => $warnings[$s->id]['list'] ?? [], '_notes' => $warnings[$s->id]['notes'] ?? [],

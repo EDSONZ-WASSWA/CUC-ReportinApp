@@ -6,6 +6,7 @@ use App\Models\Attachment;
 use App\Models\AuditedPeriod;
 use App\Models\Submission;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
 /**
  * Phase 11 (L305.2, L305.4, L310.5): what a treasury report needs before the pastor confirms it
@@ -60,20 +61,65 @@ final class SignOffRequirements
     }
 
     /**
+     * summary() for many reports in a few queries (the pending list, L315.5.7).
+     *
+     * @param  list<Submission>  $submissions
+     * @return array<int, array<string, mixed>> by submission id
+     */
+    public static function summaries(array $submissions): array
+    {
+        if ($submissions === []) {
+            return [];
+        }
+        $list = new EloquentCollection($submissions);
+        $list->loadMissing(['formVersion', 'form', 'period']);
+        $present = Attachment::query()->whereIn('submission_id', $list->pluck('id')->all())->get(['submission_id', 'field_key'])
+            ->groupBy('submission_id')->map(fn ($rows) => $rows->pluck('field_key')->map(fn ($k) => (string) $k)->unique()->values()->all());
+        $recorderIds = $list->map(fn (Submission $s) => is_array($s->conference_receipt) ? ($s->conference_receipt['recorded_by'] ?? null) : null)->filter()->unique()->values()->all();
+        $recorders = $recorderIds === [] ? collect() : User::query()->whereIn('id', $recorderIds)->get(['id', 'name'])->keyBy('id');
+        $churches = $list->filter(fn (Submission $s) => $s->church_id !== null && self::isTreasury($s))->pluck('church_id')->unique()->values()->all();
+        $marks = $churches === [] ? collect() : AuditedPeriod::query()->with(['auditor:id,name', 'period:id,label'])->whereIn('church_id', $churches)
+            ->orderBy('id')->get()->groupBy('church_id');
+        $out = [];
+        foreach ($list as $s) {
+            $day = $s->church_id !== null && self::isTreasury($s) ? GiverRows::sabbathOf($s->period) : null;
+            $mark = $day === null ? null : $marks->get($s->church_id, collect())
+                ->first(fn (AuditedPeriod $m) => $m->starts_on->toDateString() <= $day && $m->ends_on->toDateString() >= $day);
+            $out[(int) $s->id] = self::summaryOf($s, $present->get($s->id, []), fn (int $id) => $recorders->get($id), $mark);
+        }
+
+        return $out;
+    }
+
+    /**
      * The keys phase 11 adds to `sign_off` (only for forms that name a condition, a receipt or can be audited).
      *
      * @return array<string, mixed>
      */
     public static function summary(Submission $submission): array
     {
+        $fields = self::slipFields((array) ($submission->formVersion?->definition ?? []));
+        $present = $fields === [] ? [] : Attachment::query()->where('submission_id', $submission->id)->whereIn('field_key', $fields)
+            ->distinct()->pluck('field_key')->map(fn ($k) => (string) $k)->all();
+
+        return self::summaryOf($submission, $present, fn (int $id) => User::query()->find($id, ['id', 'name']), self::auditedPeriod($submission));
+    }
+
+    /**
+     * @param  list<string>  $present  the attachment fields the report has
+     * @param  callable(int): ?User  $person
+     * @return array<string, mixed>
+     */
+    private static function summaryOf(Submission $submission, array $present, callable $person, ?AuditedPeriod $mark): array
+    {
         $definition = (array) ($submission->formVersion?->definition ?? []);
-        $requires = self::met($submission);
+        $requires = array_map(fn (string $f) => ['condition' => 'attachment:'.$f, 'met' => in_array($f, $present, true)], self::slipFields($definition));
         $hasReceipt = self::hasReceiptEntry($definition);
         if ($requires === [] && ! $hasReceipt && ! self::isTreasury($submission)) {
             return [];
         }
         $receipt = is_array($submission->conference_receipt) ? $submission->conference_receipt : null;
-        $recorder = $receipt !== null && isset($receipt['recorded_by']) ? User::query()->find((int) $receipt['recorded_by'], ['id', 'name']) : null;
+        $recorder = $receipt !== null && isset($receipt['recorded_by']) ? $person((int) $receipt['recorded_by']) : null;
 
         return [
             'requires' => $requires,
@@ -85,7 +131,7 @@ final class SignOffRequirements
                 'recorded_by' => $recorder ? ['id' => $recorder->id, 'name' => $recorder->name] : null,
                 'recorded_at' => $receipt['recorded_at'] ?? null,
             ],
-            'audited' => self::audited($submission),
+            'audited' => $mark === null ? null : ['by' => $mark->auditor?->name, 'at' => $mark->audited_at?->toIso8601String(), 'period' => $mark->period?->label],
         ];
     }
 
@@ -112,12 +158,18 @@ final class SignOffRequirements
         if ($submission->church_id === null || ! self::isTreasury($submission)) {
             return null;
         }
-        $day = GiverRows::sabbathOf($submission->period);
+
+        return self::auditedOn((int) $submission->church_id, GiverRows::sabbathOf($submission->period));
+    }
+
+    /** The church's audited period holding the day, or null (L315.4). */
+    public static function auditedOn(int $churchId, ?string $day): ?AuditedPeriod
+    {
         if ($day === null) {
             return null;
         }
 
-        return AuditedPeriod::query()->with(['auditor:id,name', 'period:id,label'])->where('church_id', $submission->church_id)
+        return AuditedPeriod::query()->with(['auditor:id,name', 'period:id,label'])->where('church_id', $churchId)
             ->where('starts_on', '<=', $day)->where('ends_on', '>=', $day)->orderBy('id')->first();
     }
 

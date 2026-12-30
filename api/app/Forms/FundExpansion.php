@@ -331,29 +331,63 @@ final class FundExpansion
         return "({$sum} - round({$sum} * ".self::share($pct).', 4))';
     }
 
-    /** `{local_pct}` and `{remitted_pct}` in the labels of a section's elements and title. */
+    /**
+     * `{local_pct}` and `{remitted_pct}` in the labels of a section's elements and in its title
+     * (L315.5.12, B19): the text as written is kept in `label_template` (`title_template` for a
+     * title) with the percentage it was filled with, so publishing again after the setting changed
+     * fills it from the template; a label changed since then becomes the new template.
+     */
     private static function fillLabels(array $section, int $pct): array
     {
-        $fill = function (mixed $label) use ($pct) {
-            $swap = fn ($text) => is_string($text) ? strtr($text, ['{local_pct}' => (string) $pct, '{remitted_pct}' => (string) (100 - $pct)]) : $text;
-            if (is_array($label)) {
-                return array_map($swap, $label);
-            }
-
-            return $swap($label);
-        };
         foreach (['columns', 'rows', 'fields'] as $container) {
             foreach ((array) ($section[$container] ?? []) as $j => $element) {
                 if (is_array($element) && isset($element['label'])) {
-                    $section[$container][$j]['label'] = $fill($element['label']);
+                    $section[$container][$j] = self::fillLabel($element, 'label', 'label_template', $pct);
                 }
             }
         }
         if (isset($section['title'])) {
-            $section['title'] = $fill($section['title']);
+            $section = self::fillLabel($section, 'title', 'title_template', $pct);
         }
 
         return $section;
+    }
+
+    private static function fillLabel(array $element, string $key, string $templateKey, int $pct): array
+    {
+        $source = $element[$key];
+        $template = is_array($element[$templateKey] ?? null) ? $element[$templateKey] : null;
+        if ($template !== null && array_key_exists('label', $template)
+            && self::swapPct($template['label'], (int) ($template['pct'] ?? $pct)) === $element[$key]) {
+            $source = $template['label'];
+        }
+        if (! self::hasPct($source)) {
+            unset($element[$templateKey]);
+
+            return $element;
+        }
+        $element[$key] = self::swapPct($source, $pct);
+        $element[$templateKey] = ['label' => $source, 'pct' => $pct];
+
+        return $element;
+    }
+
+    private static function swapPct(mixed $label, int $pct): mixed
+    {
+        $swap = fn ($text) => is_string($text) ? strtr($text, ['{local_pct}' => (string) $pct, '{remitted_pct}' => (string) (100 - $pct)]) : $text;
+
+        return is_array($label) ? array_map($swap, $label) : $swap($label);
+    }
+
+    private static function hasPct(mixed $label): bool
+    {
+        foreach (is_array($label) ? $label : [$label] as $text) {
+            if (is_string($text) && (str_contains($text, '{local_pct}') || str_contains($text, '{remitted_pct}'))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function literal(float $value): string

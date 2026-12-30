@@ -42,10 +42,11 @@ import { Screen } from '../../../../ui/Screen';
 import { StatusBadge } from '../../../../ui/StatusBadge';
 import { ErrorState, SkeletonBlock } from '../../../../ui/states';
 import { useToast } from '../../../../ui/ToastProvider';
-import { retiredErrorKey } from '../../../../features/structure/model';
+import { startFailText } from '../../../../features/structure/model';
 import { AttentionPanel } from '../../../../features/forms/AttentionPanel';
 import { clearIfNothingChanges, needsAttention, offersFinish } from '../../../../features/forms/attention';
 import { DiscardQueued } from '../../../../features/forms/DiscardQueued';
+import { refusalText } from '../../../../features/treasury/refusals';
 import { keepFailedSave, serverCannotAnswer } from '../../../../features/forms/keepSave';
 import { useCachedSubmission } from '../../../../features/forms/useCachedSubmission';
 import { askSession, type AskedSession } from '../../../../lib/askSession';
@@ -304,6 +305,9 @@ export default function FillScreen() {
             setSync('failed');
           } else {
             setSync('failed');
+            // L317.6: a save the audited period refuses says why, not only "not saved".
+            const refused = refusalText(e, (k, v) => t(k, v ?? {}));
+            if (refused) toast.error(refused);
           }
       },
     // L216.5: a storage failure while the answer is kept says so.
@@ -628,7 +632,7 @@ export default function FillScreen() {
     return (
       <Screen>
         {draft.isError ? (
-          <ErrorState message={retiredErrorKey(draft.error) ? t(retiredErrorKey(draft.error) as string) : draft.error instanceof Error ? draft.error.message : t('fill.start_failed')} />
+          <ErrorState message={startFailText(draft.error, (k, v) => t(k, v ?? {}), t('fill.start_failed'))} />
         ) : (
           <SkeletonBlock height={200} />
         )}

@@ -344,3 +344,46 @@ The API side added 133 messages: 132 in `api/lang/en/cuc.php` and 1 in `api/lang
 - **The IT admin's errors** (`cuc.errors`, 28): `self_action`, `grant_not_live`, `department_in_use`, `office_not_retirable`, `default_currency_required`, `target_field_unknown`, `target_scope_mismatch`, `target_scope_unknown`, `currency_unknown`, `target_exists`, `no_email`, `mail_failed`, `resolution_required`, `policy_approval_required`, `report_not_sent`, `invalid_status`, `privileged_account`, `not_privileged`, `last_system_owner`, `email_taken`, `target_required`, `ambiguous_target`, `office_not_found`, `backup_running`, `backup_not_encrypted`, `backup_key_missing`, `encryption_unavailable`, `backup_failed`. Seven of them (`not_privileged` to `office_not_found`) appear only at the server's console (`users:privileged`).
 - **The owners' emails** (`cuc.mail`, 15): `backup_failed.*` (4), `mail_test.*` (3), `support_escalated.*` (4) and `account_deletion_requested.*` (4).
 - **The owners' in-app notices** (`cuc.notifications`, 4): `account_deletion_requested` and `backup_failed`.
+
+## Phase 11 strings awaiting translation (English placeholders in `lg.json`, 29 Dec 2026)
+
+Phase 11 added 349 keys to `en.json`, for the church treasury: the weekly report, givers, sign-off, the Executive Treasurer's workspace and the church auditors. All of them are in `lg.json` with their English text, so the parity test passes.
+
+To find them, look for the keys in these areas whose `lg.json` text is the same as their `en.json` text.
+
+**Translate these first.** Church treasurers and district pastors see them every week (155):
+- **The treasurer's screens:**
+  - `p11.home` (18), `p11.weekly` (6), `p11.book` (7), `p11.sections` (4), `p11.send` (1), `p11.status` (5) and `p11.kind` (3): the week, the cash book and its states;
+  - `p11.slip` (11): the deposit slip, with `p11.slip.photo`;
+  - `p11.givers` (25) and `p11.merge` (16): givers, the "new giver" step and merging two names, with `p11.merge.already_waiting`;
+  - `p11.history` (4) and `p11.common` (9), with `p11.common.whole_report`;
+  - `p11.funds` (11): proposing a local fund;
+  - `p11.refused` (4): what a refusal means (a closed assignment, open weeks, an audited period).
+- **The district pastor's screens:**
+  - `p11.approvals` (15): "Treasurer approvals";
+  - `p11.rollup` (5): figures filled from the weekly reports;
+  - `forms.church_status_from_weekly` and `forms.weeks_confirmed` (2): the "Church by church" chip.
+- **The menu:** `nav` (9): This Sabbath, Declaration, Givers, History, Treasurer approvals, Treasury, Findings, Auditors and Targets.
+
+**Then these.** Only the Executive Treasurer's office, the auditors, the officers and the IT admin see them (194):
+- `p11.workspace` (24), `p11.receipt` (9), `p11.exceptions` (9), `p11.register` (5) and `p11.analysis` (3): the workspace, Official Use receipts, the exceptions list, the register (#19) and the analysis (#20);
+- `p11.columns` (36): the workspace's table headings;
+- `p11.findings` (26), `p11.audit` (25) and `p11.auditors` (18): the auditors' findings, the "Audited" mark and auditor assignments;
+- `p11.targets` (12): the officers' targets;
+- `settings` (27): the treasury settings and the fund list, for the IT admin.
+
+Three existing keys changed their English text: `settings.items.money_fund_columns.label`, `settings.fund_columns_note` and `treasury.declaration.note2`. None of them had a Luganda text.
+
+Seven keys were removed with the phase 3 sample screens that the live treasury replaced: `treasury.book.sign_district_treasurer`, `treasury.book.sign_auditor`, `treasury.declaration.team_stewardship`, `team_elder`, `team_participants`, `team_member` and `note1`. None of them had a Luganda text.
+
+The API side added 139 messages, all in `api/lang/en/cuc.php`. None were removed or changed. `api/lang/lg/` does not exist yet, so they show in English (D43).
+
+**Translate these first.** Treasurers and district pastors receive them:
+- **Errors** (`cuc.errors`, 27). For example `deposit_slip_required`, `similar_givers`, `giver_merged`, `merge_pending`, `period_audited`, `findings_open`, `weeks_open`, `assignment_closed`, `correction_stale` and `rollup_locked`.
+- **In-app notices** (`cuc.notifications`, 24): `giver_merge_proposed`, `giver_merge_decided`, `giver_rights_request`, `giver_rights_request_closed`, `local_fund_proposed`, `local_fund_decided`, `finding_raised`, `finding_answered`, `finding_closed`, `period_audited`, `auditor_assignment_waiting` and `auditor_assigned`, each with a `title` and a `body`.
+- **Words on the printed weekly report** (`cuc.print`, 6): `loose_cash`, `gender`, `received_by`, `receipt_no`, `audited`, `deposit_slip_missing`.
+
+**Then these.** The Executive Treasurer's office, the auditors and the officers see them:
+- **The treasury documents** (`cuc.treasury`, 80): titles, headings and lines of the register, the analysis, the statements, the audit report and a giver's rights export, and the exceptions' and findings' words.
+  - The register and the analysis print in English, as their papers do (L315.6). Translate these only if the owner wants Luganda copies.
+- **Words put into other messages** (2): `cuc.accounts.change.auditor_assigned` and `cuc.confirmation.kind.auditor_assignment`.

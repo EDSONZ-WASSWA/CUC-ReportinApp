@@ -9,6 +9,7 @@ use App\Models\GiverMergeProposal;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\NotificationService;
+use App\Support\Access;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -92,10 +93,20 @@ final class GiverMerges
     /** The proposals a person may read: their churches (treasurer), districts (pastors), or all they read giving of. */
     public static function visibleTo(User $user, ?string $status, ?int $churchId): Collection
     {
+        if (! $user->hasPermissionTo('givers.view') || ! $user->hasPermissionTo('giving.view')) {
+            return collect();
+        }
         $query = GiverMergeProposal::query()->with(['keep', 'merge', 'church', 'proposer:id,name', 'decider:id,name'])
             ->when($status, fn ($q) => $q->where('status', $status))
-            ->when($churchId, fn ($q) => $q->where('church_id', $churchId))
-            ->latest('id')->limit(200);
+            ->when($churchId, fn ($q) => $q->where('church_id', $churchId));
+        // L315.5.2: the reader's churches in the query (ChurchPolicy::viewGiving's rule), before the limit.
+        if (! $user->hasAnyRole(Access::OFFICERS)) {
+            $churchIds = $user->currentChurchIds()->merge(TreasuryAccess::auditedChurchIds($user))->map(fn ($id) => (int) $id)->unique()->values()->all();
+            $districtIds = $user->currentDistrictIds()->map(fn ($id) => (int) $id)->all();
+            $query->where(fn ($q) => $q->whereIn('church_id', $churchIds === [] ? [0] : $churchIds)
+                ->orWhereIn('church_id', Church::withTrashed()->whereIn('district_id', $districtIds === [] ? [0] : $districtIds)->select('id')));
+        }
+        $query->latest('id')->limit(200);
 
         return $query->get()->filter(fn (GiverMergeProposal $p) => $p->church !== null && TreasuryAccess::readsGivers($user, $p->church))->values();
     }

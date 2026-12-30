@@ -158,6 +158,10 @@ final class SubmissionService
             if (! self::subjectListed($subject, $start, (int) $user->conference_id)) {
                 throw AppException::invalid('subject_retired');
             }
+            // L315.4 (B20): no new week in a period its church has marked audited.
+            if ($form->filler === 'treasury' && ($subject['church_id'] ?? null) !== null) {
+                SubmissionEditService::assertDayNotAudited((int) $subject['church_id'], $period);
+            }
             try {
                 $submission = Submission::withoutGlobalScope('conference')->create([
                     'conference_id' => $user->conference_id,
@@ -507,12 +511,15 @@ final class SubmissionService
         }
 
         $result = DB::transaction(function () use ($submission, $clientAnswers, $naFlags, $editor, $changedPaths, $baseVersion, $resolvedPaths, $formVersion) {
+            SubmissionEditService::lockTreasuryChurch($submission);
             $submission = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);
             // L211.2: sent while this save waited for the lock (the PUT, the church row PATCH and the
             // queue all save here): nothing is written.
             if ($submission->status === 'submitted') {
                 throw new AppException(422, 'report_sent');
             }
+            // L315.4: a week of an audited period is not saved.
+            SubmissionEditService::assertNotAudited($submission);
             $newVersion = $submission->answers_version + 1;
             // D45, L146: a save made (offline) against the version the draft moved from is merged
             // by key into the version it is on now, never refused because the form changed.
@@ -824,7 +831,10 @@ final class SubmissionService
     {
         // D63, D24: one sender. A row lock makes a second (often offline-queued) send fail clearly.
         return DB::transaction(function () use ($submission, $user, $acknowledgedWarnings, $warningNotes) {
+            SubmissionEditService::lockTreasuryChurch($submission);
             $locked = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);
+            // L315.4 (B20): a week of an audited period is not sent.
+            SubmissionEditService::assertNotAudited($locked);
             if ($locked->status === 'submitted') {
                 $sender = $locked->submitter()->first();
                 throw new AppException(409, 'already_sent', ['name' => $sender?->name ?? __('cuc.errors.someone')], details: [
@@ -966,6 +976,9 @@ final class SubmissionService
         }
 
         return DB::transaction(function () use ($submission, $actor, $note) {
+            // L315.4: nothing reopens an audited period (the church row first, as the mark takes it).
+            SubmissionEditService::lockTreasuryChurch($submission);
+            SubmissionEditService::assertNotAudited($submission);
             $answers = $submission->answers ?? [];
             unset($answers['_meta']['carry']);
 
@@ -2037,6 +2050,18 @@ final class SubmissionService
                 foreach ($definition->columnsOf($section) as $column) {
                     if (! empty($column['read_only']) || ! empty($column['carry_forward'])) {
                         $lockable[] = $column['key'];
+                    }
+                }
+            }
+            // L315.2: the client never names a church. A row or block the server did not store is
+            // dropped, and the church of the others comes from the stored structure only.
+            $stored = is_array($existing[$key] ?? null) ? $existing[$key] : [];
+            if (is_array($sanitised[$key] ?? null)) {
+                foreach ($sanitised[$key] as $rowKey => $row) {
+                    if (! array_key_exists($rowKey, $stored)) {
+                        unset($sanitised[$key][$rowKey]);
+                    } elseif (is_array($row)) {
+                        unset($sanitised[$key][$rowKey]['_church_id'], $sanitised[$key][$rowKey]['_church_name']);
                     }
                 }
             }

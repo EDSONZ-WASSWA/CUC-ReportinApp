@@ -13,6 +13,7 @@ use App\Services\LoginService;
 use App\Services\PasswordChangeService;
 use App\Services\RecipientResolver;
 use App\Services\RegistrationService;
+use App\Services\Treasury\TreasuryAccess;
 use App\Support\CurrentConference;
 use App\Support\Rules\PasswordRule;
 use Illuminate\Http\JsonResponse;
@@ -159,13 +160,15 @@ class AuthController extends Controller
         // Tenant scope is unset on the unauthenticated login request, so wrap the
         // query in the user's own conference or postings come back empty there.
         // The user's current postings are read once for all three (the posting memo).
-        [$postings, $recipientForms, $views] = app(CurrentConference::class)->within(
+        [$postings, $recipientForms, $views, $analysis] = app(CurrentConference::class)->within(
             $user->conference_id,
             fn () => $user->withPostingMemo(fn () => [
                 $user->currentPostingList()->load(['district.zone', 'church', 'zone', 'unit']),
                 RecipientResolver::recipientFormKeys($user),
                 // L204: the dashboard's own rule (context.views).
                 DashboardService::viewsFor($user),
+                // L315.5.10: the analysis's audience, for the app's guard.
+                TreasuryAccess::readsAnalysis($user),
             ]),
         );
         $leaderships = $postings->where('post_type', Posting::TYPE_ZONE)->filter(fn ($p) => $p->zone !== null);
@@ -218,6 +221,7 @@ class AuthController extends Controller
             'recipient_forms' => $recipientForms,
             // L204: the views the user may switch between, as the dashboard's context.views.
             'views' => $views,
+            'abilities' => ['treasury_analysis' => $analysis],
             'second_step' => $secondStep,
             'session' => $session,
         ];
@@ -251,6 +255,7 @@ class AuthController extends Controller
             'zone_leaderships' => [],
             'recipient_forms' => [],
             'views' => [],
+            'abilities' => ['treasury_analysis' => false],
         ];
     }
 

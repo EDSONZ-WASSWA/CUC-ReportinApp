@@ -198,6 +198,16 @@ test.describe('phase 11 real API', () => {
       await done(s);
     }
     expect((await report(request, id)).sign_off.finalised_at).toBeTruthy();
+
+    // L316.1.1: a confirmed week asks for no second confirmation, by the server's own word.
+    const seen = (await call(request, PASTOR, 'GET', `submissions/${id}`)).body.submission;
+    fact('can after confirming', seen.can);
+    expect(seen.can.sign_off).toBe(false);
+    const after = await open(browser, request, PASTOR, `/reports/${id}`);
+    await expect(button(after.page, 'Send back')).toBeVisible();
+    await expect(button(after.page, 'Confirm')).toHaveCount(0);
+    await shots(after.page, 'confirmed');
+    await done(after);
   });
 
   test('2. the treasurer fills and sends this week; a second send is refused', async ({ browser, request }) => {
@@ -231,6 +241,12 @@ test.describe('phase 11 real API', () => {
     const again = await call(request, TREASURER, 'POST', `submissions/${row.id}/submit`, { acknowledged_warnings: [] });
     fact('second send', { status: again.status, error: again.body?.error });
     expect([again.status, again.body.error.code]).toEqual([409, 'already_sent']);
+
+    // L316.1.4: the current week and 4 before it at most.
+    const mine = (await call(request, TREASURER, 'GET', 'my/forms')).body.data.filter((i: any) => i.form.key === 'church_weekly');
+    fact('my forms weeks', mine.map((i: any) => `${i.period.ends_on} ${i.display_status}`));
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.length).toBeLessThanOrEqual(5);
   });
 
   test('3. the givers: a similar name is pointed out, a merge is proposed and confirmed', async ({ browser, request }) => {
@@ -419,6 +435,17 @@ test.describe('phase 11 real API', () => {
     fact('declaration pdf', pdfText('real-declaration.pdf'));
     expect(pdfText('real-declaration.pdf')).toContain('LOCAL CHURCH TREASURY CASH DECLARATION FORM');
     expect(pdfText('real-declaration.pdf')).not.toContain("Church Treasurer's Cash Book");
+    // L316.1.2 and .3: calculated money grouped, no slip block, the paper's Note 2 kept (L317.1).
+    for (const file of ['real-weekly.pdf', 'real-declaration.pdf']) {
+      const text = pdfText(file);
+      expect(text, file).not.toContain('Deposit slips:');
+      expect(text, file).toContain('The pastor confirms after the deposit slip is attached.');
+    }
+    expect(pdfText('real-weekly.pdf')).toContain('423,150');
+    expect(pdfText('real-weekly.pdf')).not.toContain('423150');
+    expect(pdfText('real-declaration.pdf')).toContain('456,300');
+    expect(pdfText('real-declaration.pdf')).not.toContain('456300');
+    await expect(paper.getByText('423,150').first()).toBeAttached();
     await done(s);
 
     // The filled declaration of 5 December, alone (L316.2.3).

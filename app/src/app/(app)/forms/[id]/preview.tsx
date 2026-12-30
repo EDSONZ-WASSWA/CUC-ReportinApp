@@ -27,6 +27,7 @@ import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
 import { ErrorState, SkeletonBlock } from '../../../../ui/states';
+import { refusalText } from '../../../../features/treasury/refusals';
 
 /** Up to four headline figures for the summary card: table totals first, then *total* scalars. */
 function keyFigures(definition: FormDefinition | undefined, answers: Answers | undefined): { label: string; value: string }[] {
@@ -135,7 +136,7 @@ export default function PreviewScreen() {
               setSubmitError(t('p11.send.already_sent', { name: (e.details as { sent_by?: { name?: string } } | undefined)?.sent_by?.name ?? '' }));
               return;
             }
-            setSubmitError(e instanceof ApiError && e.code === 'already_submitted' ? t('fill.already_submitted') : e.message);
+            setSubmitError(e instanceof ApiError && e.code === 'already_submitted' ? t('fill.already_submitted') : refusalText(e, (k, v) => t(k, v ?? {})) ?? e.message);
           },
         },
       );

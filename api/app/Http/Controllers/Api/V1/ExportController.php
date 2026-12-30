@@ -195,11 +195,14 @@ class ExportController extends Controller
     private static function declarationOnly(array $paper): array
     {
         $blocks = $paper['blocks'] ?? [];
+        // L315.6: the letterhead page first; only a form without one starts at its first page break.
         $at = null;
-        foreach ($blocks as $i => $block) {
-            if (($block['kind'] ?? null) === 'section_title' && (! empty($block['letterhead']) || ! empty($block['page_break_before']))) {
-                $at = $i;
-                break;
+        foreach (['letterhead', 'page_break_before'] as $mark) {
+            foreach ($blocks as $i => $block) {
+                if (($block['kind'] ?? null) === 'section_title' && ! empty($block[$mark])) {
+                    $at = $i;
+                    break 2;
+                }
             }
         }
         abort_if($at === null, 422, __('cuc.errors.validation_failed'));

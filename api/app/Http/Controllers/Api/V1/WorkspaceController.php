@@ -125,8 +125,9 @@ class WorkspaceController extends Controller
         $conferenceId = (int) $user->conference_id;
         $funds = TreasuryRollups::funds($conferenceId);
         $fund = $data['fund'] ?? null;
-        $base = fn (string $from, string $to) => TreasuryWeekTotal::query()->where('is_final', true)->whereIn('church_id', $ids)
-            ->whereBetween('sabbath_on', [$from, $to])
+        $weeks = fn (string $from, string $to) => TreasuryWeekTotal::query()->where('is_final', true)->whereIn('church_id', $ids)
+            ->whereBetween('sabbath_on', [$from, $to]);
+        $base = fn (string $from, string $to) => $weeks($from, $to)
             ->when($fund !== null, fn ($q) => $q->where('line', TreasuryWeekTotal::LINE_FUND)->where('fund_key', $fund));
         $out = [];
         foreach (Workspace::buckets($data['from'], $data['to'], $data['by'] ?? 'month') as [$label, $from, $to]) {
@@ -142,7 +143,8 @@ class WorkspaceController extends Controller
                 ])->values()->all();
             $out[] = [
                 'period' => $label, 'from' => $from, 'to' => $to, 'church_id' => $churchId, 'totals' => $totals,
-                'weeks_final' => (int) $base($from, $to)->distinct()->count('submission_id'),
+                // L315.6: the final weeks whatever the fund filter.
+                'weeks_final' => (int) $weeks($from, $to)->distinct()->count('submission_id'),
                 'weeks_expected' => RollupFill::sabbaths($from, $to) * count($ids),
             ];
         }

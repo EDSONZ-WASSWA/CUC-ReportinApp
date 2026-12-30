@@ -371,6 +371,27 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - changed: `p11.givers.merged_into`, which no longer holds the name;
    - removed: `p11.givers.no_church`.
 5. **The district pastor reaches the analysis from the app.** The analysis (#20) is the district's own paper, and the API lets the district pastor read it. So the pastor's "Treasurer approvals" screen and the district's "Church by church" list carry a "Sabbath collections analysis" button, shown by `abilities.treasury_analysis` as the workspace's is. There is no separate menu entry; the menu stays as it is.
+**L317. L315 and L316 as built (db02d72, 29 December 2026).**
+1. **The weekly paper's Note 2 stays.** "The pastor confirms after the deposit slip is attached." is the proposed paper's Note 2. It waits for the owner's wording (P60), as L315.6 keeps it. Only the slip block came off the paper (L316.1.3).
+2. **Reading merge proposals is audited as `givers.view` (context `merges`), not `giving.view`.** A proposal shows two names and no amounts, so it is the givers' register, not giving by name (D2, B18). This replaces the audit action named in L315.5.1. The read is still audited.
+3. **Retention runs again without harm.** Answers already anonymised are left as they are, and a revision stripped once stays stripped.
+4. **My Forms never hides started work (B21).** A draft or returned report of one of the 4 earlier periods stays listed, even before the church's `treasury_live_from`.
+5. **The paper tests that read calculated money run now.** `PaperData` is the changed feature, so its own paper tests (`PaperReviewFixes`, `PaperPaging`) run with this round (D94), not only at the full run.
+6. **The app's part of this round:**
+   - it says what `409 assignment_closed`, `409 weeks_open` and `409 period_audited` mean, in words, on every action that can get them;
+   - the end date of an assignment cannot be later than the current end;
+   - the form builder keeps `label_template` and `title_template` when it saves a definition.
+**L318. Giving by name in the offline store (L220.4, D2).**
+1. **Treasury reports stay in the store.** The treasurer fills the week at church on the Sabbath, often with no connection. Leaving the weekly report out of the store would break the entry that phase 11 exists for. So the store keeps treasury reports, as it keeps every other form.
+   - It still takes only drafts and returned reports from the person's own My Forms (L219.2). For a weekly report, that means the church's treasurer and assistant only.
+   - A pastor's reports waiting for confirmation are not in My Forms, so they are never stored ahead.
+2. **A read made to fill the store is audited as one.** The store asks with `?for=offline` on `GET /submissions/{id}`.
+   - When that answer shows giving, the API writes `giving.view` with context `offline_store`, not `show`.
+   - The audit therefore says "stored for offline", not "viewed".
+   - Opening the stored copy later, offline, writes nothing, because the store's read was already recorded.
+   - The parameter changes only the audit context. It never widens who may read (D2).
+3. **A stored copy is the person's alone.** It is kept under the person who asked and cleared at sign-out (L206, L210.1). The giving answer stays `no-store` for the browser's HTTP cache.
+4. **The audit screens name the context.** `offline_store` reads "Stored for offline" wherever a giving read's context is shown.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
