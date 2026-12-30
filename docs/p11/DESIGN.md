@@ -704,6 +704,11 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
      - an integer refuses the dot;
      - rows follow the server's order.
    - **Real test 16 again** (the 409 path), with the conflict banner and header screenshots retaken.
+8. **Audit findings name rows by id (added while building).** The backend found that a finding and its correction named a cash-book row by place (`FindingPaths`, `auditAdjustment`). If the sent report was edited to remove an earlier row before the finding was confirmed, the correction could land on another giver's row.
+   - The rule: when a finding is raised with an index path, the server turns it into the row's `~id` path against the report's stored rows at that moment, and the correction is applied by id.
+   - If that row is gone when the correction is applied, it is refused (409 `finding_row_removed`), never applied elsewhere.
+   - Findings already stored by place are converted by a second data migration with the same guard.
+   - The app does not change.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
