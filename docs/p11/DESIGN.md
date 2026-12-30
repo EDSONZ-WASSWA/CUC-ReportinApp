@@ -675,6 +675,35 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
      - a second church treasurer at Bunga Central in `cuc_v3_p11shots` only, if the posting rules allow two;
      - if not, two sessions of the one treasurer, which still test the id matching and the removed-row 409. That 409 depends on the row being gone, not on who removed it.
    - **Five new app keys** for the conflict dialog and banner: `fill.conflict_row_removed`, `conflict_restore_row`, `conflict_leave_removed`, `conflicts_waiting` and `conflicts_choose`.
+**L336. The review of L335 (HEAD 199d673, 30 December 2026): changes required, 2 major.** The id model holds for rows that have ids. Major 1 (a) and (b) and scenarios A and B of the earlier reviews are fixed. "Restore my row" and "Leave it removed" lose and double nothing. The trim fix is right.
+1. **A 409 holds its conflicts at once (major 1).** The app held them only when the follow-up poll answered. A keystroke or "Review and send" in that window sent the conflict path at the 409's version, and the server stored it. Then "theirs" could write my value.
+   - The rule: the 409's paths are held the moment it arrives. The poll only adds the device's own conflicts, and the server's entry, which names who, comes first.
+2. **Every stored row is named once, on the server; the app never names rows by place (major 2).** Rows stored before L335 had no id. The app named them by place after their first save, so a cell typed during that save, or after a co-editor's removal, was renamed onto the next giver's row. Index-path holds also escaped the hold.
+   - The rule has three parts:
+     - **A data migration gives every stored repeating row an id**, in drafts and in sent reports, inside blocks too.
+       - It is idempotent.
+       - It changes no figure, version, timestamp, status or audit row, because it changes only the shape the data is kept in.
+       - It runs with the other migrations: on the test and screenshot databases now, and wherever the code is deployed.
+     - **The app's by-place step goes.** If a table ever arrives with a row without an id, the app sends that table whole, as one table path, and never invents an id or a place.
+     - **Index paths for repeating rows are still accepted by the server, for compatibility only.** The contract marks them deprecated. The app never sends one, and a Vitest proves no save path names a repeating row by place. So the server's string comparison of an index path with an id path (review point (d)) has no sender.
+3. **A poll answer older than the last save is ignored** (minor 1). It is ignored when its `answers_version` is at or below the app's, so the screen never moves back and L335.8 raises no false conflict.
+4. **A half-typed date, month or number stays in the field after the cursor leaves** (minor 2). It shows a field error ("YYYY-MM-DD") until it is valid or cleared, and is never dropped without a word.
+5. **Nits:**
+   - **N1:** an integer field refuses the decimal point rather than stripping it.
+   - **N2:** rows on the screen follow the server's order, then the rows only this screen has. So row numbers and conflict labels match the printed paper (P51).
+   - **N3:** row keys are always the row's id, so inputs are not remounted and the cursor stays.
+6. **The header tells the truth.** While a conflict waits, the save state reads "Waiting for your choice", not "Not saved — tap to retry". This was seen in the L335 screenshots.
+7. **Proof:**
+   - **Pest:** the migration names rows in a draft and a sent report, including a block table. Run twice, it changes nothing. It leaves `answers_version` and `updated_at` as they were.
+   - **Vitest:**
+     - a save in the 409 window does not send the held path;
+     - no save path names a repeating row by place;
+     - a table with a row without an id is sent whole;
+     - an older poll answer is ignored;
+     - a half-typed date survives blur with its error;
+     - an integer refuses the dot;
+     - rows follow the server's order.
+   - **Real test 16 again** (the 409 path), with the conflict banner and header screenshots retaken.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
