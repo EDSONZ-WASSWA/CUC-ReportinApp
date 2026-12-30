@@ -612,6 +612,63 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
       - the two L333 cases;
       - a poll after a co-editor added a row keeps both rows.
     - **Real tests on 8021:** 13 and 14 again, since the save path changed, plus a district-scope `stewardship_q` that saves exactly once per edit.
+**L335. Every repeating-table row has an id, and a save names rows by id (the review of L334, 30 December 2026: changes required, 3 major).** L334 fixed what it set out to fix. 8632795, d22fcaf and f650217 are right as written.
+1. **The faults:**
+   - **Major 1, a ghost row.** After a co-editor removes a row, the app matched its rows to the server's by order. It showed a ghost copy of the last row, and the next keystroke stored it. A cell typed during that save landed on another giver's row.
+   - **Major 2, a cleaned value overwrites typing.** After a pause, a settled path took the server's cleaned-up value into the field being typed. A trailing space was lost, and a half-typed date was mangled.
+   - **Major 3, a conflict sent too early.** A conflict was sent again as "mine" by the next poll or keystroke, before the user chose.
+   - **Minors:** "theirs" wrote the 409's older copy (minor 1), and Add row's blank row was sent with every later save (minor 2).
+   - **Nits:** N1 to N4.
+2. **Why the rule changes.** Rows were named by their place. A place changes when anyone adds, clears or removes a row, so every reconciliation by place has failed in a new way: L325, L327, L329, L332, L334 and Major 1. The full answer was named in L332 (N5): row ids. The treasurer and the assistant treasurer fill the same cash book, sometimes at once and sometimes from a phone that was offline. Two people typing in different rows must never touch each other's rows. So:
+   - **Each row of a repeating table holds `_row`,** a random id of 10 lowercase letters and digits. It contains nothing about the giver.
+     - The app makes it when a row is added.
+     - The server gives one to any row without it on every save, so stored rows gain ids.
+     - It is never shown, printed or exported, and it is not an input. Every reader skips `_`-keys in a row, as it already skips `_totals` beside them.
+     - Matrices and church tables keep their fixed row keys: they never move.
+   - **A path names a row by id:** `cash_book.~k3x9m2p7qa.fund_tithe`, and `cash_book.~k3x9m2p7qa` for a whole row.
+     - Writing to an id the table does not hold adds that row at the end.
+     - Removing names the id.
+     - A cell path to an id that a co-editor removed is a `409 draft_conflict` with the reason `row_removed`. The app offers "Restore my row" or "Leave it removed".
+     - Index paths are still accepted (L330.1 keeps covering them), but the app sends only id paths for repeating rows.
+   - **The conflict check compares id paths as they are,** so a row moved by anyone else never conflicts with an edit of another row, and an edit of the same cell does.
+   - **`dropped_rows` lists ids, not numbers.**
+3. **The app matches rows by id.** After a save or a poll, each row on the screen is the server's row with the same id, with the user's still-changed cells over it.
+   - A row the server does not hold is kept only if it was added on this device and has not been sent. Such a row is not sent until something is typed in it, which ends minor 2.
+   - A row removed by someone else leaves the screen, unless the user has changed it since. In that case it is a conflict on the device, shown in the same dialog.
+   - So no ghost row can appear, and a typed cell always lands on its own row (Major 1, N4).
+   - L334's renumbering and order matching go.
+4. **A draft stores what the app sends, exactly (Major 2):**
+   - **On the server,** a draft save stores text as typed, trailing spaces included. Text is trimmed when the report is sent. `''` still means empty.
+   - **In the app:**
+     - a date or month field passes on a value only when it is complete and valid;
+     - an integer field accepts only whole numbers;
+     - `''`, null and absent are the same value in every comparison.
+   - So a settled path's server value equals the screen's, and nothing the user is typing is replaced.
+   - A field that has the focus is never overwritten by a save or a poll. If someone else changed it meanwhile, that is a conflict.
+5. **A conflict waits for the user (Major 3).** The conflict paths are left out of every save, whether by flush, poll or keystroke, until the user chooses. "Theirs" takes the latest server copy from the poll, not the 409's (minor 1). Closing the dialog keeps the conflict waiting, shown on the form.
+6. **Nits:**
+   - **N1:** after a version move, `dropped_rows` is read under the new key.
+   - **N2:** calculated paths are dropped where they are added, so flush never stops with only calculated paths waiting.
+   - **N3 is kept:** a field calculated in an old version and an input in the new one is not carried from an offline save. Nothing typed is lost, because the user never typed it.
+7. **Proof:**
+   - **Pest:**
+     - ids are given to rows without one;
+     - an id path writes the right row after a co-editor removed another row;
+     - a cell path to a removed id gives 409 `row_removed`;
+     - a new id adds a row at the end;
+     - removing by id;
+     - `dropped_rows` by id;
+     - two users editing different rows of one table at once both succeed;
+     - a draft keeps a trailing space and a sent report is trimmed;
+     - the paper, PDF and Excel tests that read tables pass with `_row` present, printing no id.
+   - **Vitest:**
+     - the reviewer's Major 1 (a) and (b) give no ghost, and Cato's edit lands on Cato;
+     - a pause mid-text keeps the text;
+     - a conflict is not sent before the choice;
+     - "theirs" uses the poll's copy;
+     - Add row's row is not sent until typed in;
+     - N2.
+   - **Real tests on 8021:** 13 to 15 again, and 16, two sessions on one cash book (the treasurer and the assistant treasurer): one removes a row while the other types in another row, and both rows come out right.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
