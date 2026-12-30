@@ -544,6 +544,15 @@ return [
         'note_hint' => 'Why, and who decided. 2 to 500 characters. Kept in the audit log.',
         'confirm' => 'Confirm this period',
         'withdraw' => 'Withdraw the confirmation',
+        // L340.6: the confirm pages.
+        'confirm_title' => 'Confirm the retention period',
+        'withdraw_title' => 'Withdraw the confirmation',
+        'confirm_text' => 'Confirm the retention period of :conference? From the next monthly run, the names of givers are removed from every cash book row of :year and earlier.',
+        'confirm_reach' => 'The name also goes from the earlier versions of those reports, from audit corrections and from the change history. A giver with no later row, added before then, loses the name on the givers list too. The amounts and totals stay.',
+        'confirm_years' => 'Each January, one more year follows. A removed name cannot be brought back.',
+        'withdraw_text' => 'Withdraw the confirmation for :conference? From now on no name is removed. Names already removed stay removed.',
+        'removes' => 'Removed at the next run',
+        'removes_year' => 'Rows of :year and earlier',
         'done_confirmed' => 'The retention period is confirmed.',
         'done_withdrawn' => 'The confirmation is withdrawn. No name will be removed.',
         'attributes' => [

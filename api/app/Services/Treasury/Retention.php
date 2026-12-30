@@ -63,42 +63,64 @@ final class Retention
     }
 
     /**
-     * L340.4: each conference's retention as set and whether it is confirmed, with its last change
-     * (when, and whether by hand or because the period was shortened). For the owner portal: no
-     * names and no counts of rows.
+     * L340.4: each conference's retention as set and whether it is confirmed (state()), for the
+     * owner portal.
      *
-     * @return list<array{id: int, name: string, rules: list<array{type: string, years: int, action: string}>, confirmed: bool, changed_at: ?CarbonImmutable, change: ?string}>
+     * @return list<array<string, mixed>>
      */
     public static function states(): array
     {
+        return Conference::query()->orderBy('name')->get(['id', 'name'])->map(fn (Conference $c) => self::state($c))->all();
+    }
+
+    /**
+     * L340.4, L340.6: a conference's retention as set (per record type: years and action), whether it
+     * is confirmed, its last change (when, and whether by hand or because the period was shortened)
+     * and what a run would reach today: the rows before `cutoff`, so the gifts of `last_year` and
+     * earlier. No names and no counts of rows.
+     *
+     * @return array{id: int, name: string, rules: list<array{type: string, years: int, action: string}>, confirmed: bool, changed_at: ?CarbonImmutable, change: ?string, cutoff: string, last_year: int}
+     */
+    public static function state(Conference $conference): array
+    {
         $settings = Settings::instance();
         $default = (array) Settings::defaultOf('privacy.retention');
-        $out = [];
-        foreach (Conference::query()->orderBy('name')->get(['id', 'name']) as $conference) {
-            $kept = (array) $settings->get('privacy.retention', (int) $conference->id);
-            $rules = [];
-            foreach (Registry::RETENTION_TYPES as $type) {
-                $rule = (array) ($kept[$type] ?? $default[$type] ?? []);
-                $rules[] = ['type' => $type, 'years' => (int) ($rule['years'] ?? 0), 'action' => (string) ($rule['action'] ?? '')];
-            }
-            $last = AuditLog::query()->where('conference_id', $conference->id)->where('action', 'privacy.retention.confirm')
-                ->latest('id')->first(['id', 'meta', 'created_at']);
-            $out[] = [
-                'id' => (int) $conference->id,
-                'name' => (string) $conference->name,
-                'rules' => $rules,
-                'confirmed' => $settings->get('privacy.retention_confirmed', (int) $conference->id) === true,
-                'changed_at' => $last?->created_at === null ? null : CarbonImmutable::instance($last->created_at),
-                'change' => match (true) {
-                    $last === null => null,
-                    ($last->meta['reason'] ?? null) === 'retention_lowered' => 'lowered',
-                    ($last->meta['confirmed'] ?? false) === true => 'confirmed',
-                    default => 'withdrawn',
-                },
-            ];
+        $kept = (array) $settings->get('privacy.retention', (int) $conference->id);
+        $rules = [];
+        foreach (Registry::RETENTION_TYPES as $type) {
+            $rule = (array) ($kept[$type] ?? $default[$type] ?? []);
+            $rules[] = ['type' => $type, 'years' => (int) ($rule['years'] ?? 0), 'action' => (string) ($rule['action'] ?? '')];
         }
+        $last = AuditLog::query()->where('conference_id', $conference->id)->where('action', 'privacy.retention.confirm')
+            ->latest('id')->first(['id', 'meta', 'created_at']);
+        $cutoff = self::cutoff((int) $conference->id);
 
-        return $out;
+        return [
+            'id' => (int) $conference->id,
+            'name' => (string) $conference->name,
+            'rules' => $rules,
+            'confirmed' => $settings->get('privacy.retention_confirmed', (int) $conference->id) === true,
+            'changed_at' => $last?->created_at === null ? null : CarbonImmutable::instance($last->created_at),
+            'change' => match (true) {
+                $last === null => null,
+                ($last->meta['reason'] ?? null) === 'retention_lowered' => 'lowered',
+                ($last->meta['confirmed'] ?? false) === true => 'confirmed',
+                default => 'withdrawn',
+            },
+            'cutoff' => $cutoff,
+            'last_year' => (int) substr($cutoff, 0, 4) - 1,
+        ];
+    }
+
+    /**
+     * The first day a run keeps today: rows are kept for `years` years after the year of the gift,
+     * so a gift of 2019 with 7 years goes in 2027 (cutoff 2020-01-01 that year).
+     */
+    public static function cutoff(int $conferenceId): string
+    {
+        $years = (int) (((array) Settings::instance()->get('privacy.retention', $conferenceId))['giving_rows']['years'] ?? 7);
+
+        return CarbonImmutable::parse(ConferenceClock::today($conferenceId))->startOfYear()->subYears(max(1, $years))->toDateString();
     }
 
     /**
@@ -106,11 +128,8 @@ final class Retention
      */
     public static function run(int $conferenceId): array
     {
-        $settings = Settings::instance();
-        $years = (int) (((array) $settings->get('privacy.retention', $conferenceId))['giving_rows']['years'] ?? 7);
-        $confirmed = $settings->get('privacy.retention_confirmed', $conferenceId) === true;
-        // Kept for `years` years after the year of the gift: a gift of 2019 with 7 years goes in 2027.
-        $cutoff = CarbonImmutable::parse(ConferenceClock::today($conferenceId))->startOfYear()->subYears(max(1, $years))->toDateString();
+        $confirmed = Settings::instance()->get('privacy.retention_confirmed', $conferenceId) === true;
+        $cutoff = self::cutoff($conferenceId);
 
         $rows = 0;
         $byChurch = [];

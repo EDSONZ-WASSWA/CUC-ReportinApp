@@ -104,9 +104,10 @@ Route::domain(OwnerHost::host())->group(function () {
         Route::get('/settings', [SettingsController::class, 'index'])->name('owner.settings');
         Route::post('/settings', [SettingsController::class, 'save']);
 
-        // L340.4 (D47): the retention of givers' names, confirmed by a system owner.
+        // L340.4 (D47): the retention of givers' names, confirmed by a system owner behind a confirm page (L340.6).
         Route::get('/retention', [RetentionController::class, 'index'])->name('owner.retention');
-        Route::post('/retention', [RetentionController::class, 'confirm']);
+        Route::get('/retention/confirm', [RetentionController::class, 'confirm']);
+        Route::post('/retention', [RetentionController::class, 'save']);
 
         Route::get('/alerts', AlertsController::class)->name('owner.alerts');
     });

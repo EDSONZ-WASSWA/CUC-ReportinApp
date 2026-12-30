@@ -45,7 +45,8 @@ it('opens every page for an owner, with no script, and audits each read by its p
         '/audit' => 'audit', '/audit?preset=giving_views' => 'audit', '/security' => 'security', '/security?state=reviewed' => 'security',
         '/incidents' => 'incidents', '/incidents/new' => 'incidents', '/platform' => 'platform', '/backups' => 'backups',
         '/users' => 'users', '/users?q='.urlencode($this->owner->email) => 'users', '/jobs' => 'jobs', '/maintenance' => 'maintenance',
-        '/accounts' => 'accounts', '/accounts/new' => 'accounts', '/settings' => 'settings', '/retention' => 'retention', '/alerts' => 'alerts',
+        '/accounts' => 'accounts', '/accounts/new' => 'accounts', '/settings' => 'settings', '/retention' => 'retention',
+        "/retention/confirm?conference_id={$this->cuc()->id}&action=confirm" => 'retention', '/alerts' => 'alerts',
     ];
     foreach ($pages as $path => $page) {
         $response = p10Get($path);
@@ -298,7 +299,7 @@ it('creates an IT admin or officer account, never a system owner, and posts an o
     p10Get("/accounts/{$officer->id}")->assertOk();
 });
 
-it('shows the retention of givers\' names and lets a system owner confirm it with the API\'s rules and audit, marked via portal (L340.4, D47)', function () {
+it('shows the retention of givers\' names and lets a system owner confirm it on a confirm page, with the API\'s rules and audit, marked via portal (L340.4, L340.6, D47)', function () {
     /** @var TestCase $this */
     $cuc = $this->cuc();
     $confirmed = function () use ($cuc) {
@@ -306,7 +307,8 @@ it('shows the retention of givers\' names and lets a system owner confirm it wit
 
         return Settings::instance()->get('privacy.retention_confirmed', $cuc->id);
     };
-    // A giver on a church's list: the page never shows a name.
+    $page = "/retention/confirm?conference_id={$cuc->id}&action=";
+    // A giver on a church's list: no page shows a name.
     $church = app(CurrentConference::class)->within($cuc->id, fn () => Church::query()->create([
         'district_id' => $this->district('Makerere')->id, 'name' => 'P10 Retention Church', 'type' => 'organised',
     ]));
@@ -315,15 +317,29 @@ it('shows the retention of givers\' names and lets a system owner confirm it wit
         'gender' => 'M', 'notice_version' => 1, 'informed_at' => now(), 'added_by' => $this->owner->id,
     ]));
 
+    // The list: the period and its state, and a link to the confirm page; the change is not made there.
     p10Get('/retention')->assertOk()->assertSee($cuc->name)->assertSee(__('owner.retention.types.giving_rows'))
         ->assertSee(__('owner.retention.years', ['years' => 7]))->assertSee(__('owner.retention.not_confirmed'))
-        ->assertSee(__('owner.retention.never'))->assertSee(__('owner.retention.confirm'))
-        ->assertSee('name="_token"', false)->assertDontSee(SENTINEL_MEMBER)->assertDontSee('Quillfeather');
-    expect(collect(p10Audits('portal.view'))->pluck('meta.page')->all())->toBe(['retention']);
+        ->assertSee(__('owner.retention.never'))->assertSee('href="'.e($page.'confirm').'"', false)
+        ->assertDontSee('name="note"', false)->assertDontSee(SENTINEL_MEMBER)->assertDontSee('Quillfeather');
+    // L340.6: the confirm page names the conference, what goes and from which year, and holds the form.
+    $year = (int) substr(Retention::cutoff($cuc->id), 0, 4) - 1;
+    p10Get($page.'confirm')->assertOk()->assertSee(__('owner.retention.confirm_text', ['conference' => $cuc->name, 'year' => $year]))
+        ->assertSee(__('owner.retention.confirm_reach'))->assertSee(__('owner.retention.removes_year', ['year' => $year]))
+        ->assertSee('name="note"', false)->assertSee('name="_token"', false)->assertSee('href="/retention"', false)
+        ->assertDontSee(SENTINEL_MEMBER)->assertDontSee('Quillfeather');
+    expect(collect(p10Audits('portal.view'))->pluck('meta')->all())->toBe([
+        ['page' => 'retention', 'filters' => []],
+        ['page' => 'retention', 'filters' => ['confirm' => 'confirm', 'conference_id' => $cuc->id]],
+    ])->and($confirmed())->toBeFalse();
+    p10Get('/retention/confirm?conference_id=999999&action=confirm')->assertNotFound();
+    p10Get($page.'delete')->assertNotFound();
+    p10Get('/retention/confirm?action=confirm')->assertNotFound();
 
-    // The API's rules: a note is required; nothing changes without one.
-    p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => ''])->assertRedirect(p10Url('/retention'))->assertSessionHasErrors('note');
+    // The API's rules: a note is required, and a refusal goes back to the confirm page.
+    p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => ''])->assertRedirect(p10Url($page.'confirm'))->assertSessionHasErrors('note');
     p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => 'maybe', 'note' => 'Approved'])->assertSessionHasErrors('confirmed');
+    p10Post('/retention', ['conference_id' => 'all', 'confirmed' => '1', 'note' => 'Approved'])->assertRedirect(p10Url('/retention'))->assertSessionHasErrors('conference_id');
     expect($confirmed())->toBeFalse()->and(p10Audits('privacy.retention.confirm'))->toBe([]);
     p10Post('/retention', ['conference_id' => 999999, 'confirmed' => '1', 'note' => 'Approved'])->assertNotFound();
 
@@ -332,10 +348,10 @@ it('shows the retention of givers\' names and lets a system owner confirm it wit
     expect($confirmed())->toBeTrue()->and(p10Audits('privacy.retention.confirm'))->toBe([
         ['user_id' => $this->owner->id, 'conference_id' => $cuc->id, 'meta' => ['confirmed' => true, 'note' => 'Approved by the officers', 'via' => 'portal']],
     ]);
-    p10Get('/retention')->assertOk()->assertSee(__('owner.retention.confirmed'))->assertSee(__('owner.retention.withdraw'))
+    p10Get('/retention')->assertOk()->assertSee(__('owner.retention.confirmed'))->assertSee('href="'.e($page.'withdraw').'"', false)
         ->assertDontSee(__('owner.retention.never'))->assertDontSee(SENTINEL_MEMBER);
 
-    // A shorter period set by the IT admin clears it, and the page says why.
+    // A shorter period set by the IT admin clears it, and the pages say why and from which year now.
     Auth::forgetGuards();
     $this->putJson('http://localhost/api/v1/admin/settings', ['values' => ['privacy.retention' => ['giving_rows' => ['years' => 5, 'action' => 'anonymise']]]],
         $this->tokenHeaders($this->makeUser('it_admin')))->assertOk();
@@ -343,22 +359,30 @@ it('shows the retention of givers\' names and lets a system owner confirm it wit
     $cleared = AuditLog::query()->where('action', 'privacy.retention.confirm')->latest('id')->firstOrFail();
     p10Get('/retention')->assertOk()->assertSee(__('owner.retention.years', ['years' => 5]))->assertSee(__('owner.retention.not_confirmed'))
         ->assertSee(__('owner.retention.changes.lowered', ['at' => Format::time($cleared->created_at)]));
+    p10Get($page.'confirm')->assertOk()->assertSee(__('owner.retention.removes_year', ['year' => $year + 2]));
 
-    // Confirmed again, then withdrawn.
+    // Confirmed again; the withdrawal has its confirm page too (as maintenance's end has).
     p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => 'Five years approved'])->assertSessionHasNoErrors();
+    p10Get($page.'withdraw')->assertOk()->assertSee(__('owner.retention.withdraw_text', ['conference' => $cuc->name]))
+        ->assertDontSee(__('owner.retention.removes'))->assertSee('name="confirmed" value="0"', false);
+    p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '0', 'note' => ''])->assertRedirect(p10Url($page.'withdraw'))->assertSessionHasErrors('note');
+    expect($confirmed())->toBeTrue();
     p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '0', 'note' => 'On hold'])
         ->assertSessionHas('status', __('owner.retention.done_withdrawn'));
     expect($confirmed())->toBeFalse()
-        ->and(collect(p10Audits('privacy.retention.confirm'))->where('meta.via', 'portal')->pluck('meta.confirmed')->all())->toBe([true, true, false]);
+        ->and(collect(p10Audits('privacy.retention.confirm'))->where('meta.via', 'portal')->pluck('meta.confirmed')->all())->toBe([true, true, false])
+        ->and(collect(p10Audits('portal.view'))->pluck('meta.filters.confirm')->filter()->values()->all())->toBe(['confirm', 'confirm', 'withdraw']);
 });
 
-it('keeps the retention page from an IT admin and an officer, and the confirmation from anyone but a system owner (L340.4)', function () {
+it('keeps the retention pages from an IT admin and an officer, and the confirmation from anyone but a system owner (L340.4, L340.6)', function () {
     /** @var TestCase $this */
     $cuc = $this->cuc();
     $admin = $this->makeUser('it_admin');
     $officer = $this->makeUser('executive_treasurer');
+    $page = "/retention/confirm?conference_id={$cuc->id}&action=confirm";
     p10Post('/sign-out')->assertRedirect();
     p10Get('/retention')->assertRedirect(p10Url('/sign-in'));
+    p10Get($page)->assertRedirect(p10Url('/sign-in'));
     p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => 'Approved'])->assertRedirect(p10Url('/sign-in'));
     // The control: the same hand-made session lets a system owner in.
     $this->withSession([
@@ -366,6 +390,7 @@ it('keeps the retention page from an IT admin and an officer, and the confirmati
         PortalAccess::LAST_SEEN_AT => now()->getTimestamp(), PortalAccess::FINGERPRINT => PortalAccess::fingerprint($this->owner->fresh()),
     ]);
     p10Get('/retention')->assertOk();
+    p10Get($page)->assertOk();
     foreach ([$admin, $officer] as $user) {
         $this->enrolSecondStep($user);
         // Neither can sign in to the portal ...
@@ -377,6 +402,8 @@ it('keeps the retention page from an IT admin and an officer, and the confirmati
         ]);
         $forged();
         p10Get('/retention')->assertRedirect(p10Url('/sign-in'))->assertSessionHas('status', __('owner.sign_in.ended'));
+        $forged();
+        p10Get($page)->assertRedirect(p10Url('/sign-in'))->assertSessionHas('status', __('owner.sign_in.ended'));
         $forged();
         p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => 'Approved'])->assertRedirect(p10Url('/sign-in'))
             ->assertSessionHas('status', __('owner.sign_in.ended'));

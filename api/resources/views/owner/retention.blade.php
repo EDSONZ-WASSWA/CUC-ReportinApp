@@ -25,20 +25,9 @@
       <dt>{{ __('owner.retention.last_change') }}</dt>
       <dd>{{ $conference['change'] === null ? __('owner.retention.never') : __('owner.retention.changes.'.$conference['change'], ['at' => Format::time($conference['changed_at'])]) }}</dd>
     </dl>
-    <form method="post" action="/retention" class="stack">
-      @csrf
-      <input type="hidden" name="conference_id" value="{{ $conference['id'] }}">
-      <input type="hidden" name="confirmed" value="{{ $conference['confirmed'] ? '0' : '1' }}">
-      <label>{{ __('owner.retention.note') }}<span class="hint">{{ __('owner.retention.note_hint') }}</span>
-        <textarea name="note" required minlength="2" maxlength="500">{{ (int) old('conference_id') === $conference['id'] ? old('note') : '' }}</textarea></label>
-      <div class="actions">
-        @if ($conference['confirmed'])
-          <button type="submit" class="secondary">{{ __('owner.retention.withdraw') }}</button>
-        @else
-          <button type="submit" class="danger">{{ __('owner.retention.confirm') }}</button>
-        @endif
-      </div>
-    </form>
+    {{-- L340.6: each change behind a confirm page. --}}
+    @php($action = $conference['confirmed'] ? 'withdraw' : 'confirm')
+    <div class="actions"><a class="button" href="/retention/confirm?{{ http_build_query(['conference_id' => $conference['id'], 'action' => $action]) }}">{{ __("owner.retention.{$action}") }}</a></div>
   </div>
 @endforeach
 @if ($conferences === [])
