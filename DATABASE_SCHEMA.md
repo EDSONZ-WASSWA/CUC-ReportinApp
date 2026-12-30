@@ -10,6 +10,7 @@ Every new migration is described here **before** it is written: date, phase, fil
 
 | Date | Phase | Migration | Change | Why |
 |---|---|---|---|---|
+| 2026-12-31 | p11 | `2026_12_30_200010_add_outcome_reason_to_audit_findings.php` | Adds `audit_findings.outcome_reason` varchar(20), nullable, after `outcome`: `row_removed` when a confirmed finding closed `not_applied` because the row its correction names was gone, else null. Existing rows keep null (no finding has closed that way before: L336.8 refused such a confirmation). `down()` drops the column. | L336.9 |
 | 2026-12-31 | p11 | `2026_12_30_200009_name_finding_rows.php` | Data only, no schema change: an `audit_findings` row whose `path` or `correction.path` names a repeating-table row by place (`cash_book.3.fund_tithe`, inside blocks `<section>.<block>.<table>.3…`) gets the `~<id>` path of the row at that place in its report's current answers (the layout from the report's `form_versions.definition`; the rules frozen in the migration, no app code). A row without an id, or a place the report no longer holds, is left as it is. Only `path` and `correction` are updated, through the query builder, in chunks of 200 by id, and only while the finding's `updated_at`, `path` and status are as read: no model events, so statuses, values, timestamps and audit rows are untouched. Idempotent: an id path is never changed. `down()` does nothing. Runs after 200008, which gave every stored row its id. | L336.8 |
 | 2026-12-31 | p11 | `2026_12_30_200008_name_repeating_rows.php` | Data only, no schema change: every `submissions.answers` row of a `repeating_table` (top level and inside each block of a `blocks` section, the blocks `_meta` and `_totals` excepted; `_` keys such as `_totals` are not rows) gets `_row`, a random id of 10 characters `[a-z0-9]`, the rules of `SubmissionService::withRowIds` frozen in the migration (no app code): a valid id is kept, a row without one, or whose id an earlier row of its table holds, gets a new one. The table layout is read from the submission's own `form_versions.definition`. Drafts, returned and sent reports alike, soft-deleted ones too. Idempotent: a submission whose rows all hold valid distinct ids is not written. A query-builder update of `answers` only, in chunks of 200 by id, and only while the report's `answers_version` and `updated_at` are still as read (a save made meanwhile on a live site is never overwritten; that save named its rows itself): no model events, so `answers_version`, `updated_at`, status, figures, revisions and audit rows are untouched. Revision snapshots, offline copies and `_meta.removed` are kept as they are (read for printing and history only, never edited by path). `down()` does nothing (the ids are harmless). | L335, L336.2 |
 | 2026-12-30 | p11 | `2026_12_30_200007_seed_fund_columns.php` | Data only, no schema change: for each conference whose `money.fund_columns` setting row is missing or holds `[]`, the 15 funds of every paper (L304.1, D91) in the cash book's order, each active, with their kinds and the `combined_offering` group (frozen constants in the migration, no app code). A conference that already saved its own list is left as it is. `down()` removes only a row still equal to the seeded list. | D91, D92, L304.1 |
@@ -215,7 +216,7 @@ Unique `(submission_id, line, fund_key, alive_key)`: one live row per fund per r
 | `ended_by` | bigint unsigned | yes | FK → `users` |
 | `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
 
-### `audit_findings` (L310.4; migration `200005`)
+### `audit_findings` (L310.4; migration `200005`; `outcome_reason` `200010`)
 | Column | Type | Null | Notes |
 |---|---|---|---|
 | `id` | bigint unsigned | no | PK |
@@ -227,6 +228,7 @@ Unique `(submission_id, line, fund_key, alive_key)`: one live row per fund per r
 | `correction` | json | yes | `{path, old, new}` |
 | `status` | varchar(10) | no | `open`, `accepted`, `disputed`, `closed` |
 | `outcome` | varchar(12) | yes | `applied` or `not_applied` when closed |
+| `outcome_reason` | varchar(20) | yes | `row_removed` when it closed `not_applied` because its correction's row was gone (L336.9), else null |
 | `raised_by` | bigint unsigned | no | FK → `users` |
 | `answered_by` | bigint unsigned | yes | FK → `users` (the treasurer) |
 | `answered_at` | timestamp | yes | |
