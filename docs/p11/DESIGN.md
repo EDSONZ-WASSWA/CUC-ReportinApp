@@ -734,6 +734,16 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
    - Vitest for minors 1 and 2, the equal-version copy of minor 3, and nits 1 to 3 and 5.
    - Real test 16 again.
    - The whole Vitest suite once, `tsc` and lint.
+7. **The look at L336.8 (f698683, migration 200009): approve with nits.** Raise, confirm, the adjustment, prints, retention and the migration's compare-and-set are right. Added:
+   - **The auditor's screen names the row by id, and says what it saw (minor 4).** The row choice was built from the screen's own copy by place (`correctable.ts`). So a sent report edited between the screen loading and the raise still put the finding, and its `old`, on the next giver's row. The rule:
+     - the app sends `~id` when the row has one, and a row removed meanwhile gets 422;
+     - the raise also carries the value the auditor saw. If the cell now holds another value, the raise is refused with the existing `correction_stale`.
+   - **Migration 200009 converts only what it can be sure of (minor 5).** It turned a stored place into an id against the report as it is now, so a report edited after the raise fixed the finding to the wrong giver. The rule:
+     - a correction is converted only when the cell at that place still holds its `old`;
+     - a finding without a correction is converted only when its report has no edit or audit adjustment after the finding was raised;
+     - anything else keeps its place.
+     - 200009 has not been released, so it is corrected in place. The screenshot database's one converted finding goes when that database is rebuilt from seed before the full run (L322.3).
+   - **N6:** a finding whose row is gone shows "(removed row)" on its card, never the id.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
