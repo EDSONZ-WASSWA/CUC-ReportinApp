@@ -22,6 +22,7 @@ import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
 import { confirmationText, type Confirmations } from '../signOff';
 import { sectionHeadingText } from '../sectionLabel';
+import { rowId } from '../rowId';
 import { label, type Answers, type FieldDef, type FormDefinition, type RowDef, type SectionDef } from '../types';
 import type { Replaced, Rollups } from '../rollups';
 import { FieldControl } from './FieldControl';
@@ -749,10 +750,14 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
     .map((c) => (section.seed_rows_from && c.read_only ? { ...c, seeded: true } : c));
   const printed = book ? 0 : section.printed_rows ?? 0;
   const shown = Math.max(rows.length, Math.min(printed, 1)); // at least one editable row
-  const list = rows.length >= shown ? rows : [...rows, ...Array.from({ length: shown - rows.length }, () => ({}))];
+  // The printed blank row has its id before anything is typed in it, so its inputs stay when it becomes a row (L336).
+  const [spare] = useState(rowId);
+  const list = rows.length >= shown ? rows : [{ _row: spare }];
+  /** The path of a cell; a row the table does not hold yet is named by the id it will have. */
+  const cellPath = (i: number, key: string) => `${prefix}.${i < rows.length ? i : `~${spare}`}.${key}`;
   const phone = usePhone();
-  // L335: a row keeps its own inputs when rows above it come and go. A table's only row is keyed apart: it may get its id as it is typed in.
-  const rowKey = (row: any, i: number) => (printed > 0 && list.length === 1 ? 'first' : row?._row ?? i);
+  // L335: a row keeps its own inputs when rows above it come and go.
+  const rowKey = (row: any, i: number) => row?._row ?? i;
   // L326.2: added up from the rows on the screen, so it follows each figure typed.
   const totals = tableTotals(section, rows);
   // L330.3: a totalled column with no figure keeps its place, blank.
@@ -808,7 +813,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
                 <FieldControl
                   field={c}
                   value={row?.[c.key]}
-                  onChange={(v) => props.onChange?.(`${prefix}.${i}.${c.key}`, v)}
+                  onChange={(v) => props.onChange?.(cellPath(i, c.key), v)}
                   readOnly={props.readOnly}
                   locked={c.read_only || cellLocked(props, section.key, String(i), c.key)}
                   error={props.errors?.[`${prefix}.${i}.${c.key}`]}
@@ -843,7 +848,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
                   <FieldControl
                     field={c}
                     value={row?.[c.key]}
-                    onChange={(v) => props.onChange?.(`${prefix}.${i}.${c.key}`, v)}
+                    onChange={(v) => props.onChange?.(cellPath(i, c.key), v)}
                     readOnly={props.readOnly}
                     locked={c.read_only || cellLocked(props, section.key, String(i), c.key)}
                     error={props.errors?.[`${prefix}.${i}.${c.key}`]}

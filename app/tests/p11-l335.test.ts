@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { byRowId, oneEntryPerRow, reconcile, sendable, type RowsByTable } from '../src/features/forms/afterSave';
+import { addConflicts, byRowId, oneEntryPerRow, reconcile, sendable, type RowsByTable } from '../src/features/forms/afterSave';
 import { fieldLabelForPath } from '../src/features/forms/fieldLabel';
 import { diffPaths, readPath, removePath, writePath } from '../src/features/forms/paths';
 import { nameNewRows, rowId } from '../src/features/forms/rowId';
@@ -119,6 +119,13 @@ describe('a conflict waits for the choice (L335, review major 3 and minor 1)', (
     expect((out.answers.h as Answers).book_no).toBe('4');
   });
 
+  it('the server\'s entry and the device\'s for one path are asked once, with the name', () => {
+    const server = { path: at(bosa), by: 'A' };
+    expect(addConflicts([], [server, { path: at(bosa), by: 'someone' }])).toEqual([server]);
+    const held = [server];
+    expect(addConflicts(held, [{ path: at(bosa), by: 'someone' }])).toBe(held);
+  });
+
   it('a 409 for a removed row offers it once: restore sends the whole row, leave removes it', () => {
     const local = { h: {}, book: [akello, { ...bosa, a: 7 }] };
     const list = oneEntryPerRow(
@@ -194,6 +201,13 @@ describe('what is typed is what is stored (L335, review major 2)', () => {
     expect((after.answers.h as Answers).note).toBe('Members travel far and ');
     expect(after.dirty).toEqual([]);
     expect(after.conflicts).toEqual([]);
+  });
+
+  it('a server that cuts the outer spaces raises no conflict and does not take the text from under the cursor', () => {
+    const local = { h: { note: 'far and ' }, book: [] };
+    const after = reconcile({ sections, changed: ['h.note'], base: { h: {}, book: [] }, sent: clone(local), local, server: { h: { note: 'far and' }, book: [] }, focus: 'h.note' });
+    expect(after.conflicts).toEqual([]);
+    expect((after.answers.h as Answers).note).toBe('far and ');
   });
 
   it('a half-typed date, month or number is not passed on', () => {

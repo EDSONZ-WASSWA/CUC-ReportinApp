@@ -9,22 +9,19 @@ describe('diffPaths', () => {
     expect(diffPaths(prev, next)).toEqual(['a.a1']);
   });
 
-  it('diffs repeating-table rows positionally', () => {
-    const prev = { media: [{ organisation: 'A' }, { organisation: 'B' }] };
-    const next = { media: [{ organisation: 'A' }, { organisation: 'C' }] };
-    expect(diffPaths(prev, next)).toEqual(['media.1.organisation']);
+  it('names a changed, removed or added row by its id', () => {
+    const [a, b] = [{ _row: 'aaaaaaaaaa', organisation: 'A' }, { _row: 'bbbbbbbbbb', organisation: 'B' }];
+    expect(diffPaths({ media: [a, b] }, { media: [a, { ...b, organisation: 'C' }] })).toEqual(['media.~bbbbbbbbbb.organisation']);
+    expect(diffPaths({ media: [a, b] }, { media: [b] })).toEqual(['media.~aaaaaaaaaa']);
+    expect(diffPaths({ media: [] }, { media: [a] })).toEqual(['media.~aaaaaaaaaa']);
   });
 
-  it('lists the row path when a repeating row is deleted', () => {
-    const prev = { media: [{ organisation: 'A' }, { organisation: 'B' }] };
-    const next = { media: [{ organisation: 'A' }] };
-    expect(diffPaths(prev, next)).toEqual(['media.1']);
-  });
-
-  it('lists the row path when a repeating row is added', () => {
-    const prev = { media: [] };
-    const next = { media: [{ organisation: 'A', subs: 10 }] };
-    expect(diffPaths(prev, next)).toEqual(['media.0']);
+  it('sends a table with a row without an id whole, never a row by its place (L336)', () => {
+    const rows = [{ organisation: 'A' }, { organisation: 'B' }];
+    expect(diffPaths({ media: rows }, { media: [rows[0]!, { organisation: 'C' }] })).toEqual(['media']);
+    expect(diffPaths({ media: rows }, { media: [rows[0]!] })).toEqual(['media']);
+    expect(diffPaths({ media: [] }, { media: [{ organisation: 'A' }] })).toEqual(['media']);
+    expect(diffPaths({ media: rows }, { media: rows.map((r) => ({ ...r })) })).toEqual([]);
   });
 
   it('ignores _meta (server-owned)', () => {

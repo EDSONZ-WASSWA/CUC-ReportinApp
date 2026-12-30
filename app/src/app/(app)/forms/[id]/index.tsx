@@ -16,11 +16,12 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
-import { byRowId, oneEntryPerRow, reconcile, rowPath, sendable, type RowsByTable } from '../../../../features/forms/afterSave';
+import { addConflicts, byRowId, isOldAnswer, reconcile, rowPath, sendable } from '../../../../features/forms/afterSave';
+import { holdRefusal, type RefusalDetails } from '../../../../features/forms/refusal';
 import { FieldFocus } from '../../../../features/forms/fieldFocus';
 import { nameNewRows, rowId } from '../../../../features/forms/rowId';
 import { editedPaths, typedPaths } from '../../../../features/forms/calculatedPaths';
-import { settleMarks, dropCovered, isMarkConflict } from '../../../../features/forms/markConflicts';
+import { settleMarks, dropCovered } from '../../../../features/forms/markConflicts';
 import { resolveChoices } from '../../../../features/forms/resolveChoices';
 import { toReview, classifyEditFailure } from '../../../../features/forms/editReview';
 import { editErrorText } from '../../../../features/forms/editErrors';
@@ -60,7 +61,7 @@ import { cashBookSection, definitionPart } from '../../../../features/treasury/l
 import { useScreenTitles } from '../../../../features/treasury/live/useScreenTitles';
 import { applyRollups, lockedPaths, type Replaced, type Rollups } from '../../../../features/forms/rollups';
 
-type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
+type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline' | 'choose';
 
 /**
  * Fill screen — shared draft editor (spec 3, 9.9). Autosaves 1.5s after the last
@@ -139,9 +140,9 @@ export default function FillScreen() {
   const conflictsRef = useRef<DraftConflict[]>([]);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const holdConflicts = useCallback((found: DraftConflict[]) => {
-    const fresh = found.filter((c) => !conflictsRef.current.some((o) => o.path === c.path));
-    if (fresh.length === 0) return;
-    conflictsRef.current = [...conflictsRef.current, ...fresh];
+    const next = addConflicts(conflictsRef.current, found);
+    if (next === conflictsRef.current) return;
+    conflictsRef.current = next;
     setConflicts(conflictsRef.current);
     setConflictsOpen(true);
   }, []);
@@ -323,11 +324,9 @@ export default function FillScreen() {
             setSync('offline');
           } else if (e instanceof ApiError && e.status === 409 && e.code === 'draft_conflict' && id) {
             // D66: the server kept every other path; the user chooses theirs or mine for these.
-            const d = e.details as { paths?: DraftConflict[]; answers_version?: number; dropped_rows?: RowsByTable } | undefined;
-            const list = oneEntryPerRow(d?.paths ?? [], current);
-            // A mark-and-value conflict covers the value path too, so the server's copy of it merges in below.
-            const conflictPaths = list.flatMap((c) => (isMarkConflict(c) ? [c.path, c.value_path] : [c.path]));
-            if (d?.answers_version) versionRef.current = d.answers_version;
+            const d = e.details as RefusalDetails | undefined;
+            holdRefusal({ details: d, sent: current, baseline: baselineRef.current, hold: holdConflicts });
+            // The version moves on with the server's copy: without it, the next poll still brings theirs.
             void pollSubmission(id, null).then((res) => {
               if (res.notModified) return;
               etagRef.current = res.etag;
@@ -338,14 +337,13 @@ export default function FillScreen() {
               // What the save did merge is stored; the conflicting paths stay the screen's until the choice.
               const after = reconcile({
                 sections: res.submission.definition?.sections, changed: changedRef.current, base: sent, local: answersRef.current ?? {},
-                server: remote, sent, sentPaths: paths, seen, inFlight: [...flyingRef.current].flat(), dropped: d?.dropped_rows, held: [...heldPaths(), ...conflictPaths], focus: focusRef.current,
+                server: remote, sent, sentPaths: paths, seen, inFlight: [...flyingRef.current].flat(), dropped: d?.dropped_rows, held: heldPaths(), focus: focusRef.current,
               });
               changedRef.current = after.dirty;
               answersRef.current = after.answers;
               setDraftAnswers(after.answers);
-              // The server's entry wins over the device's own for the same path: it says who.
-              holdConflicts([...list, ...after.conflicts]);
-            }).catch(() => holdConflicts(list));
+              holdConflicts(after.conflicts);
+            }).catch(() => undefined);
             setSync('failed');
           } else {
             setSync('failed');
@@ -376,6 +374,18 @@ export default function FillScreen() {
     try {
       const res = await pollSubmission(id, etagRef.current);
       if (res.notModified) return;
+      // L336: an answer older than the last save would move the screen back and look like someone else's change.
+      const version = res.submission.answers_version;
+      if (isOldAnswer(version, versionRef.current)) {
+        // The answers are not news; the weekly reports' figures may be, and what waits still goes.
+        if (version === versionRef.current) {
+          etagRef.current = res.etag;
+          noteReplaced(applyRollups(answersRef.current ?? {}, res.submission.rollups).replaced);
+          if (res.submission.rollups) setRollups(res.submission.rollups);
+          if (changedRef.current.length > 0) flush();
+        }
+        return;
+      }
       etagRef.current = res.etag;
       const remote = asAnswers(res.submission.answers, res.submission.definition);
       const base = baselineRef.current;
@@ -735,7 +745,7 @@ export default function FillScreen() {
     </GlassCard>
   ) : null;
   const syncIndicator = (
-    <SyncIndicator state={sync} savedAt={savedAt} pending={pendingCount} updatedBy={updatedBy} onRetry={() => { setSync('idle'); flush(); }} />
+    <SyncIndicator state={conflicts.length > 0 ? 'choose' : sync} savedAt={savedAt} pending={pendingCount} updatedBy={updatedBy} onRetry={() => { setSync('idle'); flush(); }} />
   );
   const backLink = (
     <Pressable accessibilityRole="button" onPress={() => router.push('/(app)/forms' as never)} style={phone ? styles.backHit : undefined}>
@@ -894,6 +904,7 @@ function SyncIndicator({ state, savedAt, pending, updatedBy, onRetry }: {
         </View>
       ) : null}
       {state === 'offline' ? <Text style={[styles.syncText, { color: theme.warnText }]}>{t('fill.offline_pending', { count: pending })}</Text> : null}
+      {state === 'choose' ? <Text style={[styles.syncText, { color: theme.warnText }]}>{t('fill.waiting_choice')}</Text> : null}
       {state === 'failed' ? (
         <Pressable onPress={onRetry} accessibilityRole="button">
           <Text style={[styles.syncText, { color: theme.danger }]}>{t('fill.not_saved_retry')}</Text>

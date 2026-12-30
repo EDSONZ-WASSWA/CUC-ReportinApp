@@ -21,6 +21,7 @@ use App\Support\CurrentConference;
 use App\Support\Settings\Settings;
 use Database\Seeders\ProposedFormsSeeder;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
@@ -690,4 +691,131 @@ test('the paper, its PDF and its Excel file print no row id (L335)', function ()
             expect($printed)->not->toContain($id);
         }
     }
+});
+
+/** PUT a draft save of the head's book number and one other-currencies row with spaces around their text (L335.4). */
+function p3354Typed(User $treasurer, Submission $draft): TestResponse
+{
+    return test()->putJson("/api/v1/submissions/{$draft->id}", [
+        'answers' => ['head' => ['book_no' => '  B12 '], 'other_currencies' => [['_row' => 'usdnotes01', 'currency' => ' USD ', 'denomination' => '100  ']]],
+        'changed_paths' => ['head.book_no', 'other_currencies.~usdnotes01'],
+        'base_version' => $draft->refresh()->answers_version,
+    ], p322H($treasurer));
+}
+
+test('a draft save through PUT keeps text exactly as typed, leading and trailing spaces included, and GET returns it so (L335.4)', function () {
+    [, $treasurer, $form] = p322Setup('Typed Route Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+
+    p3354Typed($treasurer, $draft)->assertOk()->assertJsonPath('submission.answers.head.book_no', '  B12 ');
+    $this->getJson("/api/v1/submissions/{$draft->id}", p322H($treasurer))->assertOk()
+        ->assertJsonPath('submission.answers.head.book_no', '  B12 ')
+        ->assertJsonPath('submission.answers.other_currencies.0._row', 'usdnotes01')
+        ->assertJsonPath('submission.answers.other_currencies.0.currency', ' USD ')
+        ->assertJsonPath('submission.answers.other_currencies.0.denomination', '100  ');
+});
+
+test('the send through POST /submit trims the text the draft kept as typed (L335.4)', function () {
+    [, $treasurer, $form] = p322Setup('Trimmed Send Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    p3354Typed($treasurer, $draft)->assertOk();
+    $warnings = array_column(array_filter(p322In(fn () => SubmissionService::preview($draft->refresh()))['violations'], fn ($v) => $v['severity'] === 'warning'), 'id');
+
+    $this->postJson("/api/v1/submissions/{$draft->id}/submit", ['acknowledged_warnings' => $warnings], p322H($treasurer))->assertOk()
+        ->assertJsonPath('submission.status', 'submitted');
+    $this->getJson("/api/v1/submissions/{$draft->id}", p322H($treasurer))->assertOk()
+        ->assertJsonPath('submission.answers.head.book_no', 'B12')
+        ->assertJsonPath('submission.answers.other_currencies.0.currency', 'USD')
+        ->assertJsonPath('submission.answers.other_currencies.0.denomination', '100');
+});
+
+/** A value without any `_row`, at any depth: rows as they were stored before L335. */
+function p336Strip(mixed $value): mixed
+{
+    if (! is_array($value)) {
+        return $value;
+    }
+    unset($value['_row']);
+
+    return array_map('p336Strip', $value);
+}
+
+/** The stored row of a submission as the database holds it (no model, no casts but the answers'). */
+function p336Row(int $id): array
+{
+    $row = DB::table('submissions')->where('id', $id)->first(['answers', 'answers_version', 'updated_at', 'status']);
+
+    return ['answers' => json_decode((string) $row->answers, true), 'answers_version' => $row->answers_version, 'updated_at' => $row->updated_at, 'status' => $row->status];
+}
+
+test('the migration names every stored repeating row, in a draft, a sent report and a block table; run again it changes nothing; versions, timestamps and figures stay (L336.2)', function () {
+    [, $treasurer, $form] = p322Setup('Migrated Rows Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-07', p330Rows());
+    $sent = p335Send($treasurer, $form, '2026-11-14', ['cash_book' => p330Rows()]);
+    $blocks = p325Draft($treasurer, $form, '2026-10-31', p330Rows());
+
+    // A version of the form whose blocks section holds a table, for the third report.
+    $copy = p322In(function () use ($blocks) {
+        $version = FormVersion::query()->findOrFail($blocks->form_version_id);
+        $copy = $version->replicate(['alive_key']);
+        $copy->forceFill(['version' => $version->version + 10, 'published_at' => null])->save();
+
+        return $copy;
+    });
+    $definition = $copy->definition;
+    $definition['sections'][] = ['key' => 'church', 'layout' => 'blocks', 'block_sections' => [
+        ['key' => 'items', 'layout' => 'repeating_table', 'columns' => [['key' => 'name', 'type' => 'text']]],
+    ]];
+    DB::table('form_versions')->where('id', $copy->id)->update(['definition' => json_encode($definition)]);
+
+    // Rows as stored before L335: no ids. The draft keeps one valid id, and repeats it on its last row.
+    $answers = fn (Submission $s) => p336Strip(p336Row($s->id)['answers']);
+    $old = $answers($draft);
+    $old['cash_book'][0]['_row'] = 'keepmeplz1';
+    $old['cash_book'][2]['_row'] = 'keepmeplz1';
+    $withBlocks = [...$answers($blocks), 'church' => [
+        '_meta' => ['scope' => 'per_church'],
+        '_district' => ['_church_name' => 'All churches in the district', 'items' => [['name' => 'a'], ['name' => 'b']]],
+        'church_1' => ['_church_id' => 1, 'items' => [['name' => 'x'], '_totals' => ['name' => null]]],
+    ]];
+    DB::table('submissions')->where('id', $draft->id)->update(['answers' => json_encode($old)]);
+    DB::table('submissions')->where('id', $sent->id)->update(['answers' => json_encode($answers($sent))]);
+    DB::table('submissions')->where('id', $blocks->id)->update(['answers' => json_encode($withBlocks), 'form_version_id' => $copy->id]);
+    $before = array_map(fn (Submission $s) => p336Row($s->id), ['draft' => $draft, 'sent' => $sent, 'blocks' => $blocks]);
+    expect(json_encode($before['sent']['answers']))->not->toContain('"_row"');
+    $revisions = DB::table('submission_revisions')->count();
+    $audits = DB::table('audit_logs')->count();
+
+    $migration = require database_path('migrations/2026_12_30_200008_name_repeating_rows.php');
+    $migration->up();
+    $after = array_map(fn (Submission $s) => p336Row($s->id), ['draft' => $draft, 'sent' => $sent, 'blocks' => $blocks]);
+
+    $ids = fn (array $rows) => array_column(array_filter($rows, fn ($k) => ! str_starts_with((string) $k, '_'), ARRAY_FILTER_USE_KEY), '_row');
+    $named = fn (array $rows) => expect($ids($rows))->toHaveCount(count(array_filter(array_keys($rows), fn ($k) => ! str_starts_with((string) $k, '_'))))
+        ->each->toMatch('/^[a-z0-9]{10}$/')
+        ->and(array_values(array_unique($ids($rows))))->toBe($ids($rows));
+    $named($after['draft']['answers']['cash_book']);
+    $named($after['sent']['answers']['cash_book']);
+    $named($after['sent']['answers']['cash'] ?? []);
+    $named($after['blocks']['answers']['church']['_district']['items']);
+    $named($after['blocks']['answers']['church']['church_1']['items']);
+    expect($after['draft']['answers']['cash_book'][0]['_row'])->toBe('keepmeplz1')
+        ->and($after['draft']['answers']['cash_book'][2]['_row'])->not->toBe('keepmeplz1')
+        ->and($after['blocks']['answers']['church']['church_1']['items']['_totals'])->toBe(['name' => null])
+        ->and($after['blocks']['answers']['church']['_meta'])->toBe(['scope' => 'per_church'])
+        ->and(count($ids($after['sent']['answers']['cash_book'])))->toBe(3);
+    foreach (['draft', 'sent', 'blocks'] as $which) {
+        // Only the ids were added: every figure, the version, the timestamp and the status are as they were.
+        expect(p336Strip($after[$which]['answers']))->toBe(p336Strip($before[$which]['answers']))
+            ->and($after[$which]['answers_version'])->toBe($before[$which]['answers_version'])
+            ->and($after[$which]['updated_at'])->toBe($before[$which]['updated_at'])
+            ->and($after[$which]['status'])->toBe($before[$which]['status']);
+    }
+    expect(DB::table('submission_revisions')->count())->toBe($revisions)
+        ->and(DB::table('audit_logs')->count())->toBe($audits)
+        ->and($sent->refresh()->status)->toBe('submitted');
+
+    // Run again: nothing changes.
+    (require database_path('migrations/2026_12_30_200008_name_repeating_rows.php'))->up();
+    expect(array_map(fn (Submission $s) => p336Row($s->id), ['draft' => $draft, 'sent' => $sent, 'blocks' => $blocks]))->toBe($after);
 });

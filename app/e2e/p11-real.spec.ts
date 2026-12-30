@@ -651,7 +651,8 @@ test.describe('phase 11 real API', () => {
     const made = await call(request, TREASURER, 'POST', 'forms/church_weekly/periods/71/draft', {});
     const id = made.body.submission.id;
     const read = async () => (await call(request, TREASURER, 'GET', `submissions/${id}`)).body.submission;
-    const rowsOf = (sub: any) => Object.entries(sub.answers.cash_book ?? {}).filter(([k]) => k !== '_totals').map(([, row]) => row as any);
+    // The row ids are left out of the comparisons: rows stored before L335 get theirs on the first save.
+    const rowsOf = (sub: any) => Object.entries(sub.answers.cash_book ?? {}).filter(([k]) => k !== '_totals').map(([, { _row, ...row }]: [string, any]) => row as any);
     const money = (r: any) => Object.entries(r).filter(([k]) => /^(fund|local)_/.test(k)).reduce((sum, [, v]) => sum + Number(v ?? 0), 0);
     const log = async (step: string) => {
       const sub = await read();
@@ -831,17 +832,17 @@ test.describe('phase 11 real API', () => {
   });
 
   test('16. two people on one cash book: a removed row stays removed and the other\'s typing lands on its own row (L335)', async ({ browser, request }) => {
-    // The second treasurer, where the scratch database holds one; else a second session of the same treasurer.
-    const other = await tokenFor(request, TREASURER_2).then(() => TREASURER_2, () => TREASURER);
-    fact('16. second session', other.id);
+    // The second person is the assistant treasurer of the same church (D63).
+    const other = TREASURER_2;
     const id = (await call(request, TREASURER, 'POST', 'forms/church_weekly/periods/71/draft', {})).body.submission.id;
     const read = async () => (await call(request, TREASURER, 'GET', `submissions/${id}`)).body.submission;
-    const book = async () => ((await read()).answers.cash_book ?? []) as any[];
+    const rowsIn = (sub: any) => Object.entries(sub.answers.cash_book ?? {}).filter(([k]) => k !== '_totals').map(([, row]) => row as any);
+    const book = async () => rowsIn(await read());
     const brief = (rows: any[]) => rows.map((r) => [r._row, r.giver?.name ?? 'loose', r.fund_tithe ?? null]);
 
     // Four named rows to start from.
     let sub = await read();
-    const rows = (sub.answers.cash_book ?? []) as any[];
+    const rows = rowsIn(sub);
     const missing = ['Akello Grace', 'Bosa Peter', 'Cato John', 'Daka Mary'].slice(0, Math.max(0, 4 - rows.length));
     if (missing.length > 0) {
       const added = missing.map((name, i) => ({ _row: `t16${String(Date.now() % 1_000_000).padStart(6, '0')}${i}`, giver: { ...rows[0]?.giver, name }, fund_tithe: 1000 }));
@@ -876,7 +877,8 @@ test.describe('phase 11 real API', () => {
     expect(after.map((r) => r._row)).toEqual(before.filter((_, i) => i !== 1).map((r) => r._row));
     for (const s of [a, b]) {
       await expect(s.page.getByRole('button', { name: /^Name: / })).toHaveCount(after.length, { timeout: SLOW });
-      await expect(tithe(s, 1)).toHaveValue(/./);
+      // Each screen has the other's figure before the next step.
+      await expect.poll(async () => (await tithe(s, 1).inputValue()).replace(/,/g, ''), { timeout: SLOW }).toBe(String(value));
     }
 
     // B types in a row A removes before B has seen the removal: B is asked, and nothing is sent for the row until then.
@@ -887,9 +889,13 @@ test.describe('phase 11 real API', () => {
     await expect(dialog).toBeVisible({ timeout: SLOW });
     await expect.poll(async () => (await book()).length, { timeout: SLOW }).toBe(after.length - 1);
     await shots(b.page, 'conflict-dialog');
-    await b.page.getByRole('button', { name: /close/i }).filter({ visible: true }).first().click();
+    // The backdrop lies under the panel; Escape closes the dialog as a tap beside it does.
+    await b.page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(b.page.getByText(/Changes waiting for your choice/).filter({ visible: true }).first()).toBeVisible();
+    // L336: the save state says what waits, not that the save failed.
+    await expect(b.page.getByText('Waiting for your choice').filter({ visible: true }).first()).toBeVisible();
+    await expect(b.page.getByText('Not saved — tap to retry')).toHaveCount(0);
     await shots(b.page, 'conflict-banner');
     await b.page.waitForTimeout(17_000);
     expect((await book()).some((r) => r._row === gone._row), 'not sent before the choice').toBe(false);
