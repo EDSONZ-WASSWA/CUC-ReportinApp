@@ -213,6 +213,14 @@ Copy these into `DECISIONS.md` in phase 0 as D1 to D14. Do not ask them again. A
   - The full run of every suite (D85), after the last phase and before the final pull request, catches the rest. Its failures are fixed before that pull request.
 - **D95 (29 December 2026, the confirmation step of L265.8). No second confirmation: the IT admin's approval stands.** The owner first answered "let a second person confirm before its active", and then withdrew it the same day: "no leave out the confirmation, please". So the IT admin approves accounts and postings as D37 says (a treasurer's registration stays with the district's pastor or associate), and every approval is announced as L265.8 built it: on the officers' "Account changes" feed and to the district's pastors. L265.11 (aeac1af) is withdrawn and was not built. Answers the question of L265.8.
 
+## Answers, 30 December 2026
+
+- **D96 (30 December 2026). The Lead merged phase 11's pull requests, this once, with the owner's leave.** The owner asked "Cant you merge them your self??" and chose "Yes, merge these now":
+  - The Lead merged #69, #71, #75, #76 and #79 to #93 in that order, each with a merge commit. Phase 11 went first because its branch already held phase 9's last part with its conflicts resolved.
+  - GitHub marked #70 and #73 merged by itself, since their commits were already in `main`.
+  - Phase 10's pull requests (#68, #72, #74, #77, #78) stay open. Phase 10 joins `main` through the combined branch of the full system test, where its conflicts with phase 11 are resolved.
+  - The rule that the Lead never merges its own pull requests (D84, D88, D89) stays in force for every later pull request.
+
 ## Lead decisions (D84), pending the owner's review
 
 - **L1–L16 (phase 2).** Recorded with their reasons in `docs/p2/DESIGN.md`: two pull requests (settings, then structure); a typed settings registry with values in the database; wording tokens; fund columns as an empty setting until phase 11; UGX denominations from the paper; one conference clock; fiscal year and week start from the next period; idle timeout read from its setting; dashboard figure sources; one translations overlay table that never creates form versions; translations cached on the device; "missing Luganda" rule; role rights stay in code (D2, D19); build-time brand file for the native app name; a public and a signed-in `GET /config`.
