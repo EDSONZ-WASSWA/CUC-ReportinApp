@@ -743,4 +743,48 @@ test.describe('phase 11 real API', () => {
     fact('3. TOTAL row on screen', (await total.innerText()).replace(/\n/g, ' | '));
     await done(s);
   });
+
+  test('14. the district monthly report saves once for each thing typed (L331)', async ({ browser, request }) => {
+    const mine = (await call(request, PASTOR, 'GET', 'my/forms')).body.data as { form: { key: string }; period: { id: number }; submission_id: number | null; display_status: string }[];
+    const item = mine.find((i) => i.form.key === 'district_monthly' && !['submitted', 'late_submitted'].includes(i.display_status))!;
+    const id = item.submission_id ?? (await call(request, PASTOR, 'POST', `forms/district_monthly/periods/${item.period.id}/draft`, {})).body.submission.id;
+    const read = async () => (await call(request, PASTOR, 'GET', `submissions/${id}`)).body.submission;
+
+    const s = await open(browser, request, PASTOR, `/forms/${id}`);
+    const writes: string[][] = [];
+    s.page.on('request', (r) => { if (r.url().startsWith(API) && r.method() === 'PUT') writes.push(r.postDataJSON()?.changed_paths); });
+    const submitted = s.page.getByLabel('Number of churches that submitted monthly financial reports', { exact: true });
+    await submitted.waitFor();
+    await s.page.waitForTimeout(8000);
+    fact('writes on opening', writes);
+    writes.length = 0;
+
+    // A new figure each run, so there is always something to save. The organised churches come from the register.
+    const before = (await read()).answers;
+    const count = (Number(before.e?.e_submitted ?? 0) % 3) + 1;
+    const organised = Number(before.a?.a_organised_churches ?? 0);
+    await submitted.fill(String(count));
+    await expect.poll(async () => (await read()).answers.e?.e_not_submitted, { timeout: SLOW }).toBe(organised - count);
+    await s.page.waitForTimeout(15_000);
+    fact('writes after section E', writes);
+    expect(writes).toHaveLength(1);
+    writes.length = 0;
+
+    const visits = s.page.getByLabel('Churches visited during the month', { exact: true });
+    await visits.fill(String(Number(before.b?.b1 ?? 0) % 9 + 1));
+    await expect.poll(async () => (await read()).answers.b?.b1, { timeout: SLOW }).toBe(Number(before.b?.b1 ?? 0) % 9 + 1);
+    await s.page.waitForTimeout(15_000);
+    fact('writes after section B', writes);
+    expect(writes).toHaveLength(1);
+    await expect(s.page.getByText('Saved · synced').filter({ visible: true }).first()).toBeVisible();
+    const after = await read();
+    writes.length = 0;
+    // L332: a row added and left blank is nothing to save.
+    await button(s.page, 'Add row').first().click();
+    await s.page.waitForTimeout(5000);
+    fact('writes after Add row', writes);
+    expect(writes).toHaveLength(0);
+    fact('GET', { submission: id, answers_version: after.answers_version, a_organised_churches: after.answers.a?.a_organised_churches, e_submitted: after.answers.e?.e_submitted, e_not_submitted: after.answers.e?.e_not_submitted });
+    await done(s);
+  });
 });
