@@ -742,7 +742,7 @@ The app lock (L279) is in place, so `native` sessions now end after `session.pho
 | *new* `session.phone_idle_days` | session | integer 1–90 | 14 | IT admin |
 | *new* `security.app_lock_minutes` | security | integer 1–60 | 5 | IT admin |
 
-- Groups (changed), in order: `organisation`, `calendar`, `money`, `languages`, `dashboard`, `session`, `security`, `backups`, *new* `app`, `privacy`, *new* `portal`, `health`, `alerts`. `GET /admin/settings` lists a group only when it has a key the IT admin may edit, so it adds `app` (the two store links) and no other group; `privacy` stays its last group (L254.1).
+- Groups (changed), in order: `organisation`, `calendar`, `money`, `languages`, `dashboard`, `session`, `security`, `backups`, *new* `app`, `privacy`, *new* `portal`, `health`, `alerts`. `GET /admin/settings` lists a group only when it has a key the IT admin may edit, so phase 10 adds `app` (the two store links) and no other group; `privacy` stays its last group (L254.1). With phase 11 the order is `… backups, treasury, app, privacy, portal, health, alerts` (L339.1).
 - Every change, in the portal or the console, writes `settings.update {key, old, new}`.
 - The five default breach steps: "Contain the breach", "Assess the risk to the people affected", "Notify the Personal Data Protection Office", "Tell the people affected, if the risk calls for it", "Review what happened and what will change".
 - The settings screen of the app renders the new keys it lists as it renders `integer` and `url` settings today. `ip_list` and `lines` appear only in the portal.
