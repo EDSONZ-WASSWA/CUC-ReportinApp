@@ -403,7 +403,8 @@ final class SubmissionService
             }
         }
 
-        return $answers;
+        // L335: a seeded row holds its id from the start, so the app can name it.
+        return self::withRowIds($definition, $answers);
     }
 
     /** A church's empty row in a church table or blocks section: its id, name and every declared column blank. */
@@ -545,14 +546,26 @@ final class SubmissionService
                     fn (string $p) => ! NaFlags::isPath($p) || NaFlags::allows($definition, NaFlags::keyOf($p))));
             }
 
-            if ($changedPaths !== null && $editor && $baseVersion !== null) {
-                $theirs = DraftFieldEdit::query()->with('user:id,name')
-                    ->where('submission_id', $submission->id)->where('user_id', '!=', $editor->id)
-                    ->where('answers_version', '>', $baseVersion)->orderBy('id')->get();
-                $mergedWith = $theirs->pluck('user')->filter()->unique('id');
+            $removedRows = [];
+            // L335: a path into a row named by its id (`<table>.~<id>.<column>`).
+            $rowCells = $changedPaths !== null
+                && collect($changedPaths)->contains(fn (string $p) => preg_match('/\.~[a-z0-9]{10}\./', $p) === 1);
+            if ($changedPaths !== null && ($rowCells || ($editor && $baseVersion !== null))) {
                 $mine = self::sanitise($definition, $clientAnswers, $submission, asSent: true);
-                [$conflicts, $excluded] = self::draftConflicts($definition, $submission, $theirs, $changedPaths, $mine, $naFlags ?? []);
-                $changedPaths = array_values(array_diff($changedPaths, $excluded));
+                if ($rowCells) {
+                    // L335: a cell path to a row someone removed is not written; it is a conflict.
+                    [$conflicts, $removedRows] = self::removedRowConflicts($submission, $changedPaths, $mine);
+                    $changedPaths = array_values(array_diff($changedPaths, array_column($conflicts, 'path')));
+                }
+                if ($editor && $baseVersion !== null) {
+                    $theirs = DraftFieldEdit::query()->with('user:id,name')
+                        ->where('submission_id', $submission->id)->where('user_id', '!=', $editor->id)
+                        ->where('answers_version', '>', $baseVersion)->orderBy('id')->get();
+                    $mergedWith = $theirs->pluck('user')->filter()->unique('id');
+                    [$clashes, $excluded] = self::draftConflicts($definition, $submission, $theirs, $changedPaths, $mine, $naFlags ?? []);
+                    $conflicts = [...$conflicts, ...$clashes];
+                    $changedPaths = array_values(array_diff($changedPaths, $excluded));
+                }
                 // L196 (D2): members' giving in a conflict is shown only to D2, and that is a read.
                 $conflicts = self::guardConflictGiving($submission, $editor, $conflicts);
             }
@@ -563,8 +576,15 @@ final class SubmissionService
             $sanitised = self::applyPaths($submission, $clientAnswers, $changedPaths, $moved, $dropped);
             if ($changedPaths !== null && $editor) {
                 // L330.1 (D66): the rows a dropped blank row moved count as changed by this save, so
-                // a concurrent edit naming one of them is a conflict, not a stray part-row.
-                foreach (array_values(array_unique([...$changedPaths, ...$moved])) as $path) {
+                // a concurrent edit naming one of them is a conflict, not a stray part-row. L335: a
+                // dropped row is recorded by its id too, so a later row_removed names who dropped it.
+                $droppedPaths = [];
+                foreach ($dropped as $table => $ids) {
+                    foreach ($ids as $id) {
+                        $droppedPaths[] = "{$table}.~{$id}";
+                    }
+                }
+                foreach (array_values(array_unique([...$changedPaths, ...$moved, ...$droppedPaths])) as $path) {
                     DraftFieldEdit::create([
                         'conference_id' => $submission->conference_id,
                         'submission_id' => $submission->id,
@@ -587,7 +607,8 @@ final class SubmissionService
             // Phase 11 (L307.4): a live church's `rollup` figures come from the final weekly totals.
             [$sanitised] = RollupFill::apply($submission, $definition->data, $sanitised);
             [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras] = self::contextData($submission);
-            $recalculated = Calculator::recalculate($definition, $sanitised, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
+            // L335: every repeating row keeps (or gets) its id, the derived and seeded rows too.
+            $recalculated = self::withRowIds($definition, Calculator::recalculate($definition, $sanitised, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras));
             $completeness = Completeness::measure($definition, $recalculated, $flags);
             if (($offline['removed'] ?? []) !== []) {
                 // The old screen's answers to fields the new version dropped stay with the others (unread).
@@ -606,13 +627,13 @@ final class SubmissionService
                 self::notifyMerged($submission, $editor, $mergedWith, $conflicts, $resolvedPaths ?? []);
             }
 
-            return [$submission->refresh(), $conflicts, $dropped];
+            return [$submission->refresh(), $conflicts, $dropped, $removedRows];
         });
-        [$saved, $conflicts, $dropped] = $result;
+        [$saved, $conflicts, $dropped, $removedRows] = $result;
         $droppedRows = self::droppedRows($dropped);
         if ($conflicts !== []) {
             // What merged is committed; the client chooses for the remaining paths and re-sends.
-            throw new DraftConflictException($conflicts, $saved->answers_version, $droppedRows);
+            throw new DraftConflictException($conflicts, $saved->answers_version, $droppedRows, $removedRows);
         }
 
         return $saved;
@@ -689,6 +710,59 @@ final class SubmissionService
     }
 
     /**
+     * L335: the cell paths of this save that name, by its id, a row the stored table no longer holds
+     * while the client's answers still hold it (someone removed it). Each is a `row_removed`
+     * conflict entry and is not written; a row this save adds by a whole-row path is held. `by` and
+     * `at` name the latest recorded edit of that row (its removal, a clear that dropped it), else null.
+     *
+     * @param  list<string>  $paths
+     * @param  array<string, mixed>  $mine  the client's answers as sent (sanitised)
+     * @return array{0: list<array<string, mixed>>, 1: array<string, list<string>>} the entries, and the ids by table path
+     */
+    private static function removedRowConflicts(Submission $submission, array $paths, array $mine): array
+    {
+        $stored = $submission->answers ?? [];
+        $adds = [];
+        foreach ($paths as $path) {
+            $segments = explode('.', $path);
+            if (self::rowIdOf((string) end($segments)) !== null && self::readPath($mine, $path)[0]) {
+                $adds[$path] = true;
+            }
+        }
+        $entries = [];
+        $removed = [];
+        foreach ($paths as $path) {
+            if (NaFlags::isPath($path)) {
+                continue;
+            }
+            $segments = explode('.', $path);
+            foreach (array_slice($segments, 0, -1) as $i => $segment) {
+                $id = self::rowIdOf($segment);
+                if ($id === null) {
+                    continue;
+                }
+                $rowPath = implode('.', array_slice($segments, 0, $i + 1));
+                if (! isset($adds[$rowPath]) && ! self::readPath($stored, $rowPath)[0] && self::readPath($mine, $rowPath)[0]) {
+                    $table = implode('.', array_slice($segments, 0, $i));
+                    $removed[$table][$id] = true;
+                    $like = str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $rowPath).'.%';
+                    $edit = DraftFieldEdit::query()->with('user:id,name')->where('submission_id', $submission->id)
+                        ->where(fn ($q) => $q->where('field_path', $rowPath)->orWhere('field_path', 'like', $like))
+                        ->orderByDesc('id')->first();
+                    $entries[] = [
+                        'path' => $path, 'reason' => 'row_removed', 'theirs' => null, 'mine' => self::readPath($mine, $path)[1],
+                        'by' => $edit ? ['id' => $edit->user_id, 'name' => $edit->user?->name] : null,
+                        'at' => $edit?->edited_at?->toIso8601String(),
+                    ];
+                }
+                break;
+            }
+        }
+
+        return [$entries, array_map(fn (array $ids) => array_map('strval', array_keys($ids)), $removed)];
+    }
+
+    /**
      * L196, D2: a conflict whose values are members' giving (an answer path, or a mark's typed
      * value, in a giving section) is a read of giving. For a caller in D2 it is shown and audited
      * once (`giving.view`, context `draft_conflict`); for anyone else its values are masked. A
@@ -697,7 +771,7 @@ final class SubmissionService
      * @param  list<array<string, mixed>>  $conflicts
      * @return list<array<string, mixed>>
      */
-    private static function guardConflictGiving(Submission $submission, User $editor, array $conflicts): array
+    private static function guardConflictGiving(Submission $submission, ?User $editor, array $conflicts): array
     {
         $giving = GivingAccess::givingSections($submission->formVersion->definition);
         if ($giving === [] || $conflicts === []) {
@@ -710,7 +784,7 @@ final class SubmissionService
         if ($count === 0) {
             return $conflicts;
         }
-        if (GivingAccess::canViewSubmission($editor, $submission)) {
+        if ($editor !== null && GivingAccess::canViewSubmission($editor, $submission)) {
             GivingAccess::record($editor, $submission, 'draft_conflict', $count);
 
             return $conflicts;
@@ -721,24 +795,26 @@ final class SubmissionService
                 return $c;
             }
 
-            return array_key_exists('value_path', $c)
-                ? array_replace($c, ['value' => GivingAccess::MASK])
-                : array_replace($c, ['theirs' => GivingAccess::MASK, 'mine' => GivingAccess::MASK]);
+            return match (true) {
+                array_key_exists('value_path', $c) => array_replace($c, ['value' => GivingAccess::MASK]),
+                // L335: a removed row has no value of theirs to mask.
+                ($c['reason'] ?? null) === 'row_removed' => array_replace($c, ['mine' => GivingAccess::MASK]),
+                default => array_replace($c, ['theirs' => GivingAccess::MASK, 'mine' => GivingAccess::MASK]),
+            };
         }, $conflicts);
     }
 
     /**
-     * L334: the dropped rows by table path, each an ascending list of distinct row numbers.
+     * L334, L335: the dropped rows by table path, each the distinct `_row` ids in the order they stood.
      *
-     * @param  array<string, list<int>>  $dropped
-     * @return array<string, list<int>>
+     * @param  array<string, list<string>>  $dropped
+     * @return array<string, list<string>>
      */
     private static function droppedRows(array $dropped): array
     {
         $out = [];
         foreach ($dropped as $path => $rows) {
-            $rows = array_values(array_unique(array_map('intval', $rows)));
-            sort($rows);
+            $rows = array_values(array_unique(array_map('strval', $rows)));
             if ($rows !== []) {
                 $out[(string) $path] = $rows;
             }
@@ -754,9 +830,10 @@ final class SubmissionService
      *
      * @param  list<string>|null  $changedPaths
      * @param  list<string>  $moved  set to the row paths that dropping blank rows moved or removed (L330.1)
-     * @param  array<string, list<int>>  $dropped  set to the rows dropped as blank, by table path (L334)
+     * @param  array<string, list<string>>  $dropped  set to the ids of the rows dropped as blank, by table path (L334, L335)
+     * @param  bool  $trim  the text is trimmed (an edit of a sent report, L335)
      */
-    public static function applyPaths(Submission $submission, array $clientAnswers, ?array $changedPaths, array &$moved = [], array &$dropped = []): array
+    public static function applyPaths(Submission $submission, array $clientAnswers, ?array $changedPaths, array &$moved = [], array &$dropped = [], bool $trim = false): array
     {
         $definition = new Definition($submission->formVersion->definition);
         // L327.2: with paths, the client's rows keep their keys and a cleared row stays (blank), so
@@ -776,7 +853,10 @@ final class SubmissionService
                     self::removePath($base, (string) $path);
                 }
             }
-            $sanitised = self::dropBlankRows($definition, $base, $moved, '', $dropped);
+            // L335: an edit of a sent report trims its text, so a row of spaces is dropped too.
+            $sanitised = self::dropBlankRows($definition, $trim ? self::trimText($definition, $base) : $base, $moved, '', $dropped);
+        } elseif ($trim) {
+            $sanitised = self::trimText($definition, $sanitised);
         }
 
         // Structural rows the server owns (church register rows) survive every save.
@@ -837,8 +917,15 @@ final class SubmissionService
         // L193, L196: the marks the definition allows, and a marked field has no value at the send
         // either (as at a save and an edit), whatever the stored answers still hold.
         $flags = NaFlags::sanitise($definition, $submission->na_flags ?? []);
+        // L335: a draft keeps text as typed; the send trims it, and a row that held only spaces is
+        // then blank and dropped, as at a save.
+        $stored = $submission->answers ?? [];
+        $trimmed = self::trimText($definition, $stored);
+        if ($trimmed !== $stored) {
+            $stored = self::dropBlankRows($definition, $trimmed);
+        }
         // Phase 11 (L307.4): the roll-up figures are filled again at the send.
-        [$filled] = RollupFill::apply($submission, $definition->data, NaFlags::clearMarked($definition, $submission->answers ?? [], $flags));
+        [$filled] = RollupFill::apply($submission, $definition->data, NaFlags::clearMarked($definition, $stored, $flags));
         $answers = Calculator::recalculate($definition, $filled,
             $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
         $completeness = Completeness::measure($definition, $answers, $flags);
@@ -1113,8 +1200,128 @@ final class SubmissionService
         return $submission->church?->name ?? $submission->district?->name ?? $submission->zone?->name ?? '';
     }
 
+    /** L335: the key of a repeating-table row's id. */
+    public const ROW_ID = '_row';
+
+    /** L335: a row id is 10 characters of `[a-z0-9]`. */
+    public static function isRowId(mixed $value): bool
+    {
+        return is_string($value) && preg_match('/^[a-z0-9]{10}$/', $value) === 1;
+    }
+
+    /** L335: a new random row id; it holds nothing about the row's content or giver. */
+    public static function newRowId(): string
+    {
+        $alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+        $id = '';
+        for ($i = 0; $i < 10; $i++) {
+            $id .= $alphabet[random_int(0, 35)];
+        }
+
+        return $id;
+    }
+
+    /** L335: the id a path segment names a row by (`~k3x9m2p7qa`), else null. */
+    private static function rowIdOf(string $segment): ?string
+    {
+        $id = substr($segment, 1);
+
+        return str_starts_with($segment, '~') && self::isRowId($id) ? $id : null;
+    }
+
+    /** L335: the key of the row of a table whose `_row` is $id, else null (`_` keys are not rows). */
+    private static function rowKeyOf(mixed $rows, string $id): int|string|null
+    {
+        if (! is_array($rows)) {
+            return null;
+        }
+        foreach ($rows as $key => $row) {
+            if (is_array($row) && ! str_starts_with((string) $key, '_') && ($row[self::ROW_ID] ?? null) === $id) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
     /**
-     * Read a dot path (`a.a1`, `stats.church_12.4a`, `k.2.name`) from an answers-shaped array.
+     * L335: a path with its `~<id>` row segments turned into the keys the rows have in $data (an
+     * index path is returned as it is); null when $data holds no row with one of the ids.
+     */
+    public static function resolvePath(array $data, string $path): ?string
+    {
+        $node = $data;
+        $out = [];
+        foreach (explode('.', $path) as $segment) {
+            $id = self::rowIdOf($segment);
+            if ($id !== null) {
+                $key = self::rowKeyOf($node, $id);
+                if ($key === null) {
+                    return null;
+                }
+                $segment = (string) $key;
+            }
+            $out[] = $segment;
+            $node = is_array($node) && array_key_exists($segment, $node) ? $node[$segment] : null;
+        }
+
+        return implode('.', $out);
+    }
+
+    /**
+     * L335: every repeating-table row (inside blocks too) holds a valid `_row`, distinct in its
+     * table: a row without one, or with an id an earlier row of the table holds, gets a new one.
+     * Matrices and church tables have none.
+     */
+    public static function withRowIds(Definition $definition, array $answers): array
+    {
+        foreach ($definition->sections() as $section) {
+            $key = $section['key'];
+            if (! is_array($answers[$key] ?? null)) {
+                continue;
+            }
+            if ($section['layout'] === 'blocks') {
+                $inner = $definition->blockDefinition($section);
+                foreach ($answers[$key] as $blockKey => $block) {
+                    if (is_array($block) && ! in_array((string) $blockKey, ['_meta', '_totals'], true)) {
+                        $answers[$key][$blockKey] = self::withRowIds($inner, $block);
+                    }
+                }
+
+                continue;
+            }
+            if ($section['layout'] === 'repeating_table') {
+                $answers[$key] = self::rowsWithIds($answers[$key]);
+            }
+        }
+
+        return $answers;
+    }
+
+    /** L335: one table's rows, each with a valid `_row` of its own (`_totals` and other `_` keys are not rows). */
+    private static function rowsWithIds(array $rows): array
+    {
+        $seen = [];
+        foreach ($rows as $rowKey => $row) {
+            if (! is_array($row) || str_starts_with((string) $rowKey, '_')) {
+                continue;
+            }
+            $id = $row[self::ROW_ID] ?? null;
+            if (! self::isRowId($id) || isset($seen[$id])) {
+                do {
+                    $id = self::newRowId();
+                } while (isset($seen[$id]));
+                $rows[$rowKey] = [self::ROW_ID => $id] + $row;
+            }
+            $seen[$id] = true;
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Read a dot path (`a.a1`, `stats.church_12.4a`, `k.2.name`, `k.~k3x9m2p7qa.name`) from an
+     * answers-shaped array; a `~<id>` segment names the row holding that `_row` (L335).
      *
      * @return array{0: bool, 1: mixed} found flag and value
      */
@@ -1122,6 +1329,13 @@ final class SubmissionService
     {
         $node = $data;
         foreach (explode('.', $path) as $segment) {
+            $id = self::rowIdOf($segment);
+            if ($id !== null) {
+                $segment = self::rowKeyOf($node, $id);
+                if ($segment === null) {
+                    return [false, null];
+                }
+            }
             if (! is_array($node) || ! array_key_exists($segment, $node)) {
                 return [false, null];
             }
@@ -1131,18 +1345,39 @@ final class SubmissionService
         return [true, $node];
     }
 
+    /**
+     * L335: a whole-row path (`k.~<id>`) to an id the table does not hold adds the row at the end;
+     * a path into such a row writes nothing (saveDraft answers `row_removed` for it).
+     */
     private static function writePath(array &$data, string $path, mixed $value): void
     {
         $node = &$data;
         $segments = explode('.', $path);
-        $leaf = array_pop($segments);
-        foreach ($segments as $segment) {
+        $last = count($segments) - 1;
+        foreach ($segments as $i => $segment) {
+            $id = self::rowIdOf($segment);
+            if ($id !== null) {
+                $key = self::rowKeyOf($node, $id);
+                if ($key === null) {
+                    if ($i !== $last) {
+                        return;
+                    }
+                    $node = is_array($node) ? $node : [];
+                    $ints = array_filter(array_keys($node), 'is_int');
+                    $key = $ints === [] ? 0 : max($ints) + 1;
+                }
+                $segment = $key;
+            }
+            if ($i === $last) {
+                $node[$segment] = $value;
+
+                return;
+            }
             if (! isset($node[$segment]) || ! is_array($node[$segment])) {
                 $node[$segment] = [];
             }
             $node = &$node[$segment];
         }
-        $node[$leaf] = $value;
     }
 
     private static function removePath(array &$data, string $path): void
@@ -1151,10 +1386,18 @@ final class SubmissionService
         $segments = explode('.', $path);
         $leaf = array_pop($segments);
         foreach ($segments as $segment) {
+            $id = self::rowIdOf($segment);
+            if ($id !== null && ($segment = self::rowKeyOf($node, $id)) === null) {
+                return; // L335: a row the table no longer holds
+            }
             if (! isset($node[$segment]) || ! is_array($node[$segment])) {
                 return;
             }
             $node = &$node[$segment];
+        }
+        $id = self::rowIdOf($leaf);
+        if ($id !== null && ($leaf = self::rowKeyOf($node, $id)) === null) {
+            return;
         }
         unset($node[$leaf]);
         if ($node === [] || count(array_filter(array_keys($node), 'is_int')) !== count($node)) {
@@ -1220,10 +1463,11 @@ final class SubmissionService
      * it again). L330.1: `$moved` gets the path of every row whose place changed or that was
      * dropped, from the first such row to the table's old end.
      *
-     * L334: `$dropped` gets, by table path, the old number of each row dropped.
+     * L334, L335: `$dropped` gets, by table path, the `_row` id of each row dropped (a stored row
+     * without one gets one first).
      *
      * @param  list<string>  $moved
-     * @param  array<string, list<int>>  $dropped
+     * @param  array<string, list<string>>  $dropped
      */
     private static function dropBlankRows(Definition $definition, array $answers, array &$moved = [], string $prefix = '', array &$dropped = []): array
     {
@@ -1259,7 +1503,8 @@ final class SubmissionService
             $index = -1;
             $shifted = false;
             $touched = [];
-            foreach ($answers[$key] as $rowKey => $row) {
+            // L335: a stored row without an id (or a repeated one) gets one before anything is dropped.
+            foreach (self::rowsWithIds($answers[$key]) as $rowKey => $row) {
                 if (is_string($rowKey) && str_starts_with($rowKey, '_')) {
                     $extra[$rowKey] = $row;
 
@@ -1288,7 +1533,7 @@ final class SubmissionService
                 if ($filled) {
                     $rows[] = $row;
                 } else {
-                    $dropped["{$prefix}{$key}"][] = is_int($rowKey) ? $rowKey : $index;
+                    $dropped["{$prefix}{$key}"][] = (string) $row[self::ROW_ID];
                 }
             }
             foreach (array_keys($touched) as $place) {
@@ -2069,7 +2314,10 @@ final class SubmissionService
                         continue;
                     }
                     $index++;
-                    $rowOut = [];
+                    // L335: a valid id the client gave is kept (never an input, never a value); the
+                    // rows without one get theirs below.
+                    $rowId = self::isRowId($row[self::ROW_ID] ?? null) ? $row[self::ROW_ID] : null;
+                    $rowOut = $rowId !== null ? [self::ROW_ID => $rowId] : [];
                     $anyValue = false;
                     foreach ($row as $colKey => $value) {
                         if (! isset($columns[$colKey]) || ! empty($columns[$colKey]['calc']) || ! empty($columns[$colKey]['read_only'])) {
@@ -2091,8 +2339,8 @@ final class SubmissionService
                     if ($anyValue || ! empty($section['derive_rows']) || $asSent) {
                         $rowsOut[$at] = $rowOut;
                     } else {
-                        // L334: the row's number as the client sent it.
-                        $dropped["{$prefix}{$sectionKey}"][] = is_int($inputKey) ? $inputKey : $index;
+                        // L334, L335: the row's id (a row sent without one is given one, as every row is).
+                        $dropped["{$prefix}{$sectionKey}"][] = $rowId ?? self::newRowId();
                     }
                     // fully blank rows are dropped entirely (spec 9.3) — except on derived
                     // tables, where position in the list must stay aligned with the source,
@@ -2104,7 +2352,7 @@ final class SubmissionService
                     }
                 }
                 // Phase 11 (L302.5, L303): giver cells are checked against the church's list.
-                $out[$sectionKey] = GiverCells::resolve($section, $rowsOut, $submission);
+                $out[$sectionKey] = GiverCells::resolve($section, self::rowsWithIds($rowsOut), $submission);
 
                 continue;
             }
@@ -2143,6 +2391,69 @@ final class SubmissionService
         return $out;
     }
 
+    /**
+     * L335: the text answers (`text`, `long_text`) trimmed, as a report is sent or edited: fields,
+     * table cells and blocks; a text that is only spaces is then empty (null).
+     */
+    public static function trimText(Definition $definition, array $answers): array
+    {
+        $isText = fn (?string $type) => in_array($type, ['text', 'long_text'], true);
+        $trim = function (mixed $value): mixed {
+            if (! is_string($value)) {
+                return $value;
+            }
+            $value = trim($value);
+
+            return $value === '' ? null : $value;
+        };
+        foreach ($definition->fields() as $field) {
+            $section = $field['section_key'];
+            if ($isText($field['type'] ?? null) && is_array($answers[$section] ?? null) && array_key_exists($field['key'], $answers[$section])) {
+                $answers[$section][$field['key']] = $trim($answers[$section][$field['key']]);
+            }
+        }
+        foreach ($definition->sections() as $section) {
+            $key = $section['key'];
+            $layout = $section['layout'];
+            if (! is_array($answers[$key] ?? null)) {
+                continue;
+            }
+            if ($layout === 'blocks') {
+                $inner = $definition->blockDefinition($section);
+                foreach ($answers[$key] as $blockKey => $block) {
+                    if (is_array($block) && ! in_array((string) $blockKey, ['_meta', '_totals'], true)) {
+                        $answers[$key][$blockKey] = self::trimText($inner, $block);
+                    }
+                }
+
+                continue;
+            }
+            if (! in_array($layout, ['matrix', 'church_table', 'repeating_table'], true)) {
+                continue;
+            }
+            $default = $layout === 'repeating_table' ? 'text' : 'integer';
+            $columns = array_values(array_filter(array_map(
+                fn ($c) => is_array($c) && isset($c['key']) && $isText($c['type'] ?? $default) ? $c['key'] : null,
+                $definition->columnsOf($section),
+            )));
+            if ($columns === []) {
+                continue;
+            }
+            foreach ($answers[$key] as $rowKey => $row) {
+                if (! is_array($row) || str_starts_with((string) $rowKey, '_')) {
+                    continue;
+                }
+                foreach ($columns as $column) {
+                    if (array_key_exists($column, $row)) {
+                        $answers[$key][$rowKey][$column] = $trim($row[$column]);
+                    }
+                }
+            }
+        }
+
+        return $answers;
+    }
+
     private static function coerce(string $type, mixed $value): mixed
     {
         if ($value === null || $value === '') {
@@ -2153,8 +2464,9 @@ final class SubmissionService
             'integer' => is_numeric($value) ? (int) round((float) $value) : null,
             'decimal', 'percent', 'currency' => is_numeric($value) ? (float) $value : null,
             'yes_no', 'declaration' => (bool) $value,
-            'text' => mb_substr(trim((string) $value), 0, 500),
-            'long_text' => mb_substr(trim((string) $value), 0, 5000),
+            // L335: a draft keeps text as typed, spaces included; it is trimmed when sent (trimText).
+            'text' => mb_substr((string) $value, 0, 500),
+            'long_text' => mb_substr((string) $value, 0, 5000),
             'date' => self::coerceDate($value),
             'month' => self::coerceMonth($value),
             'rating' => is_numeric($value) ? $value + 0 : null,

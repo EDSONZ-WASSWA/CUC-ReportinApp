@@ -561,9 +561,10 @@ final class SubmissionEditService
         $flagsBefore = NaFlags::sanitise($definition, $submission->na_flags ?? []);
         // L193: a mark changes only where the edit names its path; a marked field has no value.
         $flagsAfter = NaFlags::applyPaths($definition, $submission->na_flags ?? [], $naFlags ?? [], $changedPaths);
-        $merged = NaFlags::clearMarked($definition, SubmissionService::applyPaths($submission, $answers, $changedPaths), $flagsAfter);
+        // L335: an edit of a sent report trims its text, as the send did.
+        $merged = NaFlags::clearMarked($definition, SubmissionService::applyPaths($submission, $answers, $changedPaths, trim: true), $flagsAfter);
         [$prev, $counts, $stats, $monthly, $extras] = SubmissionService::contextData($submission);
-        $after = Calculator::recalculate($definition, $merged, $prev, $counts, $stats, $monthly, $extras);
+        $after = SubmissionService::withRowIds($definition, Calculator::recalculate($definition, $merged, $prev, $counts, $stats, $monthly, $extras));
         // The answer paths the edit names, and the values a newly set mark cleared: typed changes.
         $named = array_values(array_unique([
             ...array_values(array_filter(array_map('strval', $changedPaths), fn (string $p) => ! NaFlags::isPath($p))),
@@ -612,16 +613,22 @@ final class SubmissionEditService
     private static function changesOf(array $before, array $after, array $named, array $flagsBefore = [], array $flagsAfter = []): array
     {
         $changes = [];
+        $covered = [];
         foreach ($named as $path) {
-            $old = self::read($before, $path);
-            $new = self::read($after, $path);
+            // L335: a row named by its id is read by it on each side; the history keeps the row's
+            // place (as the report now has it, else as it had it), never the id.
+            $old = self::withoutRowIds(self::read($before, $path));
+            $new = self::withoutRowIds(self::read($after, $path));
+            $inAfter = SubmissionService::resolvePath($after, $path);
+            $inBefore = SubmissionService::resolvePath($before, $path);
+            array_push($covered, ...array_filter([$inAfter, $inBefore, $path]));
             if (! self::same($old, $new)) {
-                $changes[] = ['path' => $path, 'old' => $old, 'new' => $new];
+                $changes[] = ['path' => $inAfter ?? $inBefore ?? $path, 'old' => $old, 'new' => $new];
             }
         }
         $changes = [...$changes, ...NaFlags::changes($flagsBefore, $flagsAfter)];
         if ($changes !== []) {
-            foreach (self::derivedChanges($before, $after, $named) as $c) {
+            foreach (self::derivedChanges($before, $after, array_values(array_unique($covered))) as $c) {
                 $changes[] = $c + ['derived' => true];
             }
         }
@@ -792,7 +799,8 @@ final class SubmissionEditService
         $leaves = array_unique([...self::leafPaths($before), ...self::leafPaths($after)]);
         $out = [];
         foreach ($leaves as $leaf) {
-            if ($covered($leaf)) {
+            // L335: a row's id is not a figure (a row of a report sent before it gains one).
+            if ($covered($leaf) || str_ends_with($leaf, '.'.SubmissionService::ROW_ID)) {
                 continue;
             }
             $old = self::read($before, $leaf);
@@ -831,8 +839,24 @@ final class SubmissionEditService
         return $a === $b;
     }
 
+    /** L335: a value without the row ids inside it (a whole row, a table). */
+    private static function withoutRowIds(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        unset($value[SubmissionService::ROW_ID]);
+
+        return array_map(fn ($v) => self::withoutRowIds($v), $value);
+    }
+
+    /** A dot path's value, null when absent; a `~<id>` segment names the row holding that id (L335). */
     private static function read(array $data, string $path): mixed
     {
+        $path = SubmissionService::resolvePath($data, $path);
+        if ($path === null) {
+            return null;
+        }
         $node = $data;
         foreach (explode('.', $path) as $segment) {
             if (! is_array($node) || ! array_key_exists($segment, $node)) {

@@ -85,7 +85,8 @@ final class VersionMove
         $carried = self::carry($old, $new, $stored);
 
         // L332 N2: the move closes any gap older data left in a repeating table's rows.
-        $answers = SubmissionService::renumberRows($new, $carried['answers']);
+        // L335: every row keeps its id; a row without one gets one.
+        $answers = SubmissionService::withRowIds($new, SubmissionService::renumberRows($new, $carried['answers']));
         $meta = is_array($stored['_meta'] ?? null) ? $stored['_meta'] : [];
         if ($carried['removed'] !== []) {
             $meta['removed'][(string) $from->version] = $carried['removed'];
@@ -266,6 +267,8 @@ final class VersionMove
                 foreach ($row as $column => $value) {
                     if (! $list && str_starts_with((string) $column, '_')) {
                         $kept[$column] = $value; // structure metadata (_church_id, _church_name)
+                    } elseif ($list && $column === SubmissionService::ROW_ID) {
+                        $kept[$column] = $value; // L335: the row's id moves with it
                     } elseif (in_array((string) $column, $newColumns, true)) {
                         $kept[$column] = $value;
                     } else {

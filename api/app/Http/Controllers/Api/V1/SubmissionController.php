@@ -80,10 +80,10 @@ class SubmissionController extends Controller
             'answers' => ['present', 'array', 'required_without:changed_paths'],
             'na_flags' => ['nullable', 'array'],
             'changed_paths' => ['nullable', 'array'],
-            'changed_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,3}$/'],
+            'changed_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.([A-Za-z0-9_]+|~[a-z0-9]{10})){0,4}$/'],
             'base_version' => ['nullable', 'integer', 'min:1'],
             'resolved_paths' => ['nullable', 'array'],
-            'resolved_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,3}$/'],
+            'resolved_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.([A-Za-z0-9_]+|~[a-z0-9]{10})){0,4}$/'],
             // D45: the version number the client filled against (an offline save after a move).
             'form_version' => ['nullable', 'integer', 'min:1'],
         ]);
@@ -225,7 +225,7 @@ class SubmissionController extends Controller
             // L193: an edit that only sets or lifts N/A marks sends no answers and names only `na_flags.<key>`.
             'answers' => ['present', 'array'],
             'changed_paths' => ['required', 'array', 'min:1'],
-            'changed_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,3}$/'],
+            'changed_paths.*' => ['string', 'regex:/^[A-Za-z0-9_]+(\.([A-Za-z0-9_]+|~[a-z0-9]{10})){0,4}$/'],
             'note' => ['nullable', 'string', 'max:2000'],
             'base_version' => ['nullable', 'integer', 'min:1'],
             'acknowledged_warnings' => ['nullable', 'array'],
