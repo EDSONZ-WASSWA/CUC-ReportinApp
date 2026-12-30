@@ -28,6 +28,7 @@ return [
         'maintenance' => 'Maintenance',
         'accounts' => 'Privileged accounts',
         'settings' => 'Settings',
+        'retention' => 'Retention',
         'alerts' => 'Alerts',
         'sign_out' => 'Sign out',
     ],
@@ -512,6 +513,43 @@ return [
             'privacy' => [
                 'breach_steps' => 'Breach checklist (one step per line)',
             ],
+        ],
+    ],
+
+    // L340.4 (D47): the retention of givers' names. The periods are set in the app by the IT admin.
+    'retention' => [
+        'intro' => 'How long the church cash books keep the names of givers. The IT admin sets the period in the app\'s settings. No name is removed until a system owner confirms the period here.',
+        'effect' => 'While it is confirmed, a monthly job removes the giver\'s name from every cash book row older than the period. The amounts and totals stay. A removed name cannot be brought back. If the period is later shortened, the confirmation is cleared and must be given again.',
+        'record_type' => 'Record',
+        'kept_for' => 'Kept for',
+        'then' => 'Then',
+        'types' => [
+            'giving_rows' => 'Givers\' names in the cash books',
+        ],
+        'years' => ':years years after the year of the gift',
+        'actions' => [
+            'anonymise' => 'The name is removed; the amounts stay',
+        ],
+        'state' => 'Confirmation',
+        'confirmed' => 'Confirmed: names older than the period are removed each month.',
+        'not_confirmed' => 'Not confirmed: no name is removed.',
+        'last_change' => 'Last change',
+        'changes' => [
+            'confirmed' => 'Confirmed on :at',
+            'withdrawn' => 'Withdrawn on :at',
+            'lowered' => 'Cleared on :at, because the period was shortened',
+        ],
+        'never' => 'Never confirmed',
+        'note' => 'Note',
+        'note_hint' => 'Why, and who decided. 2 to 500 characters. Kept in the audit log.',
+        'confirm' => 'Confirm this period',
+        'withdraw' => 'Withdraw the confirmation',
+        'done_confirmed' => 'The retention period is confirmed.',
+        'done_withdrawn' => 'The confirmation is withdrawn. No name will be removed.',
+        'attributes' => [
+            'conference_id' => 'conference',
+            'confirmed' => 'choice',
+            'note' => 'note',
         ],
     ],
 

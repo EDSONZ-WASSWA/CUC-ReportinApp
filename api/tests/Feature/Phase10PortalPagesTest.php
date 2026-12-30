@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Controllers\Owner\JobsController;
+use App\Models\AuditLog;
+use App\Models\Church;
+use App\Models\Giver;
 use App\Models\Incident;
 use App\Models\IncidentStep;
 use App\Models\SecurityFinding;
@@ -8,12 +11,17 @@ use App\Models\Translation;
 use App\Models\User;
 use App\Services\BackupService;
 use App\Services\Translations\Terms;
+use App\Services\Treasury\Retention;
 use App\Support\Access;
 use App\Support\CurrentConference;
+use App\Support\Owner\Format;
+use App\Support\Owner\PortalAccess;
 use App\Support\Settings\Registry;
 use App\Support\Settings\Settings;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 require_once __DIR__.'/Phase10Helpers.php';
@@ -37,7 +45,7 @@ it('opens every page for an owner, with no script, and audits each read by its p
         '/audit' => 'audit', '/audit?preset=giving_views' => 'audit', '/security' => 'security', '/security?state=reviewed' => 'security',
         '/incidents' => 'incidents', '/incidents/new' => 'incidents', '/platform' => 'platform', '/backups' => 'backups',
         '/users' => 'users', '/users?q='.urlencode($this->owner->email) => 'users', '/jobs' => 'jobs', '/maintenance' => 'maintenance',
-        '/accounts' => 'accounts', '/accounts/new' => 'accounts', '/settings' => 'settings', '/alerts' => 'alerts',
+        '/accounts' => 'accounts', '/accounts/new' => 'accounts', '/settings' => 'settings', '/retention' => 'retention', '/alerts' => 'alerts',
     ];
     foreach ($pages as $path => $page) {
         $response = p10Get($path);
@@ -288,4 +296,98 @@ it('creates an IT admin or officer account, never a system owner, and posts an o
     p10Post("/accounts/{$officer->id}/post", ['office' => 'executive_treasurer', 'starts_on' => '2026-11-16'])->assertRedirect(p10Url("/accounts/{$officer->id}"));
     expect(p10Audits('portal.account.post'))->toHaveCount(1);
     p10Get("/accounts/{$officer->id}")->assertOk();
+});
+
+it('shows the retention of givers\' names and lets a system owner confirm it with the API\'s rules and audit, marked via portal (L340.4, D47)', function () {
+    /** @var TestCase $this */
+    $cuc = $this->cuc();
+    $confirmed = function () use ($cuc) {
+        Settings::instance()->forget();
+
+        return Settings::instance()->get('privacy.retention_confirmed', $cuc->id);
+    };
+    // A giver on a church's list: the page never shows a name.
+    $church = app(CurrentConference::class)->within($cuc->id, fn () => Church::query()->create([
+        'district_id' => $this->district('Makerere')->id, 'name' => 'P10 Retention Church', 'type' => 'organised',
+    ]));
+    app(CurrentConference::class)->within($cuc->id, fn () => Giver::query()->create([
+        'conference_id' => $cuc->id, 'church_id' => $church->id, 'name' => SENTINEL_MEMBER, 'name_normalised' => Giver::normalise(SENTINEL_MEMBER),
+        'gender' => 'M', 'notice_version' => 1, 'informed_at' => now(), 'added_by' => $this->owner->id,
+    ]));
+
+    p10Get('/retention')->assertOk()->assertSee($cuc->name)->assertSee(__('owner.retention.types.giving_rows'))
+        ->assertSee(__('owner.retention.years', ['years' => 7]))->assertSee(__('owner.retention.not_confirmed'))
+        ->assertSee(__('owner.retention.never'))->assertSee(__('owner.retention.confirm'))
+        ->assertSee('name="_token"', false)->assertDontSee(SENTINEL_MEMBER)->assertDontSee('Quillfeather');
+    expect(collect(p10Audits('portal.view'))->pluck('meta.page')->all())->toBe(['retention']);
+
+    // The API's rules: a note is required; nothing changes without one.
+    p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => ''])->assertRedirect(p10Url('/retention'))->assertSessionHasErrors('note');
+    p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => 'maybe', 'note' => 'Approved'])->assertSessionHasErrors('confirmed');
+    expect($confirmed())->toBeFalse()->and(p10Audits('privacy.retention.confirm'))->toBe([]);
+    p10Post('/retention', ['conference_id' => 999999, 'confirmed' => '1', 'note' => 'Approved'])->assertNotFound();
+
+    p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => 'Approved by the officers'])
+        ->assertRedirect(p10Url('/retention'))->assertSessionHasNoErrors()->assertSessionHas('status', __('owner.retention.done_confirmed'));
+    expect($confirmed())->toBeTrue()->and(p10Audits('privacy.retention.confirm'))->toBe([
+        ['user_id' => $this->owner->id, 'conference_id' => $cuc->id, 'meta' => ['confirmed' => true, 'note' => 'Approved by the officers', 'via' => 'portal']],
+    ]);
+    p10Get('/retention')->assertOk()->assertSee(__('owner.retention.confirmed'))->assertSee(__('owner.retention.withdraw'))
+        ->assertDontSee(__('owner.retention.never'))->assertDontSee(SENTINEL_MEMBER);
+
+    // A shorter period set by the IT admin clears it, and the page says why.
+    Auth::forgetGuards();
+    $this->putJson('http://localhost/api/v1/admin/settings', ['values' => ['privacy.retention' => ['giving_rows' => ['years' => 5, 'action' => 'anonymise']]]],
+        $this->tokenHeaders($this->makeUser('it_admin')))->assertOk();
+    expect($confirmed())->toBeFalse();
+    $cleared = AuditLog::query()->where('action', 'privacy.retention.confirm')->latest('id')->firstOrFail();
+    p10Get('/retention')->assertOk()->assertSee(__('owner.retention.years', ['years' => 5]))->assertSee(__('owner.retention.not_confirmed'))
+        ->assertSee(__('owner.retention.changes.lowered', ['at' => Format::time($cleared->created_at)]));
+
+    // Confirmed again, then withdrawn.
+    p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => 'Five years approved'])->assertSessionHasNoErrors();
+    p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '0', 'note' => 'On hold'])
+        ->assertSessionHas('status', __('owner.retention.done_withdrawn'));
+    expect($confirmed())->toBeFalse()
+        ->and(collect(p10Audits('privacy.retention.confirm'))->where('meta.via', 'portal')->pluck('meta.confirmed')->all())->toBe([true, true, false]);
+});
+
+it('keeps the retention page from an IT admin and an officer, and the confirmation from anyone but a system owner (L340.4)', function () {
+    /** @var TestCase $this */
+    $cuc = $this->cuc();
+    $admin = $this->makeUser('it_admin');
+    $officer = $this->makeUser('executive_treasurer');
+    p10Post('/sign-out')->assertRedirect();
+    p10Get('/retention')->assertRedirect(p10Url('/sign-in'));
+    p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => 'Approved'])->assertRedirect(p10Url('/sign-in'));
+    // The control: the same hand-made session lets a system owner in.
+    $this->withSession([
+        Auth::guard('owner')->getName() => $this->owner->id, PortalAccess::SIGNED_IN_AT => now()->getTimestamp(),
+        PortalAccess::LAST_SEEN_AT => now()->getTimestamp(), PortalAccess::FINGERPRINT => PortalAccess::fingerprint($this->owner->fresh()),
+    ]);
+    p10Get('/retention')->assertOk();
+    foreach ([$admin, $officer] as $user) {
+        $this->enrolSecondStep($user);
+        // Neither can sign in to the portal ...
+        p10Post('/sign-in', ['identifier' => $user->email, 'password' => 'password'])->assertSessionHasErrors(['identifier' => __('owner.sign_in.not_owner')]);
+        // ... and a portal session made for them by hand is ended at the door (EnsureSystemOwner).
+        $forged = fn () => $this->withSession([
+            Auth::guard('owner')->getName() => $user->id, PortalAccess::SIGNED_IN_AT => now()->getTimestamp(),
+            PortalAccess::LAST_SEEN_AT => now()->getTimestamp(), PortalAccess::FINGERPRINT => PortalAccess::fingerprint($user->fresh()),
+        ]);
+        $forged();
+        p10Get('/retention')->assertRedirect(p10Url('/sign-in'))->assertSessionHas('status', __('owner.sign_in.ended'));
+        $forged();
+        p10Post('/retention', ['conference_id' => $cuc->id, 'confirmed' => '1', 'note' => 'Approved'])->assertRedirect(p10Url('/sign-in'))
+            ->assertSessionHas('status', __('owner.sign_in.ended'));
+        // The app's route refuses them too, and so does the service.
+        Auth::forgetGuards();
+        $this->postJson('http://localhost/api/v1/admin/privacy/retention-confirmed', ['conference_id' => $cuc->id, 'confirmed' => true, 'note' => 'Approved'],
+            $this->tokenHeaders($user))->assertForbidden();
+        expect(fn () => Retention::confirm($user, ['conference_id' => $cuc->id, 'confirmed' => true, 'note' => 'Approved']))
+            ->toThrow(HttpException::class);
+    }
+    Settings::instance()->forget();
+    expect(Settings::instance()->get('privacy.retention_confirmed', $cuc->id))->toBeFalse()
+        ->and(p10Audits('privacy.retention.confirm'))->toBe([]);
 });

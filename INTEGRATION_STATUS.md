@@ -6,6 +6,11 @@ What is done, in progress and open. Every agent updates this at the end of its w
 
 - **What it holds:** `main` (phases 0 to 9 and phase 11, merged by D96), D96, and phase 10 (`p10/owner-portal`, f1ee10f) merged in. Its pull request supersedes phase 10's #68, #72, #74, #77 and #78.
 - **The merge (L339):** 18 files were changed by both phases. Both sides are kept in each; the choices are in `docs/p11/DESIGN.md` L339.
+- **L340 built (the review of the combined branch):**
+  - `security:scan`'s `giving_churches` rule now counts `giving.view` and `givers.view`, and takes the church from `meta.church_id` or from a `church` subject. Phase 11's register, rights export and givers list now count. No other phase 10 reader had the gap: the portal's audit page already used the `giving_views` category.
+  - `Phase9ConfigTest` now expects the combined group order.
+  - The IT admin's no-content sweep runs again, with a sentinel giver. It found no leak. It also needed a recent scheduler tick, because phase 10's `/health` answers 503 without one, and no rate limit on its requests, because phase 11's files made `throttle:compiled-files` answer 429 before those routes were checked.
+  - The owner portal has a `/retention` page. It confirms or withdraws through the same service as `POST /admin/privacy/retention-confirmed`, now `Retention::confirm`.
 - **Checks (D94, targeted):** listed in the pull request. The full system test (D85) runs on this branch when the owner says so.
 
 ## Branch `p11/treasury` (phase 11, in PRs #67, #69, #71, #75, #76, #79–#92 and the final part): the church treasurer's weekly report, givers, roll-ups, the Executive Treasurer's workspace and church auditors — ready for review

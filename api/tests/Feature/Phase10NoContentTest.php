@@ -127,7 +127,7 @@ it('sweeps every GET page of the owner portal as a system owner and finds neithe
         expect(p10nLeaks($body))->toBe([], "GET {$uri} ({$response->getStatusCode()}) shows a sentinel");
     }
     foreach (['/', '/logs', '/requests', '/audit', '/audit?category=reports', '/jobs', "/users/{$pastor->id}", "/incidents/{$incident->id}",
-        "/backups/{$backup->id}", '/platform', '/settings', '/alerts', '/app-health', '/app-versions'] as $uri) {
+        "/backups/{$backup->id}", '/platform', '/settings', '/retention', '/alerts', '/app-health', '/app-versions'] as $uri) {
         expect($statuses[$uri] ?? null)->toBe(200, "GET {$uri}");
     }
     expect(count($statuses))->toBeGreaterThan(40);

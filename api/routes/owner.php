@@ -12,6 +12,7 @@ use App\Http\Controllers\Owner\LogsController;
 use App\Http\Controllers\Owner\MaintenanceController;
 use App\Http\Controllers\Owner\PlatformController;
 use App\Http\Controllers\Owner\RequestsController;
+use App\Http\Controllers\Owner\RetentionController;
 use App\Http\Controllers\Owner\SecurityController;
 use App\Http\Controllers\Owner\SettingsController;
 use App\Http\Controllers\Owner\SignInController;
@@ -102,6 +103,10 @@ Route::domain(OwnerHost::host())->group(function () {
 
         Route::get('/settings', [SettingsController::class, 'index'])->name('owner.settings');
         Route::post('/settings', [SettingsController::class, 'save']);
+
+        // L340.4 (D47): the retention of givers' names, confirmed by a system owner.
+        Route::get('/retention', [RetentionController::class, 'index'])->name('owner.retention');
+        Route::post('/retention', [RetentionController::class, 'confirm']);
 
         Route::get('/alerts', AlertsController::class)->name('owner.alerts');
     });

@@ -2,7 +2,7 @@
 
 namespace App\Support\Owner;
 
-/** The portal's pages in the menu, in order (L266 to L278): page key => path. */
+/** The portal's pages in the menu, in order (L266 to L278, L340.4): page key => path. */
 final class PortalNav
 {
     public const ITEMS = [
@@ -21,6 +21,7 @@ final class PortalNav
         'maintenance' => '/maintenance',
         'accounts' => '/accounts',
         'settings' => '/settings',
+        'retention' => '/retention',
         'alerts' => '/alerts',
     ];
 }
