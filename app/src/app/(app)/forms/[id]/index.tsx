@@ -21,7 +21,7 @@ import { holdRefusal, type RefusalDetails } from '../../../../features/forms/ref
 import { FieldFocus } from '../../../../features/forms/fieldFocus';
 import { nameNewRows, rowId } from '../../../../features/forms/rowId';
 import { editedPaths, typedPaths } from '../../../../features/forms/calculatedPaths';
-import { settleMarks, dropCovered, isMarkConflict } from '../../../../features/forms/markConflicts';
+import { settleMarks, dropCovered } from '../../../../features/forms/markConflicts';
 import { resolveChoices } from '../../../../features/forms/resolveChoices';
 import { toReview, classifyEditFailure } from '../../../../features/forms/editReview';
 import { editErrorText } from '../../../../features/forms/editErrors';

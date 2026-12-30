@@ -893,6 +893,9 @@ test.describe('phase 11 real API', () => {
     await b.page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(b.page.getByText(/Changes waiting for your choice/).filter({ visible: true }).first()).toBeVisible();
+    // L336: the save state says what waits, not that the save failed.
+    await expect(b.page.getByText('Waiting for your choice').filter({ visible: true }).first()).toBeVisible();
+    await expect(b.page.getByText('Not saved — tap to retry')).toHaveCount(0);
     await shots(b.page, 'conflict-banner');
     await b.page.waitForTimeout(17_000);
     expect((await book()).some((r) => r._row === gone._row), 'not sent before the choice').toBe(false);
