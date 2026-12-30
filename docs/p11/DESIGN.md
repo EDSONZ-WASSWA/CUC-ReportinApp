@@ -709,6 +709,12 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
    - If that row is gone when the correction is applied, it is refused (409 `finding_row_removed`), never applied elsewhere.
    - Findings already stored by place are converted by a second data migration with the same guard.
    - The app does not change.
+9. **A finding whose row is gone closes; it is never stuck.** As built, the pastor's confirm of an accepted finding whose row had been removed gave 409 `finding_row_removed` every time. So the finding stayed "accepted" for ever, and an open finding refuses the "Audited" mark (L310), so the period could never be audited.
+   - The rule: that confirm closes the finding as `not_applied`, with the reason `row_removed` kept on it.
+   - Nothing is written to the report.
+   - The auditor gets the existing `finding_closed` notice, which says the row was removed, so they can raise a new finding on the report as it stands.
+   - A direct `auditAdjustment` call on a gone row still refuses with 409 and writes nothing.
+   - The app shows the closed finding with the server's words; no new screen is needed.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
