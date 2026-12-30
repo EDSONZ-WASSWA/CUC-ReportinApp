@@ -148,6 +148,11 @@
             "en": "Tithe performance of the quarter"
           },
           "type": "currency",
+          "rollup": {
+            "fund": "tithe",
+            "measure": "total",
+            "part": "period"
+          },
           "required": true,
           "zero": "allowed",
           "min": 0,
@@ -178,6 +183,11 @@
             "en": "Kireka Adventist Hospital {qs} – {qe} {y}"
           },
           "type": "currency",
+          "rollup": {
+            "fund": "kireka_hospital",
+            "measure": "total",
+            "part": "period"
+          },
           "required": true,
           "zero": "allowed",
           "min": 0,
@@ -193,6 +203,11 @@
             "en": "Camp meeting Offering {y}"
           },
           "type": "currency",
+          "rollup": {
+            "fund": "camp_meeting_offering",
+            "measure": "total",
+            "part": "ytd"
+          },
           "required": true,
           "zero": "allowed",
           "min": 0,
@@ -209,6 +224,11 @@
             "en": "Camp meeting Expense {y}"
           },
           "type": "currency",
+          "rollup": {
+            "fund": "camp_meeting_expense",
+            "measure": "total",
+            "part": "ytd"
+          },
           "required": true,
           "zero": "allowed",
           "min": 0,

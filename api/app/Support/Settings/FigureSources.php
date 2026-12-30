@@ -23,6 +23,20 @@ final class FigureSources
         return is_array($source) && is_string($source['form_key'] ?? null) ? $source : null;
     }
 
+    /**
+     * A money figure read from the treasurers' final weekly totals (L307.3, L313.6):
+     * `{source: "treasury", fund?|kind?|group?, measure}` as saved, else null. A target never is (L313.8).
+     *
+     * @return array{source: string, fund?: string, kind?: string, group?: string, measure: string}|null
+     */
+    public static function treasury(string $figure, ?int $conferenceId = null): ?array
+    {
+        $all = Settings::instance()->get('dashboard.figures', $conferenceId);
+        $source = is_array($all) ? ($all[$figure] ?? null) : null;
+
+        return $figure !== 'tithe_target' && is_array($source) && ($source['source'] ?? null) === 'treasury' ? $source : null;
+    }
+
     public static function form(string $figure, ?int $conferenceId = null): ?string
     {
         return self::source($figure, $conferenceId)['form_key'] ?? null;

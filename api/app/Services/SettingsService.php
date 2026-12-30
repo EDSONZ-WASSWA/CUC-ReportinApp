@@ -384,6 +384,10 @@ final class SettingsService
                 if ($kind !== 'money') {
                     return [null, "{$figure}: only a money figure can come from the weekly reports."];
                 }
+                // L313.8: targets stay with the officers.
+                if ($figure === 'tithe_target') {
+                    return [null, "{$figure}: a target is not read from the weekly reports."];
+                }
                 $error = TreasuryRollups::sourceError($conferenceId, $source);
                 if ($error !== null) {
                     return [null, "{$figure}: {$error}"];

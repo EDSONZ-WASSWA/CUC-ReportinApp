@@ -522,7 +522,7 @@ Route::middleware(['auth:sanctum', 'conference'])->group(function () {
         // The audit report (L310.6): an assigned auditor, or the workspace (checked in the controller).
         Route::get('audit/churches/{church}/report.pdf', [WorkspaceController::class, 'auditReport'])->whereNumber('church')->middleware('throttle:compiled-files');
         // The auditor's visit list and church views (L310.6).
-        Route::middleware('permission:audit.periods.mark')->group(function () {
+        Route::middleware('permission:audit.findings.raise|audit.periods.mark')->group(function () {
             Route::get('audit/churches', [WorkspaceController::class, 'visitList']);
             Route::get('audit/churches/{church}/weekly', [WorkspaceController::class, 'auditWeekly'])->whereNumber('church');
             Route::get('audit/churches/{church}/exceptions', [WorkspaceController::class, 'auditExceptions'])->whereNumber('church');

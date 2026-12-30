@@ -11,18 +11,21 @@ use App\Models\Period;
 use App\Models\PeriodWaiver;
 use App\Models\Submission;
 use App\Models\Translation;
+use App\Models\TreasuryWeekTotal;
 use App\Models\User;
 use App\Models\Zone;
 use App\Services\Forms\HomeCards;
 use App\Services\Reports\LatestReports;
 use App\Services\Structure\StructureTimeline;
 use App\Services\Translations\Terms;
+use App\Services\Treasury\TreasuryRollups;
 use App\Support\ConferenceClock;
 use App\Support\FiscalCalendar;
 use App\Support\ReportingStart;
 use App\Support\Settings\FigureSources;
 use App\Support\Settings\Settings;
 use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -30,7 +33,8 @@ use Illuminate\Support\Collection;
 /**
  * Role-shaped dashboard figures (build prompt section 11.2, phase 6 L168 to L171 and L177). Figures
  * come only from the metrics table of sent reports, never the answers JSON, and compliance counts
- * from the submissions table.
+ * from the submissions table. A money figure whose source is the treasurers' weekly reports is
+ * summed month by month from the final week totals of the live churches (L313.6).
  *
  * The dashboard quarter ($period, default the quarter holding the anchor month) anchors the charts
  * and the per-zone, per-district and per-church bars; the anchor month and a range (`month`,
@@ -73,13 +77,16 @@ final class DashboardService
         'tithe_remitted_m1', 'tithe_remitted_m2', 'tithe_remitted_m3', 'tithe_target',
     ];
 
+    /** The source-key prefix of a figure read from the weekly totals (L313.6). */
+    private const TREASURY = 'treasury|';
+
     /** Figures read over every period (the latest at or before a date, the trend and its years); the others only over the windows. */
     private const HISTORY = ['membership', 'baptisms'];
 
     /** Figures read per church on the district view (church rows, never a member's giving: D2). */
     private const CHURCH_FIGURES = ['membership', 'tithe_received', 'tithe_remitted', 'tithe_received_m1', 'tithe_received_m2', 'tithe_received_m3'];
 
-    /** @var array<string, array{form: ?Form, field: ?string, row: ?string}> figure => its source */
+    /** @var array<string, array{form: ?Form, field: ?string, row: ?string, treasury: ?array}> figure => its source */
     private array $figures = [];
 
     /** Every form row of the conference (any status) with its department, by id. */
@@ -143,19 +150,34 @@ final class DashboardService
             ->orderByDesc('year')->orderByDesc('number')->get();
         $this->today = ConferenceClock::today((int) $user->conference_id);
         foreach (self::FIGURES as $figure) {
-            $formKey = FigureSources::form($figure);
+            // L313.6: a money figure may come from the weekly totals instead of a form field.
+            $treasury = FigureSources::treasury($figure);
+            $formKey = $treasury === null ? FigureSources::form($figure) : null;
             $this->figures[$figure] = [
                 'form' => $formKey !== null ? $this->formByKey($formKey) : null,
-                'field' => FigureSources::field($figure),
-                'row' => FigureSources::row($figure),
+                'field' => $treasury === null ? FigureSources::field($figure) : null,
+                'row' => $treasury === null ? FigureSources::row($figure) : null,
+                'treasury' => $treasury,
             ];
         }
     }
 
-    /** @return array{form: ?Form, field: ?string, row: ?string} row null: a scalar field (L55) */
+    /** @return array{form: ?Form, field: ?string, row: ?string, treasury: ?array} row null: a scalar field (L55) */
     private function figure(string $figure): array
     {
         return $this->figures[$figure];
+    }
+
+    /** The figure's treasury source (L313.6), or null when it reads a form field. */
+    private function treasury(string $figure): ?array
+    {
+        return $this->figures[$figure]['treasury'] ?? null;
+    }
+
+    /** Whether the figure has a value per church (L223.3): the weekly totals always do. */
+    private function perChurch(string $figure): bool
+    {
+        return $this->treasury($figure) !== null || FigureSources::perChurch($figure, (int) $this->user->conference_id);
     }
 
     /** The figure's row: `row_key IS NULL` for a scalar field, else that row (L55). */
@@ -175,6 +197,9 @@ final class DashboardService
     /** "form_id|field_key|row_key" of a figure's totals (null: no source); the church set leaves the row out. */
     private function sourceKey(string $set, string $figure): ?string
     {
+        if ($this->treasury($figure) !== null) {
+            return self::TREASURY.$figure;
+        }
         $form = $this->figureForm($figure);
         if ($form === null) {
             return null;
@@ -574,6 +599,19 @@ final class DashboardService
      */
     private function seesFigure(string $figure): bool
     {
+        if ($this->treasury($figure) !== null) {
+            // B16: a figure from the weekly totals is seen with a weekly treasury form.
+            $units = $this->user->currentUnitIds();
+
+            return $this->forms->contains(function (Form $f) use ($units) {
+                if ($f->filler !== 'treasury' || $f->cycle !== 'weekly' || $f->current_version_id === null) {
+                    return false;
+                }
+                $f->loadMissing('audiences');
+
+                return RecipientResolver::viewerUnitIds($f)->intersect($units)->isNotEmpty();
+            });
+        }
         $form = $this->figure($figure)['form'];
         if ($form === null) {
             return false;
@@ -949,12 +987,16 @@ final class DashboardService
     private function loadSeries(Collection $districtIds, string $from, string $to): void
     {
         $sources = [];
+        $weekly = [];
         foreach (self::FIGURES as $figure) {
             $key = $this->sourceKey('district', $figure);
-            if ($key !== null) {
+            if ($key !== null && $this->treasury($figure) !== null) {
+                $weekly[] = $figure;
+            } elseif ($key !== null) {
                 $sources[$key] = ($sources[$key] ?? false) || in_array($figure, self::HISTORY, true);
             }
         }
+        $this->loadTreasury('district', $weekly, $districtIds, $from, $to);
         if ($sources === [] || $districtIds->isEmpty()) {
             return;
         }
@@ -992,12 +1034,16 @@ final class DashboardService
     private function loadChurchSeries(Collection $districtIds, string $from, string $to, array $figures = self::CHURCH_FIGURES, ?int $churchId = null): void
     {
         $sources = [];
+        $weekly = [];
         foreach ($figures as $figure) {
             $key = $this->sourceKey('church', $figure);
-            if ($key !== null) {
+            if ($key !== null && $this->treasury($figure) !== null) {
+                $weekly[] = $figure;
+            } elseif ($key !== null) {
                 $sources[$key] = ($sources[$key] ?? false) || in_array($figure, self::HISTORY, true);
             }
         }
+        $this->loadTreasury('church', $weekly, $districtIds, $from, $to, $churchId);
         if ($sources === [] || $districtIds->isEmpty()) {
             return;
         }
@@ -1022,6 +1068,81 @@ final class DashboardService
             ->toBase()->get();
         foreach ($rows as $r) {
             $this->series['church'][$r->form_id.'|'.$r->field_key][(int) $r->entity][] = self::point($r);
+        }
+    }
+
+    /**
+     * L313.6, B16: the figures read from the treasurers' weekly reports, as monthly points per
+     * district (`district` set) or per church (`church` set): the final week totals whose Sabbath
+     * falls in the month, in the default currency, of the churches live on the month's first day
+     * (L307.4). `_m1` to `_m3` keep the first, second or third month of each quarter. One grouped
+     * query per distinct source; sums in DECIMAL with brick/math, never in floating point.
+     *
+     * @param  list<string>  $figures
+     */
+    private function loadTreasury(string $set, array $figures, Collection $districtIds, string $from, string $to, ?int $churchId = null): void
+    {
+        if ($figures === [] || $districtIds->isEmpty()) {
+            return;
+        }
+        $live = Church::withTrashed()->whereNotNull('treasury_live_from')
+            ->when($churchId !== null, fn ($q) => $q->whereKey($churchId))
+            ->get(['id', 'treasury_live_from'])
+            ->mapWithKeys(fn (Church $c) => [(int) $c->id => $c->treasury_live_from->toDateString()]);
+        if ($live->isEmpty()) {
+            return;
+        }
+        $first = CarbonImmutable::parse($from)->startOfMonth()->toDateString();
+        $months = Period::query()->where('cycle', 'monthly')->whereBetween('starts_on', [$first, $to])->get(['id', 'year', 'starts_on'])
+            ->keyBy(fn (Period $p) => $p->starts_on->format('Y-m'));
+        $currency = TreasuryRollups::currency((int) $this->user->conference_id);
+        $entity = $set === 'church' ? 'church_id' : 'district_id';
+        $read = [];
+        foreach ($figures as $figure) {
+            $source = (array) $this->treasury($figure);
+            $measure = (string) ($source['measure'] ?? 'total');
+            $selector = array_intersect_key($source, ['fund' => 1, 'kind' => 1, 'group' => 1]);
+            $column = match ($measure) {
+                'remitted' => 'remitted',
+                'local' => 'retained',
+                default => 'amount',
+            };
+            $rows = $read[json_encode([$selector, $measure])] ??= (function () use ($selector, $measure, $column, $live, $currency, $districtIds, $churchId, $first, $to, $entity) {
+                $query = TreasuryWeekTotal::query()->where('is_final', true)
+                    ->whereIn('church_id', $live->keys()->all())
+                    ->when($currency !== '', fn ($q) => $q->where('currency_code', $currency))
+                    ->when($churchId === null, fn ($q) => $q->whereIn('district_id', $districtIds))
+                    ->whereBetween('sabbath_on', [$first, $to]);
+                TreasuryRollups::select($query, $selector, $measure);
+
+                return $query->selectRaw("{$entity} as entity, church_id, date_format(sabbath_on, '%Y-%m') as ym, sum({$column}) as total")
+                    ->groupBy($entity, 'church_id', 'ym')->toBase()->get();
+            })();
+            $k = preg_match('/_m([123])$/', $figure, $m) === 1 ? (int) $m[1] : null;
+            $sums = [];
+            foreach ($rows as $r) {
+                $start = $r->ym.'-01';
+                $month = (int) substr((string) $r->ym, 5, 2);
+                if ($r->entity === null || ($live[(int) $r->church_id] ?? '9999-12-31') > $start || ($k !== null && ($month - 1) % 3 + 1 !== $k)) {
+                    continue;
+                }
+                $sums[(int) $r->entity][$r->ym] = ($sums[(int) $r->entity][$r->ym] ?? BigDecimal::zero())->plus(BigDecimal::of((string) ($r->total ?? '0')));
+            }
+            foreach ($sums as $id => $byMonth) {
+                ksort($byMonth);
+                foreach ($byMonth as $ym => $sum) {
+                    $start = CarbonImmutable::parse($ym.'-01');
+                    $period = $months->get($ym);
+                    $this->series[$set][self::TREASURY.$figure][$id][] = (object) [
+                        'p' => (int) ($period?->id ?? 0),
+                        'y' => (int) ($period?->year ?? $start->year),
+                        's' => $start->toDateString(),
+                        'e' => $start->endOfMonth()->toDateString(),
+                        'c' => 'monthly',
+                        'v' => (string) $sum->toScale(4, RoundingMode::HalfUp),
+                    ];
+                }
+            }
         }
     }
 
@@ -1104,11 +1225,14 @@ final class DashboardService
     /** @return array<int, string> period id => the figure summed over the entities */
     private function byPeriod(string $set, string $figure, ?iterable $entities = null): array
     {
+        $monthly = $this->treasury($figure) !== null;
         $out = [];
         foreach ($this->points($set, $figure, $entities) as $points) {
             foreach ($points as $pt) {
-                if ($pt->v !== null) {
-                    $out[$pt->p] = self::add($out[$pt->p] ?? null, $pt->v);
+                // L313.6: a month of the weekly totals counts in the quarter holding it.
+                $p = $monthly ? $this->quarterHolding(CarbonImmutable::parse($pt->s))?->id : $pt->p;
+                if ($pt->v !== null && $p !== null) {
+                    $out[$p] = self::add($out[$p] ?? null, $pt->v);
                 }
             }
         }
@@ -1129,6 +1253,10 @@ final class DashboardService
     {
         if ($this->sourceKey($set, $base) === null) {
             return [null, null];
+        }
+        if ($this->treasury($base) !== null) {
+            // L313.6: the weekly totals are monthly, so every range is the months inside its window.
+            return [$this->sumsIn($set, $base, $w['from'], $w['to'], $entities), 'monthly'];
         }
         $q = $w['q'];
         if ($q === null) {
@@ -1242,7 +1370,7 @@ final class DashboardService
         $reports = $this->reportCounts($districtIds, $reportZones, $reportForms, $reportSpans->min(fn ($s) => $s[0]), $reportSpans->max(fn ($s) => $s[1]));
         $count = fn (string $from, string $to) => array_sum(array_filter($reports, fn ($e) => $e >= $from && $e <= $to, ARRAY_FILTER_USE_KEY));
         $conference = $view === 'conference';
-        $available = fn (string $figure) => $set !== 'church' || FigureSources::perChurch($figure, (int) $this->user->conference_id);
+        $available = fn (string $figure) => $set !== 'church' || $this->perChurch($figure);
 
         $out = [];
         foreach (self::KPIS as $key => [$label, $labelKey]) {
@@ -1338,6 +1466,7 @@ final class DashboardService
         $target = null;
         $received = null;
         $receivedPoints = $this->points($set, 'tithe_received', $entities);
+        $monthly = $this->treasury('tithe_received') !== null;
         foreach ($this->points($set, 'tithe_target', $entities) as $id => $points) {
             foreach ($points as $pt) {
                 if ($pt->v === null || $pt->s < $from || $pt->s > $to || BigDecimal::of($pt->v)->isLessThanOrEqualTo(0)) {
@@ -1345,7 +1474,9 @@ final class DashboardService
                 }
                 $target = self::add($target, $pt->v);
                 foreach ($receivedPoints[$id] ?? [] as $r) {
-                    if ($r->p === $pt->p && $r->v !== null) {
+                    // L313.6: received from the weekly totals is monthly: the months inside the target's period.
+                    $same = $monthly ? ($r->s >= $pt->s && $r->s <= $pt->e) : $r->p === $pt->p;
+                    if ($same && $r->v !== null) {
                         $received = self::add($received, $r->v);
                     }
                 }

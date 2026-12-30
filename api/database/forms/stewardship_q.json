@@ -117,6 +117,15 @@
               "key": "tithe_returned",
               "label": {
                 "en": "Total Tithe Returned"
+              },
+              "rollup": {
+                "fund": "tithe",
+                "measure": "total",
+                "parts": {
+                  "m1": "month_1",
+                  "m2": "month_2",
+                  "m3": "month_3"
+                }
               }
             },
             {

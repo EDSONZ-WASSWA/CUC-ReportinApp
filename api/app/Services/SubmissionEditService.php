@@ -185,6 +185,8 @@ final class SubmissionEditService
     public static function auditAdjustment(Submission $submission, User $confirmer, int $findingId, string $path, mixed $value): int
     {
         $submission = Submission::withoutGlobalScope('conference')->lockForUpdate()->findOrFail($submission->id);
+        // L313.3: an audited period is closed to audit adjustments too.
+        self::assertNotAudited($submission);
         $answers = $submission->answers ?? [];
         data_set($answers, $path, $value);
         ['definition' => $definition, 'before' => $before, 'after' => $after, 'completeness' => $completeness,
