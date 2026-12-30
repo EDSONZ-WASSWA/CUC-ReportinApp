@@ -28,12 +28,15 @@ export type ConflictChoice = 'theirs' | 'mine';
 
 /** What a row holds, to tell it apart. */
 const rowText = (row: unknown) => Object.entries((row ?? {}) as Record<string, unknown>)
-  .filter(([k, v]) => !k.startsWith('_') && v !== null && v !== '')
+  .filter(([k, v]) => !k.startsWith('_') && !k.endsWith('_total') && v !== null && v !== '')
   .map(([, v]) => (typeof v === 'object' ? (v as { name?: string }).name ?? '' : String(v)))
   .filter(Boolean)
   .join(' · ');
 
 const show = (v: unknown): string => (v === null || v === undefined || v === '' ? '—' : typeof v !== 'object' ? String(v) : '_row' in v ? rowText(v) : JSON.stringify(v));
+
+/** A row the user removed while someone else was changing it: there is no value of theirs to show. */
+const removedByMe = (c: DraftConflict) => c.mine === null && c.path.split('.').pop()!.startsWith('~');
 
 /** Asks, per field, whether to keep the other person's value or your own. */
 export function ConflictModal({
@@ -96,7 +99,11 @@ export function ConflictModal({
                       <Text style={[styles.optLabel, { color: theme.textSoft }]}>
                         {k === 'theirs' ? t('fill.conflict_theirs', { name }) : t('fill.conflict_mine')}
                       </Text>
-                      <Text style={[styles.optValue, { color: theme.text }]}>{(() => { const s = valueSide(k === 'theirs' ? c.theirs : c.mine); return s.kind === 'masked' ? t('fill.conflict_masked') : show(k === 'theirs' ? c.theirs : c.mine); })()}</Text>
+                      <Text style={[styles.optValue, { color: theme.text }]}>{(() => {
+                        if (k === 'mine' && removedByMe(c)) return t('forms.remove_row');
+                        const s = valueSide(k === 'theirs' ? c.theirs : c.mine);
+                        return s.kind === 'masked' ? t('fill.conflict_masked') : show(k === 'theirs' ? c.theirs : c.mine);
+                      })()}</Text>
                     </>
                   )}
                 </Pressable>

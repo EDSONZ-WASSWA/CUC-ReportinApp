@@ -13,6 +13,13 @@ export type RowsByTable = Record<string, string[]>;
 /** A difference found on this device: a row someone removed, or the field being typed changed by someone else. */
 export type DeviceConflict = { path: string; theirs: unknown; mine: unknown; by: null; at: string; reason?: 'row_removed' };
 
+/** One waiting conflict per path: the first one found stays (the server's is listed first, and names who). */
+export function addConflicts<T extends { path: string }>(held: T[], found: T[]): T[] {
+  const paths = new Set(held.map((c) => c.path));
+  const fresh = found.filter((c) => !paths.has(c.path) && !!paths.add(c.path));
+  return fresh.length === 0 ? held : [...held, ...fresh];
+}
+
 /** A 409 lists a removed row cell by cell; the user decides once for the row. */
 export function oneEntryPerRow<T extends { path: string; mine: unknown; reason?: string }>(list: T[], answers: Answers): T[] {
   const out = new Map<string, T>();
@@ -70,6 +77,15 @@ function typed(sections: SectionDef[] | undefined, value: unknown, path: string)
   return Object.fromEntries(kept);
 }
 
+/** Outer spaces alone are never someone else's change: a server may cut them from what was sent. */
+function trimmedSame(sections: SectionDef[] | undefined, a: Answers, b: Answers, path: string): boolean {
+  const at = (answers: Answers) => {
+    const value = typed(sections, readPath(answers, path).value ?? null, path);
+    return JSON.stringify(typeof value === 'string' ? value.trim() : value);
+  };
+  return at(a) === at(b);
+}
+
 /** Do the two documents hold the same at this path? */
 function same(sections: SectionDef[] | undefined, a: Answers, b: Answers, path: string): boolean {
   const at = (answers: Answers) => {
@@ -114,11 +130,42 @@ export function sendable(input: {
 }
 
 /**
+ * A table stored before L335 has no row ids until a save or a version move gives them. Once the server names a row, the
+ * screen's copies take that id for the row in the same place, and what waits under its index is named by it from then
+ * on. The app never makes an id for a stored row: the server would take it for another row.
+ */
+function withStoredIds<T extends { sections: SectionDef[] | undefined; local: Answers; server: Answers; sent?: Answers; base: Answers | null; seen?: Answers | null; changed: string[]; held?: string[]; focus?: string | null }>(input: T): T {
+  const named = (copy: Answers) => {
+    const out = clone(copy);
+    let any = false;
+    for (const table of tablesIn(input.sections, copy)) {
+      const theirs = rowsAt(input.server, table);
+      const taken = new Set(rowsAt(out, table).map((r) => r?._row));
+      rowsAt(out, table).forEach((row, i) => {
+        const id = theirs[i]?._row;
+        if (row && row._row === undefined && typeof id === 'string' && !taken.has(id)) {
+          row._row = id;
+          any = true;
+        }
+      });
+    }
+    return any ? out : copy;
+  };
+  const local = named(input.local);
+  const sent = input.sent && named(input.sent);
+  const base = input.base && named(input.base);
+  const seen = input.seen && named(input.seen);
+  if (local === input.local && sent === input.sent && base === input.base) return input;
+  const rename = (path: string) => byRowId(local === input.local ? (sent ?? base ?? local) : local, path);
+  return { ...input, local, sent, base, seen, changed: input.changed.map(rename), held: input.held?.map(rename), focus: input.focus && rename(input.focus) };
+}
+
+/**
  * The screen under a newer server copy. Each row is the server's row with the same id, with the screen's still-changed
  * cells over it. A row the server does not hold stays only while this device added it and has not sent it, or while the
  * user has changed it (a conflict). After a save, `sent` is the copy that went: a value unchanged since is settled.
  */
-export function reconcile(input: {
+export function reconcile(raw: {
   sections: SectionDef[] | undefined;
   changed: string[];
   /** The server copy the screen was built on. */
@@ -137,6 +184,7 @@ export function reconcile(input: {
   /** The path of the field being typed: nothing overwrites it. */
   focus?: string | null;
 }): { answers: Answers; dirty: string[]; conflicts: DeviceConflict[] } {
+  const input = withStoredIds(raw);
   const { sections, local, server, sent, held = [], focus } = input;
   const base = input.base ?? {};
   // Ids are unique, so the table's name (which a version move may change) does not matter.
@@ -222,7 +270,7 @@ export function reconcile(input: {
         dirty.push(focused);
         conflict(at.row, 'row_removed');
       }
-    } else if (!same(sections, local, server, focused) && !same(sections, server, before, focused)) {
+    } else if (!same(sections, local, server, focused) && !trimmedSame(sections, server, before, focused)) {
       dirty.push(focused);
       conflict(focused);
     }
@@ -235,8 +283,11 @@ export function reconcile(input: {
     const byId = new Map(theirs.flatMap((r) => (typeof r._row === 'string' ? [[r._row, r] as const] : [])));
     const onScreen = new Set<string>();
     const rows: Row[] = [];
+    // A table stored before rows had ids keeps the server's order: its rows are named by their place.
+    const unnamed = theirs.some((r) => typeof r._row !== 'string');
+    if (unnamed) rows.push(...clone(theirs));
     for (const mine of rowsAt(local, table)) {
-      if (typeof mine._row !== 'string') continue;
+      if (typeof mine._row !== 'string' || byId.has(mine._row) && unnamed) continue;
       const name = `${table}.~${mine._row}`;
       onScreen.add(mine._row);
       const stored = byId.get(mine._row);
@@ -258,7 +309,7 @@ export function reconcile(input: {
       }
     }
     // Rows the screen does not have yet: a co-editor's. One removed here and not yet sent stays away.
-    rows.push(...theirs.filter((r) => typeof r._row !== 'string' || (!onScreen.has(r._row) && !dirty.includes(`${table}.~${r._row}`))));
+    if (!unnamed) rows.push(...theirs.filter((r) => !onScreen.has(r._row as string) && !dirty.includes(`${table}.~${r._row}`)));
     if (rows.length > 0 || readPath(server, table).found) writePath(answers, table, clone(rows));
   }
 

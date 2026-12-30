@@ -16,7 +16,7 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
-import { byRowId, oneEntryPerRow, reconcile, rowPath, sendable, type RowsByTable } from '../../../../features/forms/afterSave';
+import { addConflicts, byRowId, oneEntryPerRow, reconcile, rowPath, sendable, type RowsByTable } from '../../../../features/forms/afterSave';
 import { FieldFocus } from '../../../../features/forms/fieldFocus';
 import { nameNewRows, rowId } from '../../../../features/forms/rowId';
 import { editedPaths, typedPaths } from '../../../../features/forms/calculatedPaths';
@@ -139,9 +139,9 @@ export default function FillScreen() {
   const conflictsRef = useRef<DraftConflict[]>([]);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const holdConflicts = useCallback((found: DraftConflict[]) => {
-    const fresh = found.filter((c) => !conflictsRef.current.some((o) => o.path === c.path));
-    if (fresh.length === 0) return;
-    conflictsRef.current = [...conflictsRef.current, ...fresh];
+    const next = addConflicts(conflictsRef.current, found);
+    if (next === conflictsRef.current) return;
+    conflictsRef.current = next;
     setConflicts(conflictsRef.current);
     setConflictsOpen(true);
   }, []);

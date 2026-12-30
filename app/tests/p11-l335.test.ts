@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 
-import { byRowId, oneEntryPerRow, reconcile, sendable, type RowsByTable } from '../src/features/forms/afterSave';
+import { addConflicts, byRowId, oneEntryPerRow, reconcile, sendable, type RowsByTable } from '../src/features/forms/afterSave';
 import { fieldLabelForPath } from '../src/features/forms/fieldLabel';
 import { diffPaths, readPath, removePath, writePath } from '../src/features/forms/paths';
 import { nameNewRows, rowId } from '../src/features/forms/rowId';
@@ -119,6 +119,13 @@ describe('a conflict waits for the choice (L335, review major 3 and minor 1)', (
     expect((out.answers.h as Answers).book_no).toBe('4');
   });
 
+  it('the server\'s entry and the device\'s for one path are asked once, with the name', () => {
+    const server = { path: at(bosa), by: 'A' };
+    expect(addConflicts([], [server, { path: at(bosa), by: 'someone' }])).toEqual([server]);
+    const held = [server];
+    expect(addConflicts(held, [{ path: at(bosa), by: 'someone' }])).toBe(held);
+  });
+
   it('a 409 for a removed row offers it once: restore sends the whole row, leave removes it', () => {
     const local = { h: {}, book: [akello, { ...bosa, a: 7 }] };
     const list = oneEntryPerRow(
@@ -196,6 +203,13 @@ describe('what is typed is what is stored (L335, review major 2)', () => {
     expect(after.conflicts).toEqual([]);
   });
 
+  it('a server that cuts the outer spaces raises no conflict and does not take the text from under the cursor', () => {
+    const local = { h: { note: 'far and ' }, book: [] };
+    const after = reconcile({ sections, changed: ['h.note'], base: { h: {}, book: [] }, sent: clone(local), local, server: { h: { note: 'far and' }, book: [] }, focus: 'h.note' });
+    expect(after.conflicts).toEqual([]);
+    expect((after.answers.h as Answers).note).toBe('far and ');
+  });
+
   it('a half-typed date, month or number is not passed on', () => {
     expect(['2026-1', '2026-02-30', '2026-12-30', ''].map((t) => typedValue('date', t))).toEqual([undefined, undefined, '2026-12-30', null]);
     expect(['2026-1', '2026-12'].map((t) => typedValue('month', t))).toEqual([undefined, '2026-12']);
@@ -255,5 +269,34 @@ describe('an added row is sent once something is typed in it (review minor 2, N1
 
   it('a path by id is labelled with the row\'s number', () => {
     expect(fieldLabelForPath({ sections }, `${at(cato)}.a`, { book: [akello, cato] })).toContain('2');
+  });
+});
+
+describe('rows stored before they had ids (L335)', () => {
+  const [a, b] = [{ name: 'Akello', a: 1 }, { name: 'Bosa', a: 2 }];
+  const stored = { h: {}, book: [a, b] };
+
+  it('an edit sends the index path, and after the answer gives ids the next edit uses the id', () => {
+    const local = clone(stored);
+    writePath(local, 'book.1.a', 5);
+    const paths = diffPaths(stored, local);
+    expect(paths).toEqual(['book.1.a']);
+    const server = { h: {}, book: [{ ...a, _row: akello._row }, { ...b, a: 5, _row: bosa._row }] };
+    const sent = clone(local);
+    writePath(local, 'book.0.a', 7);
+    const after = reconcile({ sections, changed: [...paths, 'book.0.a'], base: stored, sent, sentPaths: paths, local, server });
+    expect(after.dirty).toEqual([`book.~${akello._row}.a`]);
+    expect(after.answers.book).toEqual([{ ...a, a: 7, _row: akello._row }, server.book[1]]);
+    const next = clone(after.answers);
+    writePath(next, `book.~${bosa._row}.a`, 6);
+    expect(diffPaths(server, next).sort()).toEqual([`book.~${akello._row}.a`, `book.~${bosa._row}.a`].sort());
+  });
+
+  it('a new row on such a table stays after the stored rows, and no stored row is given an id', () => {
+    const added = { _row: rowId(), name: 'Cato', a: 3 };
+    const local = { h: {}, book: [a, { ...b, a: 9 }, added] };
+    const after = reconcile({ sections, changed: diffPaths(stored, local), base: stored, local, server: clone(stored) });
+    expect(after.answers.book).toEqual([a, { ...b, a: 9 }, added]);
+    expect(after.dirty.sort()).toEqual([`book.~${added._row}`, 'book.1.a'].sort());
   });
 });
