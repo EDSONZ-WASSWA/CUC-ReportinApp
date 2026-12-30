@@ -68,6 +68,7 @@ final class TreasuryRollups
     {
         $out = [];
         $groups = [];
+        $members = [];
         $pct = 50;
         $places = 4;
         foreach ($definition['sections'] ?? [] as $section) {
@@ -100,12 +101,18 @@ final class TreasuryRollups
                     'amount' => (string) $sum->toScale(4), 'remitted' => (string) $remitted->toScale(4), 'retained' => (string) $retained->toScale(4)];
                 if ($kind === 'combined' && $group !== null) {
                     $groups[$group] = ($groups[$group] ?? BigDecimal::zero())->plus($sum);
+                    $members[$group][$key] = $sum;
                 }
             }
             break;
         }
         foreach ($groups as $group => $sum) {
-            [$remitted, $retained] = self::split($sum, $pct, $places);
+            // L321.2: the group line is rounded once; its funds' remitted lines are allotted from it.
+            [[$remitted, $retained], $funds] = self::splitGroup($members[$group], $pct, $places);
+            foreach ($funds as $key => [$fundRemitted, $fundRetained]) {
+                $out[$key]['remitted'] = (string) $fundRemitted->toScale(4);
+                $out[$key]['retained'] = (string) $fundRetained->toScale(4);
+            }
             $out['group:'.$group] = ['line' => TreasuryWeekTotal::LINE_GROUP, 'fund_key' => $group, 'kind' => 'combined', 'fund_group' => $group,
                 'amount' => (string) $sum->toScale(4), 'remitted' => (string) $remitted->toScale(4), 'retained' => (string) $retained->toScale(4)];
         }
@@ -123,6 +130,53 @@ final class TreasuryRollups
         $remitted = $sum->multipliedBy(100 - $pct)->dividedBy(100, max(0, min(4, $places)), RoundingMode::HalfUp);
 
         return [$remitted, $sum->minus($remitted)];
+    }
+
+    /**
+     * L321.2: a combined group's split and its funds' lines. The group's remitted share is rounded
+     * once (split()); each fund's share is rounded down to `places` and the units left go one each to
+     * the funds with the largest fractional part, ties in the fund list's order (largest remainder),
+     * so the funds' remitted lines add up to the group's. A fund's local line is its total less its
+     * remitted line. At 4 places (versions before L319) each fund is split on its own, as before.
+     *
+     * @param  array<string, BigDecimal>  $sums  the group's fund totals by fund key, in the fund list's order
+     * @return array{0: array{0: BigDecimal, 1: BigDecimal}, 1: array<string, array{0: BigDecimal, 1: BigDecimal}>}
+     */
+    public static function splitGroup(array $sums, int $pct, int $places = 4): array
+    {
+        $places = max(0, min(4, $places));
+        $total = array_reduce($sums, fn (BigDecimal $carry, BigDecimal $sum) => $carry->plus($sum), BigDecimal::zero());
+        $group = self::split($total, $pct, $places);
+        $own = array_map(fn (BigDecimal $sum) => self::split($sum, $pct, $places), $sums);
+        if ($places >= 4 || count($sums) < 2) {
+            return [$group, $own];
+        }
+        $unit = BigDecimal::one()->withPointMovedLeft($places);
+        $floors = [];
+        $fractions = [];
+        $left = $group[0];
+        foreach ($sums as $key => $sum) {
+            $exact = $sum->multipliedBy(100 - $pct)->dividedBy(100, 8, RoundingMode::HalfUp);
+            $floors[$key] = $exact->toScale($places, RoundingMode::Floor);
+            $fractions[$key] = $exact->minus($floors[$key]);
+            $left = $left->minus($floors[$key]);
+        }
+        $units = $left->dividedBy($unit, 0, RoundingMode::HalfUp)->toInt();
+        if ($units < 0 || $units > count($sums)) {
+            return [$group, $own]; // not reached for amounts of one sign
+        }
+        $order = array_flip(array_map('strval', array_keys($sums)));
+        $ranked = array_map('strval', array_keys($sums));
+        usort($ranked, fn (string $a, string $b) => $fractions[$b]->compareTo($fractions[$a]) ?: $order[$a] <=> $order[$b]);
+        foreach (array_slice($ranked, 0, $units) as $key) {
+            $floors[$key] = $floors[$key]->plus($unit);
+        }
+        $funds = [];
+        foreach ($sums as $key => $sum) {
+            $funds[$key] = [$floors[$key], $sum->minus($floors[$key])];
+        }
+
+        return [$group, $funds];
     }
 
     /** L307.1: a final weekly report (both confirmations) writes its week totals, replacing older ones. */

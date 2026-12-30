@@ -185,7 +185,7 @@ No phone, no age group (D93).
 | `kind` | varchar(10) | no | `trust`, `local` or `combined` |
 | `fund_group` | varchar(40) | yes | the combined group of a combined fund |
 | `amount` | decimal(20,4) | no | the week's total |
-| `remitted` | decimal(20,4) | no | trust: the amount; local: 0; combined fund or group: the remitted share, half up at the version's `columns_from.expanded.share_places` (the currency's decimal places, UGX 0; the fourth place for a version without it, L319.4) |
+| `remitted` | decimal(20,4) | no | trust: the amount; local: 0; group: the remitted share, half up at the version's `columns_from.expanded.share_places` (the currency's decimal places, UGX 0; the fourth place for a version without it, L319.4); combined fund: its part of the group line by largest remainder, so the funds add up to it (L321.2; each fund half up at the fourth place for a version without `share_places`) |
 | `retained` | decimal(20,4) | no | the local church's share: `amount − remitted` |
 | `currency_code` | varchar(8) | no | the conference currency when written |
 | `is_final` | tinyint(1) | no | true while both confirmations stand; an edit or return sets false |

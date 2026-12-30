@@ -28,6 +28,7 @@ use App\Services\Treasury\TreasuryAccess;
 use App\Support\Access;
 use App\Support\CurrentConference;
 use App\Support\Settings\Settings;
+use Brick\Math\BigDecimal;
 use Database\Seeders\ProposedFormsSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
@@ -770,4 +771,28 @@ test('the audit report PDF writes giving.view for each report whose giver-row co
     expect($pdf->headers->get('Cache-Control'))->toContain('no-store');
     $reads = AuditLog::withoutGlobalScope('conference')->where('user_id', $auditor->id)->where('action', 'giving.view')->where('meta->context', 'audit_report')->get();
     expect($reads)->toHaveCount(1)->and((int) $reads[0]->subject_id)->toBe($sent->id)->and($reads[0]->meta['rows'])->toBe(1);
+});
+
+test('a combined group is rounded once and its funds\' remitted lines are allotted from it by largest remainder (L321.2)', function () {
+    Storage::fake('local');
+    [, $treasurer, $pastor, $form] = p315Setup('Allot Church');
+    $week = p315In(function () use ($treasurer, $form) {
+        $draft = SubmissionService::draft($treasurer, $form, p315Sabbath('2026-10-31'));
+        SubmissionService::saveDraft($draft, ['cash_book' => [['giver' => ['loose' => true], 'receipt_no' => 1, 'fund_sabbath_school' => 1001, 'fund_divine_offering' => 1001]],
+            'statement' => ['brought_forward' => 0, 'less_payment' => 0]], [], $treasurer);
+        $warnings = array_column(array_filter(SubmissionService::preview($draft->refresh())['violations'], fn ($v) => $v['severity'] === 'warning'), 'id');
+
+        return SubmissionService::submit($draft->refresh(), $treasurer, $warnings);
+    });
+    p315Final($week, $treasurer, $pastor, '2026-11-02');
+    $lines = TreasuryWeekTotal::withoutGlobalScope('conference')->where('submission_id', $week->id)->get()->keyBy(fn ($t) => $t->line.':'.$t->fund_key);
+    $group = $lines['group:combined_offering'];
+    $funds = $lines->filter(fn ($t) => $t->line === 'fund' && $t->kind === 'combined');
+    $add = fn (string $column) => (string) $funds->reduce(fn ($carry, $t) => $carry->plus((string) $t->{$column}), BigDecimal::zero())->toScale(4);
+
+    expect((string) $group->amount)->toBe('2002.0000')->and((string) $group->remitted)->toBe('1001.0000')->and((string) $group->retained)->toBe('1001.0000')
+        // 500.5 each: the unit left goes to the first in the fund list (a tie).
+        ->and((string) $lines['fund:sabbath_school']->remitted)->toBe('501.0000')->and((string) $lines['fund:sabbath_school']->retained)->toBe('500.0000')
+        ->and((string) $lines['fund:divine_offering']->remitted)->toBe('500.0000')->and((string) $lines['fund:divine_offering']->retained)->toBe('501.0000')
+        ->and($add('remitted'))->toBe('1001.0000')->and($add('retained'))->toBe((string) $group->retained);
 });

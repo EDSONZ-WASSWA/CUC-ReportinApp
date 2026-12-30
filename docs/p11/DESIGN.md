@@ -427,6 +427,31 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - `weeks_open` says "sent or returned and not yet final", as the API counts them;
    - `period_audited` says "An auditor has audited this period" when the auditor's name is gone;
    - `GET /submissions/{id}?for=offline` skips `ReceiptService::autoOnOpen`, because a store read is not an opening.
+**L321. L319 as built (5a5acfd, 29 December 2026).**
+1. **The share's decimal places come from the conference's default currency.** They are fixed when the version is published (`share_places`). The weekly report's money is all in the default currency: the declaration records foreign money with the UGX amount the bank credited (L312). So no report rounds in the wrong places. The formula language stays as it is.
+2. **The per-fund lines add up to the group line.** The paper prints the group line ("Combined Offerings - 50%"). The Executive Treasurer's remittances by fund must reconcile with it.
+   - So the per-fund remitted lines of a combined group are allotted from the rounded group line by the largest remainder: each fund gets its share rounded down, and the units left go one each to the funds with the largest fractional part, ties in the fund list's order.
+   - Each fund's local line is its total minus its remitted line.
+   - Two funds of 1,001 give a group line of 1,001 remitted, split 501 and 500, never 501 and 501.
+   - Versions published before L319 keep their 4 places.
+3. **A test proves it:**
+   - two combined funds each ending in .5 of a unit;
+   - the per-fund remitted lines add up to the group line;
+   - the local lines add up to the group's local line.
+**L322. After the real check of L318 to L321 (68b0866, 29 December 2026).** All four checks passed. They showed one fault and one limit.
+1. **"Total No. of Participants" counts givers, not their parts.**
+   - **The fault:** `countdistinct` flattened each giver record `{id, name, gender}` into its values. So five givers with two genders counted 12. The figure prints on the paper.
+   - **The rule:** a record entry is one entry. Two records are the same when both have an `id` and the ids are equal; otherwise they are the same when all their keys and values are equal. Lists are expanded; records are not.
+   - The rule is in `docs/formula-spec.md`, with three new shared vectors in `tests/formula-vectors.json`.
+   - Both evaluators follow it: `api/app/Forms/Formula/Evaluator.php` and `app/src/lib/formula/evaluator.ts`.
+   - Loose-offering rows have no giver and are not counted.
+2. **A report says itself that it is closed.** Until now the app learned that a draft is closed only from My Forms, which keeps 4 earlier periods. So an older audited draft showed as "Draft" in History and opened in the fill screen.
+   - `GET /submissions/{id}` and the treasurer's weeks list now carry `closed: "period_audited" | null`, as My Forms does (L319.2).
+   - The app reads it there too: History shows "Period audited", and the fill screen opens the report read-only.
+3. **The scratch database before the final run.** The real checks changed `cuc_v3_p11shots`: November is now marked audited, there are new drafts for periods 71 and 72, and a cancelled assignment. Real test 5 expects November unmarked.
+   - Before the full run of every suite, the database is rebuilt from its seed, so the real specs start from a known state.
+   - Each real spec that marks or cancels says so at its top.
+4. **A new version starts with the next period.** `church_weekly` v2 applies from period 72, and the current week stays on v1. This is the standing version rule, not a fault.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
