@@ -22,6 +22,7 @@ import { NeuToggle } from '../../ui/NeuToggle';
 import { useToast } from '../../ui/ToastProvider';
 import type { FormDefinition } from '../forms/types';
 import { useHomeStats, type DesignFormDetail, type HomeCard, type HomeStat } from './api';
+import { withReference } from '../../lib/requestRef';
 import {
   HOME_KINDS, HOME_TOTALS, MAX_HOME_STATS, homeCells, homeFields, homeStatProblem, newHomeStat, normaliseStats, withKind, type HomeFieldOption,
 } from './homeStats';
@@ -63,7 +64,7 @@ export function HomeTab({ formKey, detail, definition, readOnly }: Props) {
 
   const fail = (e: unknown) => {
     const where = e instanceof ApiError && e.details && typeof e.details === 'object' && 'index' in (e.details as object) ? ` (#${Number((e.details as { index: number }).index) + 1})` : '';
-    setError(e instanceof ApiError ? `${t(`builder.home.err.${e.code}`, { defaultValue: e.message })}${where}` : t('builder.actions.failed'));
+    setError(e instanceof ApiError ? withReference(`${t(`builder.home.err.${e.code}`, { defaultValue: e.message })}${where}`, e) : t('builder.actions.failed'));
   };
   const runPreview = () => preview.mutate(normaliseStats(stats), { onSuccess: (r) => setCards(r.cards), onError: fail });
   const runSave = () => save.mutate(normaliseStats(stats), {

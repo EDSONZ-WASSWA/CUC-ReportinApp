@@ -10,6 +10,7 @@ import { Colors, FontSize, Fonts, OnBrand, Radius, Spacing } from '../../constan
 import { useDashboard } from '../../features/dashboards/api';
 import { useUnreadCount } from '../../features/notifications/api';
 import { useMySummary } from '../../features/profile/api';
+import { LockSwitch } from '../../features/applock/LockSwitch';
 import { DevicesPane } from '../../features/security/DevicesPane';
 import { DeleteAccount } from '../../features/privacy/DeleteAccount';
 import { HelpContactLines } from '../../features/privacy/HelpContactLines';
@@ -244,6 +245,7 @@ export default function Profile() {
                 <SecurityPane />
                 <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
                 <SecondStepPane />
+                <LockSwitch />
                 <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />
                 <DevicesPane />
                 <View style={[styles.divider, { backgroundColor: theme.glassBorder }]} />

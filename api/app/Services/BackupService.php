@@ -72,8 +72,9 @@ final class BackupService
             } catch (BackupFailed $e) {
                 self::fail($backup, $started, $e->errorCode);
             } catch (Throwable $e) {
-                // The class and message only: the dumper's queries carry no report figures.
-                Log::error('Backup run failed', ['backup_id' => $backup->id, 'exception' => $e::class, 'message' => $e->getMessage()]);
+                // L283.4: the exception itself, which the log's mask writes as its class, codes and
+                // masked message (a database error's SQL with placeholders, never its bound values).
+                Log::error('Backup run failed', ['backup_id' => $backup->id, 'exception' => $e]);
                 self::fail($backup, $started, 'dump_failed');
             }
             AuditLogger::record('backup.run', $actor?->conference_id ?? Settings::instance()->homeConferenceId(), $actor?->id, 'backup', $backup->id, [

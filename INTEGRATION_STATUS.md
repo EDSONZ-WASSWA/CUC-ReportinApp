@@ -2,6 +2,58 @@
 
 What is done, in progress and open. Every agent updates this at the end of its work. Newest first.
 
+## Branch `final/full-run` (the combined branch, 30 December 2026): phase 10 merged with phase 11
+
+- **What it holds:** `main` (phases 0 to 9 and phase 11, merged by D96), D96, and phase 10 (`p10/owner-portal`, f1ee10f) merged in. Its pull request supersedes phase 10's #68, #72, #74, #77 and #78.
+- **The merge (L339):** 18 files were changed by both phases. Both sides are kept in each; the choices are in `docs/p11/DESIGN.md` L339.
+- **L340 built (the review of the combined branch):**
+  - `security:scan`'s `giving_churches` rule now counts `giving.view` and `givers.view`, and takes the church from `meta.church_id` or from a `church` subject. Phase 11's register, rights export and givers list now count. No other phase 10 reader had the gap: the portal's audit page already used the `giving_views` category.
+  - `Phase9ConfigTest` now expects the combined group order.
+  - The IT admin's no-content sweep runs again, with a sentinel giver. It found no leak. It also needed a recent scheduler tick, because phase 10's `/health` answers 503 without one, and no rate limit on its requests, because phase 11's files made `throttle:compiled-files` answer 429 before those routes were checked.
+  - The owner portal has a `/retention` page. It confirms or withdraws through the same service as `POST /admin/privacy/retention-confirmed`, now `Retention::confirm`.
+  - L340.6: each confirmation and withdrawal is behind a confirm page (`/retention/confirm`), which says what a run removes and from which year. It shows no counts: only a full run of the retention job counts rows, too heavy for a page and unsafe on a confirmed conference.
+  - L340.7: the route sweeps that send a request to every route run without the request throttle and fail on any 429: the IT admin's no-content sweep, the portal's no-content sweep and the second-step sweep (`Phase9ReviewFixesTest`). No other test walks the route table. The G1 giving tests call named routes and assert exact statuses, so a 429 already fails them. None of the sweeps found a fault.
+  - L340.8 (the re-check):
+    - The confirm page names the date of the next run and the year that run removes, worked out at the run's time. Opened in December, it had named one year fewer than the January run removes. The schedule and the page read the run's day and time from `Retention::RUN_DAY` and `RUN_TIME`.
+    - The IT admin's sweep calls the register and the analysis with a church, a period and a district, and expects `403`. Without them, validation answered `422` before the giving check.
+    - The givers search limit has a `429` test.
+    - The note's hint asks why, and where it was decided, not who.
+- **Checks (D94, targeted):** listed in the pull request. The full system test (D85) runs on this branch when the owner says so.
+
+### The owner's answers of 30 December: changes for the final finish (D97–D102, L341)
+The owner answered the open questions. On the owner's word (D102), none of the changes below is built yet. They are built in the final finish, before the full system test:
+1. **The weekly report (`church_weekly`, D97):**
+   - "B No." is removed (L341.1).
+   - `treasury.local_columns_max` defaults to 5.
+   - No row number is printed.
+   - DATE, CHURCH and DISTRICT fill from the signed-in treasurer's church.
+   - **The declaration's check:** Trust + Local = TOTAL CASH (notes and coins only). The second check of L306 (cash + foreign + cheques = bankings) is removed, and TOTAL BANKINGS is the deposit, as written.
+   - The `"proposal"` marks are dropped, and the definition moves to `api/database/forms/` and is published (D1 answered).
+2. **The "Audited" mark is approved by the Executive Treasurer (L341.7):**
+   - the new step, with the "awaiting the Executive Treasurer" state, the return with a reason, the audit rows and the notices;
+   - in the API, her workspace and the auditor's screen.
+3. **The register (#19, D98):** a total column for each giver, and a total row for each fund at the bottom. Its headers read "CHURCH/COMPANY" and "Member's Name".
+4. **The funds (D100):** one fund, "Hope Channel TV Uganda", in place of `hope_channel` and `hope_tv`. Check first for any data that uses either key.
+5. **The money terms (D99, L341.3, L341.4):**
+   - one "offering" figure means all giving except tithe, wherever it is summed (treasury dashboard figures, the roll-ups of L307, the church figures);
+   - `monthly_financial`'s "Combined offering" is the remitted half;
+   - camp meeting totals use the calendar year.
+6. **Retention keeps everything (D101, L341.9):**
+   - the default action is "keep", and the monthly job removes nothing;
+   - the portal page shows "kept";
+   - the notice placeholder stays until the owner's text arrives.
+7. **System owners read report content (D101, L341.8):**
+   - in the app's report screens, under the D2 guard and the giving audit;
+   - `RBAC_MATRIX.md`, the access grants and their tests are updated;
+   - the IT admin's rule (D69) and the portal's no-content sweep stay as they are.
+8. **PDF attachments from phones (D102):** add `expo-document-picker` 58.0.5, with its size checked again at install.
+9. **To check, not to change:**
+   - a giver entered on an earlier Sabbath is offered as the treasurer types (P52);
+   - the header fills from the treasurer's church (P55).
+10. **Docs:** `docs/p11/DESIGN.md` section 3, `API_CONTRACT.md`, `DATABASE_SCHEMA.md`, `RBAC_MATRIX.md` and the help pages are updated to the answers.
+
+**Still open for the owner:** the giver notice text, the Luganda review (`docs/luganda-review.md`), and the setup items: hosting passwords, the backup key pair, alert emails, the owner subdomain and accounts, Sentry, uptime, the privacy notice, the help contact, the launch plan, the production MariaDB version and an Android test build.
+
 ## Branch `p11/treasury` (phase 11, in PRs #67, #69, #71, #75, #76, #79–#92 and the final part): the church treasurer's weekly report, givers, roll-ups, the Executive Treasurer's workspace and church auditors — ready for review
 
 ### Done (Lead decisions L300–L338 in `docs/p11/DESIGN.md` section 2; `API_CONTRACT.md` "Phase 11", as built)
@@ -188,6 +240,93 @@ The real checks on the cash book found faults in how every form's tables are sav
   - the D2 and D47 conflict on access requests (L303.6).
 - **Not built:** importing past figures and givers lists from Excel (Q41). Opening balances are typed in the first week.
 - **Luganda:** 365 app keys and 142 API messages, in `docs/luganda-review.md`.
+
+## Branch `p10/owner-portal` (phase 10, in PRs #68, #72, #74, #77 and the final part): the system owner portal, observability, maintenance and the app lock — ready for review
+
+### Done (Lead decisions L266–L285 in `docs/p10/DESIGN.md` section 2; `API_CONTRACT.md` "Phase 10", as built)
+
+#### The owner portal (L266, L267, L272–L275, L278, L281, L283, L284)
+- **Where it runs:** server-rendered pages on `OWNER_PORTAL_HOST` only, in English. They have no script and a strict content security policy. The portal has its own guard and cookie (`cuc_owner_session`: host-only, Secure, HttpOnly, SameSite=Strict), and `/api` answers 404 there.
+- **Sign-in:**
+  - the app's password, then the authenticator or a recovery code, every time;
+  - 15 minutes idle and 8 hours at most;
+  - a fingerprint that ends the session when the account changes;
+  - an IP allow-list, with `owner:allowlist --clear` at the console.
+- **Audit:** every page read is audited as `portal.view`, and never with free text from a search box (L281).
+- **Pages:**
+  - health, logs, requests, app health and app versions;
+  - the audit log, with every row's content hidden;
+  - security findings, and incidents with the breach checklist;
+  - platform, backups, user lookup (by id, email or phone, never by name);
+  - failed jobs (the class only, L284), maintenance, privileged accounts, settings and alerts.
+- **Privileged accounts:**
+  - IT admins and officers are created and managed in the portal, through the same service as `users:privileged`. System owners are created only at the console.
+  - A page offers only the actions that apply, and none on your own account.
+  - A system owner's change to a content account appears on the officers' "Account changes" and is sent to the other owners (L283.3). The security rule `reset_pair` catches an email or password change paired with a second-step reset.
+
+#### Observability (L268–L271, L276)
+- **Request id:** `X-Request-Id` is on every answer, and the app shows it as "Reference" under an error.
+- **The request log:**
+  - One masked JSON request line per request.
+  - Every 5 minutes it is aggregated into hourly figures and samples: 1 in 20, plus every 4xx, 5xx and slow request.
+  - It is read in batches of at most 20,000 lines or 8 MB.
+  - Slow queries are kept with placeholders only. The server's figures are sampled too.
+- **Logs:**
+  - Daily JSON logs, masked: emails, phones, tokens, long numbers and amounts.
+  - Expected refusals (any answer below 500, and maintenance) are not reported (L283.2).
+- **Sentry (D90):** for the API and the app. It is off without a DSN, and sends only allow-listed fields.
+- **Alerts:**
+  - A security scan with 6 rules.
+  - Alerts through `OwnerAlerts`: error spikes (maintenance not counted) and a nearly full disk.
+  - `GET /health` for a free external uptime check.
+
+#### Maintenance, updates and devices (L270, L274)
+- **Maintenance:** a window answers `503 maintenance` with the owners' message. The IT admins and the owners are exempt. The app shows a maintenance screen that ends by itself.
+- **Forced update:** a phone below the minimum version gets `426 update_required`, with the store link. The web is never refused. A new web release shows a "new version" banner with Reload (L283.10).
+- **Devices:** they report their offline queue's health (`POST /me/sync-health`), and the portal shows devices whose reports are stuck.
+
+#### The app lock (L279)
+- On a phone, the fingerprint, face or device PIN is asked after 5 minutes in the background and at start.
+- It is required for officers, IT admins, system owners and everyone who reads giving by name, and optional (on by default) for everyone else.
+- 5 failed attempts sign out. A required account on a phone with no screen lock is signed out and told why (L283.9).
+- Phone sessions now go idle after 14 days (`session.phone_idle_days`).
+
+#### Build and tests
+- `build-package.sh` exports the web app afresh by default. The build environment, with Sentry's secret, is listed in `docs/deployment.md`.
+- `CUC_TEST_REUSE_DB=1` reuses a migrated test database while building. It is checked against the migrations, seeders and forms, and is off for the final run (L282).
+
+### Tests (D85, D94: what phase 10 changed)
+- **Lead (D94):** `tsc` clean; `expo lint` 0 errors (2 older warnings in `src/i18n/index.ts`). No form changed in phase 10, so no PDF preview. Pest and Vitest were run by the engineers on what they changed; the full run of every suite comes after phase 11.
+- **Engineers, API:**
+  - First build: run 1 had 2 passed and 17 failed (a test helper's slash and the 404 page's content type); run 2, 35 passed and 7 failed; run 3, 141 passed and 7 failed; run 4, 77 of 77. The six real faults these runs found are fixed (2aa33af).
+  - The review fixes (L283, L283.16): 106 of 106 (2255 assertions), over the new file and every changed feature's file, from phases 10 and 9.
+  - L284.3: 13 of 13. L285.2 (labels from the terms): 13 of 13.
+  - Pint and `composer audit` are clean. `sentry/sentry-laravel` 4.32.0, about 2.1 MB.
+- **Engineers, app:**
+  - Vitest 1419 of 1419 (100 files) before D94; then `p10-app` 20 of 20, `p9-accounts` 12 of 12 and the language parity test.
+  - Mock e2e: `p10-app` 37 of 37, plus the L283 specs.
+  - `tsc` clean; lint 0 errors (2 older warnings).
+  - Libraries (D90): `@sentry/react-native` 8.28.1 (63 MB on disk, 13 MB of it the build-time CLI), `expo-application` 58.1.2, `expo-local-authentication` 58.0.3.
+  - `npm audit --omit=dev`: 11 findings (8 moderate, 3 high); the 3 new moderate ones are in Sentry's build tooling.
+- **The merge of phase 9 (873671b):** `tsc` clean; Vitest 67 of 67 (5 files); Pest 34 of 34 (3 files).
+- **Real-API check** on `cuc_v3_p10shots`:
+  - "Reference" equals the answer's `X-Request-Id`.
+  - Maintenance gave a pastor 503 and the IT admin 200, and the app's screen ended by itself.
+  - An Android 1.0.0 request below a minimum of 9.0.0 got 426 with the store link, and the web got 200. The update screen was checked through the app's gate with those real answers.
+- **Screenshots** (gitignored, in `design/p10/`): 32 app screens, and 26 portal pages at 1440 px and 390 px in light and dark (104). The pages changed by L283 and L284 were photographed again after those fixes: on `/jobs` and its confirm pages only the class shows, and a made-up name in a job's error line never appears in the page source.
+- **Review:** the independent review found no blockers, 3 major, 10 minor and some nits, all decided as L283 and built. The re-check approved the phase with nits: every finding fixed or settled, the merge of phase 9 lossless (checked line by line over the 14 files both sides changed), and the no-content rule holding on `/jobs`, `/logs`, the alerts and Sentry. Its last nits are decided as L285 and built: role and posting labels from the organisation's terms, and Home reloading for a new release for every role (`p10-app` 21 of 21).
+
+### Open (for the owner; `docs/p10/DESIGN.md` section 5)
+- **Before release:** a development build on an Android phone, to try the app lock, the update screen and Sentry.
+- **Libraries, if wanted:** `expo-screen-capture`, to hide the app-switcher preview while locked; encrypted local drafts and device attestation need further libraries (L279.6).
+- **Sentry:** the account, and the build secret `SENTRY_AUTH_TOKEN`. Native crash reports hold stack and device data only; the privacy notice should say so.
+- **Hosting:**
+  - the owner subdomain for `OWNER_PORTAL_HOST`;
+  - a free uptime service watching `GET /health`;
+  - `OWNER_ALERT_EMAILS`;
+  - the D48 owner accounts, created with `users:privileged create`.
+- **Q33** (a system owner reading report content) is not built.
+- **Luganda:** 41 app keys and 34 API messages, in `docs/luganda-review.md`.
 
 ## Branch `p9/admin-console` (phase 9, in PRs #53–#66, #70 and the final part): the IT admin console, sign-in security and the no-content rule — ready for review
 

@@ -174,6 +174,26 @@ test('a rights request is logged by the IT admin and carried out by the pastor, 
         ->assertOk()->assertJsonPath('giver.name', 'Achieng Ruth N.');
 });
 
+test('the givers list and its search answer 120 a minute per person, then 429 (L303.2, L340.8)', function () {
+    $district = $this->district('Makerere');
+    $church = p11Church($district, 'Limit Church');
+    $treasurer = p11Treasurer($church);
+    $headers = p11H($treasurer);
+    $url = "/api/v1/churches/{$church->id}/givers";
+    foreach (range(1, 120) as $i) {
+        Auth::forgetGuards();
+        $this->getJson($i % 2 === 0 ? $url.'?q=Na' : $url.'?per_page=1', $headers)->assertOk();
+    }
+    Auth::forgetGuards();
+    $this->getJson($url, $headers)->assertStatus(429);
+    // The limit is the person's: the district pastor still reads the list.
+    $this->getJson($url, p11H($this->makeUser('district_pastor', $district)))->assertOk();
+    // A minute later the treasurer reads again.
+    $this->travel(61)->seconds();
+    Auth::forgetGuards();
+    $this->getJson($url, $headers)->assertOk();
+});
+
 test('retention only counts until a system owner confirms it (L303.6)', function () {
     $owner = $this->makeUser('system_owner');
     $itAdmin = $this->makeUser('it_admin');

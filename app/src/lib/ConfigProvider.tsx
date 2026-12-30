@@ -7,6 +7,8 @@ import en from '../i18n/en.json';
 import lg from '../i18n/lg.json';
 import { syncLocale, type TranslationPayload } from '../i18n/overrides';
 import { api } from './api';
+import { noteConfig } from './appGate';
+import { APP_CLIENT, APP_VERSION } from './appInfo';
 import { useAuth } from './auth';
 import {
   appNameOf,
@@ -56,7 +58,13 @@ export function ConfigProvider({ children }: { children: ReactNode }) {
     queryKey: ['config', signedInId],
     queryFn: async () => {
       if (signedInId === null) await dropSignedInConfig();
-      return loadConfig(() => api<AppConfig>('config'), { keepSignedIn: signedInId !== null });
+      // Only a live answer feeds the gate: a stored copy must not keep an offline device out.
+      const live = async () => {
+        const fresh = await api<AppConfig>('config');
+        noteConfig(fresh, APP_CLIENT, APP_VERSION);
+        return fresh;
+      };
+      return loadConfig(live, { keepSignedIn: signedInId !== null });
     },
     staleTime: 5 * 60_000,
     enabled: !loading, // cold start: wait for the session, so the first fetch is for the right user

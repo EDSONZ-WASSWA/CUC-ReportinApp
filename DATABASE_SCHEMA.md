@@ -20,6 +20,15 @@ Every new migration is described here **before** it is written: date, phase, fil
 | 2026-12-30 | p11 | `2026_12_30_200003_add_treasury_columns.php` | Additive, nullable, no data change: `churches.treasury_live_from` date, `submissions.conference_receipt` json, `attachments.banking_date` date, `attachments.amount` decimal(20,4), `attachments.currency_code` varchar(8). Existing rows keep nulls. `down()` drops the columns. | L305.2, L305.4, L307.4 |
 | 2026-12-30 | p11 | `2026_12_30_200002_create_church_local_funds_table.php` | New table `church_local_funds` (below): a church's own local funds heading the cash book's blank columns. No existing data. `down()` drops it. | L304.2, P49 |
 | 2026-12-30 | p11 | `2026_12_30_200001_create_givers_tables.php` | New tables `givers`, `giver_merge_proposals` and `giver_rights_requests` (below): the givers list per church with its notice and consent, merges, and rights requests. No existing data. `down()` drops them. | D32, D47, D93, L303 |
+| 2026-12-30 | p10 | `2026_12_30_100009_create_owner_alerts_sent_table.php` | New platform table `owner_alerts_sent` (below): one row per owner alert sent, its kind, the level that received it and the time, never the email's content. No existing data. `down()` drops the table. | L276.6 |
+| 2026-12-30 | p10 | `2026_12_30_100008_create_maintenance_windows_table.php` | New platform table `maintenance_windows` (below): maintenance mode with its message, kept in the database (not `artisan down`, which would stop the portal and the scheduler too). On while a row has no `ended_at`. No existing data. `down()` drops the table. | L274.3 |
+| 2026-12-30 | p10 | `2026_12_30_100007_create_incidents_tables.php` | Two new platform tables, `incidents` and `incident_steps` (below): the breach checklist (D47). Never deleted. No existing data. `down()` drops both tables. | D47, L271.3 |
+| 2026-12-30 | p10 | `2026_12_30_100006_create_security_findings_table.php` | New table `security_findings` (below): what `security:scan` found, stored once per rule, subject and window, with the owner's review. No existing data. `down()` drops the table. | L271.2 |
+| 2026-12-30 | p10 | `2026_12_30_100005_create_device_sync_states_table.php` | New tenant table `device_sync_states` (below): the offline queue's health per session, from `POST /me/sync-health`; a row goes with its token (FK on delete cascade). No existing data. `down()` drops the table. | L270.6 |
+| 2026-12-30 | p10 | `2026_12_30_100004_create_server_samples_table.php` | New platform table `server_samples` (below): load, memory and disks every 5 minutes, the database and `storage/app` sizes hourly; kept 400 days. No existing data. `down()` drops the table. | L268.5 |
+| 2026-12-30 | p10 | `2026_12_30_100003_create_request_samples_table.php` | New table `request_samples` (below): D90's sampled request log, copied from the request lines by `requests:aggregate`; kept 30 days. No existing data. `down()` drops the table. | D90, L268.2, L270.7 |
+| 2026-12-30 | p10 | `2026_12_30_100002_create_request_stats_hourly_table.php` | New platform table `request_stats_hourly` (below): per route pattern, method and hour, the counts, durations and a duration histogram; kept 400 days. No existing data. `down()` drops the table. | D90, L268.2, L268.4 |
+| 2026-12-30 | p10 | `2026_12_30_100001_add_app_version_to_personal_access_tokens.php` | Additive, no data change: `personal_access_tokens` gains `app_version` varchar(20) null and `app_build` varchar(40) null, the `X-App-Version` parts the session was last used with (L270.5). Existing tokens keep null until their next request with the header. `down()` drops the two columns. | L270.5 |
 | 2026-12-29 | p9 | `2026_12_29_980002_add_subject_index_to_audit_logs.php` | Index only, no data change: `audit_logs` gains `audit_logs_subject_index (subject_type, subject_id)`. It serves the readers that look an entry up by what it is about, without the person: an intervention's views (`intervention.view` on its report), the audit log's `subject_type`/`subject_id` filter and a report's history, which would otherwise read every row of the conference; the log is never deleted and grows for 20 years (D55). In place and non-blocking on MariaDB. `down()` drops the index. | D55, L265.4 |
 | 2026-12-29 | p9 | `2026_12_29_980001_add_confirmation_to_seats_and_delegations.php` | Additive, with a data step. `officer_assistants` gains `confirmation` varchar(12) not null default `pending` (`pending`, `confirmed`, `declined`, `lapsed`), `prepared_by` bigint unsigned null FK → `users` (the IT admin who prepared the seat; null on older rows), `lapses_at` timestamp null and `decided_at` timestamp null, and the index `officer_assistants_confirmation_index (conference_id, confirmation)`. `delegations` gains `confirmation`, `lapses_at` and `decided_at` (the same; `granted_by` already names who prepared it, `requested_by` the officer who confirms) and `delegations_confirmation_index (conference_id, confirmation)`. Existing rows are set to `confirmed` with `decided_at` = `created_at`, so every live seat and delegation stays live; a new row is `pending` unless the code says otherwise (fail closed). `down()` drops the columns and indexes. | L265.2, D19, D62, D67, L241 |
 | 2026-12-29 | p9 | `2026_12_29_970003_add_support_manage_permission.php` | Data only (spatie permission rows), no schema change: the permission `support.manage`, granted to `it_admin` in every conference. The permission cache is cleared. No other grant is touched. `down()` removes the permission and its grants. | L253.1 |
@@ -254,6 +263,166 @@ Unique `(submission_id, line, fund_key, alive_key)`: one live row per fund per r
 | `created_at`, `updated_at`, `deleted_at` | timestamp | yes | |
 
 Unique `(church_id, period_id, alive_key)`.
+
+## Columns added in phase 10
+
+Migration `2026_12_30_100001` (change log above); nine new tables under "Tables added in phase 10" below.
+- `personal_access_tokens` (L270.5): `app_version` varchar(20) null (the version part of `X-App-Version`, `1.2.0`), `app_build` varchar(40) null (its build part). Written at sign-in and when a later request of the session sends other values; never on every request. The portal counts the people on each version from the tokens used in the last 30 days.
+- No column changes for the portal's sessions: they are rows of the existing `sessions` table (`SESSION_DRIVER=database`), under their own cookie.
+
+## Tables added in phase 10
+
+None of them has soft deletes (L268.3): they are logs or records that no person deletes, pruned only by age (`health:prune`), like `audit_logs`; incidents are never deleted at all.
+
+**Conference scope.** Four kinds:
+- **Platform tables, no `conference_id`**, like `backups` and `scheduled_task_runs`: `request_stats_hourly`, `server_samples`, `incidents`, `incident_steps`, `maintenance_windows`, `owner_alerts_sent`. They describe the one server and its one deployment (D6).
+- **`device_sync_states`** is a tenant table with the conference global scope: it is written by a signed-in person in their conference. The portal reads it without the scope, across every conference, as `users:privileged close` reads deletion requests.
+- **Accepted exception: `request_samples` and `security_findings`** carry `conference_id` (null for a request with no account, or a finding about an address) but have **no global scope**, as `audit_logs` (L260.3). They are written by scheduled commands outside any conference, from lines that hold the conference id, and only the system owners read them, across every conference. A global scope would hide every row from the owners, whose conference is null.
+- Every reader in the portal names the conference it filters by, when it filters.
+
+### `request_stats_hourly` (L268.2, migration `100002`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `hour` | timestamp | no | the hour's start, UTC; default CURRENT_TIMESTAMP (always set; explicit, so MariaDB adds no ON UPDATE) |
+| `method` | varchar(8) | no | `GET`, `POST`, … |
+| `route` | varchar(191) | no | the route pattern (`api/v1/submissions/{submission}`), never a URL or a query; `(unmatched)` for a path with no route |
+| `count` | int unsigned | no | requests; default 0 |
+| `count_4xx`, `count_5xx` | int unsigned | no | answers by class; default 0 |
+| `total_ms` | bigint unsigned | no | sum of durations; default 0 |
+| `max_ms` | int unsigned | no | the slowest; default 0 |
+| `le_100`, `le_250`, `le_500`, `le_1000`, `le_2500`, `le_5000`, `over_5000` | int unsigned | no | the duration histogram: requests that took at most 100 ms, at most 250, … and more than 5000; default 0. The percentiles are read from it |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+Unique `(hour, method, route)`: `requests:aggregate` adds to the row (`INSERT … ON DUPLICATE KEY UPDATE count = count + …`). Kept 400 days.
+
+### `request_samples` (L268.2, L270.7, migration `100003`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | yes | FK → `conferences` (null on delete): the account's |
+| `at` | timestamp(3) | no | when the request came; default CURRENT_TIMESTAMP(3) |
+| `request_id` | char(12) | no | the `X-Request-Id`; index |
+| `method` | varchar(8) | no | |
+| `route` | varchar(191) | no | the route pattern, as above |
+| `status` | smallint unsigned | no | |
+| `error_code` | varchar(60) | yes | `error.code` of the error envelope |
+| `duration_ms` | int unsigned | no | |
+| `memory_mb` | decimal(7,1) | yes | peak memory |
+| `user_id` | bigint unsigned | yes | FK → `users` (null on delete) |
+| `client` | varchar(10) | yes | `X-App-Client` |
+| `app_version` | varchar(20) | yes | `X-App-Version`'s version part |
+| `app_build` | varchar(40) | yes | its build part |
+| `screen` | varchar(100) | yes | `X-App-Screen` |
+| `reason` | varchar(8) | no | why it was kept: `5xx`, `4xx` (other than 401 and 404), `slow` (over 1 second) or `sample` (1 in 20 of the rest) |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+Indexes `(at)`, `(user_id, at)`, `(route, at)`, `(status, at)`. Never a body, a header value other than these, an IP address or a token. Kept 30 days.
+
+### `server_samples` (L268.5, migration `100004`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `at` | timestamp | no | default CURRENT_TIMESTAMP; index |
+| `load_1`, `load_5`, `load_15` | decimal(8,2) | yes | `sys_getloadavg()`; null when the host disables it |
+| `memory_total_mb`, `memory_available_mb` | int unsigned | yes | from `/proc/meminfo`; null when it cannot be read |
+| `disks` | json | yes | `[{name: "storage"\|"temp", free_bytes, total_bytes}]` for each disk the app writes to (by its path, never shown); a value the host hides is null |
+| `database_bytes` | bigint unsigned | yes | data and index size, hourly (null in the other samples) |
+| `storage_app_bytes` | bigint unsigned | yes | the size of `storage/app`, hourly |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+Kept 400 days.
+
+### `device_sync_states` (L270.6, migration `100005`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | yes | FK → `conferences`; the global scope; index `(conference_id, reported_at)` |
+| `user_id` | bigint unsigned | no | FK → `users` |
+| `token_id` | bigint unsigned | no | FK → `personal_access_tokens` (on delete cascade); unique: one row per session |
+| `client` | varchar(10) | no | the session's client |
+| `app_version`, `app_build` | varchar(20), varchar(40) | yes | the session's, when it reported |
+| `queued` | int unsigned | no | items waiting to send |
+| `oldest_queued_at` | timestamp | yes | when the oldest waiting item was queued (the time it arrived minus `oldest_queued_seconds`) |
+| `failed` | int unsigned | no | items refused, waiting for the person |
+| `last_error_code` | varchar(60) | yes | |
+| `last_success_at` | timestamp | yes | the last successful sync |
+| `reported_at` | timestamp | no | when the values arrived; default CURRENT_TIMESTAMP |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+Never what is queued. A row is replaced at each report and removed with its session.
+
+### `security_findings` (L271.2, migration `100006`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `conference_id` | bigint unsigned | yes | FK → `conferences` (null on delete) |
+| `rule` | varchar(30) | no | `account_failures`, `ip_accounts`, `second_step_locks`, `privileged_new_devices`, `giving_churches` or `reset_pair` (L283.3, no schema change) |
+| `user_id` | bigint unsigned | yes | FK → `users` (null on delete): the account concerned |
+| `ip_hint` | varchar(45) | yes | the shortened address (`41.210.x.x`) for `ip_accounts` |
+| `window_key` | varchar(13) | no | the hour (`2026-12-29T10`, UTC); for `giving_churches` the conference day (`2026-12-29`); for `reset_pair` `a` and the id of the second-step reset's audit entry |
+| `dedupe_hash` | char(64) | no | sha256 of rule, account, address and `window_key` (`window` is a reserved word in MySQL 8); unique: a finding is stored once |
+| `found_at` | timestamp | no | default CURRENT_TIMESTAMP |
+| `details` | json | no | counts only: `{count}`, `{accounts, count}` or `{churches}`; for `reset_pair` `{actor_id, via, hours}` (ids only) |
+| `reviewed_at` | timestamp | yes | |
+| `reviewed_by` | bigint unsigned | yes | FK → `users` |
+| `review_note` | varchar(1000) | yes | the owner's note |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+Index `(reviewed_at, found_at)`. The rules only flag; they never lock an account.
+
+### `incidents` and `incident_steps` (D47, L271.3, migration `100007`)
+`incidents`:
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `found_at` | timestamp | no | when the breach was found; default CURRENT_TIMESTAMP |
+| `categories` | json | no | what was affected, keys of a fixed list: `accounts`, `contact_details`, `giving`, `reports`, `backups`, `hosting`, `other`; never the data itself |
+| `summary` | varchar(500) | no | a short description, without names or figures (the form warns) |
+| `handled_by` | bigint unsigned | yes | FK → `users`: the owner who handles it |
+| `status` | varchar(10) | no | `open` (default) or `closed` |
+| `closed_at` | timestamp | yes | |
+| `closed_by` | bigint unsigned | yes | FK → `users` |
+| `created_by` | bigint unsigned | no | FK → `users` |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+`incident_steps`, one row per step of `privacy.breach_steps` as it read when the incident was recorded (a later change of the setting does not touch older incidents):
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `incident_id` | bigint unsigned | no | FK → `incidents` |
+| `position` | tinyint unsigned | no | 1, 2, …; unique with `incident_id` |
+| `label` | varchar(300) | no | the step's wording |
+| `done_on` | date | yes | the tick: the day it was done |
+| `note` | varchar(1000) | yes | |
+| `done_by` | bigint unsigned | yes | FK → `users` |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+Never deleted.
+
+### `maintenance_windows` (L274.3, migration `100008`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `message` | json | no | `{en, lg?}`, each up to 500 characters |
+| `starts_at` | timestamp | no | default CURRENT_TIMESTAMP |
+| `expected_end_at` | timestamp | yes | shown to users; maintenance stays on until an owner turns it off |
+| `ended_at` | timestamp | yes | index; on while null |
+| `started_by`, `ended_by` | bigint unsigned | yes | FK → `users` |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+At most one row has no `ended_at` (the code refuses a second).
+
+### `owner_alerts_sent` (L276.6, migration `100009`)
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| `id` | bigint unsigned | no | PK |
+| `kind` | varchar(40) | no | `error_spike`, `disk_nearly_full`, `backup_failed`, `support_escalated`, `account_deletion_requested`, `account_changed_by_owner`, `security_reset_pair` (L283.3, no schema change) |
+| `level` | varchar(20) | no | who received it: `owner_alert_emails`, `system_owners`, `it_admins` or `none` |
+| `sent_at` | timestamp | no | default CURRENT_TIMESTAMP |
+| `created_at`, `updated_at` | timestamp | yes | |
+
+Index `(kind, sent_at)`, also read to send an alert at most once an hour or a day. Never the email's content.
 
 ## Columns added in phase 9
 

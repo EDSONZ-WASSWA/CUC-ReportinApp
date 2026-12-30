@@ -12,6 +12,7 @@ import { InlineMessage } from '../../ui/InlineMessage';
 import { Modal } from '../../ui/Modal';
 import { NeuButton } from '../../ui/NeuButton';
 import { retiredErrorKey } from '../structure/model';
+import { withReference } from '../../lib/requestRef';
 
 export function Line({ children, soft = true }: { children: React.ReactNode; soft?: boolean }) {
   const { theme } = useTheme();
@@ -70,7 +71,7 @@ export function useFailText(): (error: unknown) => string {
     if (retired) return t(retired);
     if (error instanceof ApiError) {
       if (error.status === 0) return t('accounts.no_connection');
-      if (CODES.includes(error.code)) return t(`accounts.error.${error.code}`);
+      if (CODES.includes(error.code)) return withReference(t(`accounts.error.${error.code}`), error);
       const first = error.fields ? Object.values(error.fields).flat()[0] : undefined;
       return first ?? error.message;
     }

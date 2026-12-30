@@ -22,6 +22,7 @@ import { NeuSelect } from '../../../../ui/NeuSelect';
 import { PageHeader } from '../../../../ui/PageHeader';
 import { Screen } from '../../../../ui/Screen';
 import { EmptyState, ErrorState, SkeletonList } from '../../../../ui/states';
+import { withReference } from '../../../../lib/requestRef';
 
 /** The most `GET /admin/report-index` answers with. */
 const INDEX_LIMIT = 100;
@@ -61,7 +62,7 @@ export default function AdminInterventions() {
       {heading('access.mine_title')}
       {withdraw.isError ? <InlineMessage kind="error">{refusal(withdraw.error)}</InlineMessage> : null}
       {mine.isPending ? <SkeletonList rows={3} /> : null}
-      {mine.isError && !mine.data ? <ErrorState message={t('access.load_failed')} onRetry={() => void mine.refetch()} /> : null}
+      {mine.isError && !mine.data ? <ErrorState message={withReference(t('access.load_failed'), mine.error)} onRetry={() => void mine.refetch()} /> : null}
       {mine.data && list.length === 0 && !linked.data ? <EmptyState title={t('access.none_mine')} /> : null}
       {list.map((i) => item(i))}
       {mine.hasNextPage ? <NeuButton title={t('access.more')} variant="ghost" onPress={() => void mine.fetchNextPage()} /> : null}
@@ -108,7 +109,7 @@ function FindReport({ onSent }: { onSent: () => void }) {
         <NeuButton title={t('access.search')} onPress={search} loading={results.isFetching} />
       </GlassCard>
 
-      {results.isError ? <InlineMessage kind="error">{t('access.load_failed')}</InlineMessage> : null}
+      {results.isError ? <InlineMessage kind="error">{withReference(t('access.load_failed'), results.error)}</InlineMessage> : null}
       {results.data && results.data.length === 0 ? <EmptyState title={t('access.no_reports')} /> : null}
       {(results.data ?? []).map((r) => (
         <View key={r.id} style={[styles.result, { borderBottomColor: theme.border }]}>

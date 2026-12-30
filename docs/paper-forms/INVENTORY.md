@@ -1506,6 +1506,8 @@ What the photos show:
 | P69 | #14 | "Storage Cabin": is "Storage Cabinet" meant? |
 | P70 | Health set | Who wrote the 1/2/3 set numbers, and are there more documents in the Health set? |
 
+**P45–P68 answered on 30 December 2026:** see D97–D100 in `DECISIONS.md`, with the Lead's readings in L341 (`docs/p11/DESIGN.md`). P64 is moot (D93: no age group), and P66 is A4 landscape (L341.2). The owner also sent a member's giving envelope showing the fund groups (D99). Its layout is recorded there, without the sample's personal details.
+
 **Total open questions: 70.**
 
 ## Owner edits, 21 December 2026 (evening)

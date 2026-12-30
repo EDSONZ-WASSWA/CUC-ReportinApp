@@ -20,6 +20,8 @@ If any of these is missing, say so and stop; do not guess its contents.
 ```bash
 # api/ — first run rebuilds the test DB (~5 min); always wrap in a timeout
 timeout 1500 php artisan test --compact
+# while building only (L282): reuse a migrated test DB; it rebuilds by itself if migrations, seeders or forms changed; never for the final run
+CUC_TEST_REUSE_DB=1 timeout 1500 php artisan test --compact tests/Feature/<the files>
 composer audit
 # app/
 npx tsc --noEmit && npx expo lint && npx vitest run

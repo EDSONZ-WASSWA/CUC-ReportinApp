@@ -31,4 +31,28 @@ return [
         'church' => ['church_treasurer' => 1, 'assistant_treasurer' => 1],
         'office' => ['holder' => 1],
     ],
+
+    // Phase 10 (L266.1): the owner portal's host, e.g. owner.cucreports.org. Empty: no portal at all
+    // (no portal route is registered). Tests use owner.localhost.
+    'owner_portal' => [
+        'host' => strtolower(trim((string) env('OWNER_PORTAL_HOST', ''))),
+        // L267.3: 15 minutes idle (the session lifetime there) and 8 hours at most from sign-in.
+        'idle_minutes' => 15,
+        'max_hours' => 8,
+        // The second step's challenge at sign-in: 10 minutes and 5 tries, as the app's.
+        'challenge_minutes' => 10,
+        'challenge_attempts' => 5,
+    ],
+
+    // Phase 10 (L268, L269): where the request lines and slow queries are written and whether they
+    // are (tests turn them off unless a test needs them). The maintenance switch and the minimum
+    // versions are cached in a store that needs no database read (L274.3); tests use the array store.
+    'observability' => [
+        'directory' => env('CUC_OBSERVABILITY_DIR', storage_path('logs')),
+        'request_lines' => (bool) env('CUC_REQUEST_LINES', true),
+        'slow_queries' => (bool) env('CUC_SLOW_QUERIES', true),
+        'cache_store' => env('CUC_OBSERVABILITY_CACHE', 'file'),
+        // requests:aggregate's own state: the byte offset it has read to in each day's file.
+        'offsets' => storage_path('app/requests-aggregate.json'),
+    ],
 ];

@@ -23,6 +23,13 @@ import { NeuInput } from '../ui/NeuInput';
 import { Screen } from '../ui/Screen';
 import { ThemeToggle } from '../ui/ThemeToggle';
 
+const SESSION_END_TEXT = {
+  idle: 'auth.signed_out_idle',
+  ended: 'auth.session_ended',
+  lock_failed: 'app_lock.signed_out_failed',
+  no_screen_lock: 'app_lock.signed_out_no_lock',
+} as const;
+
 export default function Login() {
   const { signIn, user: signedIn, offline, serverDown, closed, suspended } = useAuth();
   // L205: opened with no connection and no stored user; if `/me` answers later, the app opens by itself.
@@ -84,7 +91,7 @@ export default function Login() {
       <GlassCard style={styles.card}>
         <Text style={[styles.heading, { color: theme.text }]}>{t('auth.login_title', { app: appName })}</Text>
         {reset === '1' && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.reset_success')}</Text> : null}
-        {sessionEndNotice() && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t(sessionEndNotice() === 'idle' ? 'auth.signed_out_idle' : 'auth.session_ended')}</Text> : null}
+        {sessionEndNotice() && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t(SESSION_END_TEXT[sessionEndNotice()!])}</Text> : null}
         {expired === '1' && !error ? <Text accessibilityRole="alert" style={[styles.errorBanner, { color: theme.danger, backgroundColor: theme.dangerBg }]}>{t('second_step.error.challenge_expired')}</Text> : null}
         {offline && !error ? <Text accessibilityRole="alert" style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t(serverDown ? 'auth.server_unavailable' : 'auth.no_connection')}</Text> : null}
         {waiting.map(({ id, name }) => <Text key={id} style={[styles.successBanner, { color: theme.accent, backgroundColor: theme.infoBg }]}>{t('auth.unsent_waiting', { name })}</Text>)}

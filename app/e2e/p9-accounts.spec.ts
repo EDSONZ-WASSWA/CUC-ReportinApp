@@ -158,8 +158,11 @@ test.describe('p9 accounts and postings', () => {
       await look(page);
       await mockAccounts(page, 'officer');
       await page.goto('/staff');
-      await page.getByRole('tab', { name: 'Account changes by the IT admin' }).click();
+      await page.getByRole('tab', { name: 'Account changes' }).click();
       await expect(page.getByText('Password reset', { exact: true })).toBeVisible();
+      await expect(page.getByText(/^By system owner Sam Owner on /)).toBeVisible();
+      await expect(page.getByText(/^By Sam Owner at the server console on /)).toBeVisible();
+      await expect(page.getByText('Account reactivated', { exact: true })).toBeVisible();
       await shot(page, size, scheme, 'account-changes');
     });
 

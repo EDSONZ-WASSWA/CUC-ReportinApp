@@ -34,5 +34,12 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- Phase 10: the owner portal answers on this host in tests; no request lines, slow queries
+             or Sentry unless a test turns them on; maintenance and app versions cached per test. -->
+        <env name="OWNER_PORTAL_HOST" value="owner.localhost"/>
+        <env name="CUC_REQUEST_LINES" value="false"/>
+        <env name="CUC_SLOW_QUERIES" value="false"/>
+        <env name="CUC_OBSERVABILITY_CACHE" value="array"/>
+        <env name="SENTRY_LARAVEL_DSN" value=""/>
     </php>
 </phpunit>

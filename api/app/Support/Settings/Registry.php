@@ -12,15 +12,39 @@ use App\Services\Auth\SecondStep;
  *
  * Entry shape: group, type, default, public (sent before sign-in), column (a conferences column, or
  * null for a settings row), next (the cycle whose next period a change waits for, or null), rules
- * (Laravel rules for the value), options (allowed values of an enum or list).
+ * (Laravel rules for the value), options (allowed values of an enum or list), editor (who changes it:
+ * `admin`, the IT admin's settings screen; `portal`, the owner portal only (a system setting, kept
+ * with the home conference, L278); `both`).
  */
 final class Registry
 {
     // L204: `exports` left with its only item, exports.assembled_forms (L197).
     // L239, L238.2 (phase 9): `security` holds the roles that must also use the second step.
     // L254.1: `privacy` holds the privacy notice, shown by GET /privacy.
-    // Phase 11 (L304, L305.5, L306.5): `treasury` holds the church treasury's numbers.
-    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'treasury', 'privacy'];
+    public const GROUPS = [
+        // Phase 10 (L278): `app` (the store links, the IT admin's too) before `privacy`, which stays the
+        // IT admin's last group (L254.1); then the system settings of the owner portal.
+        // Phase 11 (L304, L305.5, L306.5): `treasury` holds the church treasury's numbers.
+        // The combined branch (L339.1): `treasury`, then `app`, so `privacy` stays the IT admin's last.
+        'organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'treasury', 'app', 'privacy',
+        'portal', 'health', 'alerts',
+    ];
+
+    /** Who may change a setting (phase 10, L278). */
+    public const EDITOR_ADMIN = 'admin';
+
+    public const EDITOR_PORTAL = 'portal';
+
+    public const EDITOR_BOTH = 'both';
+
+    /** L271.3: the steps of a breach response, until the owners write their own. */
+    public const BREACH_STEPS = [
+        'Contain the breach',
+        'Assess the risk to the people affected',
+        'Notify the Personal Data Protection Office',
+        'Tell the people affected, if the risk calls for it',
+        'Review what happened and what will change',
+    ];
 
     public const LANGUAGES = ['en', 'lg'];
 
@@ -139,6 +163,34 @@ final class Registry
             'privacy.retention' => self::entry('privacy', 'retention', ['giving_rows' => ['years' => 7, 'action' => 'anonymise']], rules: ['present', 'array']),
             // D47: nothing is anonymised until a system owner confirms (POST /admin/privacy/retention-confirmed).
             'privacy.retention_confirmed' => self::entry('privacy', 'read_only', false),
+
+            // ---- Phase 10 (L278, L279): the owner portal's system settings, and two of the IT admin's.
+            'portal.ip_allowlist' => self::entry('portal', 'ip_list', [], rules: ['present', 'array', 'max:50'], editor: self::EDITOR_PORTAL),
+            'portal.sentry_url' => self::entry('portal', 'url', '', rules: ['present', 'nullable', 'string', 'url:https', 'max:500'], editor: self::EDITOR_PORTAL),
+            'portal.uptime_url' => self::entry('portal', 'url', '', rules: ['present', 'nullable', 'string', 'url:https', 'max:500'], editor: self::EDITOR_PORTAL),
+            'health.slow_query_ms' => self::entry('health', 'integer', 500, rules: ['required', 'integer', 'min:100', 'max:60000'], editor: self::EDITOR_PORTAL),
+            'alerts.error_spike_count' => self::entry('alerts', 'integer', 20, rules: ['required', 'integer', 'min:1', 'max:100000'], editor: self::EDITOR_PORTAL),
+            'alerts.error_spike_pct' => self::entry('alerts', 'integer', 5, rules: ['required', 'integer', 'min:1', 'max:100'], editor: self::EDITOR_PORTAL),
+            'alerts.disk_used_pct' => self::entry('alerts', 'integer', 90, rules: ['required', 'integer', 'min:50', 'max:99'], editor: self::EDITOR_PORTAL),
+            'alerts.disk_quota_mb' => self::entry('alerts', 'integer', 0, rules: ['required', 'integer', 'min:0', 'max:10000000'], editor: self::EDITOR_PORTAL),
+            // L271.2: the suspicious-activity rules' thresholds; 0 turns a rule off.
+            'security.scan.account_failures' => self::entry('security', 'integer', 10, rules: ['required', 'integer', 'min:0', 'max:1000'], editor: self::EDITOR_PORTAL),
+            'security.scan.ip_accounts' => self::entry('security', 'integer', 5, rules: ['required', 'integer', 'min:0', 'max:1000'], editor: self::EDITOR_PORTAL),
+            'security.scan.second_step_locks' => self::entry('security', 'integer', 1, rules: ['required', 'integer', 'min:0', 'max:1000'], editor: self::EDITOR_PORTAL),
+            'security.scan.privileged_new_devices' => self::entry('security', 'integer', 1, rules: ['required', 'integer', 'min:0', 'max:1000'], editor: self::EDITOR_PORTAL),
+            'security.scan.giving_churches' => self::entry('security', 'integer', 30, rules: ['required', 'integer', 'min:0', 'max:100000'], editor: self::EDITOR_PORTAL),
+            // L283.3: the hours within which one person's email or password change and second-step reset count as a pair.
+            'security.scan.reset_pair_hours' => self::entry('security', 'integer', 24, rules: ['required', 'integer', 'min:0', 'max:168'], editor: self::EDITOR_PORTAL),
+            // L274.4: the forced update; the store links the IT admin may set too.
+            'app.min_version.android' => self::entry('app', 'string', '', rules: ['present', 'nullable', 'string', 'regex:/^(\d{1,5}(\.\d{1,5}){0,3})?$/'], editor: self::EDITOR_PORTAL),
+            'app.min_version.ios' => self::entry('app', 'string', '', rules: ['present', 'nullable', 'string', 'regex:/^(\d{1,5}(\.\d{1,5}){0,3})?$/'], editor: self::EDITOR_PORTAL),
+            'app.store_url.android' => self::entry('app', 'url', '', rules: ['present', 'nullable', 'string', 'url:https', 'max:500'], editor: self::EDITOR_BOTH),
+            'app.store_url.ios' => self::entry('app', 'url', '', rules: ['present', 'nullable', 'string', 'url:https', 'max:500'], editor: self::EDITOR_BOTH),
+            // L271.3: the steps every incident record follows.
+            'privacy.breach_steps' => self::entry('privacy', 'lines', self::BREACH_STEPS, rules: ['required', 'array', 'min:1', 'max:12'], editor: self::EDITOR_PORTAL),
+            // L279.5: phone sessions end after these days unused; L279.1: the app locks after these minutes away.
+            'session.phone_idle_days' => self::entry('session', 'integer', 14, rules: ['required', 'integer', 'min:1', 'max:90']),
+            'security.app_lock_minutes' => self::entry('security', 'integer', 5, rules: ['required', 'integer', 'min:1', 'max:60']),
         ];
     }
 
@@ -173,7 +225,27 @@ final class Registry
         ?string $next = null,
         array $rules = [],
         ?array $options = null,
+        string $editor = self::EDITOR_ADMIN,
     ): array {
-        return compact('group', 'type', 'default', 'public', 'column', 'next', 'rules', 'options');
+        return compact('group', 'type', 'default', 'public', 'column', 'next', 'rules', 'options', 'editor');
+    }
+
+    /** May $editor (`admin` or `portal`) change $key? */
+    public static function editableBy(string $key, string $editor): bool
+    {
+        $entry = self::get($key);
+
+        return $entry !== null && ($entry['editor'] === self::EDITOR_BOTH || $entry['editor'] === $editor);
+    }
+
+    /**
+     * The keys the owner portal's Settings page shows (L278): the system settings; the store links
+     * are on the App versions page.
+     *
+     * @return list<string>
+     */
+    public static function portalKeys(): array
+    {
+        return array_keys(array_filter(self::all(), fn (array $e) => $e['editor'] === self::EDITOR_PORTAL));
     }
 }

@@ -71,9 +71,11 @@ const request = (id: number, status: string, extra: Record<string, unknown> = {}
 });
 
 const CHANGES = [
-  { id: 1, at: at(-1), change: 'password_reset', account: { id: 31, name: 'Pr. John Ssali', roles: ['district_pastor'] }, by: named(1, 'Ivy Admin'), posting: null },
-  { id: 2, at: at(-5), change: 'posting_changed', account: { id: 44, name: 'Pr. Ann Nambi', roles: ['associate_pastor'] }, by: named(1, 'Ivy Admin'), posting: { post_type: 'district', position: 'associate_pastor', target: { type: 'district', id: 7, name: 'Makerere' } } },
-  { id: 3, at: at(-9), change: 'created', account: { id: 52, name: 'Mary Nakato', roles: ['church_treasurer'] }, by: named(1, 'Ivy Admin'), posting: { post_type: 'church', position: 'church_treasurer', target: { type: 'church', id: 91, name: 'Wandegeya' } } },
+  { id: 1, kind: 'account_changed_by_admin', via: 'app', at: at(-1), change: 'password_reset', account: { id: 31, name: 'Pr. John Ssali', roles: ['district_pastor'] }, by: named(1, 'Ivy Admin'), posting: null },
+  { id: 2, kind: 'account_changed_by_admin', via: 'app', at: at(-5), change: 'posting_changed', account: { id: 44, name: 'Pr. Ann Nambi', roles: ['associate_pastor'] }, by: named(1, 'Ivy Admin'), posting: { post_type: 'district', position: 'associate_pastor', target: { type: 'district', id: 7, name: 'Makerere' } } },
+  { id: 3, kind: 'account_changed_by_admin', via: 'app', at: at(-9), change: 'created', account: { id: 52, name: 'Mary Nakato', roles: ['church_treasurer'] }, by: named(1, 'Ivy Admin'), posting: { post_type: 'church', position: 'church_treasurer', target: { type: 'church', id: 91, name: 'Wandegeya' } } },
+  { id: 4, kind: 'account_changed_by_owner', via: 'portal', at: at(-11), change: 'email_changed', account: { id: 61, name: 'Pr. Paul Okello', roles: ['executive_treasurer'] }, by: named(7, 'Sam Owner'), posting: null },
+  { id: 5, kind: 'account_changed_by_owner', via: 'console', at: at(-12), change: 'reactivated', account: { id: 62, name: 'Jane Auma', roles: ['president'] }, by: { id: null, name: 'Sam Owner' }, posting: null },
 ];
 
 const paged = (data: unknown[], last = 1, total = data.length) => ({ data, meta: { current_page: 1, last_page: last, per_page: 25, total } });

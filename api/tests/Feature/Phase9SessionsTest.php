@@ -65,7 +65,8 @@ test('a session takes its class and limits from the client and the roles at sign
 
     $phone = ($this->signInAs)($this->director, ['client' => 'android', 'device_name' => 'Tecno Spark', 'device_id' => str_repeat('a1', 12)]);
     expect($phone['user']['session'])->toMatchArray([
-        'client' => 'android', 'class' => 'native', 'idle_minutes' => null, 'expires_at' => now()->addDays(30)->toIso8601String(),
+        // Phase 10 (L279.5): session.phone_idle_days (14) without use.
+        'client' => 'android', 'class' => 'native', 'idle_minutes' => 14 * 1440, 'expires_at' => now()->addDays(30)->toIso8601String(),
     ]);
 
     // The officers' web sessions are privileged: a shorter idle limit (the president signs in with the second step).

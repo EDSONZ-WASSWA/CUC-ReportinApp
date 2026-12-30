@@ -19,6 +19,7 @@ import { pickFileWeb, postFile } from '../admin/upload';
 import type { ImportResult } from './api';
 import { checkExportFile } from './exportFile';
 import { importReport } from './importReport';
+import { withReference } from '../../lib/requestRef';
 
 type Props = {
   visible: boolean;
@@ -66,7 +67,7 @@ export function ImportDialog({ visible, onClose, mode, formKey, onOpen }: Props)
       void qc.invalidateQueries({ queryKey: ['design-forms'] });
       if (formKey) void qc.invalidateQueries({ queryKey: ['design-form', formKey] });
     } catch (e) {
-      setError(e instanceof ApiError ? t(`builder.io.err.${e.code}`, { defaultValue: e.message }) : t('builder.io.failed'));
+      setError(e instanceof ApiError ? withReference(t(`builder.io.err.${e.code}`, { defaultValue: e.message }), e) : t('builder.io.failed'));
     } finally {
       setBusy(false);
     }

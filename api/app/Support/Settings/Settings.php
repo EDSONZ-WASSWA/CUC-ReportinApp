@@ -52,6 +52,15 @@ final class Settings
         return array_key_exists($key, $rows) ? $rows[$key] : self::defaultOf($key);
     }
 
+    /**
+     * A system setting (phase 10, L278): stored once for the deployment, with the home conference
+     * (D6), whoever reads it and whatever conference is in context.
+     */
+    public function system(string $key): mixed
+    {
+        return $this->get($key, $this->homeConferenceId());
+    }
+
     /** A next-period key's value on a date (Y-m-d). */
     public function valueOn(string $key, string $date, ?int $conferenceId = null): mixed
     {

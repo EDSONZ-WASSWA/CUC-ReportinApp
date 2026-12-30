@@ -207,6 +207,9 @@ return [
         'no_receipt_entry' => 'This report has no Official Use block.',
         'retention_owner_only' => 'Only a system owner can confirm the retention period.',
         'rollup_locked' => 'This figure comes from the treasurer\'s weekly reports and cannot be typed.',
+        // ---- Phase 10 (L274.3, L274.4).
+        'maintenance' => 'We are updating the system. Please try again shortly.',
+        'update_required' => 'Please update the app to continue.',
     ],
 
     'password_reset' => [
@@ -290,6 +293,46 @@ return [
             'line' => ':name asked to close their account.',
             'next' => 'Once their posts are handed over, close the request at the console (users:privileged close).',
             'action' => 'Open the console',
+        ],
+        // L283.14: the button of an alert that reaches the IT admins (no owner portal link).
+        'it_admin_action' => 'Open the app',
+        // ---- Phase 10 (L276.3, L276.4): route patterns, error codes and percentages only.
+        'error_spike' => [
+            'subject' => ':app: many server errors',
+            'line' => ':count of the last :total requests (:pct %) failed with a server error in the last :minutes minutes.',
+            'next' => 'Routes: :routes. Error codes: :codes. Open the owner portal\'s Requests and Logs pages to see them.',
+            'next_it_admin' => 'Routes: :routes. Error codes: :codes. Tell the system owners if it goes on.',
+            'action' => 'Open the owner portal',
+        ],
+        'disk_nearly_full' => [
+            'subject' => ':app: the disk is nearly full',
+            'line' => 'The :disk disk is :pct % full (the alert is set at :limit %).',
+            'next' => 'Free some space or raise the hosting quota soon: backups and uploads fail when the disk is full.',
+            'action' => 'Open the owner portal',
+        ],
+        // ---- L283.3: a system owner's change to an account that reads reports, told to the other owners.
+        'account_changed_by_owner' => [
+            'subject' => ':app: a system owner changed an account that reads reports',
+            'line' => ':who: :change on account :account (:roles).',
+            'next' => 'The officers see this change on their Account changes list. If you do not know why it was made, ask the owner who made it.',
+            'action' => 'Open the account in the owner portal',
+            'console' => 'the console (operator: :operator)',
+            'changes' => [
+                'created' => 'a new officer account',
+                'password_reset' => 'a temporary password',
+                'second_step_reset' => 'the second step reset',
+                'email_changed' => 'a new email address',
+                'posting_changed' => 'an office posting changed',
+                'reactivated' => 'the account reactivated',
+            ],
+        ],
+        'security_reset_pair' => [
+            'subject' => ':app: an account\'s sign-in was changed twice in a short time',
+            'line' => ':who changed account :account\'s email or password and also reset its second step within :hours hours.',
+            'next' => 'This is how an account can be taken over. Check with the account\'s holder that they asked for it.',
+            'action' => 'Open the security findings',
+            'console' => 'Someone at the console',
+            'person' => 'Account :id',
         ],
     ],
 
@@ -505,6 +548,16 @@ return [
             'title' => 'You are assigned as auditor',
             'body' => 'You audit :place from :from.',
         ],
+        // ---- Phase 10 (L274.3): the IT admins are told when maintenance starts and ends.
+        'maintenance_started' => [
+            'title' => 'Maintenance mode is on',
+            'body' => 'The system owners turned maintenance on: ":message". Expected end: :until. You can still sign in and use the app.',
+        ],
+
+        'maintenance_ended' => [
+            'title' => 'Maintenance mode is off',
+            'body' => 'The system owners turned maintenance off. Everyone can use the app again.',
+        ],
     ],
 
     // Phase 9: words the security notices fill in.
@@ -711,5 +764,10 @@ return [
         'exception_unusual_amount' => 'An amount outside the usual range',
         'exception_not_sent' => 'No report sent',
         'exception_check_warning' => 'A check warning',
+    ],
+
+    // ---- Phase 10 (L274.3): words the maintenance notice fills in.
+    'maintenance' => [
+        'no_end' => 'not set',
     ],
 ];

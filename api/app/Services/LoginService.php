@@ -11,6 +11,7 @@ use App\Services\Accounts\Suspensions;
 use App\Services\Auth\SecondStep;
 use App\Services\Auth\Sessions;
 use App\Services\Auth\SignInLocks;
+use App\Services\System\Maintenance;
 use App\Support\CurrentConference;
 use App\Support\Phone;
 use App\Support\Settings\Settings;
@@ -53,12 +54,13 @@ final class LoginService
     public const EMAIL_CODE_MINUTES = 10;
 
     /**
-     * The password step. Either a session (`token`, `session`, `user`) or, for an account with the
-     * second step on, `second_step`: the challenge the app answers with a code.
+     * The password step, without a session: the identifier and address locks, the audit of every
+     * failure and lock, the account's status and a temporary password's expiry (L240). Also the owner
+     * portal's first step (L267.2), whose entries carry `$context` (`{context: portal}`).
      *
-     * @return array{token: string, session: PersonalAccessToken, user: User}|array{second_step: array<string, mixed>}
+     * @param  array<string, string>  $context
      */
-    public function login(Request $request, string $identifier, #[\SensitiveParameter] string $password, string $client, ?string $deviceId, ?string $deviceName): array
+    public function checkPassword(Request $request, string $identifier, #[\SensitiveParameter] string $password, array $context = []): User
     {
         $ipKey = self::ipKey($request->ip());
         $idHash = SignInLocks::identifierHash($identifier);
@@ -72,26 +74,70 @@ final class LoginService
         // Verify against a dummy hash for unknown accounts so timing does not reveal them.
         $valid = Hash::check($password, $user?->password ?? self::dummyHash());
         if (! $user || ! $valid) {
-            $this->failed($user, $identifier, 'invalid_credentials');
-            $this->countIpFailure($ipKey, $user, $identifier);
-            $lock = SignInLocks::fail(SignInLock::IDENTIFIER, $idHash, self::MAX_PER_IDENTIFIER, $user, self::homeConference());
-            if ($lock !== null) {
-                AuditLogger::record('auth.lockout', $user?->conference_id ?? self::homeConference(), $user?->id, $user ? 'user' : null, $user?->id,
-                    ['scope' => 'identifier'] + $lock + ($user ? [] : ['identifier_hash' => self::typedHash($identifier)]));
-            }
+            $this->failed($user, $identifier, 'invalid_credentials', $context);
+            $this->countIpFailure($ipKey, $user, $identifier, $context);
+            $this->lockIdentifier($idHash, $user, $identifier, $context);
 
             throw new AppException(401, 'invalid_credentials');
         }
         RateLimiter::clear(SignInLocks::counterKey(SignInLock::IDENTIFIER, $idHash));
 
-        $this->assertStatus($user);
+        $this->assertStatus($user, $context);
         // D76: a temporary password stops working once its time is up. Reached only with the right
         // password, so this answer reveals nothing a wrong password would not.
         if (TemporaryPasswordService::expired($user)) {
-            AuditLogger::record('auth.temporary_password_expired', $user->conference_id, $user->id, 'user', $user->id);
-            $this->failed($user, $identifier, 'temporary_password_expired');
+            AuditLogger::record('auth.temporary_password_expired', $user->conference_id, $user->id, 'user', $user->id, $context);
+            $this->failed($user, $identifier, 'temporary_password_expired', $context);
             throw new AppException(401, 'temporary_password_expired');
         }
+
+        return $user;
+    }
+
+    /**
+     * A sign-in refused after the right password (the owner portal's `not_owner`, L267.2): audited
+     * as a failure and, when `$count`, counted towards the identifier's lock as a wrong password is.
+     *
+     * @param  array<string, string>  $context
+     */
+    public function refuse(User $user, string $identifier, string $reason, array $context = [], bool $count = true): void
+    {
+        $this->failed($user, $identifier, $reason, $context);
+        if ($count) {
+            $this->lockIdentifier(SignInLocks::identifierHash($identifier), $user, $identifier, $context);
+        }
+    }
+
+    /** One failure towards the identifier's lock; the one that locks it is audited. */
+    private function lockIdentifier(string $idHash, ?User $user, string $identifier, array $context): void
+    {
+        $lock = SignInLocks::fail(SignInLock::IDENTIFIER, $idHash, self::MAX_PER_IDENTIFIER, $user, self::homeConference());
+        if ($lock !== null) {
+            AuditLogger::record('auth.lockout', $user?->conference_id ?? self::homeConference(), $user?->id, $user ? 'user' : null, $user?->id,
+                ['scope' => 'identifier'] + $lock + ($user ? [] : ['identifier_hash' => self::typedHash($identifier)]) + $context);
+        }
+    }
+
+    /** L274.3: while maintenance is on, an account it does not exempt gets `503 maintenance`. */
+    private static function assertNoMaintenance(User $user): void
+    {
+        $window = Maintenance::current();
+        if ($window !== null && ! Maintenance::exempt($user)) {
+            throw AppException::maintenance($window);
+        }
+    }
+
+    /**
+     * The password step. Either a session (`token`, `session`, `user`) or, for an account with the
+     * second step on, `second_step`: the challenge the app answers with a code.
+     *
+     * @return array{token: string, session: PersonalAccessToken, user: User}|array{second_step: array<string, mixed>}
+     */
+    public function login(Request $request, string $identifier, #[\SensitiveParameter] string $password, string $client, ?string $deviceId, ?string $deviceName): array
+    {
+        $user = $this->checkPassword($request, $identifier, $password);
+        // L274.3: during maintenance only the IT admins and the system owners get further.
+        self::assertNoMaintenance($user);
 
         $client = in_array($client, Sessions::CLIENTS, true) ? $client : 'web';
         $deviceIdHash = $deviceId === null || $deviceId === '' ? null : hash('sha256', $deviceId);
@@ -120,6 +166,7 @@ final class LoginService
             throw self::secondStepLocked($locked);
         }
         $this->assertStatusDuring($row, $user);
+        self::assertNoMaintenance($user);
 
         $remaining = null;
         $ok = match ($method) {
@@ -165,6 +212,7 @@ final class LoginService
         $user = $row->user;
         // An account suspended or deactivated while the challenge waits gets no code (L246.4).
         $this->assertStatusDuring($row, $user);
+        self::assertNoMaintenance($user);
         $fallback = SecondStep::emailFallback($user);
         if (! $fallback['available']) {
             throw self::methodUnavailable($fallback['reason'], $fallback['blocked_until']);
@@ -275,7 +323,7 @@ final class LoginService
     }
 
     /** The account's status, checked after the right password (L240.1: each refusal audited). */
-    private function assertStatus(User $user): void
+    private function assertStatus(User $user, array $context = []): void
     {
         // L246.4: a suspension whose last day has passed lifts at once rather than at the next
         // hourly run; one still running answers with its last day, never its reason.
@@ -283,7 +331,7 @@ final class LoginService
             app(CurrentConference::class)->within($user->conference_id, fn () => Suspensions::unsuspend($user, null, true));
         }
         if ($user->status === 'suspended') {
-            $this->failed($user, null, 'account_suspended');
+            $this->failed($user, null, 'account_suspended', $context);
             $until = $user->suspended_until?->toDateString();
 
             throw AppException::worded(403, 'account_suspended', 'account_suspended_until', ['until' => (string) $until], ['until' => $until]);
@@ -294,7 +342,7 @@ final class LoginService
             default => null,
         };
         if ($code !== null) {
-            $this->failed($user, null, $code);
+            $this->failed($user, null, $code, $context);
 
             throw AppException::forbidden($code);
         }
@@ -318,25 +366,33 @@ final class LoginService
     }
 
     /** `auth.login_failed` (L240.1): the account when the name is one, else the hash of what was typed. */
-    private function failed(?User $user, ?string $identifier, string $reason): void
+    private function failed(?User $user, ?string $identifier, string $reason, array $context = []): void
     {
         if ($user !== null) {
-            AuditLogger::record('auth.login_failed', $user->conference_id, $user->id, 'user', $user->id, ['reason' => $reason]);
+            AuditLogger::record('auth.login_failed', $user->conference_id, $user->id, 'user', $user->id, ['reason' => $reason] + $context);
 
             return;
         }
         AuditLogger::record('auth.login_failed', self::homeConference(), null, null, null,
-            ['reason' => $reason, 'identifier_hash' => self::typedHash((string) $identifier)]);
+            ['reason' => $reason, 'identifier_hash' => self::typedHash((string) $identifier)] + $context);
     }
 
     /** The address budget: 40 failures in 15 minutes; the 40th is audited as a lock of the address. */
-    private function countIpFailure(string $ipKey, ?User $user, ?string $identifier): void
+    private function countIpFailure(string $ipKey, ?User $user, ?string $identifier, array $context = []): void
     {
         if (RateLimiter::hit($ipKey, self::DECAY_SECONDS) === self::MAX_PER_IP) {
             AuditLogger::record('auth.lockout', $user?->conference_id ?? self::homeConference(), $user?->id, $user ? 'user' : null, $user?->id,
                 ['scope' => 'ip', 'level' => 1, 'minutes' => intdiv(self::DECAY_SECONDS, 60)]
-                + ($user === null && $identifier !== null ? ['identifier_hash' => self::typedHash($identifier)] : []));
+                + ($user === null && $identifier !== null ? ['identifier_hash' => self::typedHash($identifier)] : []) + $context);
         }
+    }
+
+    /**
+     * The address budget as the portal's second step spends it (L267.2): 40 failures in 15 minutes.
+     */
+    public function assertAddressBudget(Request $request): void
+    {
+        $this->assertIpBudget(self::ipKey($request->ip()));
     }
 
     private function assertIpBudget(string $ipKey): void

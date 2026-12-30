@@ -84,7 +84,8 @@
     "submitting": "Submitting…",
     "uploading": "Uploading…",
     "open": "Open",
-    "remove": "Remove"
+    "remove": "Remove",
+    "request_reference": "Reference: {{id}}"
   },
   "nav": {
     "home": "Home",
@@ -1295,6 +1296,7 @@
       "reminders": "Deadlines and reminders",
       "security": "Security",
       "privacy": "Privacy",
+      "app": "Phone apps",
       "treasury": "Treasury"
     },
     "intro": {
@@ -1304,7 +1306,8 @@
       "languages": "The languages people can choose in the app. English stays as the fallback.",
       "dashboard": "Which form and field feed each figure on the dashboard. Pick a form first, then the field.",
       "session": "How long a signed-in person can be idle before they are asked to sign in again.",
-      "backups": "The name and number of database backups kept."
+      "backups": "The name and number of database backups kept.",
+      "app": "The store links the \"Update the app\" screen opens. The minimum versions are set in the owner portal."
     },
     "items": {
       "org_name": {
@@ -1427,6 +1430,22 @@
       },
       "help_contact_email": {
         "label": "Help contact email"
+      },
+      "app_store_url_android": {
+        "label": "Android store link",
+        "help": "Where the update screen sends Android phones. An https address, or empty."
+      },
+      "app_store_url_ios": {
+        "label": "iPhone store link",
+        "help": "Where the update screen sends iPhones. An https address, or empty."
+      },
+      "session_phone_idle_days": {
+        "label": "Phone sign-in: days without use",
+        "help": "A phone is signed out after this many days without use."
+      },
+      "security_app_lock_minutes": {
+        "label": "App lock: minutes in the background",
+        "help": "How long the app can sit in the background before it locks."
       },
       "money_combined_local_pct": {
         "label": "Share of combined offerings that stays in the church (%)",
@@ -3168,17 +3187,20 @@
     "done_end": "Grant ended."
   },
   "account_changes": {
-    "title": "Account changes by the IT admin",
+    "title": "Account changes",
     "directory": "Directory",
-    "hint": "The last 30 days.",
+    "hint": "Changes by the IT admin and the system owners in the last 30 days.",
     "none": "No changes in the last 30 days.",
     "by": "By {{name}} on {{date}}",
+    "by_owner": "By system owner {{name}} on {{date}}",
+    "by_console": "By {{name}} at the server console on {{date}}",
     "change": {
       "created": "Account created",
       "password_reset": "Password reset",
       "second_step_reset": "Second step reset",
       "email_changed": "Email changed",
       "posting_changed": "Posting changed",
+      "reactivated": "Account reactivated",
       "assistant_seated": "Made an officer assistant",
       "delegation_granted": "Given a delegation",
       "registration_approved": "Registration approved"
@@ -3467,6 +3489,7 @@
     },
     "actions": {
       "account_changed_by_admin": "Content account changed by the IT administrator",
+      "account_changed_by_owner": "Content account changed by a system owner",
       "announcement_create": "Announcement written",
       "announcement_delete": "Announcement deleted",
       "announcement_hide": "Announcement hidden",
@@ -3788,6 +3811,40 @@
     "running": "Running: {{release}}",
     "no_releases": "No releases recorded.",
     "deployed": "deployed {{date}}"
+  },
+  "maintenance": {
+    "title": "Down for maintenance",
+    "expected": "Expected back: {{when}}",
+    "kept": "Changes you have not sent stay on this device and are sent when the system is back.",
+    "checking": "This page checks again every minute.",
+    "staff_sign_in": "IT administrator sign-in"
+  },
+  "app_update": {
+    "title": "Update the app",
+    "body": "This version of the app is too old to be used. Update it to continue.",
+    "versions": "Your version: {{version}}. Needed: {{min}} or later.",
+    "kept": "Changes you have not sent stay on this device.",
+    "open_store": "Open the store",
+    "no_store": "Ask your IT administrator how to update the app."
+  },
+  "new_release": {
+    "title": "A new version is ready",
+    "reload": "Reload"
+  },
+  "app_lock": {
+    "locked_title": "App locked",
+    "locked_body": "Use your fingerprint, face or screen lock to open the app.",
+    "unlock": "Unlock",
+    "prompt": "Unlock the app",
+    "setup_title": "Set up a screen lock",
+    "setup_body": "Your account needs a screen lock on this phone. Set up a PIN, pattern, fingerprint or face in the phone settings, then sign in again.",
+    "warn_title": "This phone has no screen lock",
+    "warn_body": "Anyone who picks up this phone can open the app. Set up a screen lock in the phone settings.",
+    "switch_label": "Lock the app",
+    "switch_hint": "Asks for your fingerprint, face or screen lock when you come back to the app.",
+    "switch_required": "Your account must use the app lock.",
+    "signed_out_failed": "You were signed out after too many failed attempts to unlock the app.",
+    "signed_out_no_lock": "You were signed out. Set up a screen lock on this phone, then sign in again."
   },
   "p11": {
     "refused": {

@@ -5,28 +5,19 @@ namespace App\Console\Commands;
 use App\Exceptions\AppException;
 use App\Models\AccountDeletionRequest;
 use App\Models\Conference;
-use App\Models\Department;
 use App\Models\Posting;
 use App\Models\User;
 use App\Services\Accounts\AccountControl;
-use App\Services\Accounts\AccountDeletions;
-use App\Services\Accounts\RoleChanges;
-use App\Services\Accounts\Suspensions;
+use App\Services\Accounts\PrivilegedAccounts;
 use App\Services\AuditLogger;
-use App\Services\Auth\SecondStep;
-use App\Services\Postings\PostingService;
-use App\Services\RevokedTokens;
-use App\Services\TemporaryPasswordService;
-use App\Support\Access;
 use App\Support\CurrentConference;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
 /**
- * L241.1: until the owner portal exists (phase 10), system owners manage the privileged accounts
- * (the three officers, IT admins and system owners) here. The same rules, audit actions and notices
+ * L241.1, L275.4: system owners manage the privileged accounts (the three officers, IT admins and
+ * system owners) here and, since phase 10, in the owner portal, through the same service
+ * (PrivilegedAccounts); creating a system owner and recovery stay here. The same rules, audit actions and notices
  * as the API, with `user_id` null and `{via: "console", operator}` on every entry. A temporary
  * password is printed once and never logged. `close` closes a privileged account's deletion request
  * (L254.2), as the IT admin closes the others.
@@ -55,7 +46,7 @@ class ManagePrivilegedUsers extends Command
 
     private Conference $conference;
 
-    public function handle(TemporaryPasswordService $passwords): int
+    public function handle(PrivilegedAccounts $accounts): int
     {
         $action = (string) $this->argument('action');
         if (! in_array($action, self::ACTIONS, true)) {
@@ -81,17 +72,17 @@ class ManagePrivilegedUsers extends Command
             return app(CurrentConference::class)->within($conference->id, fn () => AuditLogger::within(
                 ['via' => 'console', 'operator' => $by],
                 fn () => match ($action) {
-                    'create' => $this->create($passwords),
-                    'reset-password' => $this->resetPassword($passwords),
-                    'reset-second-step' => $this->resetSecondStep(),
-                    'suspend' => $this->suspend(),
-                    'unsuspend' => $this->unsuspend(),
-                    'deactivate' => $this->deactivate(),
-                    'reactivate' => $this->reactivate(),
-                    'post' => $this->post(),
-                    'end-posting' => $this->endPosting(),
-                    'close' => $this->close(),
-                    'email' => $this->email(),
+                    'create' => $this->create($accounts),
+                    'reset-password' => $this->resetPassword($accounts),
+                    'reset-second-step' => $this->resetSecondStep($accounts),
+                    'suspend' => $this->suspend($accounts),
+                    'unsuspend' => $this->unsuspend($accounts),
+                    'deactivate' => $this->deactivate($accounts),
+                    'reactivate' => $this->reactivate($accounts),
+                    'post' => $this->post($accounts),
+                    'end-posting' => $this->endPosting($accounts),
+                    'close' => $this->close($accounts),
+                    'email' => $this->email($accounts),
                 },
             ));
         } catch (ValidationException $e) {
@@ -109,187 +100,94 @@ class ManagePrivilegedUsers extends Command
         }
     }
 
-    private function create(TemporaryPasswordService $passwords): int
+    private function create(PrivilegedAccounts $accounts): int
     {
-        $input = Validator::make([
+        $made = $accounts->create([
             'role' => $this->option('role'), 'name' => $this->option('name'),
             'email' => $this->option('email'), 'phone' => $this->option('phone'),
-        ], [
-            'role' => ['required', 'string', 'in:'.implode(',', AccountControl::PRIVILEGED_ROLES)],
-            'name' => ['required', 'string', 'min:2', 'max:200'],
-            'email' => ['required', 'email', 'max:200'],
-            'phone' => ['nullable', 'string', 'max:32'],
-        ])->validate();
-        $global = in_array($input['role'], Access::GLOBAL_ROLES, true);
-        $conferenceId = $global ? null : $this->conference->id;
-        $email = mb_strtolower($input['email']);
-        if (User::query()->where('email', $email)->where('conference_id', $conferenceId)->exists()) {
-            throw AppException::invalid('email_taken', 'email');
-        }
-        $temporary = TemporaryPasswordService::generate();
+        ], $this->conference, null, 'console');
+        $user = $made['user'];
 
-        $user = DB::transaction(function () use ($input, $conferenceId, $email, $temporary, $passwords) {
-            $user = User::create([
-                'conference_id' => $conferenceId, 'name' => $input['name'], 'email' => $email,
-                'phone' => $input['phone'] ?? null, ...TemporaryPasswordService::attributes($temporary),
-                'status' => 'approved', 'decided_at' => now(),
-            ]);
-            RoleChanges::grant($user, $input['role'], 'console');
-            if (in_array($input['role'], Access::OFFICERS, true)) {
-                $office = Department::query()->where('key', $input['role'])->value('id');
-                if ($office) {
-                    PostingService::open([
-                        'conference_id' => $this->conference->id, 'user_id' => $user->id, 'post_type' => Posting::TYPE_UNIT,
-                        'department_id' => (int) $office, 'position' => 'holder',
-                    ], null, true, false);
-                }
-            }
-            AuditLogger::record('user.create', $conferenceId ?? $this->conference->id, null, 'user', $user->id, ['role' => $input['role']]);
-            $passwords->announce($user, null, 'create');
-
-            return $user;
-        });
-
-        $this->info("Account {$user->id} made for {$user->name} ({$input['role']}).");
-        $this->printPassword($temporary, $user);
+        $this->info("Account {$user->id} made for {$user->name} ({$made['role']}).");
+        $this->printPassword($made['password'], $user);
 
         return self::SUCCESS;
     }
 
-    private function resetPassword(TemporaryPasswordService $passwords): int
+    private function resetPassword(PrivilegedAccounts $accounts): int
     {
         $user = $this->privilegedTarget();
-        $temporary = TemporaryPasswordService::generate();
-        DB::transaction(function () use ($user, $temporary, $passwords) {
-            $passwords->reset($user, $temporary, null);
-            AuditLogger::record('user.reset_password', $user->conference_id ?? $this->conference->id, null, 'user', $user->id);
-        });
+        $temporary = $accounts->resetPassword($user, null, $this->conference->id);
         $this->info("A temporary password was set on account {$user->id}; every device was signed out.");
         $this->printPassword($temporary, $user->fresh());
 
         return self::SUCCESS;
     }
 
-    /**
-     * L265.6: a privileged account's new email address, as `PUT /admin/users/{id}` changes the
-     * others': audited by field name only (G14, L256.8); then the email fallback is off for 72
-     * hours and the old address is told (L238.7).
-     */
-    private function email(): int
+    /** L265.6: a privileged account's new email address, as `PUT /admin/users/{id}` changes the others'. */
+    private function email(PrivilegedAccounts $accounts): int
     {
         $user = $this->privilegedTarget();
-        $email = mb_strtolower((string) Validator::make(['to' => $this->option('to')], [
-            'to' => ['required', 'email', 'max:200'],
-        ])->validate()['to']);
-        $old = (string) $user->email;
-        if ($email === mb_strtolower($old)) {
+        if (! $accounts->changeEmail($user, $this->option('to'), null, $this->conference->id)) {
             $this->info("Account {$user->id} already has that address; nothing changed.");
 
             return self::SUCCESS;
         }
-        if (User::query()->where('email', $email)->where('conference_id', $user->conference_id)->whereKeyNot($user->id)->exists()) {
-            throw AppException::invalid('email_taken', 'email');
-        }
-        DB::transaction(function () use ($user, $email, $old) {
-            $user->forceFill(['email' => $email])->save();
-            AuditLogger::record('user.update', $user->conference_id ?? $this->conference->id, null, 'user', $user->id, [
-                'changed' => ['email'], 'before' => (object) [], 'after' => (object) [],
-            ]);
-            SecondStep::emailChangedByOther($user, $old, null);
-        });
         $this->info("The email address of account {$user->id} was changed. The old address was told, and the email code is off for 72 hours.");
 
         return self::SUCCESS;
     }
 
-    private function resetSecondStep(): int
+    private function resetSecondStep(PrivilegedAccounts $accounts): int
     {
         $user = $this->privilegedTarget();
-        $reason = Validator::make(['reason' => $this->option('reason')], [
-            'reason' => ['required', 'string', 'min:5', 'max:500'],
-        ])->validate()['reason'];
-        if (! SecondStep::enabled($user)) {
-            throw AppException::conflict('second_step_not_enabled');
-        }
-        SecondStep::resetByOther($user, null, $reason);
+        $accounts->resetSecondStep($user, $this->option('reason'), null);
         $this->info("The second step of account {$user->id} was reset; every device was signed out. The holder sets it up again at the next sign-in.");
 
         return self::SUCCESS;
     }
 
     /** L246.4, with the API's rules; never the last system owner who can sign in. */
-    private function suspend(): int
+    private function suspend(PrivilegedAccounts $accounts): int
     {
-        $user = $this->privilegedTarget();
-        if ($user->conference_id === null && $user->status === 'approved' && $this->otherActiveSystemOwners($user) === 0) {
-            throw AppException::conflict('last_system_owner');
-        }
-        $user = Suspensions::suspend($user, $this->option('until'), $this->option('reason'), null);
+        $user = $accounts->suspend($this->privilegedTarget(), $this->option('until'), $this->option('reason'), null);
         $this->info("Account {$user->id} is suspended until the end of {$user->suspended_until?->toDateString()} and was signed out everywhere.");
 
         return self::SUCCESS;
     }
 
-    private function unsuspend(): int
+    private function unsuspend(PrivilegedAccounts $accounts): int
     {
-        $user = Suspensions::unsuspend($this->privilegedTarget(), null);
+        $user = $accounts->unsuspend($this->privilegedTarget(), null);
         $this->info("Account {$user->id} is no longer suspended.");
 
         return self::SUCCESS;
     }
 
-    private function deactivate(): int
+    private function deactivate(PrivilegedAccounts $accounts): int
     {
         $user = $this->privilegedTarget();
-        if ($user->status === 'deactivated') {
-            throw new AppException(409, 'invalid_status', ['status' => 'deactivated'], details: ['status' => 'deactivated']);
-        }
-        // Never the last system owner who can still sign in: no one could manage these accounts then.
-        if ($user->conference_id === null && $this->otherActiveSystemOwners($user) === 0) {
-            throw AppException::conflict('last_system_owner');
-        }
-        DB::transaction(function () use ($user) {
-            Suspensions::clearOnDeactivate($user);
-            $user->forceFill(['status' => 'deactivated'])->save();
-            RevokedTokens::revokeAll($user, 'deactivated');
-            AuditLogger::record('user.deactivate', $user->conference_id ?? $this->conference->id, null, 'user', $user->id);
-        });
+        $accounts->deactivate($user, null, $this->conference->id);
         $this->info("Account {$user->id} was deactivated and signed out everywhere.");
 
         return self::SUCCESS;
     }
 
-    private function reactivate(): int
+    private function reactivate(PrivilegedAccounts $accounts): int
     {
         $user = $this->privilegedTarget();
-        // G4: only a deactivated account comes back.
-        if ($user->status !== 'deactivated') {
-            throw new AppException(409, 'invalid_status', ['status' => (string) $user->status], details: ['status' => $user->status]);
-        }
-        $user->update(['status' => 'approved']);
-        AuditLogger::record('user.reactivate', $user->conference_id ?? $this->conference->id, null, 'user', $user->id);
+        $accounts->reactivate($user, null, $this->conference->id);
         $this->info("Account {$user->id} was reactivated.");
 
         return self::SUCCESS;
     }
 
     /** Opens an office posting (an officer's role, D27, D31). Any account of the conference may be posted. */
-    private function post(): int
+    private function post(PrivilegedAccounts $accounts): int
     {
         $user = $this->target();
-        $input = Validator::make(['office' => $this->option('office'), 'starts_on' => $this->option('starts-on')], [
-            'office' => ['required', 'string', 'in:'.implode(',', Access::OFFICERS)],
-            'starts_on' => ['nullable', 'date_format:Y-m-d'],
-        ])->validate();
-        if ($user->conference_id !== $this->conference->id) {
-            throw AppException::notFound();
-        }
-        $office = Department::query()->where('key', $input['office'])->value('id') ?? throw AppException::notFound('office_not_found');
-        $posting = PostingService::open([
-            'conference_id' => $this->conference->id, 'user_id' => $user->id, 'post_type' => Posting::TYPE_UNIT,
-            'department_id' => (int) $office, 'position' => 'holder', 'starts_on' => $input['starts_on'] ?? null,
-        ], null, true, false);
-        $this->info("Posting {$posting->id} opened: account {$user->id} holds {$input['office']}.");
+        $posting = $accounts->post($user, $this->conference, $this->option('office'), $this->option('starts-on'));
+        $this->info("Posting {$posting->id} opened: account {$user->id} holds {$this->option('office')}.");
         foreach ($posting->warnings as $warning) {
             $this->warn("Warning: {$warning}");
         }
@@ -297,20 +195,14 @@ class ManagePrivilegedUsers extends Command
         return self::SUCCESS;
     }
 
-    private function endPosting(): int
+    private function endPosting(PrivilegedAccounts $accounts): int
     {
         $id = (string) $this->argument('target');
         $posting = ctype_digit($id) ? Posting::query()->find((int) $id) : null;
         if ($posting === null) {
             throw AppException::notFound();
         }
-        $holder = User::query()->find($posting->user_id);
-        if (! AccountControl::isPrivilegedPosting($posting) && ! ($holder && AccountControl::isPrivileged($holder))) {
-            throw AppException::forbidden('not_privileged');
-        }
-        $endsOn = Validator::make(['ends_on' => $this->option('ends-on')], ['ends_on' => ['nullable', 'date_format:Y-m-d']])
-            ->validate()['ends_on'] ?? null;
-        $posting = PostingService::end($posting, $endsOn, null, 'console', false);
+        $posting = $accounts->endPosting($posting, $this->option('ends-on'), null, 'console');
         $this->info("Posting {$posting->id} ends on {$posting->ends_on?->toDateString()}.");
         foreach ($posting->warnings as $warning) {
             $this->warn("Warning: {$warning}");
@@ -323,22 +215,15 @@ class ManagePrivilegedUsers extends Command
      * L254.2: closes a privileged account's pending deletion request, as the IT admin closes the
      * others: postings ended, deactivated, anonymised, second step and devices cleared.
      */
-    private function close(): int
+    private function close(PrivilegedAccounts $accounts): int
     {
         $id = (string) $this->argument('target');
         $request = ctype_digit($id) ? AccountDeletionRequest::withoutGlobalScope('conference')->whereKey((int) $id)
             ->where(fn ($q) => $q->where('conference_id', $this->conference->id)->orWhereNull('conference_id'))->first() : null;
-        $user = $request ? User::query()->find($request->user_id) : null;
-        if ($request === null || $user === null) {
+        if ($request === null || User::query()->find($request->user_id) === null) {
             throw AppException::notFound();
         }
-        if (! AccountControl::isPrivileged($user)) {
-            throw AppException::forbidden('not_privileged');
-        }
-        if ($user->conference_id === null && $user->status === 'approved' && $this->otherActiveSystemOwners($user) === 0) {
-            throw AppException::conflict('last_system_owner');
-        }
-        AccountDeletions::close($request, null, null);
+        $user = $accounts->close($request, null);
         $this->info("Request {$request->id} is closed: account {$user->id} is now \"Former user #{$user->id}\", deactivated and signed out everywhere.");
 
         return self::SUCCESS;
@@ -371,15 +256,6 @@ class ManagePrivilegedUsers extends Command
         }
 
         return $user;
-    }
-
-    private function otherActiveSystemOwners(User $user): int
-    {
-        return DB::table('model_has_roles')->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
-            ->join('users', 'users.id', '=', 'model_has_roles.model_id')
-            ->where('model_has_roles.model_type', User::class)->where('roles.name', Access::SYSTEM_OWNER)
-            ->where('users.id', '!=', $user->id)->where('users.status', 'approved')->whereNull('users.deleted_at')
-            ->count();
     }
 
     /** Printed once, to this terminal only; never logged. */

@@ -190,9 +190,12 @@ export function useEditRequests(status: string, page: number) {
 export type AccountChange = {
   id: number;
   at: string;
+  /** L283.3: an IT admin's change or a system owner's; `by.id` is null for one made at the server console. */
+  kind: 'account_changed_by_admin' | 'account_changed_by_owner';
+  via: 'app' | 'portal' | 'console';
   change: string;
   account: Named & { roles: string[] };
-  by: Named | null;
+  by: { id: number | null; name: string } | null;
   /** The officer who confirmed a seat or a delegation (L265.9). */
   confirmed_by?: Named | null;
   posting: { post_type: string; position: string; target: Named & { type: string } } | null;

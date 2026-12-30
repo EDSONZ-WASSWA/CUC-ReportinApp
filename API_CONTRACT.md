@@ -63,6 +63,9 @@ The agreed contract between `api/` and `app/`. The backend engineer documents ev
 | 2026-12-29 | p9 | `POST /me/deletion-request` (who is emailed for a privileged account) | After L265 (the Lead's decision): with no valid `OWNER_ALERT_EMAILS`, a privileged account's deletion request emails the system owners' own accounts, as L264.1 does, leaving out a system owner who made the request; never the IT admins. No shape change. | L264.1 |
 | 2026-12-29 | p9 | `POST /registrations/{user}/approve` (the officers' feed, the district's pastors told), `GET /staff/account-changes` (`registration_approved`, `confirmed_by`), new notification `registration_approved_in_district`, `POST /design/forms/{key}/publish` (`approval: {}` is a 422; the due rule written only when it changes, never over an existing row), `GET /me/confirmations` (writes nothing), every policy route (`approval` needs all three keys) | After the re-review (see "After the re-review (L265.8, L265.9)"): approving a registration is announced as any account the IT admin opens is (N1); minor fixes. Additive. | L265.8, L265.9 |
 | 2026-12-29 | p9 | `POST /registrations/{user}/approve` (the account is not sent `account_changed_by_admin`), every policy write (`PUT /admin/reporting-policies`, the `PUT /admin/settings` shortcuts, `POST /design/forms`, the publish: a row on the same day is superseded, `superseded_id`), `GET /design/forms/{key}/impact` (`effective_from` of a form with no reports) | The Lead's decisions after L265.9: one notice per event; a policy row and its approval are never overwritten (D55); a form with no reports takes a new due rule from the first day of the current period, so it governs today. No field removed. | L265.9, D55 |
+| 2026-12-29 | p10 | new `POST /me/sync-health`, new `GET /health`, `GET /config` (`app`, `maintenance`, `signed_in.app_lock_minutes`), every route under `/api/v1` (`503 maintenance`, `426 update_required`, the `X-App-Client`, `X-App-Version` and `X-App-Screen` request headers, the `X-Request-Id` answer header), `POST /auth/login` and `POST /auth/second-step` (the app version on the session; `503 maintenance` for an account that is not exempt), `GET /me` (`session.idle_minutes` of a phone session), `GET/PUT /admin/settings` (new keys and group `app`; system keys refused), new notifications `maintenance_started` and `maintenance_ended`, the owner portal pages | Phase 10 contract (see "Phase 10"): request headers and the request id (L268, L269.3, L270.5); offline queue health per session (L270.6); the uptime route (L276.2); maintenance mode with a message and forced update (L274.3, L274.4); phone sessions end after 14 days without use (L279.5, changed: was no idle limit); the system settings (L278); the owner portal on its own host, as pages (L266, L267, L271–L277). No field removed or renamed. | D2, D46, D47, D48, D49, D90, L266–L279 |
+| 2026-12-29 | p10 | `GET /staff/account-changes` (`kind`, `via`, `by.id` null, change `reactivated`), new owner alerts `account_changed_by_owner` and `security_reset_pair`, `security:scan` (a sixth rule `reset_pair`, setting `security.scan.reset_pair_hours`), error reporting, log masking, `requests:aggregate`, `GET /health`, the portal's confirm pages, `/jobs`, `/owner.css`, `POST /app-versions` | After the independent review (see "After the independent review (L283)" in Phase 10): a system owner's change to a content account is listed for the officers and told to the other owners; refusals are not reported as errors; amounts masked; maintenance not counted as errors; the aggregator in batches; minor fixes. No field removed or renamed. | L283 |
+| 2026-12-29 | p10 | the portal's `/jobs` and its confirm page | L284.3: a failed job's error shows its exception class only (with the SQLSTATE and driver code for a database error), never any part of its message. | L284.3 |
 | 2026-12-30 | p11 | `GET /submissions/{id}` (`attachments[]` slip fields, the `rollups` marker), `PUT /submissions/{id}` and `PATCH /districts/{district}/churches/{church}/monthly` (`rollup_ignored`), `POST /submissions/{id}/edits` (`422 rollup_locked`), `GET /treasury/rollups` (`by=week`; the shape as written), `GET /treasury/ledger` (`by=church`, `label`, `by`), `GET /treasury/weekly` (`exceptions`), `GET /treasury/exceptions` (which checks count as which type; `acknowledged_note`), the shapes of `GET /treasury/trust-local`, `…/remittances`, `…/reconciliation`, `…/trends`, `…/statements[.pdf\|.xlsx]` and `GET /audit/churches/{church}/report.pdf`, `POST /submissions/{id}/findings` (the path grammar, 0-based rows, validated against the version; a correction on any input field), new setting `treasury.declaration_total` | After the app's first pass (the Lead's four gaps): each shape written with an example, and the code follows the contract. Additive, except `GET /treasury/rollups`, whose first build (never released) answered other keys. | L305.2, L307.4, L309, L310.4, L310.6 |
 | 2026-12-30 | p11 | `GET /submissions/{id}/pdf?part=declaration` (new query parameter) | B5 as the Lead changed it: the cash declaration alone as a portrait PDF from the same paper model; the whole weekly report stays landscape. | B5, D9, D30 |
 | 2026-12-31 | p11 | paper model (`GET /submissions/{id}/paper`, PDF, Excel): `section_title` gains `page_title` and `letterhead`; a repeating table's `totals_label` names its total row; a giver column with `gender_label` prints as two columns; `?part=declaration` takes the declaration's own title; `church_weekly` in the paper's words (INVENTORY §17, §18); the register's columns in the paper's order; the analysis's variance without `%` and blank for a month of 0 | The Lead's review of the proposal against the paper: the cash book and the declaration each print as their own paper under the letterhead (P47, P54); labels as transcribed with corrections 70 to 82; the District Treasurer, Conference Auditor, Stewardship Leader, First Elder and treasury team lines left out (D3, P53, P59); Note 2 as the form note, Note 1 not printed (P60). | D3, D9, D30, D93, P45–P61, items 70–82 |
@@ -599,6 +602,318 @@ Either permission opens these routes (L313.4); the assignment decides which chur
 - **B20.** L315.4 refuses a draft's save in an audited period; the draft's create and the send are refused in the same way, since a week that was not sent at the mark would otherwise add figures to an audited period. A pastor's sign-off there is refused too: it would clear and write the week's totals again.
 - **B21.** On `GET /my/forms`, the bound of a church's `treasury_live_from` leaves out only an earlier treasury period with no report: a draft or a returned report of one of the 4 periods is listed whatever its date, as every started report is (L194), so no work in progress is hidden.
 
+## Phase 10: system owner portal (contract, 2026-12-29)
+
+Design: `docs/p10/DESIGN.md` (Lead decisions L266 to L279). Requirements: D2, D20, D46, D47, D48, D49, D53, D55, D90. **Status: contract, being built.** Every addition is additive unless it says "changed", "removed" or "renamed". Times are ISO 8601; dates `YYYY-MM-DD` in the conference timezone (D82). Errors use the baseline envelope `{error: {code, message, details}}`.
+
+Two halves:
+- **The app's API** (`/api/v1`, Sanctum, JSON): request and answer headers, `POST /me/sync-health`, `GET /health`, the additions to `GET /config`, the `503 maintenance` and `426 update_required` answers, the phone idle limit and the settings. The frontend builds against these.
+- **The owner portal**: server-rendered pages on the owner host, listed as pages (they are not JSON and the app never calls them).
+
+**No report content and no member's giving anywhere in this section (D2, L277).** No answer, page, log line, request line, sample, alert or Sentry event carries a report's answers, a figure, a member's name, a request or answer body, a token, a password, a code or a query string.
+
+### Request and answer headers (L268.1, L269.3, L270.5)
+The app sends three request headers on every API request. Each is optional: a request without them is treated as before, and a value that breaks its rule is ignored as if absent (never an error).
+
+| Header | Value | Rule |
+|---|---|---|
+| `X-App-Client` | `web`, `ios` or `android` | the platform the app runs on, as sign-in's `client` |
+| `X-App-Version` | `<version>` or `<version>+<build>` | `version`: 1 to 4 dot-separated numbers of up to 5 digits (`1.2.0`); `build`: 1–40 of `A–Z a–z 0–9 . _ -`. Phones send `nativeApplicationVersion+nativeBuildVersion` from `expo-application` (`1.2.0+42`); the web sends its release, `<version>+<commit>` (`1.0.0+6fbc9d0`) |
+| `X-App-Screen` | the route pattern of the screen that made the request | the expo-router path with its brackets (`/reports/[id]`), never an id, a name or a query; at most 100 of `A–Z a–z 0–9 / _ - [ ] ( ) .` |
+
+Every answer under `/api` carries **`X-Request-Id`**: 12 characters of `0–9 A–Z` without `I`, `L`, `O` and `U` (`K7Q2M9XD4TWP`).
+- The server makes it for each request; a value sent by the client is never used.
+- Every log line and request line of that request holds it, so support can find the request from it.
+- The app shows it as "Reference" on an error message (L274.1), for the user to quote.
+- Browsers may read it: `Access-Control-Expose-Headers: X-Request-Id`.
+- The portal's pages carry it too.
+
+### The app version on the session (L270.5)
+- A sign-in that issues a token (`POST /auth/login` answer A, `POST /auth/second-step`) stores the `X-App-Version` it was sent with on the new session: `app_version` (the version part) and `app_build` (the build part, or null).
+- A later request with the same token updates them only when they differ, so there is no write per request for this.
+- A request without the header changes nothing.
+- No answer of the app's API changes shape.
+
+### `POST /me/sync-health` (new, L270.6)
+The state of the phone's or browser's offline queue, so the portal can see a device whose reports are stuck. Signed in, a full session (`password.changed`, `second.step`, `approved`), any role.
+
+**Body.** These five fields only; any other field is ignored and never stored. The app never sends what is queued.
+```json
+{ "queued": 3, "oldest_queued_seconds": 93600, "failed": 1, "last_error_code": "edit_window_closed",
+  "last_success_at": "2026-12-29T08:10:00+03:00" }
+```
+- `queued`: whole number 0–100000, the items waiting to send.
+- `oldest_queued_seconds`: whole number 0–31536000, or null when nothing is queued: how long the oldest item has waited.
+- `failed`: whole number 0–100000, items the server refused that wait for the person.
+- `last_error_code`: the `error.code` of the last refusal (`^[a-z0-9_]{1,60}$`), or null.
+- `last_success_at`: the last successful sync, or null; not more than 5 minutes in the future.
+
+**Answer.** `200 {ok: true}`.
+- The values are stored for the current session (one row per token, replaced each time) with the time they arrived. Ending the session removes them.
+- `422 validation_failed` (field named) for a value that breaks its rule.
+- Throttle `sync-health`: 30 an hour per session, then `429 too_many_requests`.
+- Not audited: it carries no content and arrives often.
+- **When the app posts it:** at start-up and whenever one of the values changes, at most once an hour.
+
+### `GET /health` (new, public, L276.2)
+For the owners' external uptime check.
+- `200 {"status": "ok"}`, or `503 {"status": "unavailable"}` when the database cannot be reached or the scheduler's last tick (the newest start or end of a scheduled task, as on the system status page) is more than 10 minutes old, or there has never been one.
+- The body never holds anything else. `Cache-Control: no-store`.
+- It is never refused for maintenance or an old app version. Throttle `health`: 60 a minute per address (`429`).
+- *changed* (L283.14): the database is checked before the throttle, so a database that is down answers `503 unavailable` (it could answer `500` when the throttle's store was down too).
+- It writes no request line, so an uptime check every minute does not crowd the request log.
+
+### `GET /config` (changed, additive, L274.3, L274.4)
+Two blocks, before sign-in as well as after:
+```json
+"app": { "min_version": { "android": "1.2.0", "ios": null },
+         "store_url": { "android": "https://play.google.com/store/apps/details?id=…", "ios": null },
+         "release": { "version": "1.0.0", "commit": "6fbc9d0" } },
+"maintenance": { "message": { "en": "We are updating the system.", "lg": null },
+                 "started_at": "2026-12-29T18:00:00+03:00", "expected_end_at": "2026-12-29T19:00:00+03:00" }
+```
+- `app.min_version.<client>`: the setting `app.min_version.android` or `.ios`, or null when it is not set (no minimum).
+- `app.store_url.<client>`: the setting `app.store_url.android` or `.ios`, or null when it is not set.
+- `app.release`: the deployed release from `release.json` (`version`, `commit`), or null when there is none. The web app compares its own `<version>+<commit>` with it and reloads once when they differ (L274.4).
+- `maintenance`: null when maintenance mode is off. `message.lg` is null when no Luganda text was written; the app then shows the English text. `expected_end_at` may be null.
+- `signed_in` adds `app_lock_minutes` (the setting `security.app_lock_minutes`, default 5): how long the app may sit in the background before it locks (L279.1).
+- The maintenance state is read through a 30-second cache, so a change reaches every caller within 30 seconds.
+
+### Maintenance mode: `503 maintenance` (L274.3)
+While a maintenance window is on (`GET /config` → `maintenance` not null), a request under `/api/v1` answers:
+```json
+{ "error": { "code": "maintenance", "message": "We are updating the system.",
+    "details": { "message": { "en": "We are updating the system.", "lg": null },
+                 "started_at": "…", "expected_end_at": "…" } } }
+```
+with status `503` and `Retry-After: 60`. `message` is the window's English text; the app shows `details.message` in the person's language.
+
+**Not refused:**
+- `GET /config`, `GET /health`, `GET /i18n/{locale}`, `GET /privacy` and `POST /auth/logout`;
+- every request whose bearer token belongs to an IT admin or a system owner. They work as usual, so they can check a fix before turning maintenance off;
+- sign-in (`POST /auth/login`, `/auth/second-step`, `/auth/second-step/email`) runs as usual until the account is known. A wrong password still answers `401 invalid_credentials`. After the right password, an account that is neither an IT admin nor a system owner gets `503 maintenance` instead of a challenge or a token.
+
+The app shows a maintenance screen with the message and asks `GET /config` again every minute. Offline drafts stay queued on the device and are sent once maintenance is off.
+
+### Forced update: `426 update_required` (L274.4)
+A request with `X-App-Client: ios` or `android` whose `X-App-Version` version is below the setting `app.min_version.<client>` answers:
+```json
+{ "error": { "code": "update_required", "message": "Please update the app to continue.",
+    "details": { "min_version": "1.2.0", "store_url": "https://play.google.com/…" } } }
+```
+with status `426`.
+- Versions are compared number by number (`1.10.0` is above `1.9.0`). The build part is not compared.
+- Not refused: `GET /config`, `GET /health`, `GET /i18n/{locale}`, `GET /privacy` and `POST /auth/logout`.
+- Never for the web, for a request without `X-App-Version`, or when the minimum is not set. The web reloads instead (above).
+- Maintenance is checked first: during maintenance an old app gets `503 maintenance`.
+- `store_url` is null when the setting is not set.
+
+### Phone sessions get an idle limit (changed, L279.5)
+The app lock (L279) is in place, so `native` sessions now end after `session.phone_idle_days` (default 14) days without use.
+- `401 session_expired {reason: "idle"}`, as for the web.
+- `GET /me` → `session.idle_minutes` of a native session is that number of days × 1440 (was null).
+- The absolute limit `session.native_days` (30) is unchanged.
+- **Known limit (L265.3, narrowed):** `client` is still taken on trust, so a browser that claims to be a phone gets the phone's class. It can no longer stay signed in for 30 days without use, only 14. Proving the claim needs the stores' device attestation, which needs a further library.
+
+### Settings added (L278, L279)
+"System" settings are stored once for the deployment (with the home conference, D6) and are edited in the owner portal only. `GET /admin/settings` does not list them, and `PUT /admin/settings` with one answers `422 validation_failed` (field `values.<key>`) "This setting is changed in the owner portal." The exceptions are `app.store_url.*`, which the IT admin may edit too, and the two last rows, which are the IT admin's.
+
+| Key | Group | Type and rule | Default | Edited by |
+|---|---|---|---|---|
+| *new* `portal.ip_allowlist` | portal | type `ip_list`: up to 50 IPv4 or IPv6 addresses or CIDR ranges (`41.210.0.0/16`) | `[]` (any address) | portal |
+| *new* `portal.sentry_url` | portal | `https` URL or `""` | `""` | portal |
+| *new* `portal.uptime_url` | portal | `https` URL or `""` | `""` | portal |
+| *new* `health.slow_query_ms` | health | integer 100–60000 | 500 | portal |
+| *new* `alerts.error_spike_count` | alerts | integer 1–100000 | 20 | portal |
+| *new* `alerts.error_spike_pct` | alerts | integer 1–100 | 5 | portal |
+| *new* `alerts.disk_used_pct` | alerts | integer 50–99 | 90 | portal |
+| *new* `alerts.disk_quota_mb` | alerts | integer 0–10000000; 0 = not set | 0 | portal |
+| *new* `security.scan.account_failures` | security | integer 0–1000; 0 turns the rule off | 10 | portal |
+| *new* `security.scan.ip_accounts` | security | integer 0–1000 | 5 | portal |
+| *new* `security.scan.second_step_locks` | security | integer 0–1000 | 1 | portal |
+| *new* `security.scan.privileged_new_devices` | security | integer 0–1000 | 1 | portal |
+| *new* `security.scan.giving_churches` | security | integer 0–100000 | 30 | portal |
+| *new* `security.scan.reset_pair_hours` (L283.3) | security | integer 0–168; 0 turns the rule off | 24 | portal |
+| *new* `app.min_version.android` | app | `""` or a version (`1.2.0`, as `X-App-Version`'s version part) | `""` | portal |
+| *new* `app.min_version.ios` | app | the same | `""` | portal |
+| *new* `app.store_url.android` | app | `https` URL or `""` | `""` | portal and IT admin |
+| *new* `app.store_url.ios` | app | `https` URL or `""` | `""` | portal and IT admin |
+| *new* `privacy.breach_steps` | privacy | type `lines`: 1–12 steps, each 3–300 characters | the five steps of L271.3 | portal |
+| *new* `session.phone_idle_days` | session | integer 1–90 | 14 | IT admin |
+| *new* `security.app_lock_minutes` | security | integer 1–60 | 5 | IT admin |
+
+- Groups (changed), in order: `organisation`, `calendar`, `money`, `languages`, `dashboard`, `session`, `security`, `backups`, *new* `app`, `privacy`, *new* `portal`, `health`, `alerts`. `GET /admin/settings` lists a group only when it has a key the IT admin may edit, so phase 10 adds `app` (the two store links) and no other group; `privacy` stays its last group (L254.1). With phase 11 the order is `… backups, treasury, app, privacy, portal, health, alerts` (L339.1).
+- Every change, in the portal or the console, writes `settings.update {key, old, new}`.
+- The five default breach steps: "Contain the breach", "Assess the risk to the people affected", "Notify the Personal Data Protection Office", "Tell the people affected, if the risk calls for it", "Review what happened and what will change".
+- The settings screen of the app renders the new keys it lists as it renders `integer` and `url` settings today. `ip_list` and `lines` appear only in the portal.
+
+### Notifications (new)
+| Type | To | Params | `data` | Email |
+|---|---|---|---|---|
+| *new* `maintenance_started` | every IT admin | `message` (English), `until` (the expected end in the conference's time, `YYYY-MM-DD HH:MM`, or "not set" when no end was given; as built) | `{}` | no |
+| *new* `maintenance_ended` | every IT admin | (none) | `{}` | no |
+
+### Owner alerts (L276)
+Every alert goes through `OwnerAlerts` (L264.1): `OWNER_ALERT_EMAILS`, else the system owners' accounts, else the IT admins. Each alert sent is recorded (kind and time, never the email's content) and listed on the portal's Alerts page.
+
+| Kind | When | At most |
+|---|---|---|
+| *new* `error_spike` | `requests:aggregate` finds `alerts.error_spike_count` (20) or more `5xx` answers in the last 15 minutes that are also `alerts.error_spike_pct` (5) % or more of the requests in that time. The email names the top routes (patterns) and error codes with their counts. | once an hour |
+| *new* `disk_nearly_full` | `server:sample`, hourly: a disk the app writes to is `alerts.disk_used_pct` (90) % full or more; or, when `alerts.disk_quota_mb` is set, `storage/app` plus the database size reach that share of the quota. The email names the disk (`storage` or `temp`) and the percentage. | once a day |
+| *new* `account_changed_by_owner` (L283.3) | a system owner changed a content account in the portal or at the console (see "After the independent review"). Sent to OWNER_ALERT_EMAILS as they are, else to the other system owners, never to the owner who made the change and never to the IT admins. The email names the change, the account's id and roles, and who made it (the owner's name, or the console with its operator). | every time |
+| *new* `security_reset_pair` (L283.3) | `security:scan` stored a new `reset_pair` finding. Sent as `account_changed_by_owner` is (the person who made the changes left out when they are a system owner). The email names the account's id, the person's id (or the console) and the hours. | every time |
+| `backup_failed`, `support_escalated`, `account_deletion_requested` | as in phase 9 | as in phase 9 |
+
+An outage is caught by the external uptime check on `GET /health` (L276.2), set up by the owners (`docs/deployment.md`).
+- *changed* (L283.14): an alert that reaches the IT admins (the last level) has no owner portal link they cannot open: its button leads to the app's admin pages, and its text names no portal page.
+
+### Commands and schedule (new)
+| Command | When | What |
+|---|---|---|
+| `requests:aggregate` | every 5 minutes | reads the new request lines into the hourly statistics and the samples (L268.2), at most 20,000 lines or 8 MB a run (L283.6); checks the error spike (L276.3) |
+| `server:sample` | every 5 minutes | load, memory and disks; the database size and `storage/app` hourly; the disk alert hourly (L268.5, L276.4) |
+| `security:scan` | hourly | the six suspicious-activity rules (L271.2, L283.3) |
+| `health:prune` | daily 03:20 | request and slow-query files after 14 days, request samples after 30 days, hourly statistics and server samples after 400 days (L268.3) |
+| `owner:allowlist --clear` | by hand, at the server's console | empties `portal.ip_allowlist` if the owners are locked out (L267.4); audited `settings.update` with `{via: console}` |
+
+### Error codes (new in phase 10)
+- **`426`:** `update_required {min_version, store_url}`.
+- **`503`:** `maintenance {message, started_at, expected_end_at}`.
+- **`429`:** `too_many_requests` on `POST /me/sync-health` and `GET /health` (existing code).
+- **In the portal only** (shown on the page, never JSON): `would_lock_out`, `owner_enrolment_required`, `not_owner`, and the phase 9 codes `self_action`, `last_system_owner`, `email_taken`, `invalid_status`, `second_step_not_enabled`.
+
+### The owner portal (L266, L267)
+**Where.** The same Laravel application, on its own host `OWNER_PORTAL_HOST` (env; for example `owner.cucreports.org`).
+- Routes in `api/routes/owner.php`, bound to that host. Every portal path on any other host answers `404`, and so does every path when `OWNER_PORTAL_HOST` is empty.
+- On cPanel the owner subdomain's document root is `api/public` (`docs/deployment.md`). Tests use `owner.localhost`.
+- Server-rendered HTML (Blade), English only (texts in `api/lang/en/owner.php`), no JavaScript. Filters are GET forms; every action is a POST form with a CSRF token, behind a confirm page where it changes an account, a job, maintenance or the retention of givers' names (L340.6). One stylesheet, `GET /owner.css`, with the app's colour and type tokens, light and dark by `prefers-color-scheme`. Charts are SVG drawn by the server.
+
+**Who.** A new session guard `owner` over the `users` provider. Middleware `EnsureSystemOwner` lets in only an account that is approved (not suspended, deactivated, rejected or pending), holds `system.portal` and has a confirmed authenticator. Anyone else is signed out and sent to the sign-in page.
+- Sanctum tokens are never accepted on the portal, and the portal's cookie is never accepted under `/api` (`401`).
+- No portal page is reachable without the owner guard's session, except the sign-in pages and `/owner.css`.
+
+**Sign-in.** A password, then the second step, every time.
+1. `GET /sign-in` → form (email or phone, password). `POST /sign-in` checks them through the app's sign-in protection: the same identifier and address locks, growing lockouts and audit entries as `POST /auth/login` (`auth.login_failed`, `auth.lockout`), and the same account status checks.
+   - An account without `system.portal`: "This account cannot sign in here." (`not_owner`), audited `auth.login_failed {reason: "not_owner", context: "portal"}`. It counts as a failure towards the lock.
+   - A system owner without a confirmed authenticator: "Set up an authenticator app in the app first." (`owner_enrolment_required`). The portal has no enrolment of its own; the email code is never offered.
+   - A temporary password (D76): "Sign in to the app first and choose your own password."
+2. `GET /sign-in/code` → form (a 6-digit authenticator code, or a recovery code). `POST /sign-in/code` checks it. The challenge lives 10 minutes in the server-side session, with 5 tries. Every wrong code counts towards the account's second-step lock, as in the app (`auth.second_step.failed {method, attempts_left, context: "portal"}`, `auth.second_step.locked`). A used TOTP step is refused. A recovery code is spent.
+3. Success: `portal.sign_in {method: totp|recovery}`; the session id is regenerated at the password step and again here.
+4. `POST /sign-out` ends the session at once: `portal.sign_out`.
+
+**The session.**
+- Cookie `cuc_owner_session`: host-only (no `Domain`), `Secure`, `HttpOnly`, `SameSite=Strict`, kept in the server's `sessions` table.
+- 15 minutes idle and 8 hours at most from sign-in. Either ends it: "Your session ended. Please sign in again."
+- A password change, a suspension, a deactivation, a second-step reset or a change of authenticator of the account ends every portal session of that account at its next request.
+
+**The IP allow-list** (`portal.ip_allowlist`): when it is not empty, a request from an address outside it answers `403` with a plain page, before the sign-in pages too. An empty list lets any address in. Only the portal's Settings page changes it, and a change that would shut out the address in use is refused with `would_lock_out`. `php artisan owner:allowlist --clear` empties it at the console.
+
+**Headers on every portal page:** the security headers of L240.3 (`nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, HSTS over HTTPS), `Cache-Control: no-store, private`, `X-Request-Id`, and `Content-Security-Policy: default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`.
+
+**Audit (L267.5).**
+- Every page read writes `portal.view {page, filters}`: the page's name and the filters given (each value at most 200 characters), never what the page found. The sign-in pages and `/owner.css` write nothing.
+- *changed* (L281): `filters` never holds free text, which can be a member's name, an email or a phone. A text search box (`q` on `/logs`) is recorded only as `q_length`, the length of what was typed. On `/users` the search is recorded as `found`: the ids of the accounts it found (at most 20, `[]` when none), never `q`. Other filters (dates, levels, routes, ids, codes) are recorded as typed.
+- Every action writes its own entry, listed with each page below, by the owner (`user_id`), with `conference_id` null unless the action is about an account of a conference.
+
+### The portal's pages (L268 to L278)
+Every page is `GET` unless it says `POST`. "Confirm" means a `GET …/confirm` page that names the account, job or change and holds the `POST` form. A time typed in a portal form (`found_at`, `expected_end_at`) is the conference's local time (`calendar.timezone`, as the pages show times) and is stored in UTC; `found_at` may be at most 5 minutes ahead of now.
+
+| Page | Shows | Actions (audit) |
+|---|---|---|
+| `/` Health (L268) | up or down (`GET /health`'s checks); response times (50th and 95th percentile from the histogram), error rate, busiest and slowest routes for `?range=hour\|day\|month`, each with an SVG line; server load, memory and each disk; database size; `storage/app` size; queue length; failed jobs; scheduled tasks with last run, result and duration; the last slow queries; the last backup; the last alerts. A value the host does not give reads "not available on this server". | none |
+| `/logs` (L269.4) | the daily application logs, newest first, 100 lines a page, each opening (HTML `details`) to its masked context and stack trace. Filters: `from`, `to`, `level`, `user_id`, `route`, `request_id`, `screen`, `q` (text). Paging: `before` (a position, from the "Older" link). | none |
+| `/requests` (L268.2) | request samples: time, method, route pattern, status, error code, duration, user id, client, app version, screen, request id. Filters: `status` (`5xx`, `4xx`, `slow`, `sample`), `route`, `user_id`, `request_id`, `client`, `from`, `to`; 100 a page. And the slow queries of the last 14 days (SQL with `?` placeholders, time, route, request id). | none |
+| `/app-health` (L270) | the Sentry link (`portal.sentry_url`); devices whose oldest queued item has waited more than 24 hours or that have failed items (account id, client, app version, queued, oldest, failed, last error code, last success, reported); failed sends: submission and attachment routes that answered `4xx` or `5xx`, from the samples (route, status, error code, app version, user id, request id, time). | none |
+| `/app-versions` (L270.5, L274.4) | the app versions in use: for each client, version and build, the number of people whose sessions used it in the last 30 days; the minimum versions and store links. | `POST /app-versions` sets `app.min_version.*` and `app.store_url.*` (`settings.update`, one entry per key changed) |
+| `/audit` (L271.1) | the audit log of every conference, through `AuditReader` with the phase 9 redaction and filters (`conference_id`, `user_id`, `action`, `category`, `subject_type`, `subject_id`, `ip`, `from`, `to`); presets: sign-ins, failed sign-ins, locked accounts, interventions, giving views (who and when, never the giving). 50 a page. | none |
+| `/security` (L271.2) | the findings of `security:scan`: rule, account (id and name), shortened address, counts, when found; open first, then reviewed with who, when and the note. Filter `state=open\|reviewed`. | `POST /security/{id}/review {note}` (note 3–1000 characters): `portal.finding_reviewed {finding_id, rule}` (the note is not in the entry) |
+| `/incidents` (L271.3) | every incident, newest first, with its summary (at most 80 characters), the hours since it was found and the steps done. Never deleted. | `GET /incidents/new`, `POST /incidents {found_at, categories[], summary, handled_by}`: `portal.incident_created {incident_id, categories}`; `GET /incidents/{id}`; `POST /incidents/{id}/steps/{step} {done_on, note}`: `portal.incident_step {incident_id, step}`; `POST /incidents/{id}/close`: `portal.incident_closed {incident_id}` |
+| `/platform` (L272) | versions (PHP, Laravel, MariaDB, the release, the Expo SDK of the build, the app builds in use); every migration with its batch or "pending" (read only); the environment (the listed keys with their values; every other key of the template only "set" or "not set"); drivers; the release and deployment history. | `POST /platform/checks/{mail\|pdf\|excel}`: runs one check and shows the result and time taken: `portal.service_check {service, ok, ms}`. Mail goes to the owner's own address. |
+| `/backups` (L273) | every backup (size, result, checksum, encrypted, error code) and its last restore test; `/backups/{id}` with its restore tests. | `POST /backups/{id}/restore-tests {tested_on, result, notes}`: `backup.restore_test`, as the API's (L242.5); `GET /backups/{id}/download`: the sealed file, `backup.download` (a plaintext backup is refused, as in the API) |
+| `/users` (L274.1) | lookup by `q` (email, phone or account id); `/users/{id}`: status, roles, postings (place names), second step on or off, devices (label, client, app version, last seen), sync health, the last 20 failed requests (route, status, error code, request id, time). Never a report or a figure. | the list's `portal.view` records `filters.found` (the ids found), never `q` (L281); each `/users/{id}` read is `portal.user_lookup {account_id}` (instead of `portal.view`) |
+| `/jobs` (L274.2) | failed jobs: id, queue, job name, time and the error's exception class (*changed* L284.3: never any of its message; a database error adds its SQLSTATE and driver code). Never the payload. | confirm, then `POST /jobs/{uuid}/retry`: `portal.job_retry {job}`; `POST /jobs/{uuid}/forget`: `portal.job_forget {job}` |
+| `/maintenance` (L274.3) | whether it is on, its message, start and expected end, and the past windows. | confirm, then `POST /maintenance {message_en, message_lg?, expected_end_at?}`: `portal.maintenance_on {window_id}`; `POST /maintenance/off`: `portal.maintenance_off {window_id}`. The IT admins are told (`maintenance_started`, `maintenance_ended`). |
+| `/accounts` (L275) | the privileged accounts (the three officers, IT admins, system owners) of every conference, with their state; `/accounts/{id}` with roles, postings and second step; `/accounts/new`. | below |
+| `/settings` (L278) | every system setting of the table above, with its value and default. | `POST /settings {values}`: `settings.update`, one entry per key changed; refused as a whole on any error (`would_lock_out` for an allow-list that leaves out the address in use) |
+| *new* `/retention` (L340.4, D47) | each conference's retention of givers' names as the IT admin set it (`privacy.retention`: record type, years, action), whether it is confirmed (`privacy.retention_confirmed`) and its last change (when; confirmed, withdrawn, or cleared because the period was shortened). No name and no giving figure. | confirm (*changed* L340.6: `GET /retention/confirm?conference_id=&action=confirm\|withdraw`, naming the conference and, to confirm, what the next run removes, from which year and when: the date of the next run (`Retention::RUN_DAY` at `RUN_TIME`, the schedule's own values) and the rows of the year before the cutoff that run works out (*changed* L340.8: at the run's time, not today's); read as `portal.view {confirm, conference_id}`), then `POST /retention {conference_id, confirmed, note}`: the rules and the audit of `POST /admin/privacy/retention-confirmed` (the same service), so `privacy.retention.confirm {confirmed, note, via: "portal"}`; an unknown conference answers `404`, a refusal goes back to the confirm page |
+| `/alerts` (L276.6) | the alerts sent, newest first: kind, time, who received it (`owner_alert_emails`, `system_owners`, `it_admins` or `none`). Never the email. | none |
+| `/owner.css` | the stylesheet (no audit, no session and no cookie; *changed* L283.14: `Cache-Control: public, max-age=3600`) | none |
+
+**Privileged accounts (L275).** The same rules and services as `users:privileged`, which stays for recovery at the console. Each action has a confirm page naming the account and the change, and is audited as the API's action is, with `via: "portal"` in its meta, plus one `portal.account.<action> {account_id}` entry:
+
+| Action | `POST` | Rules |
+|---|---|---|
+| create | `/accounts {role, name, email, phone?, conference_id}` | `role`: an officer's role or `it_admin` only; creating a system owner stays at the console (L275.4). A temporary password (D76) is shown once on the result page (`no-store`) and never logged. `email_taken`. |
+| reset the password | `/accounts/{id}/reset-password` | a temporary password, shown once; every session ends (D76) |
+| reset the second step | `/accounts/{id}/reset-second-step {reason}` | reason 5–500 characters; `second_step_not_enabled` |
+| suspend | `/accounts/{id}/suspend {until, reason}` | as the API; never the last system owner who can sign in (`last_system_owner`) |
+| unsuspend | `/accounts/{id}/unsuspend` | |
+| deactivate | `/accounts/{id}/deactivate` | `last_system_owner`, `invalid_status` |
+| reactivate | `/accounts/{id}/reactivate` | only from `deactivated` (`invalid_status`) |
+| post | `/accounts/{id}/post {office, starts_on?}` | an office posting (D27, D31) |
+| end a posting | `/accounts/{id}/postings/{posting}/end {ends_on?}` | |
+| change the email | `/accounts/{id}/email {email}` | `email_taken`; then the 72-hour email-code block and the old address told (L238.7) |
+| close after a deletion request | `/accounts/{id}/close` | the account's pending request; `last_system_owner` |
+
+- Never one's own account (`self_action`), except reading it.
+- One owner can reset another owner's password and second step (D48, L275.3).
+- The holder is emailed as `users:privileged` does today.
+- *changed* (L283.3): a change to a content account is listed on the officers' "Account changes" feed as `account_changed_by_owner` and told to the other system owners; see "After the independent review (L283)". The same holds for `users:privileged` at the console.
+- *changed* (L283.7): every action checks `accounts.privileged.manage` (in the system owners' team) and answers a 403 page without it.
+- There is no IT admin self-registration today, so there is no "approve" action; an IT admin account is made here, approved, with a temporary password. (L283.11: the design's line "approve a pending IT admin registration" is struck out; this contract stands.)
+
+### After the independent review (L283)
+Built as written here. Additive unless it says "changed".
+
+**A system owner's change to a content account (L283.3; changed L275.2).**
+- When a system owner changes an account that reads content, in the portal or at the console (`users:privileged`), the officers' feed lists it. An account reads content when it holds an officer's role or an active or coming office posting, the officer assistant's role, or any other role that reads reports or giving (pastors, associates, zone leaders, directors, treasurers, delegated users). An IT admin or a system owner account alone does not.
+- The changes listed, by `change`: `email_changed`, `password_reset` (a temporary password), `second_step_reset`, `posting_changed` (an office posting, with `posting`), `created` (a new officer account, which opens its office posting) and *new* `reactivated`.
+- Audit entry `account.changed_by_owner {change, posting?, via: "portal"|"console", operator?}`: by the owner (`user_id`; null at the console, where `operator` is the name given with `--by`), on the account, in the account's conference.
+- The holder is emailed as today; there is no new notice to the holder.
+- The other system owners are told with the owner alert `account_changed_by_owner` (see "Owner alerts"). One owner alone cannot quietly take over an officer's account (the rule phase 9 set for the IT admin, L241).
+- *changed* **`GET /staff/account-changes`** (`account_changes.view`, the three officers): the rows of `account.changed_by_admin` and `account.changed_by_owner`, newest first. Each row adds:
+  - `kind`: `account_changed_by_admin` (an IT admin) or *new* `account_changed_by_owner` (a system owner);
+  - `via`: `app` (the IT admin's changes), `portal` or `console`;
+  - `by`: `{id, name}` of the person; at the console `{id: null, name}` with the operator's name.
+
+```json
+{ "id": 9123, "at": "2026-12-29T10:15:00+03:00", "kind": "account_changed_by_owner", "via": "portal",
+  "change": "email_changed", "account": { "id": 41, "name": "…", "roles": ["executive_treasurer"] },
+  "by": { "id": 7, "name": "…" }, "posting": null }
+```
+
+**security:scan's sixth rule, `reset_pair` (L283.3).** One person (an account, or the console's operator) changed an account's email (`user.update` with `email` in `changed`) or reset its password (`user.reset_password`), and also reset its second step (`auth.second_step.reset`), within `security.scan.reset_pair_hours` (24) hours.
+- The finding is stored once per second-step reset (`window_key` `a<audit id>`), on the account (`user_id`), with `details {actor_id, via, hours}`. `actor_id` is null at the console, and `via` is `app`, `portal` or `console`.
+- It never locks the account. The owners are told with the owner alert `security_reset_pair`.
+
+**Refusals are not reported as errors (L283.2).** An `AppException` below 500 (every refusal with a code, `401`, `403`, `404`, `409`, `422`, `426`, `429`) and the `503 maintenance` answer are never reported: not logged at error level and not sent to Sentry. Every other `5xx`, `AppException` or not, is reported as before.
+
+**Masking (L283.4).**
+- Free text also hides numbers with thousands separators (`250,000`, `1,250`) and decimals with 2 to 4 places (`45000.0000`, `12.50`). Times and IP addresses are left as they are.
+- A request line is written by the server field by field and keeps its own fields (status, duration, ids).
+- *changed:* a logged exception's driver code is `driver_code` (it was `code`, a key hidden for sign-in codes).
+- A failed backup's log entry carries the exception itself, so a database error shows only its codes and SQL with placeholders.
+
+**Maintenance answers are not server errors (L283.5).** Request lines with `error_code: "maintenance"` are left out of the error spike (L276.3) and of the request samples. The hourly statistics still count them as `5xx`.
+
+**`requests:aggregate` in batches (L283.6).** At most 20,000 lines or 8 MB a run, read in batches of 2,000 lines. The offset is saved after each batch, so a long cron outage is caught up over several runs.
+
+**The portal (L283.1, L283.7, L283.8, L283.12, L283.14).**
+- `/jobs` and its confirm page summarise an error line without its values. *Changed* (L284.3): no part of the message is shown, quoted or not:
+  - a line holding `SQLSTATE[` reads as the exception's class, its SQLSTATE and its driver code (`Illuminate\Database\QueryException: SQLSTATE[23000] driver code 1062`);
+  - any other line reads as the exception's class only (`RuntimeException`);
+  - a line with no class reads as `(unknown)`.
+- The account actions check `accounts.privileged.manage` (in the system owners' team); without it, a 403 page.
+- Confirm pages write `portal.view`. They record no free text: `accounts {confirm: <action>, account_id}`, `jobs {confirm: "retry"|"forget"}` and `maintenance {confirm: "on"|"off"}`; never the maintenance message.
+- `POST /app-versions` saves only the fields sent; a field left out keeps its value.
+- The IP allow-list: only a missing settings table means "no list". Any other error reading it answers a 500 page: it fails closed.
+
+**The portal after the screenshots (L283.16).** Pages only; no answer's shape moves.
+- `/accounts/{id}` offers only the actions that apply to the account as it is: Suspend for an approved account, Lift the suspension for a suspended one, Deactivate unless it is deactivated, and for a deactivated account only Reactivate; Reset the second step only when it has one; Post to an office only for a conference account that is not an IT admin or a system owner (D19); Close only with a pending deletion request. One's own account offers none and says so.
+- Roles and statuses read as labels (the app's role labels, `Approved`, `Suspended`, `Deactivated`), on `/accounts`, `/accounts/{id}`, `/users` and `/users/{id}`.
+- A refused maintenance form names its fields in words ("The message in English field is required."), never a field's key.
+- The incident form's checkboxes are a row each: the box, then its label, left-aligned.
+
 ## Phase 9: IT admin console (contract, 2026-12-28)
 
 Design: `docs/p9/DESIGN.md` (faults G1 to G14, Lead decisions L237 to L260). Requirements: D2, D14, D19, D24, D25, D29, D31, D35, D42, D46, D47, D51, D62, D69, D76–D79, D82. **Status: contract, being built.** Every addition is additive unless it says "changed", "removed" or "renamed". Dates are `YYYY-MM-DD` in the conference timezone (D82); times are ISO 8601. Errors use the baseline envelope `{error: {code, message, details}}`; every `403` is `forbidden` unless a more specific code is named; a `422` names its `field` in `details` as before. Every new read is scoped to the caller's conference: an id of another conference answers `404 not_found`, as an unknown one. Points that went beyond or narrowed the design are marked "settled" with the Lead's decision (L256 to L260).
@@ -733,9 +1048,9 @@ Every token is one session. Its class and limits come from sign-in's `client`:
 |---|---|---|---|
 | `web` | `privileged`: system owners, IT admins, the three officers (decided at sign-in) | `session.web_idle_minutes_privileged` (15) | `session.web_max_hours` (12) from sign-in |
 | `web` | `other`: everyone else | `session.web_idle_minutes_other` (30) | `session.web_max_hours` (12) |
-| `ios`, `android` | `native` | none | `session.native_days` (30) from sign-in |
+| `ios`, `android` | `native` | `session.phone_idle_days` (14 days; changed in phase 10, L279.5: was none) | `session.native_days` (30) from sign-in |
 
-- Phones have no idle limit (settled, L256.2). D46 says they "stay signed in … up to 30 days with the app lock"; until the app lock exists (L237.2), the device's own screen lock stands in.
+- Phones had no idle limit (L256.2) until the app lock existed (L237.2); since phase 10 (L279.5) they end after `session.phone_idle_days` without use, see "Phone sessions get an idle limit".
 - **Known limit (L265.3):** `client` is taken on trust, so a browser that says `ios` gets the native class. See "After the API review (L265)".
 - Idle limits are read on every request, so a changed setting applies at once. The absolute limit is fixed when the token is made, so it applies to new sign-ins.
 - An idle or an absolute expiry answers `401 session_expired` (changed: the absolute one was the plain `401 unauthenticated`).

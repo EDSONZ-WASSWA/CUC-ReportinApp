@@ -14,6 +14,7 @@ use App\Services\InterventionService;
 use App\Support\Access;
 use App\Support\CurrentConference;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -65,6 +66,9 @@ it('answers second_step_enrolment_required on every signed-in route but the six 
     $open = ['GET api/v1/me', 'POST api/v1/auth/logout', 'POST api/v1/auth/password',
         'GET api/v1/me/second-step', 'POST api/v1/me/second-step/totp', 'POST api/v1/me/second-step/totp/confirm'];
 
+    // L340.7: without the request throttle, so no route answers 429 before the second step is asked
+    // for; the exact 403 below fails on any 429.
+    $this->withoutMiddleware(ThrottleRequests::class);
     $called = 0;
     foreach (Route::getRoutes()->getRoutes() as $route) {
         /** @var RoutingRoute $route */
@@ -101,7 +105,8 @@ it('takes the client a sign-in claims on trust: a browser that says ios gets the
     Auth::forgetGuards();
     $answer = $this->postJson('/api/v1/auth/login', ['identifier' => $director->email, 'password' => P9R_PASSWORD, 'client' => 'ios'], ['User-Agent' => $chrome])
         ->assertOk()->json();
-    expect($answer['user']['session'])->toMatchArray(['client' => 'ios', 'class' => 'native', 'idle_minutes' => null, 'expires_at' => now()->addDays(30)->toIso8601String()]);
+    // Phase 10 (L279.5): a phone session ends after session.phone_idle_days (14) without use.
+    expect($answer['user']['session'])->toMatchArray(['client' => 'ios', 'class' => 'native', 'idle_minutes' => 14 * 1440, 'expires_at' => now()->addDays(30)->toIso8601String()]);
     $token = PersonalAccessToken::findToken($answer['token']);
     expect($token->getAttribute('session_class'))->toBe('native')->and($token->getAttribute('client'))->toBe('ios');
     // The second step still guards an account that needs it, whatever the client says.

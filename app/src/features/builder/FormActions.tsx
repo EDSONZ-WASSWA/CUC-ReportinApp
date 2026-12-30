@@ -22,6 +22,7 @@ import { label } from '../forms/types';
 import { openRequestsOfKind, useDuplicateForm, useRetireActions, type DesignFormDetail } from './api';
 import { exportFileName } from './importReport';
 import { ImportDialog } from './ImportDialog';
+import { withReference } from '../../lib/requestRef';
 
 type Dialog = 'menu' | 'duplicate' | 'retire' | 'unretire' | 'import' | null;
 
@@ -45,7 +46,7 @@ export function FormActions({ detail, visible, onClose }: { detail: DesignFormDe
   const chosen = requestId ?? (requestOptions.length === 1 ? requestOptions[0].value : null);
 
   const close = () => { setDialog('menu'); setError(null); setRequestId(null); onClose(); };
-  const fail = (e: unknown) => setError(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : t('builder.actions.failed'));
+  const fail = (e: unknown) => setError(e instanceof ApiError ? withReference(t(`builder.err.${e.code}`, { defaultValue: e.message }), e) : t('builder.actions.failed'));
 
   const doExport = async () => {
     setError(null);

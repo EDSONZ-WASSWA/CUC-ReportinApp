@@ -3,16 +3,23 @@
 namespace App\Services\Treasury;
 
 use App\Models\AuditFinding;
+use App\Models\AuditLog;
 use App\Models\Church;
+use App\Models\Conference;
 use App\Models\Giver;
 use App\Models\Submission;
 use App\Models\SubmissionChange;
 use App\Models\SubmissionRevision;
+use App\Models\User;
 use App\Services\AuditLogger;
 use App\Support\ConferenceClock;
+use App\Support\Owner\PortalAccess;
+use App\Support\Settings\Registry;
 use App\Support\Settings\Settings;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 
 /**
  * The givers' retention (D47, L303.6): cash-book rows older than `privacy.retention.giving_rows`
@@ -24,15 +31,133 @@ final class Retention
     public const ANONYMISED = ['anonymised' => true];
 
     /**
+     * L340.8: when the monthly `privacy:retention` runs: this day of the month at this time, in the
+     * schedule's clock (`ConferenceClock::scheduleTimezone()`). `routes/console.php` schedules it
+     * from these, and the portal's confirm page names the next run from them, so they cannot drift.
+     */
+    public const RUN_DAY = 1;
+
+    public const RUN_TIME = '03:30';
+
+    /** A confirmation's fields (D47, L303.6): the same for the API and the owner portal (L340.4). */
+    public const CONFIRM_RULES = [
+        'conference_id' => ['required', 'integer'],
+        'confirmed' => ['required', 'boolean'],
+        'note' => ['required', 'string', 'min:2', 'max:500'],
+    ];
+
+    /**
+     * A system owner confirms the retention period of a conference, or withdraws the confirmation
+     * (D47, L303.6). The monthly job removes names only while it is confirmed. Audited
+     * `privacy.retention.confirm {confirmed, note}`; the portal's entry adds `via: portal` (L340.4).
+     *
+     * @param  array<string, mixed>  $input  the fields of CONFIRM_RULES
+     * @param  array<string, string>  $attributes  the fields' names in a refusal (the portal's, L283.16)
+     * @return array{conference_id: int, confirmed: bool}
+     */
+    public static function confirm(User $actor, array $input, array $attributes = []): array
+    {
+        abort_unless(PortalAccess::isOwner($actor), 403);
+        $data = Validator::make($input, self::CONFIRM_RULES, attributes: $attributes)->validate();
+        $conference = Conference::query()->findOrFail((int) $data['conference_id']);
+        $confirmed = (bool) $data['confirmed'];
+        DB::transaction(function () use ($actor, $conference, $confirmed, $data) {
+            Settings::instance()->write((int) $conference->id, 'privacy.retention_confirmed', $confirmed);
+            AuditLogger::record('privacy.retention.confirm', (int) $conference->id, $actor->id, 'conference', $conference->id, [
+                'confirmed' => $confirmed, 'note' => mb_substr(trim((string) $data['note']), 0, 500),
+            ]);
+        });
+        Settings::instance()->forget((int) $conference->id);
+
+        return ['conference_id' => (int) $conference->id, 'confirmed' => $confirmed];
+    }
+
+    /**
+     * L340.4: each conference's retention as set and whether it is confirmed (state()), for the
+     * owner portal.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public static function states(): array
+    {
+        return Conference::query()->orderBy('name')->get(['id', 'name'])->map(fn (Conference $c) => self::state($c))->all();
+    }
+
+    /**
+     * L340.4, L340.6: a conference's retention as set (per record type: years and action), whether it
+     * is confirmed, its last change (when, and whether by hand or because the period was shortened)
+     * and what the next run reaches (L340.8): the rows before `cutoff` as that run works it out at
+     * `next_run_at`, so the gifts of `last_year` and earlier. No names and no counts of rows.
+     *
+     * @return array{id: int, name: string, rules: list<array{type: string, years: int, action: string}>, confirmed: bool, changed_at: ?CarbonImmutable, change: ?string, next_run_at: CarbonImmutable, cutoff: string, last_year: int}
+     */
+    public static function state(Conference $conference): array
+    {
+        $settings = Settings::instance();
+        $default = (array) Settings::defaultOf('privacy.retention');
+        $kept = (array) $settings->get('privacy.retention', (int) $conference->id);
+        $rules = [];
+        foreach (Registry::RETENTION_TYPES as $type) {
+            $rule = (array) ($kept[$type] ?? $default[$type] ?? []);
+            $rules[] = ['type' => $type, 'years' => (int) ($rule['years'] ?? 0), 'action' => (string) ($rule['action'] ?? '')];
+        }
+        $last = AuditLog::query()->where('conference_id', $conference->id)->where('action', 'privacy.retention.confirm')
+            ->latest('id')->first(['id', 'meta', 'created_at']);
+        $next = self::nextRunAt();
+        $cutoff = self::cutoff((int) $conference->id, $next);
+
+        return [
+            'id' => (int) $conference->id,
+            'name' => (string) $conference->name,
+            'rules' => $rules,
+            'confirmed' => $settings->get('privacy.retention_confirmed', (int) $conference->id) === true,
+            'changed_at' => $last?->created_at === null ? null : CarbonImmutable::instance($last->created_at),
+            'change' => match (true) {
+                $last === null => null,
+                ($last->meta['reason'] ?? null) === 'retention_lowered' => 'lowered',
+                ($last->meta['confirmed'] ?? false) === true => 'confirmed',
+                default => 'withdrawn',
+            },
+            'next_run_at' => $next,
+            'cutoff' => $cutoff,
+            'last_year' => (int) substr($cutoff, 0, 4) - 1,
+        ];
+    }
+
+    /**
+     * The first day a run keeps, worked out on the conference's date at $at (default now, as the
+     * monthly run does): rows are kept for `years` years after the year of the gift, so a gift of
+     * 2019 with 7 years goes in 2027 (cutoff 2020-01-01 that year).
+     */
+    public static function cutoff(int $conferenceId, ?CarbonInterface $at = null): string
+    {
+        $years = (int) (((array) Settings::instance()->get('privacy.retention', $conferenceId))['giving_rows']['years'] ?? 7);
+        $today = $at === null ? ConferenceClock::today($conferenceId)
+            : CarbonImmutable::instance($at)->setTimezone(ConferenceClock::timezone($conferenceId))->toDateString();
+
+        return CarbonImmutable::parse($today)->startOfYear()->subYears(max(1, $years))->toDateString();
+    }
+
+    /**
+     * L340.8: when the scheduled run next starts after $from (default now): RUN_DAY at RUN_TIME in
+     * the schedule's clock, this month's while it is still ahead, else next month's.
+     */
+    public static function nextRunAt(?CarbonInterface $from = null): CarbonImmutable
+    {
+        $now = CarbonImmutable::instance($from ?? CarbonImmutable::now())->setTimezone(ConferenceClock::scheduleTimezone());
+        [$hour, $minute] = array_map('intval', explode(':', self::RUN_TIME));
+        $run = $now->setDay(self::RUN_DAY)->setTime($hour, $minute);
+
+        return $run->greaterThan($now) ? $run : $run->addMonthNoOverflow();
+    }
+
+    /**
      * @return array{confirmed: bool, cutoff: string, rows: int, givers: int, by_church: array<int, array<int, int>>}
      */
     public static function run(int $conferenceId): array
     {
-        $settings = Settings::instance();
-        $years = (int) (((array) $settings->get('privacy.retention', $conferenceId))['giving_rows']['years'] ?? 7);
-        $confirmed = $settings->get('privacy.retention_confirmed', $conferenceId) === true;
-        // Kept for `years` years after the year of the gift: a gift of 2019 with 7 years goes in 2027.
-        $cutoff = CarbonImmutable::parse(ConferenceClock::today($conferenceId))->startOfYear()->subYears(max(1, $years))->toDateString();
+        $confirmed = Settings::instance()->get('privacy.retention_confirmed', $conferenceId) === true;
+        $cutoff = self::cutoff($conferenceId);
 
         $rows = 0;
         $byChurch = [];
