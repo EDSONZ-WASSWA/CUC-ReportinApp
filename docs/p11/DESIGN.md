@@ -520,6 +520,29 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    - **The name stays:** the rule makes the reference clear, and renaming a proposed key would touch the checks and roll-ups for no gain.
 2. **A Name cell is not cleared; the row is removed.** The giver picker offers a giver or loose cash. A row without a giver is removed with its × button.
 3. **The desktop × that removes a row has an accessible name,** as the phone card's does ("Remove row n").
+**L330. The last review of L325 to L329 (technical-reviewer, 29 December 2026: APPROVE WITH NITS, 2 minors, 4 nits).** The reviewer scanned the 22 definition files and their 115 expressions. The only results that change are those where the old fall-through is now closed, and there is no D2 leak. Every point is fixed in this phase.
+1. **A row moved by a dropped blank row counts as changed (minor 1, D66).** When `dropBlankRows` drops row i of a table, the same save records the rows from i to the old row count as changed. A concurrent edit that names one of them, made on the older version, is then a conflict, not a stray part-row.
+2. **A save across a version move keeps the client's rows (minor 2).** `VersionMove::mapSave` gives `sanitiseAnswers` the `asSent` option when the save has changed paths, so an offline save that clears a middle row stores [A, C], not [A, C, C].
+3. **An empty total column stays blank (nit 1).** The app's live TOTAL row leaves a column blank when no row holds a figure, as the server and the paper do, instead of showing 0.
+4. **The `_district` block is cleaned like any block (nit 2).** `dropBlankRows` skips only `_meta` and `_totals`.
+5. **The field search never enters a block's table (nit 3),** with or without `_totals`, as the rule says.
+6. **The app repeats its passes until nothing changes (nit 4),** as the server does. So a table column that reads a calculated field gets the new value.
+7. **Shared cases.** `tests/row-calc-vectors.json` gains two cases: a column with no figure has no total, and a table column reads a calculated field's new value. Both sides run them.
+**L331. The app reads other sections as the server does, on every form (the review of 7fd61cc, 30 December 2026: changes required, 1 major).**
+1. **The fault.** The fill screen gave the calculator access to other sections (`across`) only on treasury forms. On every other form, a plain name could not read a field in another section, while the server's search reads every non-table section.
+   - `district_monthly`'s `e_not_submitted = $a_organised_churches - $e_submitted` gave blank in the app and 2 on the server.
+   - So the first edit marked it changed, the server answered 2, and the report saved itself every 1.5 seconds without end: the L329 fault on a second form.
+   - `land_q`'s defaults that count other sections' tables have the same cause.
+2. **The rule: every form gets `across`, and it matches the server.**
+   - A plain name reads a field in any section that is not a table.
+   - `$table.col` reads the column of a repeating table, a matrix or a church table.
+   - A field hidden by `visible_if` reads as blank (L122).
+   - A row reads its own cells for its table's columns (L325), and form fields for other names.
+3. **The server's value wins after a save.** A calculated path is never kept marked as changed after a save: the answer replaces it, as `editedPaths` already does for edits. A future disagreement between the two calculators can then never set off a save loop, though it would still be a fault to fix.
+4. **Proof:**
+   - Vitest runs `district_monthly`'s `e_not_submitted` and one `land_q` default as the fill screen calls them.
+   - Vitest saves with a calculated path that differs from the answer, and nothing more is saved.
+   - A real test on the district pastor's `district_monthly` types in section E, saves, then types elsewhere, and exactly one save follows.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 

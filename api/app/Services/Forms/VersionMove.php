@@ -272,7 +272,8 @@ final class VersionMove
                     }
                 }
                 if ($list) {
-                    $out[$key][] = $kept;
+                    // A row keeps its key (L330.2): with changed paths the client's keys are the paths'.
+                    $out[$key][$rowKey] = $kept;
                 } else {
                     $out[$key][$rowKey] = $kept;
                 }
@@ -324,7 +325,9 @@ final class VersionMove
         }
         $old = new Definition($from->definition ?? []);
         $new = new Definition($current->definition ?? []);
-        $oldAnswers = SubmissionService::sanitiseAnswers($old, $clientAnswers, $submission);
+        // L330.2: a save with changed paths keeps the client's rows where they are (a cleared row
+        // included), so each path still names its row once carried; blank rows are dropped after.
+        $oldAnswers = SubmissionService::sanitiseAnswers($old, $clientAnswers, $submission, asSent: $changedPaths !== null);
         $carried = self::carry($old, $new, $oldAnswers);
         $map = self::pathMap($old, $new);
 

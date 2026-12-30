@@ -753,7 +753,8 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
   const phone = usePhone();
   // L326.2: added up from the rows on the screen, so it follows each figure typed.
   const totals = tableTotals(section, rows);
-  const totalled = columns.filter((c) => c.key in totals);
+  // L330.3: a totalled column with no figure keeps its place, blank.
+  const totalled = columns.filter((c) => c.total === 'sum');
   const totalsLabel = label(section.totals_label) || t('forms.total');
   const totalsCard = totalled.length > 0 ? (
     <View testID="table-totals" style={[styles.card, { borderColor: theme.border, backgroundColor: theme.surface1 }]}>
@@ -851,6 +852,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
               {!props.readOnly ? (
                 <Pressable
                   accessibilityRole="button"
+                  accessibilityLabel={`${t('forms.remove_row')} ${i + 1}`}
                   onPress={() => props.onRemoveRow?.(section.key, i)}
                   style={styles.removeRow}
                 >
@@ -865,7 +867,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
               {columns.map((c, i) => (
                 <View key={c.key} style={[styles.gridCellWrap, c.type === 'giver' && styles.giverCell]}>
                   <Text style={[styles.totalText, { color: headColor, borderBottomColor: theme.border }]}>
-                    {c.key in totals ? totalShown(totals[c.key], i18n.language) : i === 0 ? totalsLabel : ''}
+                    {c.total === 'sum' ? totalShown(totals[c.key], i18n.language) : i === 0 ? totalsLabel : ''}
                   </Text>
                 </View>
               ))}

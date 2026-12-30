@@ -1,7 +1,10 @@
 <?php
 
+use App\Forms\Definition;
 use App\Models\Church;
+use App\Models\DraftFieldEdit;
 use App\Models\Form;
+use App\Models\FormVersion;
 use App\Models\Giver;
 use App\Models\Period;
 use App\Models\Posting;
@@ -207,4 +210,102 @@ test('removing a middle row of a stored table renumbers its rows and keeps _tota
     expect(array_keys($book))->toBe([0, 1, '_totals'])
         ->and(array_column(p325Rows($draft), 'receipt_no'))->toBe([1, 3])
         ->and($book['_totals']['fund_tithe'] + 0)->toBe(4000);
+});
+
+/** The church's assistant treasurer, who fills the same weekly reports (D63). */
+function p330Assistant(Church $church): User
+{
+    $assistant = test()->makeUser(Access::CHURCH_TREASURER);
+    p322In(fn () => Posting::query()->create([
+        'user_id' => $assistant->id, 'post_type' => Posting::TYPE_CHURCH, 'position' => Posting::ASSISTANT_TREASURER,
+        'district_id' => $church->district_id, 'church_id' => $church->id, 'status' => 'active', 'starts_on' => '2026-01-01',
+    ]));
+    StructureTimeline::forget();
+
+    return $assistant;
+}
+
+/** Three loose-cash rows of tithe: 1,000, 2,000 and 3,000, receipts 1 to 3. */
+function p330Rows(): array
+{
+    return array_map(fn ($i) => ['giver' => ['loose' => true], 'receipt_no' => $i, 'fund_tithe' => $i * 1000], [1, 2, 3]);
+}
+
+test('a concurrent edit of a row after a cleared middle row is a conflict, not a new part-row (L330.1, D66)', function () {
+    [$church, $treasurer, $form] = p322Setup('Concurrent Rows Church');
+    $assistant = p330Assistant($church);
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    $base = $draft->answers_version;
+    $seen = p325Rows($draft);
+
+    // The treasurer clears the middle row: [A, C] is stored, and rows 1 and 2 count as changed.
+    $cleared = $seen;
+    $cleared[1] = ['giver' => null, 'receipt_no' => null, 'fund_tithe' => null];
+    $this->putJson("/api/v1/submissions/{$draft->id}", [
+        'answers' => ['cash_book' => $cleared], 'changed_paths' => ['cash_book.1.giver', 'cash_book.1.receipt_no', 'cash_book.1.fund_tithe'], 'base_version' => $base,
+    ], p322H($treasurer))->assertOk();
+    $recorded = p322In(fn () => DraftFieldEdit::query()->where('submission_id', $draft->id)->where('user_id', $treasurer->id)->pluck('field_path')->all());
+    expect($recorded)->toContain('cash_book.1', 'cash_book.2');
+
+    // The assistant, still on the old [A, B, C], changes C (row 2): a conflict, nothing written there.
+    $mine = $seen;
+    $mine[2]['fund_tithe'] = 3500;
+    $this->putJson("/api/v1/submissions/{$draft->id}", [
+        'answers' => ['cash_book' => $mine], 'changed_paths' => ['cash_book.2.fund_tithe'], 'base_version' => $base,
+    ], p322H($assistant))->assertStatus(409)->assertJsonPath('error.code', 'draft_conflict')
+        ->assertJsonPath('error.details.paths.0.path', 'cash_book.2.fund_tithe');
+
+    $rows = p325Rows($draft->refresh());
+    expect(array_column($rows, 'receipt_no'))->toBe([1, 3])
+        ->and(array_map(fn ($r) => $r['fund_tithe'] + 0, $rows))->toBe([1000, 3000]);
+});
+
+test('an offline save across a version move that clears a middle row stores [A, C] (L330.2, D45)', function () {
+    [, $treasurer, $form] = p322Setup('Moved Version Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    $seen = p325Rows($draft);
+    // A later version (the same content) that the draft has since moved to, as a publish moves it (D45).
+    $old = p322In(fn () => FormVersion::query()->findOrFail($draft->form_version_id));
+    $new = p322In(function () use ($old) {
+        $copy = $old->replicate(['alive_key']);
+        $copy->version = $old->version + 1;
+        $copy->published_at = now();
+        $copy->save();
+
+        return $copy;
+    });
+    p322In(fn () => Submission::query()->whereKey($draft->id)->update(['form_version_id' => $new->id]));
+
+    // The phone was offline on the old version: it clears the middle row and sends its paths.
+    $cleared = $seen;
+    $cleared[1] = ['giver' => null, 'receipt_no' => null, 'fund_tithe' => null];
+    $this->putJson("/api/v1/submissions/{$draft->id}", [
+        'answers' => ['cash_book' => $cleared], 'changed_paths' => ['cash_book.1.giver', 'cash_book.1.receipt_no', 'cash_book.1.fund_tithe'],
+        'base_version' => $draft->answers_version, 'form_version' => $old->version,
+    ], p322H($treasurer))->assertOk();
+
+    $rows = p325Rows($draft->refresh());
+    expect($draft->form_version_id)->toBe($new->id)
+        ->and(array_column($rows, 'receipt_no'))->toBe([1, 3])
+        ->and(array_map(fn ($r) => $r['fund_tithe'] + 0, $rows))->toBe([1000, 3000]);
+});
+
+test('the _district block is cleaned like any block, and the rows a dropped row moved are named (L330.4, L330.1)', function () {
+    $definition = new Definition([
+        'schema_version' => 2, 'key' => 'block_rows', 'title' => ['en' => 'BLOCK ROWS'],
+        'cycle' => 'quarterly', 'subject_level' => 'district', 'entry_mode' => 'district',
+        'sections' => [['key' => 'church', 'layout' => 'blocks', 'block_sections' => [
+            ['key' => 'items', 'layout' => 'repeating_table', 'columns' => [['key' => 'name', 'type' => 'text']]],
+        ]]],
+    ]);
+    $moved = [];
+    $args = [$definition, ['church' => [
+        '_district' => ['items' => [['name' => 'a'], ['name' => null], ['name' => 'c']]],
+        'church_1' => ['items' => [['name' => 'x']]],
+    ]], &$moved];
+    $out = (new ReflectionMethod(SubmissionService::class, 'dropBlankRows'))->invokeArgs(null, $args);
+
+    expect($out['church']['_district']['items'])->toBe([['name' => 'a'], ['name' => 'c']])
+        ->and($out['church']['church_1']['items'])->toBe([['name' => 'x']])
+        ->and($moved)->toBe(['church._district.items.1', 'church._district.items.2']);
 });

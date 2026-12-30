@@ -732,7 +732,7 @@ test.describe('phase 11 real API', () => {
     added(cleared);
     for (const i of [0, 2, 3]) expect(cleared.rows[i], `row ${i + 1}`).toEqual(after.rows[i]);
 
-    await button(s.page, '×').nth(1).click();
+    await button(s.page, 'Remove row 2').click();
     await expect(names).toHaveCount(after.rows.length - 1);
     await expect.poll(async () => rowsOf(await read()).length, { timeout: SLOW }).toBe(after.rows.length - 1);
     const removed = await log('3b. GET after removing row 2');
