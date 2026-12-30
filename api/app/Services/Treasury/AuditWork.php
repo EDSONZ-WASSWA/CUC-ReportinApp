@@ -37,16 +37,19 @@ final class AuditWork
             || (! TreasuryAccess::isAuditorOf($actor, (int) $church->id) && ! $actor->hasRole(Access::EXECUTIVE_TREASURER))) {
             throw AppException::forbidden();
         }
-        // L310.4: paths of the report's own version, a repeating row by its 0-based index.
+        // L310.4: paths of the report's own version, a repeating row by its 0-based index (or its id).
         $definition = (array) ($submission->formVersion?->definition ?? []);
         $answers = (array) ($submission->answers ?? []);
         $path = isset($data['path']) && $data['path'] !== '' ? (string) $data['path'] : null;
         if ($path !== null && ! FindingPaths::exists($definition, $answers, $path)) {
             throw AppException::invalid('validation_failed', 'path');
         }
+        // L336.8: stored by the row's id, read from the report as the auditor sees it now, so a later
+        // edit that adds or removes a row never moves the finding onto another giver's row.
+        $path = $path === null ? null : FindingPaths::byId($definition, $answers, (string) FindingPaths::place($answers, $path));
         $correction = null;
         if (is_array($data['correction'] ?? null)) {
-            $target = (string) $data['correction']['path'];
+            $target = FindingPaths::place($answers, (string) $data['correction']['path']) ?? (string) $data['correction']['path'];
             $locked = RollupFill::paths($submission, $definition, $answers);
             if (collect($locked)->contains(fn (string $l) => RollupFill::overlaps($target, $l))) {
                 throw new AppException(422, 'rollup_locked', details: ['field' => 'correction.path', 'paths' => [$target]]);
@@ -60,7 +63,7 @@ final class AuditWork
             if ($valid !== true) {
                 throw AppException::invalid($valid === 'giver_not_in_church' ? 'giver_not_in_church' : 'validation_failed', 'correction.value');
             }
-            $correction = ['path' => $target, 'old' => data_get($answers, $target), 'new' => $value];
+            $correction = ['path' => FindingPaths::byId($definition, $answers, $target), 'old' => data_get($answers, $target), 'new' => $value];
         }
 
         return DB::transaction(function () use ($actor, $submission, $church, $data, $correction, $path) {
@@ -130,8 +133,13 @@ final class AuditWork
                 $submission = Submission::query()->findOrFail($locked->submission_id);
                 // L313.3: an audited period is closed, even for a finding accepted before the mark.
                 SubmissionEditService::assertNotAudited($submission);
+                // L336.8: through the row's id; a row no longer in the report takes no correction.
+                $at = FindingPaths::place($submission->answers ?? [], (string) $correction['path']);
+                if ($at === null) {
+                    throw AppException::conflict('finding_row_removed');
+                }
                 // L315.5.9: compared exactly once numbers are normalised, so a typed 0 is never a blank.
-                if (! self::sameValue(data_get($submission->answers ?? [], $correction['path']), $correction['old'])) {
+                if (! self::sameValue(data_get($submission->answers ?? [], $at), $correction['old'])) {
                     throw AppException::conflict('correction_stale');
                 }
                 $version = SubmissionEditService::auditAdjustment($submission, $actor, (int) $locked->id, (string) $correction['path'], $correction['new']);
@@ -203,6 +211,22 @@ final class AuditWork
     {
         $person = fn (?User $u) => $u ? ['id' => $u->id, 'name' => $u->name] : null;
         $correction = is_array($f->correction) ? $f->correction : null;
+        // L336.8: paths are stored by row id and shown as the rows stand now; a row gone is flagged.
+        $answers = (array) ($f->submission?->answers ?? []);
+        $removed = false;
+        $shown = function (?string $path) use ($answers, &$removed): ?string {
+            if ($path === null || $path === '') {
+                return $path;
+            }
+            $place = FindingPaths::place($answers, $path);
+            $removed = $removed || $place === null;
+
+            return $place ?? $path;
+        };
+        $path = $shown($f->path);
+        if ($correction !== null) {
+            $correction['path'] = $shown((string) ($correction['path'] ?? ''));
+        }
         $unmasked = false;
         if ($correction !== null && $f->church !== null && self::isGivingPath($f, (string) $correction['path'])) {
             if ($reads[$f->church->id] ??= TreasuryAccess::readsGiving($viewer, $f->church)) {
@@ -215,7 +239,7 @@ final class AuditWork
         return [
             'id' => $f->id, 'submission_id' => $f->submission_id,
             'church' => $f->church ? ['id' => $f->church->id, 'name' => $f->church->name] : null,
-            'path' => $f->path, 'note' => $f->note, 'correction' => $correction,
+            'path' => $path, 'row_removed' => $removed, 'note' => $f->note, 'correction' => $correction,
             'status' => $f->status, 'outcome' => $f->outcome,
             'raised_by' => $person($f->raiser), 'raised_at' => $f->created_at?->toIso8601String(),
             'answer' => $f->answered_at === null ? null : [

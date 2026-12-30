@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\AppException;
+use App\Models\AuditFinding;
 use App\Models\AuditLog;
 use App\Models\Church;
 use App\Models\Form;
@@ -11,6 +12,7 @@ use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\TreasuryWeekTotal;
 use App\Models\User;
+use App\Services\SubmissionEditService;
 use App\Services\SubmissionService;
 use App\Services\Treasury\FindingPaths;
 use App\Services\Treasury\RollupFill;
@@ -19,12 +21,14 @@ use App\Support\CurrentConference;
 use Database\Seeders\ProposedFormsSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /*
  * Phase 11, after the app's first pass: the workspace's shapes (L309), the roll-ups route (L307),
  * slip details on a report, the locked roll-up marker (L307.4, B7), finding paths and corrections
- * on any input field (L310.4) and the audit report (L310.6).
+ * on any input field (L310.4), the audit report (L310.6) and findings that name a row by its id
+ * (L336.8).
  */
 
 function p11kH(User $user): array
@@ -295,4 +299,167 @@ test('the audit report prints a church\'s period for its auditor and the workspa
     $this->get("/api/v1/audit/churches/{$church->id}/report.pdf?period=".p11kSabbath('2026-11-07')->id, p11kH($auditor))->assertStatus(422);
     $entry = AuditLog::withoutGlobalScope('conference')->where('action', 'audit.report')->latest('id')->firstOrFail();
     expect($entry->meta)->toMatchArray(['period_id' => $november->id, 'findings' => 1]);
+});
+
+/** L336.8: a giver of the church. */
+function p336fGiver(Church $church, User $treasurer, string $name): Giver
+{
+    return p11kIn(fn () => Giver::query()->create(['conference_id' => $church->conference_id, 'church_id' => $church->id, 'name' => $name,
+        'name_normalised' => Giver::normalise($name), 'gender' => 'F', 'notice_version' => 1, 'informed_at' => now(), 'added_by' => $treasurer->id]));
+}
+
+/** L336.8: the church's auditor, assigned by the executive treasurer. */
+function p336fAuditor(Church $church): User
+{
+    $et = test()->makeUser('executive_treasurer');
+    $auditor = test()->makeUser(Access::CHURCH_AUDITOR);
+    test()->postJson('/api/v1/auditor-assignments', ['user_id' => $auditor->id, 'church_id' => $church->id, 'starts_on' => '2026-10-01'], p11kH($et))->assertCreated();
+
+    return $auditor;
+}
+
+/** L336.8: the treasurer removes one row of a sent week by its id, acknowledging the dry run's warnings. */
+function p336fRemove(User $treasurer, Submission $sent, string $id): void
+{
+    $sent->refresh();
+    $answers = $sent->answers;
+    $answers['cash_book'] = array_values(array_filter($answers['cash_book'], fn ($row, $key) => is_int($key) && ($row['_row'] ?? null) !== $id, ARRAY_FILTER_USE_BOTH));
+    $body = ['answers' => $answers, 'changed_paths' => ["cash_book.~{$id}"], 'base_version' => $sent->answers_version];
+    $preview = test()->postJson("/api/v1/submissions/{$sent->id}/edits", $body + ['dry_run' => true], p11kH($treasurer))->assertOk()->json();
+    test()->postJson("/api/v1/submissions/{$sent->id}/edits", $body + ['acknowledged_warnings' => array_column($preview['warnings'], 'id')], p11kH($treasurer))->assertOk();
+}
+
+test('a finding raised by a row\'s place is stored by the row\'s id and shown at its place; after an earlier row is removed the correction lands on the same giver (L336.8)', function () {
+    [$church, $treasurer, $pastor, $form] = p11kSetup('Rows Church');
+    $auditor = p336fAuditor($church);
+    $nakato = p336fGiver($church, $treasurer, 'Nakato Sarah');
+    $mukasa = p336fGiver($church, $treasurer, 'Mukasa Ruth');
+    $sent = p11kSend($treasurer, $form, p11kSabbath('2026-11-14'), [[null, 7, 5000, 0, 0], [$nakato, 8, 6000, 0, 0], [$mukasa, 9, 6000, 0, 0]]);
+    $ids = array_column($sent->answers['cash_book'], '_row');
+    expect($ids)->toHaveCount(3);
+    $raise = fn (array $body) => $this->postJson("/api/v1/submissions/{$sent->id}/findings", ['note' => 'Checked at the visit'] + $body, p11kH($auditor));
+
+    // Raised by place (as the auditor's screen sends it), stored by id, answered by place.
+    $finding = $raise(['correction' => ['path' => 'cash_book.1.fund_tithe', 'value' => 6500]])->assertCreated()->json('finding');
+    expect($finding['path'])->toBe('cash_book.1.fund_tithe')->and($finding['correction']['path'])->toBe('cash_book.1.fund_tithe')
+        ->and($finding['row_removed'])->toBeFalse();
+    $stored = DB::table('audit_findings')->where('id', $finding['id'])->first(['path', 'correction']);
+    expect($stored->path)->toBe("cash_book.~{$ids[1]}.fund_tithe")
+        ->and(json_decode((string) $stored->correction, true)['path'])->toBe("cash_book.~{$ids[1]}.fund_tithe");
+    // A row named by its id is taken too; an id the report does not hold is refused.
+    $byId = $raise(['path' => "cash_book.~{$ids[2]}"])->assertCreated()->json('finding');
+    expect($byId['path'])->toBe('cash_book.2')->and(DB::table('audit_findings')->where('id', $byId['id'])->value('path'))->toBe("cash_book.~{$ids[2]}");
+    $raise(['path' => 'cash_book.~zzzzzzzzzz'])->assertStatus(422)->assertJsonPath('error.details.field', 'path');
+    $raise(['correction' => ['path' => 'cash_book.~zzzzzzzzzz.fund_tithe', 'value' => 1]])->assertStatus(422)->assertJsonPath('error.details.field', 'correction.path');
+
+    // The treasurer removes the first row: Nakato's row is now the first, Mukasa's the second.
+    p336fRemove($treasurer, $sent, $ids[0]);
+    $listed = collect($this->getJson("/api/v1/submissions/{$sent->id}/findings", p11kH($pastor))->assertOk()->json('data'))->keyBy('id');
+    expect($listed[$finding['id']]['path'])->toBe('cash_book.0.fund_tithe')->and($listed[$finding['id']]['correction']['path'])->toBe('cash_book.0.fund_tithe')
+        ->and($listed[$finding['id']]['row_removed'])->toBeFalse()->and($listed[$byId['id']]['path'])->toBe('cash_book.1');
+
+    // Accepted and confirmed: Nakato's tithe is corrected, never Mukasa's (who now holds the old place).
+    $this->postJson("/api/v1/findings/{$finding['id']}/answer", ['response' => 'accept', 'note' => 'Agreed'], p11kH($treasurer))->assertOk();
+    $closed = $this->postJson("/api/v1/findings/{$finding['id']}/confirm", [], p11kH($pastor))->assertOk()->json('finding');
+    expect($closed['outcome'])->toBe('applied')->and($closed['correction']['path'])->toBe('cash_book.0.fund_tithe');
+    $rows = collect($sent->refresh()->answers['cash_book'])->filter(fn ($row, $key) => is_int($key))->keyBy('_row');
+    expect($rows)->toHaveCount(2)
+        ->and(data_get($rows[$ids[1]], 'giver.giver_id'))->toBe($nakato->id)->and($rows[$ids[1]]['fund_tithe'])->toEqual(6500)
+        ->and(data_get($rows[$ids[2]], 'giver.giver_id'))->toBe($mukasa->id)->and($rows[$ids[2]]['fund_tithe'])->toEqual(6000);
+});
+
+test('a correction whose row was removed answers 409 finding_row_removed and changes nothing; the finding shows the row as removed (L336.8)', function () {
+    [$church, $treasurer, $pastor, $form] = p11kSetup('Removed Row Church');
+    $auditor = p336fAuditor($church);
+    $sent = p11kSend($treasurer, $form, p11kSabbath('2026-11-14'), [[null, 7, 5000, 0, 0], [null, 8, 6000, 0, 0]]);
+    $ids = array_column($sent->answers['cash_book'], '_row');
+    $finding = $this->postJson("/api/v1/submissions/{$sent->id}/findings", ['note' => 'Envelope says 6,500', 'correction' => ['path' => 'cash_book.1.fund_tithe', 'value' => 6500]], p11kH($auditor))
+        ->assertCreated()->json('finding');
+
+    // The treasurer removes the named row, then accepts; the pastor's confirmation is refused.
+    p336fRemove($treasurer, $sent, $ids[1]);
+    $this->postJson("/api/v1/findings/{$finding['id']}/answer", ['response' => 'accept', 'note' => 'Agreed'], p11kH($treasurer))->assertOk();
+    $sent->refresh();
+    $version = $sent->answers_version;
+    $this->postJson("/api/v1/findings/{$finding['id']}/confirm", [], p11kH($pastor))->assertStatus(409)
+        ->assertJsonPath('error.code', 'finding_row_removed')->assertJsonPath('error.message', __('cuc.errors.finding_row_removed'));
+    expect($sent->refresh()->answers_version)->toBe($version)->and($sent->edit_count)->toBe(1)
+        ->and(array_column(array_filter($sent->answers['cash_book'], 'is_int', ARRAY_FILTER_USE_KEY), 'fund_tithe'))->toEqual([5000])
+        ->and(p11kIn(fn () => AuditFinding::query()->findOrFail($finding['id'])->status))->toBe(AuditFinding::ACCEPTED);
+
+    // Shown with its id path and flagged; printed with the row's place as removed.
+    $listed = collect($this->getJson("/api/v1/submissions/{$sent->id}/findings", p11kH($pastor))->assertOk()->json('data'))->firstWhere('id', $finding['id']);
+    expect($listed['row_removed'])->toBeTrue()->and($listed['path'])->toBe("cash_book.~{$ids[1]}.fund_tithe")
+        ->and($listed['correction']['path'])->toBe("cash_book.~{$ids[1]}.fund_tithe");
+    expect(FindingPaths::printed($sent->answers, "cash_book.~{$ids[1]}.fund_tithe", __('cuc.treasury.row_removed')))->toBe('cash_book.(removed row).fund_tithe')
+        ->and(FindingPaths::printed($sent->answers, "cash_book.~{$ids[0]}.fund_tithe", '-'))->toBe('cash_book.0.fund_tithe')
+        ->and(FindingPaths::printed($sent->answers, 'statement.less_payment', '-'))->toBe('statement.less_payment');
+    // The adjustment itself refuses a row it cannot find, writing nothing.
+    $code = p11kIn(function () use ($sent, $pastor, $finding, $ids) {
+        try {
+            SubmissionEditService::auditAdjustment($sent, $pastor, (int) $finding['id'], "cash_book.~{$ids[1]}.fund_tithe", 6500);
+
+            return null;
+        } catch (AppException $e) {
+            return [$e->status, $e->errorCode];
+        }
+    });
+    expect($code)->toBe([409, 'finding_row_removed'])->and($sent->refresh()->answers_version)->toBe($version);
+});
+
+test('migration 200009 names the row of a finding stored by its place, read from its report\'s rows now; run again it changes nothing (L336.8)', function () {
+    [$church, $treasurer, , $form] = p11kSetup('Stored Paths Church');
+    $auditor = p336fAuditor($church);
+    $sent = p11kSend($treasurer, $form, p11kSabbath('2026-11-14'), [[null, 7, 5000, 0, 0], [null, 8, 6000, 0, 0]]);
+    $ids = array_column($sent->answers['cash_book'], '_row');
+    $raise = fn (array $body) => $this->postJson("/api/v1/submissions/{$sent->id}/findings", ['note' => 'Checked at the visit'] + $body, p11kH($auditor))->assertCreated()->json('finding.id');
+    $cell = $raise(['correction' => ['path' => 'cash_book.1.fund_tithe', 'value' => 6500]]);
+    $row = $raise(['path' => 'cash_book.0']);
+    $statement = $raise(['correction' => ['path' => 'statement.less_payment', 'value' => 500]]);
+    $gone = $raise(['path' => 'cash_book.1']);
+    // As findings were stored before L336.8: by place (and one place the report no longer holds).
+    DB::table('audit_findings')->where('id', $cell)->update(['path' => 'cash_book.1.fund_tithe', 'correction' => json_encode(['path' => 'cash_book.1.fund_tithe', 'old' => 6000, 'new' => 6500])]);
+    DB::table('audit_findings')->where('id', $row)->update(['path' => 'cash_book.0']);
+    DB::table('audit_findings')->where('id', $gone)->update(['path' => 'cash_book.5']);
+    DB::table('audit_findings')->where('id', $row)->update(['status' => AuditFinding::DISPUTED]);
+    $read = fn () => DB::table('audit_findings')->whereIn('id', [$cell, $row, $statement, $gone])->orderBy('id')
+        ->get(['id', 'path', 'correction', 'status', 'updated_at', 'note'])->keyBy('id')->map(fn ($r) => (array) $r)->all();
+    $before = $read();
+    $audits = DB::table('audit_logs')->count();
+    $answers = DB::table('submissions')->where('id', $sent->id)->first(['answers', 'answers_version', 'updated_at']);
+
+    $migration = require database_path('migrations/2026_12_30_200009_name_finding_rows.php');
+    $migration->up();
+    $after = $read();
+
+    expect($after[$cell]['path'])->toBe("cash_book.~{$ids[1]}.fund_tithe")
+        ->and(json_decode((string) $after[$cell]['correction'], true))->toBe(['path' => "cash_book.~{$ids[1]}.fund_tithe", 'old' => 6000, 'new' => 6500])
+        ->and($after[$row]['path'])->toBe("cash_book.~{$ids[0]}")->and($after[$row]['correction'])->toBeNull()
+        ->and($after[$statement])->toBe($before[$statement])
+        ->and($after[$gone])->toBe($before[$gone]);
+    foreach ([$cell, $row] as $id) {
+        expect($after[$id]['status'])->toBe($before[$id]['status'])->and($after[$id]['updated_at'])->toBe($before[$id]['updated_at'])
+            ->and($after[$id]['note'])->toBe($before[$id]['note']);
+    }
+    expect(DB::table('audit_logs')->count())->toBe($audits)
+        ->and(DB::table('submissions')->where('id', $sent->id)->first(['answers', 'answers_version', 'updated_at']))->toEqual($answers);
+    // The converted finding is answered at its place as before.
+    expect(collect($this->getJson("/api/v1/submissions/{$sent->id}/findings", p11kH($auditor))->assertOk()->json('data'))->firstWhere('id', $cell)['path'])
+        ->toBe('cash_book.1.fund_tithe');
+
+    // Run again: nothing changes.
+    (require database_path('migrations/2026_12_30_200009_name_finding_rows.php'))->up();
+    expect($read())->toBe($after);
+
+    // The frozen rules name a row inside a block too, as FindingPaths does.
+    $definition = ['sections' => [['key' => 'church', 'layout' => 'blocks', 'block_sections' => [
+        ['key' => 'items', 'layout' => 'repeating_table', 'columns' => [['key' => 'name', 'type' => 'text']]],
+        ['key' => 'notes', 'layout' => 'fields', 'fields' => [['key' => 'text', 'type' => 'text']]],
+    ]]]];
+    $blockAnswers = ['church' => ['church_1' => ['items' => [['_row' => 'blockrow01', 'name' => 'Chairs'], ['name' => 'No id']], 'notes' => ['text' => 'x']]]];
+    $frozen = fn (string $path) => (fn () => $this->byId($definition['sections'], $blockAnswers, $path))->call($migration);
+    foreach (['church.church_1.items.0.name' => 'church.church_1.items.~blockrow01.name', 'church.church_1.items.1.name' => 'church.church_1.items.1.name',
+        'church.church_1.notes.text' => 'church.church_1.notes.text', 'church.church_1.items.~blockrow01' => 'church.church_1.items.~blockrow01'] as $path => $named) {
+        expect($frozen($path))->toBe($named)->and(FindingPaths::byId($definition, $blockAnswers, $path))->toBe($named);
+    }
 });
