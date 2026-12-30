@@ -744,6 +744,13 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
      - anything else keeps its place.
      - 200009 has not been released, so it is corrected in place. The screenshot database's one converted finding goes when that database is rebuilt from seed before the full run (L322.3).
    - **N6:** a finding whose row is gone shows "(removed row)" on its card, never the id.
+**L338. The last check of L336.9, L337 and L337.7 (a748c37 and 8e8f011, 30 December 2026): approve with nits.** Minors 1 to 5 and nits 1, 2, 3, 5 and 6 are closed. Nothing new loses or doubles a value. Neither the conflict-table view nor the notices show giving by name to anyone outside D2. Two nits are fixed; the others are kept.
+1. **Migration 200009 counts a return as an edit.** A returned report takes draft saves that write no revision. So a row removed while it was returned was not seen, and a finding's own path could be named onto the next giver. The rule: a report returned after the finding was raised counts as edited, so the finding keeps its place. Only development and demo databases hold findings before this migration.
+2. **A write to a row that is no longer there is dropped.** A picker or select could fire after a poll had removed its row. The app then brought the row back holding that one cell, and no conflict asked the user. The rule: a change whose `~id` is neither among the rows nor the table's blank row is dropped.
+3. **Kept:**
+   - A correction whose `old` happens to match the row now at its place is converted onto that row. The rule by place before L336.8 would have hit the same row, and only development data holds such findings.
+   - `fill.finish_field` and `p11.findings.removed_row` wait for Luganda with the rest (`docs/luganda-review.md`).
+4. **Proof:** one Pest case for the return (the workspace file), and one Vitest case for the dropped write.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
