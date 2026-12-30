@@ -143,6 +143,18 @@ php artisan db:seed             # roles, conference, admin user, form definition
   the credentials it created.
 - Re-running `db:seed` does **not** clobber edited data (seeders are
   create-if-missing), but do not re-seed casually on a live system.
+- **Updating a live site with a data migration** (for example `2026_12_30_200008`
+  and `200009`, which give stored report rows and audit findings their row ids,
+  L336, L337): put the site in maintenance mode first, so no screen saves an
+  old copy while the data changes, and send the new app only after the migration:
+  ```bash
+  php artisan down          # the app shows 'offline' and keeps unsent work on the phone
+  php artisan migrate --force
+  # then upload the new app bundle (public_html), then:
+  php artisan up
+  ```
+  Take a verified backup before the migration (§10). A data migration changes
+  only the shape data is kept in, never a figure, and can be run again safely.
 
 ## 6. Storage link & permissions
 

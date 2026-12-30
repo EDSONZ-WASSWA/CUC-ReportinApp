@@ -23,6 +23,9 @@ class AuditFinding extends Model
 
     public const CLOSED = 'closed';
 
+    /** L336.9: closed not applied because the row its correction names was no longer in the report. */
+    public const REASON_ROW_REMOVED = 'row_removed';
+
     protected $table = 'audit_findings';
 
     protected $guarded = ['id', 'created_at', 'updated_at', 'deleted_at'];

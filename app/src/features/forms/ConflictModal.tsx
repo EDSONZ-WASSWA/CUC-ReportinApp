@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { FontSize, Fonts, Radius } from '../../constants/theme';
 import { useTheme } from '../../lib/theme';
 import { Modal } from '../../ui/Modal';
+import { isTable, rowText, tableText } from './conflictRows';
 import { fieldLabelForPath } from './fieldLabel';
 import { isMarkConflict, markConflictSides, valueSide, type Side } from './markConflicts';
 import type { Answers, FormDefinition } from './types';
@@ -26,14 +27,14 @@ export type DraftConflict = {
 
 export type ConflictChoice = 'theirs' | 'mine';
 
-/** What a row holds, to tell it apart. */
-const rowText = (row: unknown) => Object.entries((row ?? {}) as Record<string, unknown>)
-  .filter(([k, v]) => !k.startsWith('_') && !k.endsWith('_total') && v !== null && v !== '')
-  .map(([, v]) => (typeof v === 'object' ? (v as { name?: string }).name ?? '' : String(v)))
-  .filter(Boolean)
-  .join(' · ');
-
-const show = (v: unknown): string => (v === null || v === undefined || v === '' ? '—' : typeof v !== 'object' ? String(v) : '_row' in v ? rowText(v) : JSON.stringify(v));
+/** A value in words, never as JSON. */
+const show = (v: unknown, other: unknown, columnLabel: (key: string) => string): string => {
+  if (v === null || v === undefined || v === '') return '—';
+  if (isTable(v) || (Array.isArray(v) && isTable(other))) return tableText(v, other, columnLabel) || '—';
+  if (Array.isArray(v)) return v.join(', ') || '—';
+  if (typeof v !== 'object') return String(v);
+  return (v as { name?: string }).name ?? (rowText(v) || '—');
+};
 
 /** A row the user removed while someone else was changing it: there is no value of theirs to show. */
 const removedByMe = (c: DraftConflict) => c.mine === null && c.path.split('.').pop()!.startsWith('~');
@@ -73,7 +74,7 @@ export function ConflictModal({
         const sideText = (k: 'theirs' | 'mine', side: Side) => (side.kind === 'na'
           ? t(k === 'theirs' ? 'fill.conflict_marked_na' : 'fill.conflict_mine_na', { name })
           : side.kind === 'masked' ? t('fill.conflict_masked')
-          : t(k === 'theirs' ? 'fill.conflict_typed' : 'fill.conflict_mine_typed', { name, value: show(side.value) }));
+          : t(k === 'theirs' ? 'fill.conflict_typed' : 'fill.conflict_mine_typed', { name, value: show(side.value, undefined, String) }));
         return (
           <View key={c.path} style={[styles.row, { borderColor: theme.glassBorder }]}>
             <Text style={[styles.path, { color: theme.text }]}>{fieldLabelForPath(definition, mark ? (c.value_path as string) : c.path, answers)}</Text>
@@ -102,7 +103,7 @@ export function ConflictModal({
                       <Text style={[styles.optValue, { color: theme.text }]}>{(() => {
                         if (k === 'mine' && removedByMe(c)) return t('forms.remove_row');
                         const s = valueSide(k === 'theirs' ? c.theirs : c.mine);
-                        return s.kind === 'masked' ? t('fill.conflict_masked') : show(k === 'theirs' ? c.theirs : c.mine);
+                        return s.kind === 'masked' ? t('fill.conflict_masked') : show(k === 'theirs' ? c.theirs : c.mine, k === 'theirs' ? c.mine : c.theirs, (key) => fieldLabelForPath(definition, `${c.path}.${key}`));
                       })()}</Text>
                     </>
                   )}

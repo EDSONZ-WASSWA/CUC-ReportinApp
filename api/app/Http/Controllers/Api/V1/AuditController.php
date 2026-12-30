@@ -69,10 +69,13 @@ class AuditController extends Controller
         abort_unless(ReportScope::canView($request->user(), $submission), 403);
         $data = $request->validate([
             'note' => ['required', 'string', 'min:2', 'max:5000'],
-            'path' => ['nullable', 'string', 'max:200', 'regex:/^[a-z0-9_]+(\.[a-z0-9_]+){0,4}$/'],
+            // L336.8: a repeating row by its 0-based place or by its id (`~k3x9m2p7qa`).
+            'path' => ['nullable', 'string', 'max:200', 'regex:/^[a-z0-9_]+(\.([a-z0-9_]+|~[a-z0-9]{10})){0,4}$/'],
             'correction' => ['nullable', 'array'],
-            'correction.path' => ['required_with:correction', 'string', 'max:200', 'regex:/^[a-z0-9_]+(\.[a-z0-9_]+){1,4}$/'],
+            'correction.path' => ['required_with:correction', 'string', 'max:200', 'regex:/^[a-z0-9_]+(\.([a-z0-9_]+|~[a-z0-9]{10})){1,4}$/'],
             'correction.value' => ['present_with:correction'],
+            // L337.7: the value the auditor saw; when sent, a cell that holds another is 409 correction_stale.
+            'correction.old' => ['sometimes', 'nullable'],
         ]);
         $finding = AuditWork::raise($request->user(), $submission, $data);
 

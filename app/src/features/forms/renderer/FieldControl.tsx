@@ -14,11 +14,14 @@ import { fillLayout } from '../fillLayout';
 import { groupDigits } from '../numberFormat';
 import { label, type FieldDef } from '../types';
 import { FieldFocus } from '../fieldFocus';
+import { UnfinishedInput } from '../unfinished';
 import { draftAfterBlur, halfTypedKey, numericText, shownDraft, typedValue, type Draft } from '../typedInput';
 import type { RollupMeta } from '../rollups';
 import { GiverCell } from '../../treasury/live/GiverCell';
 
 export type ControlProps = {
+  /** Where the value lives, so half-typed text is kept while the field is off the screen (L337). */
+  draftKey?: string;
   field: FieldDef;
   value: unknown;
   onChange: (value: unknown) => void;
@@ -41,12 +44,13 @@ const NUMERIC = new Set(['integer', 'decimal', 'percent', 'currency']);
 const HELD = new Set([...NUMERIC, 'date', 'month']);
 
 /** One control per field type (spec 9.2). Neumorphic inset input, 1px border, error style. */
-export function FieldControl({ field, value, onChange, onToggleNa, na, locked, readOnly, error, compact, hint, rollup, replaced }: ControlProps) {
+export function FieldControl({ field, value, onChange, onToggleNa, na, locked, readOnly, error, compact, hint, rollup, replaced, draftKey }: ControlProps) {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const [focused, setFocused] = useState(false);
   // The text as typed, and the value it stands over: a value that arrives from elsewhere replaces it.
-  const [draft, setDraft] = useState<Draft>(null);
+  const unfinished = useContext(UnfinishedInput);
+  const [draft, setDraft] = useState<Draft>(() => (draftKey && unfinished?.get(draftKey)) || null);
   const cursor = useContext(FieldFocus);
   const width = useViewportWidth();
   const layout = fillLayout(width);
@@ -240,6 +244,10 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
             if (shown === null) return;
             setDraft({ text: shown });
             const next = typedValue(type, shown);
+            if (draftKey) {
+              if (next === undefined) unfinished?.set(draftKey, { text: shown, over: showValue });
+              else unfinished?.delete(draftKey);
+            }
             if (next !== undefined) onChange(next);
           }}
           keyboardType={type === 'integer' ? 'number-pad' : NUMERIC.has(type) ? 'decimal-pad' : type === 'month' ? 'number-pad' : 'default'}

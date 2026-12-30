@@ -194,6 +194,8 @@ final class SubmissionEditService
         // L313.3: an audited period is closed to audit adjustments too.
         self::assertNotAudited($submission);
         $answers = $submission->answers ?? [];
+        // L336.8: a row named by its id is found at its place now; a row gone takes no correction.
+        $path = SubmissionService::resolvePath($answers, $path) ?? throw AppException::conflict('finding_row_removed');
         data_set($answers, $path, $value);
         ['definition' => $definition, 'before' => $before, 'after' => $after, 'completeness' => $completeness,
             'flags_before' => $flagsBefore, 'flags_after' => $flagsAfter, 'named' => $named] = self::evaluateEdit($submission, $answers, [$path]);

@@ -67,6 +67,12 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 const isRows = (v: unknown) => Array.isArray(v) && v.some(isPlainObject);
 const allNamed = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((row) => isPlainObject(row) && typeof row._row === 'string'));
 
+/** A table whose rows have no id: a copy from before rows were named, to be replaced by the server's (L337). */
+export function hasUnnamedRows(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some((row) => isPlainObject(row) && typeof row._row !== 'string');
+  return isPlainObject(node) && Object.entries(node).some(([key, value]) => key !== '_meta' && hasUnnamedRows(value));
+}
+
 function equal(a: unknown, b: unknown): boolean {
   // L335: `''`, null and absent are the same value.
   const left = a === '' ? null : a;

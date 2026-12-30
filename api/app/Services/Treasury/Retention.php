@@ -150,7 +150,8 @@ final class Retention
                     $correction = (array) $finding->correction;
                     $path = (string) ($correction['path'] ?? '');
                     foreach ($tables as $table) {
-                        if (preg_match('/^'.preg_quote($table['section'], '/').'\.\d+\.'.preg_quote($table['giver'], '/').'$/', $path) !== 1) {
+                        // L336.8: the row by its place or by its id.
+                        if (preg_match('/^'.preg_quote($table['section'], '/').'\.(\d+|~[a-z0-9]{10})\.'.preg_quote($table['giver'], '/').'$/', $path) !== 1) {
                             continue;
                         }
                         foreach (['old', 'new'] as $side) {

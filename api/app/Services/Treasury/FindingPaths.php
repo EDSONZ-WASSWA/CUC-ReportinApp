@@ -4,6 +4,7 @@ namespace App\Services\Treasury;
 
 use App\Forms\DefinitionValidator;
 use App\Models\Giver;
+use App\Services\SubmissionService;
 
 /**
  * Phase 11 (L310.4): the paths a finding may name in its report's own version. They are the answer
@@ -17,9 +18,77 @@ final class FindingPaths
 
     private const NUMBERS = ['integer', 'decimal', 'percent', 'currency', 'rating'];
 
+    /**
+     * L336.8: a path as the report's rows stand now: a `~<id>` row segment becomes the row's place
+     * (0-based); null when no row of the report holds that id. An index path is returned as it is.
+     */
+    public static function place(array $answers, string $path): ?string
+    {
+        return SubmissionService::resolvePath($answers, $path);
+    }
+
+    /**
+     * L336.8: a path with each repeating-table row named by its id (`cash_book.~k3x9m2p7qa.fund_tithe`),
+     * read from the row at that place in $answers, inside blocks too; a row without an id keeps its place.
+     */
+    public static function byId(array $definition, array $answers, string $path): string
+    {
+        $parts = explode('.', $path);
+        $section = self::section($definition, $parts[0]);
+
+        return $section === null ? $path : implode('.', [$parts[0], ...self::ids($section, (array) ($answers[$parts[0]] ?? []), array_slice($parts, 1))]);
+    }
+
+    /**
+     * L336.8: a stored path as a person reads it: the row's place now, or, for a row named by an id
+     * the report no longer holds, `$removed` in that row's place (never the id).
+     */
+    public static function printed(array $answers, ?string $path, string $removed): string
+    {
+        if ($path === null || $path === '') {
+            return '';
+        }
+
+        return self::place($answers, $path) ?? (string) preg_replace('/(^|\.)~[a-z0-9]{10}(?=\.|$)/', '$1'.$removed, $path);
+    }
+
+    /**
+     * @param  list<string>  $rest
+     * @return list<string>
+     */
+    private static function ids(array $section, array $answers, array $rest): array
+    {
+        if ($rest === []) {
+            return $rest;
+        }
+        $layout = $section['layout'] ?? 'fields';
+        if ($layout === 'repeating_table' && ctype_digit($rest[0])) {
+            $id = is_array($answers[(int) $rest[0]] ?? null) ? ($answers[(int) $rest[0]][SubmissionService::ROW_ID] ?? null) : null;
+            if (SubmissionService::isRowId($id)) {
+                $rest[0] = '~'.$id;
+            }
+
+            return $rest;
+        }
+        if ($layout === 'blocks' && count($rest) >= 3) {
+            foreach ($section['block_sections'] ?? [] as $sub) {
+                if (is_array($sub) && ($sub['key'] ?? null) === $rest[1]) {
+                    return [$rest[0], $rest[1], ...self::ids($sub, (array) ($answers[$rest[0]][$rest[1]] ?? []), array_slice($rest, 2))];
+                }
+            }
+        }
+
+        return $rest;
+    }
+
     /** Whether a path names a section, a row or a cell of the version (and, for rows, one that exists). */
     public static function exists(array $definition, array $answers, string $path): bool
     {
+        // L336.8: a row may be named by its id; it is checked at its place.
+        $path = self::place($answers, $path);
+        if ($path === null) {
+            return false;
+        }
         $parts = explode('.', $path);
         $section = self::section($definition, $parts[0]);
         if ($section === null) {
@@ -39,6 +108,10 @@ final class FindingPaths
      */
     public static function inputCell(array $definition, array $answers, string $path): ?array
     {
+        $path = self::place($answers, $path);
+        if ($path === null) {
+            return null;
+        }
         $parts = explode('.', $path);
         $section = self::section($definition, $parts[0]);
         if ($section === null || count($parts) < 2) {

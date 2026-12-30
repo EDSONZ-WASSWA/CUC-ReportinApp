@@ -1235,6 +1235,7 @@
     "conflicts_waiting": "Changes waiting for your choice: {{count}}",
     "conflicts_choose": "Choose now",
     "waiting_choice": "Waiting for your choice",
+    "finish_field": "Finish or clear {{field}} before you review and send.",
     "jump_to": "Jump to a section",
     "new_mark": "New",
     "version_moved": "This form changed from version {{from}} to version {{to}} while the report was open. Your answers are kept.",
@@ -3889,7 +3890,8 @@
       "raise": "Raise a finding",
       "row": "Cash book row",
       "cell": "Figure to correct",
-      "new_value": "Correct value"
+      "new_value": "Correct value",
+      "removed_row": "(removed row)"
     },
     "givers": {
       "title": "Givers",

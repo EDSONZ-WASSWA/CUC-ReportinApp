@@ -223,6 +223,9 @@ export function pathWords(path: string): string {
   return path.split('.').map((part) => (/^\d+$/.test(part) ? String(Number(part) + 1) : part.replace(/_/g, ' '))).join(' · ');
 }
 
+/** A finding's path that still names its row by id: the row is no longer in the report (L336.8), so no id is shown. */
+export const isRemovedRow = (path: string, rowRemoved: boolean | undefined) => !!rowRemoved && /(^|\.)~/.test(path);
+
 /** An assignment that has not begun is cancelled, not ended (L319.5). */
 export const notStarted = (startsOn: string, today: string): boolean => startsOn > today;
 

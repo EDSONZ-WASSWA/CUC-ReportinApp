@@ -709,6 +709,48 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
    - If that row is gone when the correction is applied, it is refused (409 `finding_row_removed`), never applied elsewhere.
    - Findings already stored by place are converted by a second data migration with the same guard.
    - The app does not change.
+9. **A finding whose row is gone closes; it is never stuck.** As built, the pastor's confirm of an accepted finding whose row had been removed gave 409 `finding_row_removed` every time. So the finding stayed "accepted" for ever, and an open finding refuses the "Audited" mark (L310), so the period could never be audited.
+   - The rule: that confirm closes the finding as `not_applied`, with the reason `row_removed` kept on it.
+   - Nothing is written to the report.
+   - The auditor gets the existing `finding_closed` notice, which says the row was removed, so they can raise a new finding on the report as it stands.
+   - A direct `auditAdjustment` call on a gone row still refuses with 409 and writes nothing.
+   - The app shows the closed finding with the server's words; no new screen is needed.
+**L337. The final look at L336 (de1255b, 30 December 2026): approve with nits.** The 409 window and rows without ids are closed, and the migration is sound: its compare-and-set holds under InnoDB, it is safe on MariaDB 10.4's longtext JSON, it covers soft-deleted reports and blocks, and it is idempotent. No value lands on another giver's row. Three minors are fixed before the PR.
+1. **A printed blank row gets a new id once its id is used (minor 1).** The blank row of a printed table kept one id for the table's whole life. So when the only row was removed, the blank row that took its place had the removed row's id. A new entry typed during that save was offered back as "someone removed this row", and "Leave it removed" lost it.
+   - The rule: the blank row gets a new id as soon as its id is among the rows, or whenever the table becomes empty.
+2. **Every answer older than the screen's is ignored (minor 2).** L336.3 guarded only the 15-second poll. A save's own answer and the 409's follow-up poll could still bring an older copy, when two saves were out and the newer answered first. The screen then moved back, and a false conflict followed.
+   - The rule: the same version check applies at all three places. An older save answer still clears what was in flight and the queue, but leaves the newer copy in place.
+3. **The deploy window (minor 3).** The migration of L336 changes no version. So a screen, or a phone's copy, loaded before it kept rows without ids, and its first table edit gave the server rows with new ids. "Restore my row" could then double a row. The rule has two parts:
+   - **Deployment.** A release that holds a data migration runs it with the site in maintenance mode (`php artisan down`, migrate, then the new app bundle, then `php artisan up`), as `docs/deployment.md` §5 now says.
+   - **The app.** It also takes an equal-version copy when its own copy holds a table with a row without an id. So a copy from before the migration is replaced before anything is typed.
+4. **Nits:**
+   - **N1:** refusal.ts patches a clone of the server copy, never the cached copy.
+   - **N2:** a whole-table conflict shows both tables as rows a person can read: names and amounts, never raw JSON or ids.
+   - **N3:** the renderer and the phone cash-book sheet write a row's cells by its id, not by its number.
+   - **N5:** "Review and send" stops while a field holds unfinished input, and names the field.
+   - **N4 is kept:** a queue written by a build before L336 could send paths by place, but no such build was ever released.
+5. **L336.8 and L336.9** (findings by id, and a gone-row finding closing as not applied) are reviewed with this round's fixes.
+6. **Proof:**
+   - Vitest for minors 1 and 2, the equal-version copy of minor 3, and nits 1 to 3 and 5.
+   - Real test 16 again.
+   - The whole Vitest suite once, `tsc` and lint.
+7. **The look at L336.8 (f698683, migration 200009): approve with nits.** Raise, confirm, the adjustment, prints, retention and the migration's compare-and-set are right. Added:
+   - **The auditor's screen names the row by id, and says what it saw (minor 4).** The row choice was built from the screen's own copy by place (`correctable.ts`). So a sent report edited between the screen loading and the raise still put the finding, and its `old`, on the next giver's row. The rule:
+     - the app sends `~id` when the row has one, and a row removed meanwhile gets 422;
+     - the raise also carries the value the auditor saw. If the cell now holds another value, the raise is refused with the existing `correction_stale`.
+   - **Migration 200009 converts only what it can be sure of (minor 5).** It turned a stored place into an id against the report as it is now, so a report edited after the raise fixed the finding to the wrong giver. The rule:
+     - a correction is converted only when the cell at that place still holds its `old`;
+     - a finding without a correction is converted only when its report has no edit or audit adjustment after the finding was raised;
+     - anything else keeps its place.
+     - 200009 has not been released, so it is corrected in place. The screenshot database's one converted finding goes when that database is rebuilt from seed before the full run (L322.3).
+   - **N6:** a finding whose row is gone shows "(removed row)" on its card, never the id.
+**L338. The last check of L336.9, L337 and L337.7 (a748c37 and 8e8f011, 30 December 2026): approve with nits.** Minors 1 to 5 and nits 1, 2, 3, 5 and 6 are closed. Nothing new loses or doubles a value. Neither the conflict-table view nor the notices show giving by name to anyone outside D2. Two nits are fixed; the others are kept.
+1. **Migration 200009 counts a return as an edit.** A returned report takes draft saves that write no revision. So a row removed while it was returned was not seen, and a finding's own path could be named onto the next giver. The rule: a report returned after the finding was raised counts as edited, so the finding keeps its place. Only development and demo databases hold findings before this migration.
+2. **A write to a row that is no longer there is dropped.** A picker or select could fire after a poll had removed its row. The app then brought the row back holding that one cell, and no conflict asked the user. The rule: a change whose `~id` is neither among the rows nor the table's blank row is dropped.
+3. **Kept:**
+   - A correction whose `old` happens to match the row now at its place is converted onto that row. The rule by place before L336.8 would have hit the same row, and only development data holds such findings.
+   - `fill.finish_field` and `p11.findings.removed_row` wait for Luganda with the rest (`docs/luganda-review.md`).
+4. **Proof:** one Pest case for the return (the workspace file), and one Vitest case for the dropped write.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
