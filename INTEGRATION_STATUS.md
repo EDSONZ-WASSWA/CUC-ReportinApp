@@ -20,6 +20,40 @@ What is done, in progress and open. Every agent updates this at the end of its w
     - The note's hint asks why, and where it was decided, not who.
 - **Checks (D94, targeted):** listed in the pull request. The full system test (D85) runs on this branch when the owner says so.
 
+### The owner's answers of 30 December: changes for the final finish (D97–D102, L341)
+The owner answered the open questions. On the owner's word (D102), none of the changes below is built yet. They are built in the final finish, before the full system test:
+1. **The weekly report (`church_weekly`, D97):**
+   - "B No." is removed (L341.1).
+   - `treasury.local_columns_max` defaults to 5.
+   - No row number is printed.
+   - DATE, CHURCH and DISTRICT fill from the signed-in treasurer's church.
+   - **The declaration's check:** Trust + Local = TOTAL CASH (notes and coins only). The second check of L306 (cash + foreign + cheques = bankings) is removed, and TOTAL BANKINGS is the deposit, as written.
+   - The `"proposal"` marks are dropped, and the definition moves to `api/database/forms/` and is published (D1 answered).
+2. **The "Audited" mark is approved by the Executive Treasurer (L341.7):**
+   - the new step, with the "awaiting the Executive Treasurer" state, the return with a reason, the audit rows and the notices;
+   - in the API, her workspace and the auditor's screen.
+3. **The register (#19, D98):** a total column for each giver, and a total row for each fund at the bottom. Its headers read "CHURCH/COMPANY" and "Member's Name".
+4. **The funds (D100):** one fund, "Hope Channel TV Uganda", in place of `hope_channel` and `hope_tv`. Check first for any data that uses either key.
+5. **The money terms (D99, L341.3, L341.4):**
+   - one "offering" figure means all giving except tithe, wherever it is summed (treasury dashboard figures, the roll-ups of L307, the church figures);
+   - `monthly_financial`'s "Combined offering" is the remitted half;
+   - camp meeting totals use the calendar year.
+6. **Retention keeps everything (D101, L341.9):**
+   - the default action is "keep", and the monthly job removes nothing;
+   - the portal page shows "kept";
+   - the notice placeholder stays until the owner's text arrives.
+7. **System owners read report content (D101, L341.8):**
+   - in the app's report screens, under the D2 guard and the giving audit;
+   - `RBAC_MATRIX.md`, the access grants and their tests are updated;
+   - the IT admin's rule (D69) and the portal's no-content sweep stay as they are.
+8. **PDF attachments from phones (D102):** add `expo-document-picker` 58.0.5, with its size checked again at install.
+9. **To check, not to change:**
+   - a giver entered on an earlier Sabbath is offered as the treasurer types (P52);
+   - the header fills from the treasurer's church (P55).
+10. **Docs:** `docs/p11/DESIGN.md` section 3, `API_CONTRACT.md`, `DATABASE_SCHEMA.md`, `RBAC_MATRIX.md` and the help pages are updated to the answers.
+
+**Still open for the owner:** the giver notice text, the Luganda review (`docs/luganda-review.md`), and the setup items: hosting passwords, the backup key pair, alert emails, the owner subdomain and accounts, Sentry, uptime, the privacy notice, the help contact, the launch plan, the production MariaDB version and an Android test build.
+
 ## Branch `p11/treasury` (phase 11, in PRs #67, #69, #71, #75, #76, #79–#92 and the final part): the church treasurer's weekly report, givers, roll-ups, the Executive Treasurer's workspace and church auditors — ready for review
 
 ### Done (Lead decisions L300–L338 in `docs/p11/DESIGN.md` section 2; `API_CONTRACT.md` "Phase 11", as built)

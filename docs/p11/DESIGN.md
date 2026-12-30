@@ -773,8 +773,20 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
    - **The IT admin's sweep reaches the register's D2 check.** Without a church and period, the register (JSON, PDF, Excel) and the analysis answered `422` before the giving check. The sweep also calls them with the sentinel church and period, and expects `403`.
    - **The givers search limit gets a test.** `giver-search` (120 a minute, L303.2) had no `429` test anywhere.
    - **The note's hint asks only why.** "Why, and who decided" invited names into the audit log. It now asks why, and where it was decided, such as a meeting and its date. The person who confirms is already recorded as the actor.
+**L341. The Lead's readings of the owner's answers of 30 December 2026 (D97–D102).** Where an answer left a point open, the Lead decided it. Everything here is built in the final finish (D102):
+1. **"B No."** is left out of the weekly report ("you can leave it out", P48).
+2. **The register and the analysis print on A4 landscape:** they are wide pages, and the owner chose A4 (P45).
+3. **`monthly_financial`'s "Combined offering" is the half sent to the conference.** That form lists the funds sent to the conference (tithe, camp meeting, 13th Sabbath, KAH, Prime, Hope TV, ADRA), like the cash book's "Trust Funds Remitted" block, which lists "Combined Offerings − 50%" (D92).
+4. **Camp meeting totals use the calendar year,** which is the conference's fiscal year setting. The offering is collected at any time, so the event in August and September does not decide which year a gift belongs to (D99).
+5. **The district pastor's helper (D101) gets no new role and no new access to giving by name.** The people who may help with giving data are those D2 already allows: the associate pastor and the church's treasurers. Anyone else helps without access in the system. Widening D2 would be the owner's decision.
+6. **The five church-named columns (D97, P49)** hold local funds such as the envelope's "Other Offerings" (Local Church Building, Lunch, Social and Welfare, Evangelism). Camp Meeting Expense is already seeded for every church, and nothing else is seeded. The envelope's "Thanks Giving" and the cash book's "Birthday Thanks" keep the cash book's label, since the labels are settings the IT admin can rename.
+7. **The Executive Treasurer approves the "Audited" mark (D97, P53).** The auditor marks a period audited, and the mark becomes final when the Executive Treasurer approves it at the end of the period. Until then it shows "Audited, awaiting the Executive Treasurer". She can return it with a reason, and each step is audited. Nothing in an audited period changes once the mark is approved (L315.4); a return reopens nothing that was locked before the mark.
+8. **System owners read reports in the app (D101, Q33),** on the same report screens, under the same D2 guard and giving audit as the other D2 roles, and with the second sign-in step they already have. The owner portal stays free of report content, so its no-content sweep stands. The IT admin rule (D69) does not change.
+9. **Retention keeps everything (D101).** The default action of `privacy.retention` becomes "keep", and the monthly job removes nothing while it is "keep". The portal's retention page (L340.4) stays and shows "kept", so a later decision needs no code change.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
+
+**Answered on 30 December 2026 (D97–D101, read in L341).** The definition is updated to the answers in the final finish (D102), and then published.
 
 The proposed `church_weekly` follows INVENTORY #17 and #18. These are the choices that stand in for the open questions. Each is marked in the definition as `"proposal": "Pnn"`:
 
