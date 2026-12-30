@@ -1,3 +1,5 @@
+import { Screen } from '../../../ui/Screen';
+import { EmptyState } from '../../../ui/states';
 import { useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -64,6 +66,12 @@ export function Pill({ tone, label }: { tone: StatusKey; label: string }) {
 }
 
 /** The words for a failed request: the server's own message, or the connection message. */
+/** A route outside the person's menu (L316.3.2): the app's usual no-access screen. */
+export function NoAccess() {
+  const { t } = useTranslation();
+  return <Screen><EmptyState title={t('admin.no_access')} /></Screen>;
+}
+
 export function useErrorText(): (error: unknown) => string {
   const { t } = useTranslation();
   return (error) => (error instanceof ApiError ? (error.status === 0 ? t('auth.server_unavailable') : error.message) : error instanceof Error ? error.message : String(error));

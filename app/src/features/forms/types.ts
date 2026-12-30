@@ -28,6 +28,8 @@ export type FieldType =
   | 'attachment';
 
 export type FieldDef = {
+  /** L307.4: the weekly figure that fills this field; `part` names the part of the period it covers. */
+  rollup?: { part?: string };
   key: string;
   no?: string;
   label?: Label;

@@ -1,4 +1,4 @@
-import { Redirect, router } from 'expo-router';
+import { router } from 'expo-router';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -8,14 +8,16 @@ import { Screen } from '../../../ui/Screen';
 import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { useDraft } from '../../forms/api';
 import { startFailText } from '../../structure/model';
+import { isUnsent, treasurerChurch } from './model';
 import { useWeekReport } from './useWeek';
+import { NoAccess } from './parts';
 
 /**
  * "This Sabbath" and "Declaration" (L311): the current week's report in the fill screen, at its part (the cash book,
  * or the declaration that starts on the next paper page). A week not yet started is started here.
  */
 export function OpenWeek({ part }: { part: 1 | 2 }) {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { t } = useTranslation();
   const { list, week } = useWeekReport();
   const draft = useDraft();
@@ -23,14 +25,16 @@ export function OpenWeek({ part }: { part: 1 | 2 }) {
 
   useEffect(() => {
     if (!week) return;
-    if (week.submission_id) open(week.submission_id);
+    // A sent week is read as the report; only an unsent one is filled.
+    if (week.submission_id && !isUnsent(week.display_status)) router.replace(`/(app)/reports/${week.submission_id}${part === 2 ? '?part=declaration' : ''}` as never);
+    else if (week.submission_id) open(week.submission_id);
     else if (!draft.isPending && !draft.isSuccess && !draft.isError) {
       draft.mutate({ formKey: week.form.key, periodId: week.period.id }, { onSuccess: (d) => open(d.submission.id) });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [week?.submission_id, week?.period.id]);
 
-  if (!mayOpen('/treasury', can)) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/treasury', can) || !treasurerChurch(user)) return <NoAccess />;
   return (
     <Screen>
       <LoadNotice of={list} />

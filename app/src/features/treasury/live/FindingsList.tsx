@@ -8,7 +8,7 @@ import { useConfDate } from '../../../lib/useConfDate';
 import { NeuButton } from '../../../ui/NeuButton';
 import { useFindingAction, type Finding } from './api';
 import { Line, Panel, Pill, ReasonDialog, useAmount, useErrorText } from './parts';
-import { giverText } from './model';
+import { pathWords, giverText } from './model';
 
 /**
  * Audit findings (L310.4): the note, the proposed correction, and the step that is the caller's: the treasurer
@@ -33,12 +33,12 @@ function FindingCard({ finding: f, openReport, describe }: { finding: Finding; o
   const [asking, setAsking] = useState<'accept' | 'dispute' | 'confirm' | null>(null);
   const words = { loose: t('p11.givers.loose'), removed: t('p11.givers.removed') };
   const { amount } = useAmount();
-  // A cash book cell reads as its row and column; another path is shown as it is.
+  // A cash book cell reads as its row and column; without the report's definition another path reads as its words.
   const cell = (path: string) => {
     const named = describe?.(path);
     if (named) return named;
     const m = /^cash_book\.(\d+)\.(.+)$/.exec(path);
-    return m ? t('p11.findings.cell_name', { row: Number(m[1]) + 1, column: m[2].replace(/^fund_/, '').replace(/_/g, ' ') }) : path;
+    return m ? t('p11.findings.cell_name', { row: Number(m[1]) + 1, column: m[2].replace(/^fund_/, '').replace(/_/g, ' ') }) : pathWords(path);
   };
   const value = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : giverText(v, words) ?? (typeof v === 'object' ? JSON.stringify(v) : typeof v === 'number' ? amount(v) : typeof v === 'boolean' ? t(v ? 'common.yes' : 'common.no') : String(v)));
 

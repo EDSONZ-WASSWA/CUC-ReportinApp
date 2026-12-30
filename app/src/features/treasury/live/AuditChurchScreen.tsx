@@ -1,9 +1,9 @@
-import { Redirect, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { mayOpen } from '../../../lib/adminAccess';
+import { mayOpen, mayOpenAnalysis } from '../../../lib/adminAccess';
 import { useAuth } from '../../../lib/auth';
 import { useConfDate } from '../../../lib/useConfDate';
 import { NeuButton } from '../../../ui/NeuButton';
@@ -15,7 +15,7 @@ import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../../ui/s
 import { downloadExport } from '../../reports/download';
 import { useAuditedPeriods, useFindings, useMarkPeriod, useVisitList } from './api';
 import { FindingsList } from './FindingsList';
-import { Line, Panel, useErrorText } from './parts';
+import { Line, Panel, useErrorText, NoAccess } from './parts';
 import { DateRange, dateParam, PeriodSelect, type Dates } from './pickers';
 import { ExceptionsList, WeeklyList } from './WeeklyLists';
 
@@ -24,14 +24,14 @@ type Tab = (typeof TABS)[number];
 
 /** One assigned church for the auditor: its weeks and exceptions (read only), findings and audited periods (L310). */
 export function AuditChurchScreen() {
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const { t } = useTranslation();
   const params = useLocalSearchParams<{ church: string; tab?: string }>();
   const church = Number(params.church);
   const tab: Tab = TABS.includes(params.tab as Tab) ? (params.tab as Tab) : 'weekly';
   const visit = useVisitList().data?.find((v) => v.church.id === church);
   const [dates, setDates] = useState<Dates>({ from: '', to: '' });
-  if (!mayOpen('/audit', can) || !Number.isInteger(church)) return <Redirect href="/(app)/dashboard" />;
+  if (!mayOpen('/audit', can) || !Number.isInteger(church)) return <NoAccess />;
   const range = { from: dateParam(dates.from), to: dateParam(dates.to) };
 
   return (
@@ -39,7 +39,7 @@ export function AuditChurchScreen() {
       <PageHeader
         title={visit?.church.name ?? t('p11.audit.church_title')}
         description={visit?.district?.name}
-        actions={<NeuButton title={t('p11.analysis.title')} size="sm" variant="secondary" onPress={() => router.push('/(app)/treasury/analysis' as never)} />}
+        actions={mayOpenAnalysis(user) ? <NeuButton title={t('p11.analysis.title')} size="sm" variant="secondary" onPress={() => router.push('/(app)/treasury/analysis' as never)} /> : undefined}
       />
       <View style={styles.tabs}>
         <SegmentedControl semantics="tabs" accessibilityLabel={t('p11.audit.church_title')} value={tab} onChange={(v) => router.setParams({ tab: v })} options={TABS.map((v) => ({ value: v, label: t(`p11.audit.tab_${v}`) }))} />

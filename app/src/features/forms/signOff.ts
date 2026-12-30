@@ -24,6 +24,14 @@ export function signOffConfirmations(
 }
 
 /**
+ * Whether the report waits for this caller's confirmation. `can.sign_off` says who may confirm, and stays true
+ * once confirmed, so a live confirmation is read as well (an edit or a return clears it).
+ */
+export function awaitsSignOff(submission: Pick<Submission, 'can' | 'status' | 'sign_off'>): boolean {
+  return submission.can?.sign_off === true && submission.status === 'submitted' && !submission.sign_off?.pastor;
+}
+
+/**
  * "Name · 2026-12-01", the date alone, or null when nobody has confirmed. `format` shows the instant as the screens do, in the
  * conference's time zone (R5-10, `formatDateTime`); without it the date part of the ISO text is shown as it is.
  */

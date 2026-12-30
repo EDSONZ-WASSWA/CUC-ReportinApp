@@ -347,6 +347,29 @@ She never edits a church's record. A correction goes to the treasurer as a findi
      - a fund with no `active` key counts as active everywhere.
    - Kept, as decided earlier: Note 2's wording (P60, the owner's to confirm); every active fund as a cash-book column (D91), which the IT admin can switch off fund by fund; the seeded fund list (a default in settings data, only for an empty list); the register and the analysis in English, as their papers are.
 
+**L316. After the real-API check (frontend-engineer against the real API, 29 December 2026).**
+1. **API faults.** The backend fixes these with the L315 work:
+   1. `can.sign_off` is false once the pastor has confirmed (`sign_off.pastor` is set) or the report is final. The app keeps its own check on `sign_off.pastor` as a second guard.
+   2. A calculated money cell on the paper view and in the PDF is grouped like a typed one (`423,150`), by the same formatter. Excel keeps money as numbers in the paper's number format (L315.5.11).
+   3. The weekly and declaration PDFs print no deposit-slip block. Slips are kept with the report, never on the paper (D9, D30, L305).
+   4. `GET /my/forms` lists a treasury form's earlier unsent periods up to 4 back, as for every form, and none before the church's `treasury_live_from`.
+2. **The check's questions, answered:**
+   1. `church_monthly` drafts for October to December 2026 take version 1, with no roll-ups. This is right: version 2 applies from 1 January 2027 (`applies_from`), and the roll-ups start with the version that carries them.
+   2. The verify link comes from `FRONTEND_URL` (`PaperData::verifyUrl`). `http://localhost:8000` is the scratch value.
+   3. The report page honours `?part=declaration`. On a sent week, the treasurer's Declaration tab shows the declaration alone, as its PDF does, with a link to the whole report above it.
+3. **Smaller points:**
+   1. In the district pastor's "Church by church" list, a church's chip says what is true:
+      - "Not started" only when the church has neither a report nor figures;
+      - when its figures come from its weekly reports, "From weekly reports" with "n of m Sabbaths confirmed", as `church_tithe_q` shows.
+
+      If the answer does not say where a church's figures came from, the backend adds that to the same answer.
+   2. A route outside a role's menu, such as `/treasury/givers` for a district pastor, shows the app's usual no-access screen, not a message about a missing church.
+   3. A slow merge proposal that succeeds after the screen gave up is not a duplicate. The API already refuses a second one with `409 merge_pending`. After a timeout, the app reloads the proposals; on `merge_pending` it says the merge is already waiting and shows it.
+   4. The analysis is shot again with October to December in view, and its figures are checked against the weekly reports.
+4. **For the Luganda review:**
+   - new: `p11.slip.photo`;
+   - changed: `p11.givers.merged_into`, which no longer holds the name.
+
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
 The proposed `church_weekly` follows INVENTORY #17 and #18. These are the choices that stand in for the open questions. Each is marked in the definition as `"proposal": "Pnn"`:

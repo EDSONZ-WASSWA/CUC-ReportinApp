@@ -230,9 +230,9 @@ const ANALYSIS = {
 
 const USERS: Record<P11Who, Obj> = {
   treasurer: { ...USER, name: 'Tina Treasurer', roles: ['church_treasurer'], permissions: ['reports.fill.church', 'reports.view.church', 'reports.export', 'giving.view', 'givers.view', 'givers.manage', 'audit.findings.answer'], views: [], postings: [], zone_leaderships: [], all_postings: [{ post_type: 'church', position: 'treasurer', church: CHURCH, unit: null }] },
-  pastor: { ...USER, name: 'Pr. Paul Pastor', roles: ['district_pastor'], permissions: ['reports.fill.district', 'reports.fill.church', 'reports.view.district', 'reports.export', 'giving.view', 'treasurers.approve', 'structure.rename', 'givers.view', 'givers.merge.confirm', 'audit.findings.confirm', 'reports.sign_off'], views: ['district'], postings: [{ position: 'district_pastor', district: DISTRICT, zone: ZONE }], zone_leaderships: [] },
-  et: { ...USER, name: 'Treasurer Moses', roles: ['executive_treasurer'], permissions: ['reports.view.all', 'reports.export', 'giving.view', 'givers.view', 'treasury.workspace', 'treasury.manage', 'auditors.assign', 'audit.findings.raise', 'targets.manage', 'staff.view'], views: ['conference'], postings: [], zone_leaderships: [] },
-  auditor: { ...USER, name: 'Ann Auditor', roles: ['church_auditor'], permissions: ['givers.view', 'giving.view', 'reports.export', 'audit.findings.raise', 'audit.periods.mark'], views: [], postings: [], zone_leaderships: [] },
+  pastor: { ...USER, abilities: { treasury_analysis: true }, name: 'Pr. Paul Pastor', roles: ['district_pastor'], permissions: ['reports.fill.district', 'reports.fill.church', 'reports.view.district', 'reports.export', 'giving.view', 'treasurers.approve', 'structure.rename', 'givers.view', 'givers.merge.confirm', 'audit.findings.confirm', 'reports.sign_off'], views: ['district'], postings: [{ position: 'district_pastor', district: DISTRICT, zone: ZONE }], zone_leaderships: [] },
+  et: { ...USER, abilities: { treasury_analysis: true }, name: 'Treasurer Moses', roles: ['executive_treasurer'], permissions: ['reports.view.all', 'reports.export', 'giving.view', 'givers.view', 'treasury.workspace', 'treasury.manage', 'auditors.assign', 'audit.findings.raise', 'targets.manage', 'staff.view'], views: ['conference'], postings: [], zone_leaderships: [] },
+  auditor: { ...USER, abilities: { treasury_analysis: true }, name: 'Ann Auditor', roles: ['church_auditor'], permissions: ['givers.view', 'giving.view', 'reports.export', 'audit.findings.raise', 'audit.periods.mark'], views: [], postings: [], zone_leaderships: [] },
   it: { ...USER, name: 'Ivan Admin', roles: ['it_admin'], permissions: ['users.manage', 'auditors.assign', 'staff.view', 'settings.manage'], views: [], postings: [], zone_leaderships: [] },
 };
 
@@ -260,6 +260,7 @@ export async function mockP11(page: Page, who: P11Who, { filled = false }: { fil
       if (p === 'findings') return { data: [who === 'pastor' ? { ...FINDING, status: 'accepted', answer: { by: { id: 40, name: 'Tina Treasurer' }, at: '2026-12-23T09:00:00Z', response: 'accept', note: 'Agreed.' } } : FINDING] };
       if (/^submissions\/\d+\/findings$/.test(p)) return { data: p === 'submissions/2/findings' ? [FINDING] : [] };
       if (p === 'my/forms') return { data: who === 'treasurer' ? [myForm(1, false), myForm(2, true)] : [], meta: { reminder_days_before: [], reminder_days_after: [] } };
+      if (p === 'submissions' && who === 'treasurer') return { data: [2, 1].map((id) => ({ ...myForm(id, id === 2), id, status: id === 2 ? 'submitted' : 'draft', reference_no: `W-${id}` })), meta: { current_page: 1, last_page: 1, total: 2 } };
       const sub = /^submissions\/(\d+)(?:\/(\w+))?$/.exec(p);
       if (sub) {
         const id = Number(sub[1]);

@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 
 import { mockP11, type P11Who } from './p11-mocks';
+import { fillSubmission, mockP6 } from './p6-mocks';
 
 /**
  * Phase 11: the treasury screens with a mocked API. Skipped in the default e2e run.
@@ -36,6 +37,8 @@ const SCREENS: [string, P11Who, string, string | RegExp][] = [
   ['workspace-statements', 'et', '/workspace?tab=statements', 'Statements'],
   ['workspace-start-dates', 'et', '/workspace?tab=start_dates', 'Start dates'],
   ['auditors', 'et', '/auditors', 'Ben Auditor'],
+  ['declaration-alone', 'treasurer', '/reports/2?part=declaration', 'Show the whole report'],
+  ['no-access', 'pastor', '/treasury/givers', 'No access'],
   ['targets', 'et', '/targets', 'Wandegeya Church'],
   ['auditor-home', 'auditor', '/dashboard', 'Kasubi Church'],
   ['audit-church', 'auditor', '/audit/1', 'Weekly reports'],
@@ -94,12 +97,59 @@ test.describe('p11 treasury', () => {
     });
   }
 
+  for (const { size, scheme } of LOOKS) {
+    test(`merge already waiting ${size} ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width: Number(size), height: size === '1440' ? 1100 : 1400 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await mockP11(page, 'treasurer');
+      let sent = false;
+      const waiting = { id: 5, church_id: 1, keep: { id: 11, name: 'Nakato Grace' }, merge: { id: 12, name: 'Okello Peter' }, note: null, status: 'pending', proposed_by: { id: 40, name: 'Tina Treasurer' }, proposed_at: '2026-12-20T09:00:00Z', decided_by: null, decided_at: null, decision_note: null };
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      await page.route(/giver-merges/, async (route) => {
+        const method = route.request().method();
+        if (method === 'OPTIONS') return route.fallback();
+        if (method === 'POST') {
+          sent = true;
+          return route.fulfill({ status: 409, headers, contentType: 'application/json', body: JSON.stringify({ error: { code: 'merge_pending', message: 'A merge is pending.', details: null } }) });
+        }
+        return route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ data: sent ? [waiting] : [] }) });
+      });
+      await page.goto('/treasury/givers');
+      await page.getByRole('button', { name: 'Propose a merge' }).click();
+      for (const [label, name] of [['Keep this name', 'Nakato Grace'], ['Duplicate to merge into it', 'Okello Peter']] as const) {
+        // A phone opens the list as a sheet from a button named for the field and its value.
+        if (size === '390') await page.getByRole('button', { name: new RegExp(`^${label}:`) }).click();
+        else await page.getByLabel(label, { exact: true }).last().click();
+        await page.getByRole('option').filter({ hasText: name, visible: true }).or(page.getByRole('button', { name, exact: true }).filter({ visible: true })).first().click();
+      }
+      await page.getByRole('button', { name: 'Send to the pastor' }).click();
+      await expect(page.getByText('A merge of these two is already waiting.')).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `merge-waiting-${size}-${scheme}.png`) });
+    });
+
+    test(`church by church from weekly reports ${size} ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width: Number(size), height: size === '1440' ? 1100 : 1400 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await mockP6(page, 'pastor');
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      const rollups = { 'churches.church_4.tithe': { value: '2100000.0000', currency: 'UGX', weeks_final: 3, weeks_expected: 4, locked: true } };
+      await page.route(/submissions\/901$/, (route) => (route.request().method() === 'GET'
+        ? route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ submission: { ...fillSubmission, rollups } }) })
+        : route.fallback()));
+      await page.goto('/forms/901');
+      await page.getByRole('radio', { name: 'Church by church' }).click();
+      await expect(page.getByText('From weekly reports')).toBeVisible();
+      await expect(page.getByText('3 of 4 Sabbaths confirmed')).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `church-chip-${size}-${scheme}.png`) });
+    });
+  }
+
   test('D2: a pastor sees the merge by name, the IT admin sees no giving screen', async ({ page }) => {
     await open(page, 'it', '/auditors', 'Ben Auditor');
     await page.goto('/treasury/register?church=1&period=12');
-    await expect(page).toHaveURL(/\/(dashboard|admin)$/);
+    await expect(page.getByText('No access').first()).toBeVisible();
     await page.goto('/treasury/givers');
-    await expect(page).toHaveURL(/\/(dashboard|admin)$/);
+    await expect(page.getByText('No access').first()).toBeVisible();
     await expect(page.getByText('Nakato Grace')).toHaveCount(0);
   });
 });
