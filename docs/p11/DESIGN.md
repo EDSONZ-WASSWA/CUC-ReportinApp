@@ -669,6 +669,12 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
      - Add row's row is not sent until typed in;
      - N2.
    - **Real tests on 8021:** 13 to 15 again, and 16, two sessions on one cash book (the treasurer and the assistant treasurer): one removes a row while the other types in another row, and both rows come out right.
+8. **Added while building (30 December 2026):**
+   - **A poll that finds someone else's change** to a path I changed and have not sent holds it as a conflict, left out of every save until I choose (as point 5). The poll's copy differing from the baseline at that path is the sign. This compares two server copies, never my value with the server's, so it cannot loop. The giver picker and select lists need no cursor rule of their own: a co-editor's change to one I am editing becomes this conflict.
+   - **The shots database has one church treasurer and no assistant treasurer role.** The conflict check compares other users' edits, so test 16 needs a second person who may edit the draft:
+     - a second church treasurer at Bunga Central in `cuc_v3_p11shots` only, if the posting rules allow two;
+     - if not, two sessions of the one treasurer, which still test the id matching and the removed-row 409. That 409 depends on the row being gone, not on who removed it.
+   - **Five new app keys** for the conflict dialog and banner: `fill.conflict_row_removed`, `conflict_restore_row`, `conflict_leave_removed`, `conflicts_waiting` and `conflicts_choose`.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
