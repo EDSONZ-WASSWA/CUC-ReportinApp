@@ -37,7 +37,11 @@ export function churchSummary(rows: Record<string, unknown>[], columns: FieldDef
 }
 
 /** One entry of the server's `church_rows` (API_CONTRACT Phase 6, L186). */
-export type ChurchRowStatus = { church_id: number; name: string; status: 'not_started' | 'in_progress' | 'filled' | 'needs_correction' };
+export type ChurchRowStatus = {
+  church_id: number; name: string; status: 'not_started' | 'in_progress' | 'filled' | 'needs_correction';
+  /** L316.3.1: set when any of the church's figures come from its weekly reports. */
+  weekly?: { weeks_final: number; weeks_expected: number } | null;
+};
 
 /**
  * The status shown for one church row (L186): the server's after a save, the local rule only while the row
@@ -63,3 +67,13 @@ export function summaryOf(statuses: ChurchStatus[]): { filled: number; started: 
     total: statuses.length,
   };
 }
+
+/** The Sabbaths behind a church row's figures from its weekly reports, or null. A row to correct says that first. */
+export function weeklyFigures(rowKey: string, status: ChurchStatus, server: ChurchRowStatus[] | undefined): { confirmed: number; expected: number } | null {
+  const id = /^church_(\d+)$/.exec(rowKey)?.[1];
+  const weekly = status === 'needs_correction' ? null : server?.find((r) => String(r.church_id) === id)?.weekly;
+  return weekly ? { confirmed: weekly.weeks_final, expected: weekly.weeks_expected } : null;
+}
+
+/** Whether any church row's figures come from weekly reports: only then does the list lead to their analysis (L316.5). */
+export const hasWeeklyRow = (server: ChurchRowStatus[] | undefined): boolean => !!server?.some((r) => r.weekly);

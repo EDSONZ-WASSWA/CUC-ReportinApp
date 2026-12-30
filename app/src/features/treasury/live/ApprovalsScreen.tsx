@@ -16,6 +16,7 @@ import {
   type TreasurerRegistration,
 } from './api';
 import { FindingsList } from './FindingsList';
+import { AnalysisButton } from './AnalysisButton';
 import { MergeList } from './MergeList';
 import { mayDecideMerges, type LocalFund } from './model';
 import { Line, Panel, ReasonDialog, useErrorText, NoAccess } from './parts';
@@ -38,7 +39,7 @@ export function ApprovalsScreen() {
   const waiting = (findings.data ?? []).filter((f) => f.status === 'accepted' || f.status === 'disputed');
   return (
     <Screen>
-      <PageHeader title={t('p11.approvals.title')} description={t('p11.approvals.subtitle')} />
+      <PageHeader title={t('p11.approvals.title')} description={t('p11.approvals.subtitle')} actions={<AnalysisButton />} />
       <LoadNotice of={list} />
       {list.isLoading ? <SkeletonBlock lines={4} /> : null}
       {!list.isLoading && !list.error && rows.length === 0 ? <EmptyState title={t('p11.approvals.empty_title')} hint={t('p11.approvals.empty_hint')} /> : null}

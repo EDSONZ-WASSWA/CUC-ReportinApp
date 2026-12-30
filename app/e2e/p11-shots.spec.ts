@@ -133,14 +133,35 @@ test.describe('p11 treasury', () => {
       await mockP6(page, 'pastor');
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
       const rollups = { 'churches.church_4.tithe': { value: '2100000.0000', currency: 'UGX', weeks_final: 3, weeks_expected: 4, locked: true } };
+      const church_rows = [{ church_id: 4, name: 'Mulago', status: 'not_started', weekly: { weeks_final: 3, weeks_expected: 4 } }];
       await page.route(/submissions\/901$/, (route) => (route.request().method() === 'GET'
-        ? route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ submission: { ...fillSubmission, rollups } }) })
+        ? route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ submission: { ...fillSubmission, rollups, church_rows } }) })
         : route.fallback()));
       await page.goto('/forms/901');
       await page.getByRole('radio', { name: 'Church by church' }).click();
       await expect(page.getByText('From weekly reports')).toBeVisible();
       await expect(page.getByText('3 of 4 Sabbaths confirmed')).toBeVisible();
       await page.screenshot({ path: path.join(OUT, `church-chip-${size}-${scheme}.png`) });
+    });
+  }
+
+  for (const { size, scheme } of LOOKS) {
+    test(`analysis button ${size} ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width: Number(size), height: size === '1440' ? 1100 : 1400 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await mockP11(page, 'pastor');
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      await page.route(/submissions\/901$/, (route) => (route.request().method() === 'GET'
+        ? route.fulfill({ headers, contentType: 'application/json', body: JSON.stringify({ submission: { ...fillSubmission, church_rows: [{ church_id: 4, name: 'Mulago', status: 'not_started', weekly: { weeks_final: 3, weeks_expected: 4 } }] } }) })
+        : route.fallback()));
+      const button = page.getByRole('button', { name: 'Sabbath collections analysis' });
+      await page.goto('/treasurer-approvals');
+      await expect(button).toBeVisible({ timeout: 60_000 });
+      await page.screenshot({ path: path.join(OUT, `analysis-button-approvals-${size}-${scheme}.png`) });
+      await page.goto('/forms/901');
+      await page.getByRole('radio', { name: 'Church by church' }).click();
+      await expect(button.filter({ visible: true })).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `analysis-button-churches-${size}-${scheme}.png`) });
     });
   }
 

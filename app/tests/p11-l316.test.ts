@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PaperModel } from '../src/features/forms/paper/types';
-import { churchWeeks, type Rollups } from '../src/features/forms/rollups';
+import { hasWeeklyRow, weeklyFigures } from '../src/features/forms/churchStatus';
 import { declarationPaper, pendingMerge } from '../src/features/treasury/live/model';
+import { AnalysisButton } from '../src/features/treasury/live/AnalysisButton';
 import { mayOpenAnalysis } from '../src/lib/adminAccess';
 
 // `label()` reads the app language, which would pull Expo into a node test.
 vi.mock('../src/i18n', () => ({ default: { language: 'en' } }));
+const session = vi.hoisted(() => ({ user: {} as { abilities?: { treasury_analysis?: boolean } } }));
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: session.user }) }));
+vi.mock('../src/ui/NeuButton', () => ({ NeuButton: () => null }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock('expo-router', () => ({ router: { push } }));
 
 const paper = (blocks: unknown[]) => ({
   title: "Church Treasurer's Cash Book", title_block: [{ label: 'SDA Church', value: 'Bunga Central' }],
@@ -31,15 +38,16 @@ describe('the declaration alone (?part=declaration)', () => {
 });
 
 describe('a church row filled by its weekly reports', () => {
-  const meta = (weeks_final: number, weeks_expected: number) => ({ value: '1.0000', weeks_final, weeks_expected, locked: true });
-  const columns = ['m1_received', 'm1_remitted', 'm2_received', 'typed'].map((key) => ({ key, type: 'currency', label: { en: key }, ...(key === 'typed' ? {} : { rollup: { part: `month_${key[1]}` } }) }));
-  const rollups = { 't.church_1.m1_received': meta(1, 5), 't.church_1.m1_remitted': meta(1, 5), 't.church_1.m2_received': meta(4, 4) } as Rollups;
-
-  it('counts each month once', () => {
-    expect(churchWeeks(rollups, 't.church_1', columns as never)).toEqual({ confirmed: 5, expected: 9 });
+  const rows = [
+    { church_id: 1, name: 'A', status: 'not_started' as const, weekly: { weeks_final: 9, weeks_expected: 13 } },
+    { church_id: 2, name: 'B', status: 'not_started' as const, weekly: null },
+  ];
+  it('shows the Sabbaths the server counted', () => {
+    expect(weeklyFigures('church_1', 'not_started', rows)).toEqual({ confirmed: 9, expected: 13 });
   });
-  it('is nothing for a church with no figure from them', () => {
-    expect(churchWeeks(rollups, 't.church_2', columns as never)).toBeNull();
+  it('is nothing for a church with no figure from them, or one to correct', () => {
+    expect(weeklyFigures('church_2', 'not_started', rows)).toBeNull();
+    expect(weeklyFigures('church_1', 'needs_correction', rows)).toBeNull();
   });
 });
 
@@ -53,4 +61,21 @@ it('opens the analysis only where the server says so', () => {
   expect(mayOpenAnalysis({ abilities: { treasury_analysis: true } })).toBe(true);
   expect(mayOpenAnalysis({ abilities: { treasury_analysis: false } })).toBe(false);
   expect(mayOpenAnalysis({})).toBe(false);
+});
+
+it('offers the analysis button only to whoever may read it, and it opens the analysis (L316.5)', () => {
+  session.user = { abilities: { treasury_analysis: false } };
+  expect(AnalysisButton()).toBeNull();
+  session.user = { abilities: { treasury_analysis: true } };
+  const button = AnalysisButton() as { props: { title: string; onPress: () => void } };
+  expect(button.props.title).toBe('p11.analysis.title');
+  button.props.onPress();
+  expect(push).toHaveBeenCalledWith('/(app)/treasury/analysis');
+});
+
+it('leads from a church list to the analysis only when a row has figures from weekly reports (L316.5)', () => {
+  const row = { church_id: 1, name: 'A', status: 'filled' as const };
+  expect(hasWeeklyRow([{ ...row, weekly: null }, row])).toBe(false);
+  expect(hasWeeklyRow(undefined)).toBe(false);
+  expect(hasWeeklyRow([row, { ...row, church_id: 2, weekly: { weeks_final: 1, weeks_expected: 4 } }])).toBe(true);
 });
