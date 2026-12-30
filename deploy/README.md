@@ -10,9 +10,9 @@
 
 ```bash
 # From the repo root, in Git Bash (Windows) or bash (Linux):
-./deploy/build-package.sh            # reuses app/dist if present
-./deploy/build-package.sh --rebuild  # force a fresh `expo export`
-./deploy/build-package.sh --api-url https://app.example.com/api/v1 --rebuild
+./deploy/build-package.sh               # always a fresh `expo export` of the commit being packaged
+./deploy/build-package.sh --reuse-dist  # reuse app/dist, only if this script built it from the same commit
+./deploy/build-package.sh --api-url https://app.example.com/api/v1
 ```
 
 Then follow **docs/deployment.md** step by step.

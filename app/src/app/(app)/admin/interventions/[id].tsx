@@ -16,6 +16,7 @@ import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
 import { ErrorState, SkeletonBlock } from '../../../../ui/states';
+import { withReference } from '../../../../lib/requestRef';
 
 /** How often the grant is asked about, so that a revoke closes the view. It records no look. */
 const CHECK_MS = 30_000;
@@ -59,7 +60,7 @@ export default function InterventionView() {
         <NeuButton title={t('access.close_view')} variant="secondary" onPress={back} />
       </GlassCard>
       {ended ? <Text accessibilityRole="alert" style={[styles.ended, { color: theme.text }]}>{t('access.ended')}</Text>
-        : grant.isError && !grant.data ? <ErrorState message={t('access.not_found')} onRetry={() => void grant.refetch()} />
+        : grant.isError && !grant.data ? <ErrorState message={withReference(t('access.not_found'), grant.error)} onRetry={() => void grant.refetch()} />
           : paper.error ? <ErrorState message={refusal(paper.error)} onRetry={() => void paper.refetch()} />
             : paper.data ? <PaperViewer paper={paper.data} readOnly />
               : <SkeletonBlock height={320} />}

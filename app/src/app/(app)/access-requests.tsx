@@ -20,6 +20,7 @@ import { NeuInput } from '../../ui/NeuInput';
 import { PageHeader } from '../../ui/PageHeader';
 import { Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, SkeletonList } from '../../ui/states';
+import { withReference } from '../../lib/requestRef';
 
 type Asked = { action: 'approve' | 'refuse' | 'revoke' | 'views'; item: Intervention };
 
@@ -69,7 +70,7 @@ function AccessRequests() {
       <PageHeader title={t('access.requests_title')} description={t('access.requests_hint')} />
       {linked.data ? item(linked.data, true) : null}
       {linked.isError ? <InlineMessage kind="error">{t('access.not_found')}</InlineMessage> : null}
-      {failed ? <ErrorState message={t('access.load_failed')} onRetry={() => { void waiting.refetch(); void live.refetch(); void history.refetch(); }} /> : null}
+      {failed ? <ErrorState message={withReference(t('access.load_failed'), waiting.error ?? live.error ?? history.error)} onRetry={() => { void waiting.refetch(); void live.refetch(); void history.refetch(); }} /> : null}
       {waiting.isPending ? <SkeletonList rows={3} /> : null}
       {waiting.data ? (
         <>
@@ -132,7 +133,7 @@ function ViewsDialog({ item, onClose }: { item: Intervention; onClose: () => voi
   return (
     <Modal visible title={t('access.views_title')} onClose={onClose}>
       {views.isPending ? <SkeletonList rows={2} /> : null}
-      {views.isError ? <InlineMessage kind="error">{t('access.load_failed')}</InlineMessage> : null}
+      {views.isError ? <InlineMessage kind="error">{withReference(t('access.load_failed'), views.error)}</InlineMessage> : null}
       {(views.data ?? []).map((v, i) => (
         <Text key={i} style={[styles.body, { color: theme.text }]}>{[dateTime(v.at), v.by?.name, t(`access.format_${v.format}`)].filter(Boolean).join(' · ')}</Text>
       ))}

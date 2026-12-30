@@ -10,10 +10,13 @@ use App\Models\Period;
 use App\Models\PeriodWaiver;
 use App\Models\Submission;
 use App\Models\User;
+use App\Services\System\AppVersions;
 use App\Services\Translations\FormLabels;
 use App\Services\Treasury\TreasuryRollups;
 use App\Support\ConferenceClock;
 use App\Support\FiscalCalendar;
+use App\Support\Observability\SlowQueries;
+use App\Support\Security\IpRanges;
 use App\Support\Settings\Registry;
 use App\Support\Settings\Settings;
 use Illuminate\Support\Facades\DB;
@@ -32,11 +35,15 @@ final class SettingsService
      *
      * @return list<array{key: string, items: list<array<string, mixed>>}>
      */
-    public static function groups(int $conferenceId): array
+    public static function groups(int $conferenceId, string $editor = Registry::EDITOR_ADMIN): array
     {
         $settings = Settings::instance();
         $groups = array_fill_keys(Registry::GROUPS, []);
         foreach (Registry::all() as $key => $entry) {
+            // Phase 10 (L278): the IT admin's screen leaves out the system settings of the owner portal.
+            if (! Registry::editableBy($key, $editor)) {
+                continue;
+            }
             $groups[$entry['group']][] = [
                 'key' => $key,
                 'type' => $entry['type'],
@@ -49,17 +56,23 @@ final class SettingsService
             ];
         }
 
-        return array_map(fn ($group) => ['key' => $group, 'items' => $groups[$group]], Registry::GROUPS);
+        // A group is listed only when it has a key this editor may change.
+        $listed = array_values(array_filter(Registry::GROUPS, fn ($group) => $groups[$group] !== []));
+
+        return array_map(fn ($group) => ['key' => $group, 'items' => $groups[$group]], $listed);
     }
 
     /**
      * @param  array<string, mixed>  $values  key => new value
      * @return list<string> keys that changed
      */
-    public static function update(User $actor, array $values): array
+    public static function update(User $actor, array $values, string $editor = Registry::EDITOR_ADMIN): array
     {
-        $conferenceId = (int) $actor->conference_id;
-        $clean = self::validate($conferenceId, $values);
+        // Phase 10 (L278): the owner portal's settings are the deployment's, kept with the home conference.
+        $conferenceId = $editor === Registry::EDITOR_PORTAL
+            ? (int) Settings::instance()->homeConferenceId()
+            : (int) $actor->conference_id;
+        $clean = self::validate($conferenceId, $values, $editor);
         $settings = Settings::instance();
 
         $changed = [];
@@ -108,8 +121,20 @@ final class SettingsService
             }
         });
         $settings->forget($conferenceId);
+        self::forgetCaches($changed);
 
         return $changed;
+    }
+
+    /** Phase 10: the values read through a cache or once per process start over when they change. */
+    private static function forgetCaches(array $changed): void
+    {
+        if (array_filter($changed, fn (string $k) => str_starts_with($k, 'app.')) !== []) {
+            AppVersions::forget();
+        }
+        if (in_array('health.slow_query_ms', $changed, true)) {
+            SlowQueries::forget();
+        }
     }
 
     /**
@@ -119,7 +144,7 @@ final class SettingsService
      * @param  array<string, mixed>  $values
      * @return array<string, mixed> normalised values
      */
-    public static function validate(int $conferenceId, array $values): array
+    public static function validate(int $conferenceId, array $values, string $editor = Registry::EDITOR_ADMIN): array
     {
         $errors = [];
         $clean = [];
@@ -134,6 +159,13 @@ final class SettingsService
             }
             if ($entry['type'] === 'read_only') {
                 $errors[$field] = 'This setting cannot be changed here.';
+
+                continue;
+            }
+            if (! Registry::editableBy($key, $editor)) {
+                $errors[$field] = $editor === Registry::EDITOR_ADMIN
+                    ? 'This setting is changed in the owner portal.'
+                    : 'This setting is changed in the app\'s settings.';
 
                 continue;
             }
@@ -233,6 +265,8 @@ final class SettingsService
         }
 
         return match ($entry['type']) {
+            'ip_list' => self::ipList($value),
+            'lines' => self::lines($value),
             'localized_text' => self::localizedText($value),
             'currencies' => self::denominations($conferenceId, $value),
             'fund_columns' => self::fundColumns($value),
@@ -241,6 +275,54 @@ final class SettingsService
             'figures' => self::figures($conferenceId, $value),
             default => [null, 'This setting cannot be changed here.'],
         };
+    }
+
+    /**
+     * Phase 10 (L267.4): IPv4 or IPv6 addresses or CIDR ranges, each once, in the order given.
+     *
+     * @return array{0: mixed, 1: ?string}
+     */
+    private static function ipList(mixed $value): array
+    {
+        if (! is_array($value) || ! array_is_list($value)) {
+            return [null, 'Give the addresses as a list.'];
+        }
+        $out = [];
+        foreach ($value as $item) {
+            $item = is_string($item) ? trim($item) : '';
+            if (! IpRanges::valid($item)) {
+                return [null, ($item === '' ? 'An empty line' : $item).' is not an IP address or a range (such as 41.210.0.0/16).'];
+            }
+            $out[IpRanges::normalise($item)] = true;
+        }
+
+        return [array_keys($out), null];
+    }
+
+    /**
+     * Phase 10 (L271.3): one line of text per item, each 3–300 characters, without control characters.
+     *
+     * @return array{0: mixed, 1: ?string}
+     */
+    private static function lines(mixed $value): array
+    {
+        if (! is_array($value) || ! array_is_list($value)) {
+            return [null, 'Give the lines as a list.'];
+        }
+        $out = [];
+        foreach ($value as $i => $line) {
+            $line = is_string($line) ? trim($line) : '';
+            $n = $i + 1;
+            if (mb_strlen($line) < 3 || mb_strlen($line) > 300) {
+                return [null, "Line {$n} must have 3 to 300 characters."];
+            }
+            if (preg_match('/[\x00-\x1F\x7F]/', $line) === 1) {
+                return [null, "Write line {$n} on one line, without control characters."];
+            }
+            $out[] = $line;
+        }
+
+        return [$out, null];
     }
 
     /**

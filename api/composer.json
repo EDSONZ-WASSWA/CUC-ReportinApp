@@ -15,6 +15,7 @@
         "laravel/tinker": "^2.10.1",
         "maatwebsite/excel": "^4.0",
         "minishlink/web-push": "^11.0",
+        "sentry/sentry-laravel": "^4.32",
         "spatie/laravel-permission": "^6.0"
     },
     "require-dev": {

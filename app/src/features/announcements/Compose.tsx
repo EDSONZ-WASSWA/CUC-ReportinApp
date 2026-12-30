@@ -10,6 +10,7 @@ import { NeuButton } from '../../ui/NeuButton';
 import { NeuInput } from '../../ui/NeuInput';
 import { NeuRadioChips } from '../../ui/NeuRadioChips';
 import { pickAttachment, useCreateAnnouncement, useUpdateAnnouncement, type Picked } from './api';
+import { withReference } from '../../lib/requestRef';
 import {
   AUDIENCES, BODY_MAX, EMPTY_COMPOSE, TITLE_MAX, audienceKey, composeFrom, composeReady, editReady,
   type ComposeState, type SentAnnouncement,
@@ -31,7 +32,7 @@ export function ComposeForm({ row, onDone }: { row?: SentAnnouncement; onDone?: 
   const ready = row ? editReady(state, row) : composeReady(state);
   const current = !removed && !picked ? row?.attachment ?? null : null;
 
-  const fail = (e: unknown) => setError(e instanceof ApiError ? t(`announcements.err.${e.code}`, { defaultValue: e.message }) : String(e));
+  const fail = (e: unknown) => setError(e instanceof ApiError ? withReference(t(`announcements.err.${e.code}`, { defaultValue: e.message }), e) : String(e));
   const set = (patch: Partial<ComposeState>) => { setState((s) => ({ ...s, ...patch })); setDone(null); setError(null); };
 
   const attach = () => {

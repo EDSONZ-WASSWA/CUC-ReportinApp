@@ -14,6 +14,7 @@ import { PageHeader } from '../../../../ui/PageHeader';
 import { Screen } from '../../../../ui/Screen';
 import { EmptyState, ErrorState, SkeletonBlock } from '../../../../ui/states';
 import { formName } from '../../../../lib/formName';
+import { withReference } from '../../../../lib/requestRef';
 
 /** A department's or office's form requests, and the versions waiting for its approval (D4, D27, L141). */
 export default function FormRequests() {
@@ -40,7 +41,7 @@ export default function FormRequests() {
 
       <Text style={[styles.section, { color: theme.text }]}>{t('builder.req.waiting')}</Text>
       {reviews.isLoading ? <SkeletonBlock lines={2} /> : null}
-      {reviews.isError ? <ErrorState message={t('builder.req.load_failed')} onRetry={() => reviews.refetch()} /> : null}
+      {reviews.isError ? <ErrorState message={withReference(t('builder.req.load_failed'), reviews.error)} onRetry={() => reviews.refetch()} /> : null}
       {reviews.data?.length === 0 ? <Text style={[styles.hint, { color: theme.textSoft }]}>{t('builder.req.nothing_waiting')}</Text> : null}
       {reviews.data?.map((r) => (
         <Pressable key={r.version_id} accessibilityRole="button" accessibilityLabel={`${formName(r.form)}: ${t('builder.review.open')}`} onPress={() => router.push(`/(app)/reviews/forms/${r.version_id}` as never)}>
@@ -58,7 +59,7 @@ export default function FormRequests() {
 
       <Text style={[styles.section, { color: theme.text, marginTop: 16 }]}>{t('builder.req.yours')}</Text>
       {requests.isLoading ? <SkeletonBlock lines={4} /> : null}
-      {requests.isError ? <ErrorState message={t('builder.req.load_failed')} onRetry={() => requests.refetch()} /> : null}
+      {requests.isError ? <ErrorState message={withReference(t('builder.req.load_failed'), requests.error)} onRetry={() => requests.refetch()} /> : null}
       {requests.data?.length === 0 ? <EmptyState title={t('builder.req.none')} hint={t('builder.req.none_hint')} /> : null}
       {requests.data?.map((r) => <RequestCard key={r.id} request={r} />)}
       <View style={{ height: 24 }} />

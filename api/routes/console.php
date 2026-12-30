@@ -53,6 +53,16 @@ Schedule::command('model:prune', ['--model' => [RevokedToken::class, LoginChalle
 Schedule::command('privacy:retention')->monthlyOn(1, '03:30')->timezone($tz);
 // ---- End of phase 11. ----
 
+// ---- Phase 10 (L268, L271, L276): the owner portal's health data and checks.
+// The request lines into hourly statistics and samples, then the error spike check (every 5 minutes).
+Schedule::command('requests:aggregate')->everyFiveMinutes()->withoutOverlapping();
+// Load, memory and disks; hourly also the database and storage sizes and the disk alert.
+Schedule::command('server:sample')->everyFiveMinutes()->withoutOverlapping();
+// The six suspicious-activity rules over the audit log (L283.3 added reset_pair).
+Schedule::command('security:scan')->hourly()->withoutOverlapping();
+// Request files 14 days, samples 30 days, hourly statistics and server samples 400 days.
+Schedule::command('health:prune')->dailyAt('03:20')->timezone($tz);
+
 // L252.1 (keep last): every task above records its last run in scheduled_task_runs, for the system
 // status page, through the scheduler's before, onSuccess and onFailure hooks.
 ScheduledTasks::track(app(ConsoleSchedule::class));

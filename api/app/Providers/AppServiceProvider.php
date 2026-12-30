@@ -10,6 +10,7 @@ use App\Services\Structure\StructureTimeline;
 use App\Services\Translations\Terms;
 use App\Support\CurrentConference;
 use App\Support\IdleTokens;
+use App\Support\Observability\SlowQueries;
 use App\Support\Security\BreachedPasswordVerifier;
 use App\Support\Settings\Settings;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -82,5 +83,16 @@ class AppServiceProvider extends ServiceProvider
             : Limit::none());
         // Phase 11 (L303.2): the givers type-ahead, 120 a minute per user (a typing treasurer).
         RateLimiter::for('giver-search', fn (Request $request) => Limit::perMinute(120)->by('giver-search:'.($request->user()?->id ?? $request->ip())));
+
+        // ---- Phase 10.
+        // L268.6: a query slower than health.slow_query_ms is written to the slow-query file.
+        SlowQueries::listen();
+        // L270.6: the offline queue's state, 30 an hour per session.
+        RateLimiter::for('sync-health', fn (Request $request) => Limit::perHour(30)
+            ->by('sync-health:'.($request->user()?->currentAccessToken()?->getKey() ?? $request->ip())));
+        // L276.2: the uptime check, 60 a minute per address, is throttled in Api\V1\HealthController
+        // after its database check (L283.14).
+        // L267.2: the portal's sign-in forms, 20 a minute per address (the account locks still apply).
+        RateLimiter::for('owner-sign-in', fn (Request $request) => Limit::perMinute(20)->by('owner-sign-in:'.$request->ip()));
     }
 }

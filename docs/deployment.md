@@ -112,6 +112,10 @@ Set at minimum:
 | `BACKUP_PUBLIC_KEY` | **required:** the system owners' public key from `php artisan backup:keypair`, run on the owners' own computer. Without it, every backup is refused (L242). The secret key never goes on the server. See `docs/backup-restore.md`. |
 | `OWNER_ALERT_EMAILS` | The owners' addresses, separated by commas. They are told when a backup fails or a support issue is escalated. |
 | `CUC_APP_VERSION` | Optional. The version shown when no release file exists (default `1.0.0`). |
+| `OWNER_PORTAL_HOST` | **Required for the owner portal (phase 10):** the owners' own subdomain, e.g. `owner.example.com`, lower case, no scheme. Empty: the portal is off. See §12. |
+| `SENTRY_LARAVEL_DSN` | Optional. The DSN of the API's Sentry project. Empty: nothing is sent. See §12. |
+| `SENTRY_ENVIRONMENT` | Optional. The environment name in Sentry; empty uses `APP_ENV`. |
+| `LOG_STACK` | `daily` as shipped (phase 10): one masked JSON log file a day, kept 14 days, read by the portal's log viewer. |
 
 Leave `QUEUE_CONNECTION=database`, `SESSION_DRIVER=database`,
 `CACHE_STORE=database`, `FILESYSTEM_DISK=local` as shipped — they are the
@@ -207,6 +211,9 @@ That single line covers everything (`api/routes/console.php`):
 - daily 06:30 and 07:00: `reports:notify-reminders` and `reports:notify-overdue`;
 - daily 08:00: `backup:remind`, which reminds the IT admins when no backup has succeeded in 26 hours;
 - hourly: `structure:apply-moves`, `users:lift-suspensions` and `auth:clear-resets`;
+- every 5 minutes (phase 10): `requests:aggregate` (the request lines into hourly figures and samples, and the error-spike alert) and `server:sample` (load, memory, disks; the database and file sizes hourly; the disk alert);
+- hourly (phase 10): `security:scan`, the six suspicious-activity rules of the owner portal (the sixth, `reset_pair`, from L283.3);
+- daily 03:20 (phase 10): `health:prune` (request files after 14 days, samples after 30, hourly figures after 400);
 - monthly: `periods:generate`.
 
 Daily times are in the conference time zone (setting `calendar.timezone`, D82).
@@ -247,8 +254,8 @@ Two layers:
 2. **Before release:** the placeholder files must be replaced with the real
    artwork — `app/assets/brand/sda-logo.placeholder.{png,svg}` (app bundle)
    and `api/resources/brand/sda-logo.placeholder.{png,svg}` (PDFs/exports).
-   This is a code change → rebuild `app/dist` (`npx expo export`) and re-run
-   `build-package.sh --rebuild`.
+   This is a code change → commit it and re-run `build-package.sh`, which
+   always makes a fresh `app/dist` of the commit it packages (phase 10).
 
 
 ### 11a. Build-time brand file (`app/brand.json`, phase 2, L15)
@@ -268,7 +275,64 @@ A copy of the app for another field edits only this file before building. Everyt
 user sees (conference name, app name inside the app, logo, letterhead, level names, currency,
 timezone, translations) is a setting the IT admin edits in the app, with no build.
 
-## 12. Verification checklist
+### 11b. The build's environment: release and Sentry (phase 10, L270, L274.4)
+
+`deploy/build-package.sh` exports the web app afresh every time, from the commit it packages,
+and writes the same commit into `api/release.json`. The web app compares the release it was built
+from with `GET /config`'s `app.release` and reloads once when they differ, so the two must come
+from one build. `--reuse-dist` reuses an existing `app/dist` only when this script built it from
+the same commit; otherwise it stops.
+
+Set these in the **build machine's environment** (the shell that runs `build-package.sh`, or the
+EAS build's environment for the phone apps) before building:
+
+| Variable | Needed | What it does |
+|---|---|---|
+| `EXPO_PUBLIC_SENTRY_DSN` | for crash reports | The DSN of the app's Sentry project. Without it, Sentry is not started in the app. It is public by design (it ends up in the app). |
+| `SENTRY_ORG` and `SENTRY_PROJECT` | for readable crash reports | The Sentry organisation and project slugs. Source maps are uploaded only when both are set. |
+| `SENTRY_AUTH_TOKEN` | with the two above | **Secret.** The Sentry token that uploads the source maps. Only in the build machine's environment: never in `.env`, `app.json`, `eas.json` or any other file in the repository. |
+| `SENTRY_URL` | only for a self-hosted Sentry | The server's address; the default is `https://sentry.io/`. |
+| `APP_COMMIT` | optional | The commit the app reports as its release. `build-package.sh` sets it itself; set it only for a build outside git. |
+
+## 12. The system owner portal, logs and Sentry (phase 10)
+
+The owner portal is a set of server pages for the system owners only (L266): health, logs,
+requests, app health, the audit log, security, incidents, platform, backups, user lookup, failed
+jobs, maintenance, privileged accounts and the system settings. It shows no report content and
+no member's giving (D2, L277).
+
+1. **The subdomain.** In cPanel → **Domains** (or **Subdomains**), create the owners' subdomain,
+   e.g. `owner.example.com`, with its **document root on `/home/USERNAME/api/public`**: the same
+   Laravel code as the API, through its own front controller. Turn on AutoSSL for it: the portal's
+   cookie is `Secure`, so the portal works only over HTTPS.
+2. **`.env`:** `OWNER_PORTAL_HOST=owner.example.com`, then (if config is cached)
+   `php artisan config:cache`. The portal answers only on that host; the app's API answers 404
+   there, and the portal's paths answer 404 on every other host.
+3. **Signing in.** A system owner signs in with the app account's email and password, then the
+   authenticator code, every time. The owner must have signed in to the app once and set up the
+   authenticator there first. Owners are made at the console: `php artisan users:privileged create --role=system_owner …`.
+4. **The IP allow-list** (portal → Settings → *Addresses allowed to open the portal*) is empty
+   as shipped, which lets any address in. If the owners shut themselves out, run at the server:
+   `php artisan owner:allowlist --clear`.
+5. **Logs.** `LOG_STACK=daily` writes `storage/logs/laravel-YYYY-MM-DD.log`, one masked JSON
+   record per line, kept 14 days (`LOG_DAILY_DAYS`). The request lines are
+   `storage/logs/requests-YYYY-MM-DD.jsonl` and the slow queries `storage/logs/slow-queries-YYYY-MM-DD.jsonl`,
+   kept 14 days by `health:prune`. None holds a body, a token, a password or a figure.
+6. **Uptime check.** Point the owners' external uptime service (any free one) at
+   `https://your-domain/api/v1/health`. It answers `200 {"status":"ok"}`, or `503 {"status":"unavailable"}`
+   when the database is down or the scheduler has not ticked for 10 minutes. Put the service's
+   status page address in portal → Settings → *Uptime check address*.
+7. **Sentry (optional, D90).** Create a free Sentry account and two projects (the API and the
+   app). Put the API project's DSN in `SENTRY_LARAVEL_DSN`, and set the app's build
+   environment as §11b says (`EXPO_PUBLIC_SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT`, the secret `SENTRY_AUTH_TOKEN`). The free plan has one user, so one owner holds the
+   login. Put the Sentry issues address in portal → Settings → *Sentry address*: the portal links to it
+   and copies nothing. Every event is scrubbed before it leaves the server (no body, cookie, header,
+   query string, binding, name or figure); there is no performance tracing.
+8. **The owners' alerts.** An error spike, a nearly full disk, a failed backup, an escalated
+   support issue and a deletion request of a privileged account go to `OWNER_ALERT_EMAILS` (or, while
+   it is empty, to the owners' own accounts). Portal → Alerts lists every alert sent.
+
+## 13. Verification checklist
 
 - [ ] `https://your-domain/` loads the login screen (SPA)
 - [ ] `https://your-domain/api/v1/push/config` returns JSON (API alive)
@@ -286,3 +350,10 @@ timezone, translations) is a setting the IT admin edits in the app, with no buil
       authenticator app enrols (L238)
 - [ ] A director's Home opens in under 2 seconds after the first visit
 - [ ] Admin → Settings → **Reporting starts on** is set to the go-live date, so earlier periods are not counted as missing (L215.2)
+- [ ] `https://owner.your-domain/` asks a system owner to sign in, then for the authenticator code, and opens the Health page (§12)
+- [ ] `https://owner.your-domain/api/v1/config` answers 404, and `https://your-domain/sign-in` is not the portal
+- [ ] `curl -s https://your-domain/api/v1/health` answers `{"status":"ok"}` a few minutes after the cron line runs
+- [ ] Portal → Platform → the mail, PDF and Excel checks all work
+- [ ] The package was built without `--reuse-dist`, or the script reported the same commit; `api/release.json`'s commit is the one deployed
+- [ ] With Sentry: the build environment had `EXPO_PUBLIC_SENTRY_DSN`, `SENTRY_ORG`, `SENTRY_PROJECT` and `SENTRY_AUTH_TOKEN` (§11b), the build log shows the source maps uploaded, and no file in the repository holds the token
+- [ ] With Sentry: `SENTRY_LARAVEL_DSN` is set on the server, and a test error appears in the API project without any body, query string or figure

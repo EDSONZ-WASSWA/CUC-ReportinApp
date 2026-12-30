@@ -1,7 +1,10 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
+import { noteRefusal } from './appGate';
+import { appHeaders, appIdentity } from './appHeaders';
 import { refuseToken, refuseUnsigned } from './meSession';
+import { requestIdOf, withReference } from './requestRef';
 import { detail } from './secondStep';
 import { emitPasswordChangeRequired, emitSecondStepEnrolmentRequired, isEnrolmentRequired, isPasswordChangeRequired } from './session';
 import { REQUEST_MS, TRANSFER_MS, withTimeLimit } from './timeLimit';
@@ -74,9 +77,28 @@ export class ApiError extends Error {
     message: string,
     public fields?: Record<string, string[]>,
     public details?: unknown,
+    /** `X-Request-Id` of the refused request (L269.3). */
+    public requestId?: string,
   ) {
-    super(message);
+    // The one place the message is built: every screen that shows it shows the reference too (L274.1).
+    // Field errors are the person's to fix, so they carry none.
+    super(code === 'validation_failed' || code === 'validation' ? message : withReference(message, requestId));
+    this.name = 'ApiError';
   }
+}
+
+/** A refused answer of a request made with `fetch` or a download: the gate hears of it (maintenance, update). */
+export function refusedError(
+  status: number,
+  error: { code?: string; message?: string; details?: unknown } | undefined,
+  headers: Parameters<typeof requestIdOf>[0],
+  fallbackCode: string,
+  fallbackMessage: string,
+): ApiError {
+  const code = String(error?.code ?? fallbackCode);
+  const message = String(error?.message ?? fallbackMessage);
+  noteRefusal(status, code, message, error?.details, appIdentity().client);
+  return new ApiError(status, code, message, undefined, error?.details, requestIdOf(headers));
 }
 
 type Options = {
@@ -120,7 +142,7 @@ export async function transfer<T>(run: (signal: AbortSignal) => Promise<T>): Pro
 }
 
 export async function api<T = unknown>(path: string, options: Options = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json', ...appHeaders() };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   let token: string | null = null;
   const sender = getOwner();
@@ -149,13 +171,15 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
 
   // Backend envelope (bootstrap/app.php): { error: { code, message, details } }.
   const err = (payload.error ?? {}) as { code?: string; message?: string; details?: unknown };
+  const requestId = response.ok ? undefined : requestIdOf(response.headers);
+  if (!response.ok) noteRefusal(response.status, err.code, String(err.message ?? ''), err.details, appIdentity().client);
 
   if (response.status === 401) {
     // L205, L207: a refused token ends the session (a closed account's data goes too); a refused sign-in
     // attempt says nothing about the stored one.
     if (token) await refuseToken({ getToken, clearToken }, token, err.code, sender, detail(err.details, 'reason'));
     else if (options.auth !== false) await refuseUnsigned({ getToken, clearToken }, sender);
-    throw new ApiError(401, String(err.code ?? 'unauthenticated'), String(err.message ?? 'Please sign in again.'), undefined, err.details);
+    throw new ApiError(401, String(err.code ?? 'unauthenticated'), String(err.message ?? 'Please sign in again.'), undefined, err.details, requestId);
   }
   if (response.status === 422) {
     // details is [{field, message}] — fold into {field: messages[]} for field errors.
@@ -168,7 +192,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
         }
       }
     }
-    throw new ApiError(422, String(err.code ?? 'validation'), String(err.message ?? 'Please check the highlighted fields.'), fields, err.details);
+    throw new ApiError(422, String(err.code ?? 'validation'), String(err.message ?? 'Please check the highlighted fields.'), fields, err.details, requestId);
   }
   if (!response.ok) {
     // D76: a temporary password is in force; the auth provider sends the user to "Choose a new password".
@@ -181,6 +205,7 @@ export async function api<T = unknown>(path: string, options: Options = {}): Pro
       String(err.message ?? 'Something went wrong. Please try again.'),
       undefined,
       err.details,
+      requestId,
     );
   }
   if (!options.anySession) await assertSameSession(token, sender);

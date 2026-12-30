@@ -17,6 +17,7 @@ import { useSent, useSentAction } from './api';
 import { AttachmentLink } from './Attachment';
 import { ComposeForm } from './Compose';
 import { audienceKey, sentActions, type SentAction, type SentAnnouncement } from './model';
+import { withReference } from '../../lib/requestRef';
 
 /** The caller's own announcements (the IT admin sees every author's, named), with Edit, Hide, Unhide and Delete. */
 export function SentList() {
@@ -37,7 +38,7 @@ export function SentList() {
     setFailed(null);
     action.mutate({ id: row.id, action: a }, {
       onSettled: () => setDeleting(null),
-      onError: (e) => setFailed(e instanceof ApiError ? t(`announcements.err.${e.code}`, { defaultValue: e.message }) : e.message),
+      onError: (e) => setFailed(e instanceof ApiError ? withReference(t(`announcements.err.${e.code}`, { defaultValue: e.message }), e) : e.message),
     });
   };
 

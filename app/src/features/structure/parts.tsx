@@ -13,6 +13,7 @@ import { Tag } from '../settings/parts';
 import type { RefList, SentRef } from './api';
 import { hiddenCount, knownError } from './model';
 import { formName } from '../../lib/formName';
+import { withReference } from '../../lib/requestRef';
 
 /** A dialog whose body scrolls when the preview is long (the shared Modal does not scroll). */
 export function Dialog({ visible, title, onClose, children, footer }: { visible: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
@@ -37,7 +38,7 @@ export function errorText(t: TFunction, error: unknown, vars: Record<string, unk
   const code = knownError(error);
   if (code) {
     const base = (error as ApiError).details as { min_date?: string; count?: number } | undefined;
-    return t(`structure.err.${code}`, { ...vars, min: base?.min_date ?? '', count: base?.count ?? 0 });
+    return withReference(t(`structure.err.${code}`, { ...vars, min: base?.min_date ?? '', count: base?.count ?? 0 }), error);
   }
   if (error instanceof ApiError) {
     const first = error.fields ? Object.values(error.fields).flat()[0] : undefined;

@@ -1,5 +1,7 @@
 <?php
 
+use App\Support\Logging\Masking;
+use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -63,6 +65,8 @@ return [
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            // Phase 10 (L269.2): every record masked before it is written.
+            'tap' => [Masking::class],
         ],
 
         'daily' => [
@@ -71,6 +75,9 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
+            // Phase 10 (L269.1, L269.2): one JSON record per line, for the portal's log viewer, masked.
+            'formatter' => JsonFormatter::class,
+            'tap' => [Masking::class],
         ],
 
         'slack' => [
@@ -80,6 +87,7 @@ return [
             'emoji' => env('LOG_SLACK_EMOJI', ':boom:'),
             'level' => env('LOG_LEVEL', 'critical'),
             'replace_placeholders' => true,
+            'tap' => [Masking::class],
         ],
 
         'papertrail' => [
@@ -92,6 +100,7 @@ return [
                 'connectionString' => 'tls://'.env('PAPERTRAIL_URL').':'.env('PAPERTRAIL_PORT'),
             ],
             'processors' => [PsrLogMessageProcessor::class],
+            'tap' => [Masking::class],
         ],
 
         'stderr' => [
@@ -103,6 +112,7 @@ return [
             ],
             'formatter' => env('LOG_STDERR_FORMATTER'),
             'processors' => [PsrLogMessageProcessor::class],
+            'tap' => [Masking::class],
         ],
 
         'syslog' => [
@@ -110,12 +120,14 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'facility' => env('LOG_SYSLOG_FACILITY', LOG_USER),
             'replace_placeholders' => true,
+            'tap' => [Masking::class],
         ],
 
         'errorlog' => [
             'driver' => 'errorlog',
             'level' => env('LOG_LEVEL', 'debug'),
             'replace_placeholders' => true,
+            'tap' => [Masking::class],
         ],
 
         'null' => [

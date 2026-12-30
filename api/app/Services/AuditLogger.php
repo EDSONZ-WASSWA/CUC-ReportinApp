@@ -28,6 +28,12 @@ final class AuditLogger
         }
     }
 
+    /** A value of the context within() set for the entries being written (`via`, `operator`), or null. */
+    public static function contextValue(string $key): mixed
+    {
+        return self::$context[$key] ?? null;
+    }
+
     /** @param array<string, mixed> $meta */
     public static function record(string $action, ?int $conferenceId, ?int $userId, ?string $subjectType = null, int|string|null $subjectId = null, array $meta = [], ?Request $request = null): void
     {

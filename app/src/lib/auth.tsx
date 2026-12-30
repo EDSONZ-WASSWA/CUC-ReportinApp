@@ -4,9 +4,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Platform } from 'react-native';
 
 import { useOnline } from '../offline/net';
+import { startSyncHealth } from '../offline/syncHealth';
 import { getOwner, setOwner } from '../offline/owner';
 import { sendQueued } from '../offline/send';
 import { api, ApiError, assertSignedIn } from './api';
+import { gateNow, subscribeGate } from './appGate';
 import './exportsFolder';
 import { watchOtherTabs } from './otherTabs';
 import { challengeIn, clientFor, type Challenge, type Method } from './secondStep';
@@ -52,6 +54,8 @@ type AuthState = {
   offline: boolean;
   /** L205: the server answered with a 5xx (maintenance included). */
   serverDown: boolean;
+  /** The signed-in user entered their password in this run (not a session restored at start-up, L279.1). */
+  freshSignIn: boolean;
   /** L207.1: the account was found deactivated or rejected and its data has left the device. */
   closed: boolean;
   /** L246.4: the account is suspended; `until` is the last day, when the sign-in named it. */
@@ -91,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [closed, setClosed] = useState(false);
   const [suspended, setSuspended] = useState<{ until: string | null } | null>(null);
   const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [freshId, setFreshId] = useState<number | null>(null);
   // Whose challenge it is, for an account closed between the two steps.
   const identifierRef = useRef('');
   const online = useOnline();
@@ -128,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       onSessionEnded(() => {
         heldRef.current = null;
         setOwner(null);
+        setFreshId(null);
         show(null);
         setOffline(false);
         setServerDown(false);
@@ -195,6 +201,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (cameBack(sender !== null, online) && sender !== null) void send(sender);
   }, [cameBack, sender, online, send]);
 
+  // Maintenance or a needed update kept changes waiting: once it is over they are sent (L274.3).
+  useEffect(() => {
+    let blocked = !!(gateNow().maintenance || gateNow().update);
+    return subscribeGate(() => {
+      const now = !!(gateNow().maintenance || gateNow().update);
+      if (blocked && !now) {
+        void refresh();
+        if (sender !== null) void send(sender);
+      }
+      blocked = now;
+    });
+  }, [sender, send, refresh]);
+
+  // L270.6: the state of the offline queue, for the owner portal.
+  useEffect(
+    () => (sender === null ? undefined : startSyncHealth(sender, (health) => api('me/sync-health', { method: 'POST', body: health }))),
+    [sender],
+  );
+
   useEffect(() => {
     if (!offline) return undefined;
     const timer = setInterval(() => void refresh(), STALE_RETRY_MS);
@@ -244,6 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await rememberSignIn(data.user);
     heldRef.current = data.token;
     noteSessionEnd(null);
+    setFreshId(data.user.id);
     show(data.user);
     setOffline(false);
     setServerDown(false);
@@ -321,6 +347,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     if (!(await signOutSession({ getToken, clearToken }, who, sent))) return;
     heldRef.current = null;
+    setFreshId(null);
     show(null);
     setOffline(false);
     setServerDown(false);
@@ -328,9 +355,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const can = useCallback((permission: string) => user?.permissions.includes(permission) ?? false, [user]);
 
+  const freshSignIn = user !== null && freshId === user.id;
   const value = useMemo(
-    () => ({ user, loading, offline, serverDown, closed, suspended, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can }),
-    [user, loading, offline, serverDown, closed, suspended, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can],
+    () => ({ user, loading, offline, serverDown, closed, suspended, freshSignIn, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can }),
+    [user, loading, offline, serverDown, closed, suspended, freshSignIn, signIn, challenge, verifySecondStep, emailSecondStepCode, cancelSecondStep, signOut, refresh, can],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

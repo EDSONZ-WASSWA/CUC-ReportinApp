@@ -6,6 +6,7 @@ import { useDesignForm } from '../../../../features/builder/api';
 import { BuilderScreen } from '../../../../features/builder/BuilderScreen';
 import { EmptyState, ErrorState, SkeletonBlock } from '../../../../ui/states';
 import { Screen } from '../../../../ui/Screen';
+import { withReference } from '../../../../lib/requestRef';
 
 /** Form builder route: loads the form and hands the draft (else the published version) to the builder. */
 export default function DesignEditor() {
@@ -15,7 +16,7 @@ export default function DesignEditor() {
   const [discards, setDiscards] = useState(0);
 
   if (detail.isLoading) return <Screen><SkeletonBlock lines={5} /></Screen>;
-  if (detail.isError || !detail.data) return <Screen><ErrorState message={t('admin.load_form_failed')} onRetry={() => detail.refetch()} /></Screen>;
+  if (detail.isError || !detail.data) return <Screen><ErrorState message={withReference(t('admin.load_form_failed'), detail.error)} onRetry={() => detail.refetch()} /></Screen>;
 
   const source = detail.data.draft?.definition ?? detail.data.published?.definition ?? null;
   if (!source) return <Screen><EmptyState title={t('admin.nothing_to_edit')} hint={t('admin.nothing_to_edit_hint')} /></Screen>;

@@ -17,6 +17,8 @@ export type AppNotification = {
 export function notificationHref(n: Pick<AppNotification, 'type' | 'data'>): string | null {
   // A push carries `data` alone; it names the type there (phase 9). Older ones do not.
   const type = n.type || (typeof n.data?.type === 'string' ? n.data.type : '');
+  // L274.3: the IT admin's notices of maintenance have nothing to open.
+  if (type === 'maintenance_started' || type === 'maintenance_ended') return null;
   // G9, before `submission_id`: notices written earlier still carry one. A request opens the decision
   // (the recipients' Access requests), a decision opens the requester's own request.
   const iid = n.data?.intervention_id;

@@ -2,8 +2,10 @@
 
 namespace App\Exceptions;
 
+use App\Support\Owner\OwnerHost;
 use Exception;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * A typed, expected failure. Rendered as { error: { code, message, details } } with a translated
@@ -41,6 +43,24 @@ class AppException extends Exception
         return $e;
     }
 
+    /**
+     * Phase 10 (L274.3): `503 maintenance`, worded with the window's own English text, its texts per
+     * language in the details; the app asks again after a minute.
+     *
+     * @param  array{message: array{en: string, lg: ?string}, started_at: ?string, expected_end_at: ?string}  $window
+     */
+    public static function maintenance(array $window): self
+    {
+        $e = new self(503, 'maintenance', details: [
+            'message' => $window['message'], 'started_at' => $window['started_at'], 'expected_end_at' => $window['expected_end_at'],
+        ], headers: ['Retry-After' => '60']);
+        if (($window['message']['en'] ?? '') !== '') {
+            $e->message = $window['message']['en'];
+        }
+
+        return $e;
+    }
+
     public static function conflict(string $code, mixed $details = null): self
     {
         return new self(409, $code, details: $details);
@@ -71,8 +91,13 @@ class AppException extends Exception
             details: ['field' => 'answers', 'warning' => $first, 'warnings' => $list]);
     }
 
-    public function render(): JsonResponse
+    /** On the owner portal's host the portal renders its own page instead (phase 10, OwnerErrors). */
+    public function render(?Request $request = null): ?JsonResponse
     {
+        if ($request !== null && OwnerHost::matches($request)) {
+            return null;
+        }
+
         return response()->json(
             ['error' => ['code' => $this->errorCode, 'message' => $this->getMessage(), 'details' => $this->details]],
             $this->status,

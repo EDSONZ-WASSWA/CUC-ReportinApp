@@ -42,6 +42,7 @@ import type { ChurchRowStatus } from '../../../../features/forms/churchStatus';
 import { useTerms } from '../../../../i18n/useTerms';
 import { ApiError } from '../../../../lib/api';
 import { clearQueue, collapseQueue, getQueue } from '../../../../offline/queue';
+import { settleQueue } from '../../../../offline/syncHealth';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
 import { Screen } from '../../../../ui/Screen';
@@ -295,7 +296,7 @@ export default function FillScreen() {
           const nextNa = { ...serverMarks, ...naTouchedRef.current };
           naFlagsRef.current = nextNa;
           setNaFlags(nextNa);
-          if (asked.owner !== null) void clearQueue(id, asked.owner);
+          if (asked.owner !== null) void settleQueue(id, asked.owner);
           setPendingCount(dirty.length);
           const merged = after.answers;
           for (const p of split.dropped) {

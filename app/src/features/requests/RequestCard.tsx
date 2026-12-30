@@ -22,6 +22,7 @@ import { canAddScans, isClosed, timeline } from './model';
 import { MAX_SCANS, pickAndUploadScan } from './scans';
 import { formName } from '../../lib/formName';
 import { useQueryClient } from '@tanstack/react-query';
+import { withReference } from '../../lib/requestRef';
 
 const kb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
@@ -45,7 +46,7 @@ export function RequestCard({ request: r }: { request: FormRequest }) {
       await pickAndUploadScan(r.id);
       await qc.invalidateQueries({ queryKey: ['form-requests'] });
     } catch (e) {
-      if (!(e instanceof ApiError && e.code === 'cancelled')) setError(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : t('builder.req.scan_failed'));
+      if (!(e instanceof ApiError && e.code === 'cancelled')) setError(e instanceof ApiError ? withReference(t(`builder.err.${e.code}`, { defaultValue: e.message }), e) : t('builder.req.scan_failed'));
     } finally {
       setBusy(false);
     }
@@ -53,7 +54,7 @@ export function RequestCard({ request: r }: { request: FormRequest }) {
 
   const openFile = async (id: number, name: string) => {
     setError(null);
-    try { await downloadExport(`form-requests/${r.id}/files/${id}`, name); } catch { setError(t('builder.req.scan_failed')); }
+    try { await downloadExport(`form-requests/${r.id}/files/${id}`, name); } catch (e) { setError(withReference(t('builder.req.scan_failed'), e)); }
   };
 
   return (
@@ -107,7 +108,7 @@ export function RequestCard({ request: r }: { request: FormRequest }) {
               setError(null);
               withdraw.mutate(r.id, {
                 onSuccess: () => setConfirmWithdraw(false),
-                onError: (e) => { setConfirmWithdraw(false); setError(e instanceof ApiError ? t(`builder.err.${e.code}`, { defaultValue: e.message }) : t('builder.actions.failed')); },
+                onError: (e) => { setConfirmWithdraw(false); setError(e instanceof ApiError ? withReference(t(`builder.err.${e.code}`, { defaultValue: e.message }), e) : t('builder.actions.failed')); },
               });
             }}
           />

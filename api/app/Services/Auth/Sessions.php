@@ -9,6 +9,7 @@ use App\Services\AuditLogger;
 use App\Services\NotificationService;
 use App\Support\Access;
 use App\Support\ConferenceClock;
+use App\Support\Observability\AppClient;
 use App\Support\Security\UserAgentLabel;
 use App\Support\Settings\Settings;
 use Carbon\CarbonImmutable;
@@ -23,7 +24,8 @@ use Laravel\Sanctum\PersonalAccessToken;
  * - web, `privileged` (system owners, IT admins, the three officers): `session.web_idle_minutes_privileged` idle;
  * - web, `other`: `session.web_idle_minutes_other` idle;
  * - both web classes end `session.web_max_hours` after sign-in;
- * - `native` (ios, android): no idle limit until the app lock exists (L256.2), `session.native_days` in all.
+ * - `native` (ios, android): `session.phone_idle_days` idle since the app lock exists (L279.5; none
+ *   before it, L256.2), `session.native_days` in all.
  * A token from before phase 9 (no class) is a web session of the strictest class (L256.1).
  */
 final class Sessions
@@ -64,11 +66,12 @@ final class Sessions
         return in_array($client, self::CLIENTS, true) ? $client : 'web';
     }
 
-    /** Minutes without use after which the session ends, or null (phones). Read on every request. */
+    /** Minutes without use after which the session ends. Read on every request. */
     public static function idleMinutes(string $class, ?int $conferenceId): ?int
     {
         return match ($class) {
-            self::NATIVE => null,
+            // L279.5: the app lock guards an unattended phone; the session ends after days unused.
+            self::NATIVE => self::setting('session.phone_idle_days', $conferenceId) * 1440,
             self::OTHER => self::setting('session.web_idle_minutes_other', $conferenceId),
             default => self::setting('session.web_idle_minutes_privileged', $conferenceId),
         };
@@ -150,9 +153,12 @@ final class Sessions
 
         $issued = $user->createToken(mb_substr(trim((string) $deviceName) ?: $client, 0, 100), ['*'], self::absoluteEnd($class, $user->conference_id, $now));
         $session = $issued->accessToken;
+        // L270.5: the app version the session signed in with (`X-App-Version`), kept current by RequestLog.
+        $version = AppClient::version($request);
         $session->forceFill([
             'client' => $client, 'session_class' => $class, 'device_id_hash' => $deviceIdHash,
             'label' => $label, 'ip_hint' => self::ipHint($request->ip()),
+            'app_version' => $version['version'], 'app_build' => $version['build'],
         ])->save();
         self::rememberDevice($user, $deviceIdHash, $client, $label, $now);
         $user->forceFill(['last_login_at' => $now])->save();

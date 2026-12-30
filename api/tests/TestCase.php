@@ -19,15 +19,19 @@ use App\Services\Structure\StructureTimeline;
 use App\Support\Access;
 use App\Support\ConferenceClock;
 use App\Support\CurrentConference;
+use App\Support\Observability\SlowQueries;
 use App\Support\Security\BackupCipher;
 use App\Support\Security\Base32;
 use App\Support\Security\Totp;
 use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Http;
 use Spatie\Permission\PermissionRegistrar;
+use Throwable;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -80,6 +84,111 @@ abstract class TestCase extends BaseTestCase
         return self::$backupKeypair ??= sodium_crypto_box_keypair();
     }
 
+    /** Whether this process has decided on CUC_TEST_REUSE_DB already (L282). */
+    private static bool $reuseDecided = false;
+
+    /**
+     * L282: `CUC_TEST_REUSE_DB=1` lets a run reuse a test database that an earlier run migrated and
+     * seeded, instead of RefreshDatabase's `migrate:fresh --seed` (up to an hour on a slow disk). Off
+     * by default; for iteration runs while building only (D94). The final full run of every suite,
+     * and any run that proves a pull request, rebuilds from scratch.
+     *
+     * The database is reused only when its `migrations` table lists exactly the migration files in
+     * database/migrations, the seed is there (a conference exists) and (L283.13) the fingerprint
+     * the last rebuild of this database left matches the tree now: the content of every file in
+     * database/migrations, database/seeders and database/forms, and SUITE_NOW. Otherwise the run
+     * rebuilds as usual. A rebuild deletes the fingerprint first and writes it once the migrations
+     * and the seed have run, so a rebuild that failed half-way is never reused. Each test still
+     * runs in its own transaction, rolled back after it, and the seed depends only on SUITE_NOW, so
+     * a reused database starts every test as a rebuilt one would.
+     *
+     *     CUC_TEST_REUSE_DB=1 DB_DATABASE=cuc_v3_testing timeout 1500 php artisan test --compact tests/Feature/X.php
+     */
+    protected function refreshApplication(): void
+    {
+        parent::refreshApplication();
+
+        // Decided once a process, by the first test that refreshes the database.
+        if (self::$reuseDecided || ! in_array(RefreshDatabase::class, class_uses_recursive(static::class), true)) {
+            return;
+        }
+        self::$reuseDecided = true;
+        $wanted = in_array(Env::get('CUC_TEST_REUSE_DB'), ['1', true], true);
+        if ($wanted && $this->databaseMatchesMigrations() && $this->fingerprintMatches()) {
+            RefreshDatabaseState::$migrated = true;
+            fwrite(STDERR, "CUC_TEST_REUSE_DB: reusing the migrated test database.\n");
+
+            return;
+        }
+        if ($wanted) {
+            fwrite(STDERR, "CUC_TEST_REUSE_DB: the test database does not match the tree; rebuilding.\n");
+        }
+        // The rebuild runs in setUpTraits, after this; its fingerprint is written once it is done.
+        $path = $this->fingerprintPath();
+        @unlink($path);
+        $this->afterApplicationCreated(function () use ($path) {
+            if (RefreshDatabaseState::$migrated) {
+                @mkdir(dirname($path), 0775, true);
+                @file_put_contents($path, self::treeFingerprint());
+            }
+        });
+    }
+
+    /** Where the last rebuild of this test database left its fingerprint. */
+    private function fingerprintPath(): string
+    {
+        $database = preg_replace('/[^A-Za-z0-9_]/', '_', (string) $this->app['db']->connection()->getDatabaseName());
+
+        return storage_path('framework/testing/reuse-'.$database.'.sha256');
+    }
+
+    private function fingerprintMatches(): bool
+    {
+        $path = $this->fingerprintPath();
+
+        return is_file($path) && hash_equals(self::treeFingerprint(), trim((string) file_get_contents($path)));
+    }
+
+    /** L283.13: what the seeded database is built from, by content: migrations, seeders, forms and SUITE_NOW. */
+    private static function treeFingerprint(): string
+    {
+        $parts = [];
+        foreach (['migrations', 'seeders', 'forms'] as $folder) {
+            $root = database_path($folder);
+            if (! is_dir($root)) {
+                continue;
+            }
+            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
+            foreach ($files as $file) {
+                if ($file->isFile()) {
+                    $relative = $folder.'/'.str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
+                    $parts[$relative] = hash_file('sha256', $file->getPathname());
+                }
+            }
+        }
+        ksort($parts);
+        $parts['suite_now'] = self::suiteNow()->toIso8601String();
+
+        return hash('sha256', (string) json_encode($parts));
+    }
+
+    /** Does the test database hold exactly the tree's migrations, and the seed? */
+    private function databaseMatchesMigrations(): bool
+    {
+        try {
+            $db = $this->app['db']->connection();
+            if (! $db->getSchemaBuilder()->hasTable('migrations') || ! $db->getSchemaBuilder()->hasTable('conferences')) {
+                return false;
+            }
+            $ran = $db->table('migrations')->pluck('migration')->map(fn ($m) => (string) $m)->sort()->values()->all();
+            $files = collect(glob(database_path('migrations/*.php')) ?: [])->map(fn ($f) => basename($f, '.php'))->sort()->values()->all();
+
+            return $ran !== [] && $ran === $files && $db->table('conferences')->exists();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
     protected function setUp(): void
     {
         // Before the application boots, so the seed (published versions, governing form shape,
@@ -103,7 +212,11 @@ abstract class TestCase extends BaseTestCase
             // The PHP dumper reads through the test's own connection, so a dump holds the test's rows;
             // mysqldump would read only what is committed. A path that is no file turns it off.
             'backup.mysqldump' => storage_path('framework/testing/no-mysqldump'),
+            // Phase 10 (L268, L269): a test that turns request lines on writes them here.
+            'cuc.observability.directory' => storage_path('framework/testing/observability'),
+            'cuc.observability.offsets' => storage_path('framework/testing/observability/offsets.json'),
         ]);
+        SlowQueries::forget();
     }
 
     /** The faked range answer of the breached-password service: SUFFIX:COUNT lines for the prefix. */

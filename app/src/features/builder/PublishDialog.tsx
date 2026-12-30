@@ -19,6 +19,7 @@ import { ApprovalFields } from '../reporting/ApprovalFields';
 import { approvalBody, approvalReady, EMPTY_APPROVAL, type Approval as PolicyApproval } from '../reporting/model';
 import { useImpact, type Approval } from './api';
 import { ImpactSummaryView } from './ImpactSummary';
+import { withReference } from '../../lib/requestRef';
 
 type Props = {
   visible: boolean;
@@ -55,7 +56,7 @@ export function PublishDialog({ visible, onClose, formKey, version, approval, bu
         {approval?.note ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('builder.publish.note', { note: approval.note })}</Text> : null}
         <Text style={[styles.head, { color: theme.text }]}>{t('builder.publish.what_happens')}</Text>
         {impact.isLoading ? <SkeletonBlock lines={3} /> : null}
-        {impact.isError ? <InlineMessage kind="error">{t('builder.publish.impact_failed')}</InlineMessage> : null}
+        {impact.isError ? <InlineMessage kind="error">{withReference(t('builder.publish.impact_failed'), impact.error)}</InlineMessage> : null}
         {impact.data ? (
           <>
             <Text style={[styles.hint, { color: theme.textSoft }]}>

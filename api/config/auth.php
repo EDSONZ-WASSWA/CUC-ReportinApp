@@ -42,6 +42,13 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // Phase 10 (L267.1): the owner portal's own guard, a session under its own cookie on the
+        // owner host only. Sanctum never reads it (config/sanctum.php `guard` stays ['web']).
+        'owner' => [
+            'driver' => 'session',
+            'provider' => 'users',
+        ],
     ],
 
     /*
