@@ -6,6 +6,7 @@ use App\Services\AuditLogger;
 use App\Services\BackupService;
 use App\Support\Observability\RequestLines;
 use App\Support\Owner\OwnerHost;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -108,7 +109,11 @@ it('sweeps every GET page of the owner portal as a system owner and finds neithe
     }
     array_push($uris, '/?range=hour', '/?range=month', '/logs?q=Quillfeather', '/requests?status=sample', '/requests?route=api/v1/submissions/{submission}',
         '/audit?category=reports', '/audit?subject_type=submission&subject_id='.$sentinel->id, '/audit?preset=giving_views',
-        '/users?q=Quillfeather', '/users?q='.urlencode((string) $pastor->email), "/jobs/{$uuid}/confirm?action=forget", '/security?state=reviewed');
+        '/users?q=Quillfeather', '/users?q='.urlencode((string) $pastor->email), "/jobs/{$uuid}/confirm?action=forget", '/security?state=reviewed',
+        // L340.6: the retention confirm pages.
+        "/retention/confirm?conference_id={$cuc}&action=confirm", "/retention/confirm?conference_id={$cuc}&action=withdraw");
+    // L340.7: no page is turned away by a rate limit before it is checked.
+    $this->withoutMiddleware(ThrottleRequests::class);
 
     $statuses = [];
     foreach (array_unique($uris) as $uri) {
@@ -126,8 +131,9 @@ it('sweeps every GET page of the owner portal as a system owner and finds neithe
         }
         expect(p10nLeaks($body))->toBe([], "GET {$uri} ({$response->getStatusCode()}) shows a sentinel");
     }
+    expect(array_keys(array_filter($statuses, fn (int $status) => $status === 429)))->toBe([]);
     foreach (['/', '/logs', '/requests', '/audit', '/audit?category=reports', '/jobs', "/users/{$pastor->id}", "/incidents/{$incident->id}",
-        "/backups/{$backup->id}", '/platform', '/settings', '/retention', '/alerts', '/app-health', '/app-versions'] as $uri) {
+        "/backups/{$backup->id}", '/platform', '/settings', '/retention', "/retention/confirm?conference_id={$cuc}&action=confirm", '/alerts', '/app-health', '/app-versions'] as $uri) {
         expect($statuses[$uri] ?? null)->toBe(200, "GET {$uri}");
     }
     expect(count($statuses))->toBeGreaterThan(40);

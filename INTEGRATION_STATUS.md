@@ -11,6 +11,8 @@ What is done, in progress and open. Every agent updates this at the end of its w
   - `Phase9ConfigTest` now expects the combined group order.
   - The IT admin's no-content sweep runs again, with a sentinel giver. It found no leak. It also needed a recent scheduler tick, because phase 10's `/health` answers 503 without one, and no rate limit on its requests, because phase 11's files made `throttle:compiled-files` answer 429 before those routes were checked.
   - The owner portal has a `/retention` page. It confirms or withdraws through the same service as `POST /admin/privacy/retention-confirmed`, now `Retention::confirm`.
+  - L340.6: each confirmation and withdrawal is behind a confirm page (`/retention/confirm`), which says what a run removes and from which year. It shows no counts: only a full run of the retention job counts rows, too heavy for a page and unsafe on a confirmed conference.
+  - L340.7: the route sweeps that send a request to every route run without the request throttle and fail on any 429: the IT admin's no-content sweep, the portal's no-content sweep and the second-step sweep (`Phase9ReviewFixesTest`). No other test walks the route table. The G1 giving tests call named routes and assert exact statuses, so a 429 already fails them. None of the sweeps found a fault.
 - **Checks (D94, targeted):** listed in the pull request. The full system test (D85) runs on this branch when the owner says so.
 
 ## Branch `p11/treasury` (phase 11, in PRs #67, #69, #71, #75, #76, #79–#92 and the final part): the church treasurer's weekly report, givers, roll-ups, the Executive Treasurer's workspace and church auditors — ready for review
