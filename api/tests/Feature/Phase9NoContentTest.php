@@ -2,15 +2,18 @@
 
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Models\AuditLog;
+use App\Models\Church;
 use App\Models\Conference;
 use App\Models\Department;
 use App\Models\Form;
+use App\Models\Giver;
 use App\Models\Intervention;
 use App\Models\Submission;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\BackupService;
 use App\Support\CurrentConference;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -113,12 +116,19 @@ it('sweeps every GET route as the IT admin and finds neither sentinel in any ans
     expect($backup->status)->toBe('succeeded');
 
     $form = Form::withoutGlobalScope('conference')->findOrFail($sentinel->form_id);
-    $church = DB::table('churches')->where('district_id', $district->id)->whereNull('deleted_at')->value('id') ?? 999999;
+    $church = DB::table('churches')->where('district_id', $district->id)->whereNull('deleted_at')->value('id')
+        ?? app(CurrentConference::class)->within($conferenceId, fn () => Church::query()->create(['district_id' => $district->id, 'name' => 'P9N Sentinel Church', 'type' => 'organised'])->id);
+    // L340.3: a giver of the sentinel church named with the sentinel name, so the givers routes
+    // (phase 11, L303) are swept too and never show the name to the IT admin.
+    $giver = app(CurrentConference::class)->within($conferenceId, fn () => Giver::query()->create([
+        'conference_id' => $conferenceId, 'church_id' => $church, 'name' => SENTINEL_MEMBER, 'name_normalised' => Giver::normalise(SENTINEL_MEMBER),
+        'gender' => 'M', 'notice_version' => 1, 'informed_at' => now(), 'added_by' => $pastor->id,
+    ]));
     $department = Department::withoutGlobalScope('conference')->where('conference_id', $conferenceId)->value('id');
     $values = [
         'announcement' => [999999], 'attachment' => [999999], 'backup' => [$backup->id], 'church' => [$church],
         'department' => [$department], 'district' => [$district->id], 'file' => [1], 'id' => [$district->id],
-        'format' => ['pdf', 'xlsx'], 'kind' => ['zones', 'districts', 'types', 'churches'],
+        'format' => ['pdf', 'xlsx'], 'giver' => [$giver->id], 'kind' => ['zones', 'districts', 'types', 'churches'],
         'intervention' => [$intervention->id], 'issue' => [$issue], 'locale' => ['en'], 'period' => [$sentinel->period_id],
         'submission' => [$sentinel->id, $returned->id], 'token' => ['p9n-no-such-token'],
         'user' => [$pastor->id, $admin->id, $officer->id], 'versionId' => [$sentinel->form_version_id],
@@ -153,9 +163,18 @@ it('sweeps every GET route as the IT admin and finds neither sentinel in any ans
         '/api/v1/admin/users?search=a', "/api/v1/submissions/{$sentinel->id}/paper?names=1",
         '/api/v1/admin/security/events?per_page=200', '/api/v1/admin/security/summary?days=90',
         '/api/v1/admin/support-issues?search=Quillfeather',
+        "/api/v1/churches/{$church}/givers?q=Quillfeather", "/api/v1/churches/{$church}/givers?include_merged=1",
     );
     // The support log's own routes, which show the issue's text to its writer (L253).
     $supportLog = ['/api/v1/admin/support-issues', "/api/v1/admin/support-issues/{$issue}", '/api/v1/admin/support-issues?search=Quillfeather'];
+
+    // Phase 10's /health answers 503 until the scheduler has ticked in the last 10 minutes (L276.2):
+    // the sweep runs on a system whose scheduler runs, so every route answers as it does in use.
+    DB::table('scheduled_task_runs')->insert(['command' => 'p9n:tick', 'last_started_at' => now()->subMinute(), 'last_finished_at' => now()->subMinute(),
+        'last_result' => 'success', 'created_at' => now(), 'updated_at' => now()]);
+    // Phase 11 adds files under `throttle:compiled-files` (10 a minute): without this, the sweep's
+    // later files answer 429 and are never checked. The rate limits are tested where they are set.
+    $this->withoutMiddleware(ThrottleRequests::class);
 
     $statuses = [];
     foreach (array_unique($uris) as $uri) {
@@ -171,19 +190,25 @@ it('sweeps every GET route as the IT admin and finds neither sentinel in any ans
         }
         expect(p9nLeaks(p9nBody($response)))->toBe([], "GET {$uri} ({$response->getStatusCode()}) shows a sentinel");
     }
-    expect(array_diff($supportLog, array_keys($statuses)))->toBe([]);
+    expect(array_diff($supportLog, array_keys($statuses)))->toBe([])
+        // Every route was answered, none turned away by a rate limit before it was checked.
+        ->and(array_keys(array_filter($statuses, fn (int $status) => $status === 429)))->toBe([]);
 
     // The sweep reached what matters (L244.1): the backup file, the audit log and its file, the overview.
     foreach (["/api/v1/backups/{$backup->id}/download", '/api/v1/admin/audit-logs?per_page=200', '/api/v1/admin/audit-logs/export.xlsx?category=reports',
         '/api/v1/admin/overview', '/api/v1/admin/report-index?reference=SENTINEL', '/api/v1/interventions', "/api/v1/backups/{$backup->id}",
         // Part 7 (L251–L253): the security page, the roles, the system status and releases.
         '/api/v1/admin/security/summary', '/api/v1/admin/security/events', '/api/v1/admin/security/events?per_page=200', '/api/v1/admin/roles',
-        '/api/v1/admin/system/status', '/api/v1/admin/system/releases'] as $uri) {
+        '/api/v1/admin/system/status', '/api/v1/admin/system/releases',
+        // Phase 10's probe and phase 11's rights requests as the IT admin logged them (L303.6).
+        '/api/v1/health', '/api/v1/admin/giver-rights-requests'] as $uri) {
         expect($statuses[$uri] ?? null)->toBe(200, "GET {$uri}");
     }
     // ... and the report itself stays closed.
     foreach (["/api/v1/submissions/{$sentinel->id}", "/api/v1/submissions/{$sentinel->id}/paper", "/api/v1/submissions/{$sentinel->id}/pdf",
-        "/api/v1/submissions/{$sentinel->id}/xlsx", "/api/v1/interventions/{$intervention->id}/report"] as $uri) {
+        "/api/v1/submissions/{$sentinel->id}/xlsx", "/api/v1/interventions/{$intervention->id}/report",
+        // ... and so does the sentinel giver (L340.3): the givers list, the record and the search.
+        "/api/v1/givers/{$giver->id}", "/api/v1/churches/{$church}/givers", "/api/v1/churches/{$church}/givers?q=Quillfeather"] as $uri) {
         expect($statuses[$uri])->toBeGreaterThanOrEqual(400, "GET {$uri}");
     }
     expect(count($statuses))->toBeGreaterThan(90);

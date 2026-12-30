@@ -256,8 +256,8 @@ it('publishes the privacy notice and the help contact through the settings', fun
 
     $headers = p9cH($this->admin);
     $groups = collect($this->getJson('/api/v1/admin/settings', $headers)->assertOk()->json('groups'));
-    // Phase 10 (L278) adds `app` (the store links) before `privacy`, still last.
-    expect($groups->pluck('key')->all())->toBe(['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'app', 'privacy']);
+    // Phase 11 adds `treasury` and phase 10 (L278) `app` (the store links) before `privacy`, still last (L339.1).
+    expect($groups->pluck('key')->all())->toBe(['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'treasury', 'app', 'privacy']);
     $raw = $this->getJson('/api/v1/admin/settings', $headers)->getContent();
     expect($raw)->toContain('"key":"privacy.policy","type":"localized_text","value":{},"default":{}')
         ->and(collect($groups->firstWhere('key', 'organisation')['items'])->pluck('key'))->toContain('help.contact_name', 'help.contact_phone', 'help.contact_email');
