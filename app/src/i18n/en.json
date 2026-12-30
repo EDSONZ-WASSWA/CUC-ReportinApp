@@ -1086,7 +1086,13 @@
     "person": "Person",
     "posting_moved": "Posting saved.",
     "delegation_form": "Form (leave empty for all forms)",
-    "delegation_until": "Expires on"
+    "delegation_until": "Expires on",
+    "assistant_officer": "Officer the assistant works for",
+    "confirmation_hint": "Nothing is granted until the officer confirms. A request lapses after 7 days.",
+    "waiting_for_officer": "Waiting for the officer",
+    "officer_declined": "Declined by the officer",
+    "confirmation_lapsed": "Lapsed, not confirmed in time",
+    "withdraw": "Withdraw"
   },
   "states": {
     "offline_banner": "You are offline — showing the last saved data.",
@@ -1885,8 +1891,6 @@
       "lcb_note": "Column 19 is calculated here as half of the combined offering. Whether the paper column is calculated is an open question.",
       "sign_treasurer": "Church Treasurer",
       "sign_pastor": "Church Pastor",
-      "sign_district_treasurer": "District Treasurer",
-      "sign_auditor": "Conference Auditor",
       "official_use": "For Official Use Only",
       "received_by": "Received by",
       "receipt_no_line": "Receipt No."
@@ -1959,15 +1963,10 @@
       "no_denominations": "No notes and coins are set for this currency. Add them in Settings, under Money.",
       "team_title": "Declaration of Treasury Team",
       "team_treasurer": "Treasurer's name",
-      "team_stewardship": "Stewardship leader's name",
-      "team_elder": "First elder's name",
       "team_pastor": "Pastor's name",
-      "team_participants": "Treasury team that have participated",
-      "team_member": "Name",
       "signature": "Signature",
       "note_title": "Note",
-      "note1": "1- Declaration should be stamped",
-      "note2": "2- Pastor, elder & stewardship leader should sign after the deposit slip is attached"
+      "note2": "The pastor confirms after the deposit slip is attached."
     },
     "slip": {
       "title": "Deposit slip",
@@ -2251,7 +2250,8 @@
       "unknown_form": "That form does not exist.",
       "permission_denied": "The camera is not allowed.",
       "too_many_requests": "Too many uploads in a minute. Wait a moment and add the file again.",
-      "display_name_taken": "Another form already lists under this name. Choose another."
+      "display_name_taken": "Another form already lists under this name. Choose another.",
+      "policy_approval_required": "This version changes when the report is due. Give the approval, then publish."
     },
     "prop": {
       "schema_version": "Schema version",
@@ -2470,7 +2470,9 @@
       "impact_failed": "The counts could not be loaded.",
       "owner_chose_current": "The owner chose to apply this version to the current period.",
       "owner_chose_next": "The owner chose to apply this version from the next period (the default).",
-      "never_deleted": "No report or answer is deleted. A published version is never changed."
+      "never_deleted": "No report or answer is deleted. A published version is never changed.",
+      "due_changes": "This version changes when the report is due: from {{from}} to {{to}} days after the period ends.",
+      "due_from": "The change applies from {{date}}."
     },
     "hist": {
       "versions": "Versions",
@@ -3165,8 +3167,12 @@
       "password_reset": "Password reset",
       "second_step_reset": "Second step reset",
       "email_changed": "Email changed",
-      "posting_changed": "Posting changed"
-    }
+      "posting_changed": "Posting changed",
+      "assistant_seated": "Made an officer assistant",
+      "delegation_granted": "Given a delegation",
+      "registration_approved": "Registration approved"
+    },
+    "confirmed_by": "Confirmed by {{name}}"
   },
   "console": {
     "sections": "Sections",
@@ -4120,6 +4126,39 @@
       "no_columns": "This form has no column that takes a target.",
       "remove": "Remove",
       "remove_confirm": "Yes, remove"
+    },
+    "sections": {
+      "cash_book": "Cash book",
+      "cash_count": "Cash count",
+      "totals": "Totals",
+      "signatures": "Signatures"
     }
+  },
+  "confirmations": {
+    "title": "Waiting for your confirmation",
+    "seat": "{{name}} as your officer assistant.",
+    "delegation": "{{name}} to fill reports for {{district}} ({{form}}).",
+    "prepared_by": "Prepared by {{name}}",
+    "lapses": "Lapses on {{date}}",
+    "confirm": "Confirm",
+    "decline": "Decline",
+    "confirm_title": "Confirm this request?",
+    "confirm_body": "It takes effect as soon as you confirm.",
+    "decline_title": "Decline this request?",
+    "decline_body": "Nothing is granted, and the person who prepared it is told.",
+    "done_confirm": "Confirmed for {{name}}.",
+    "done_decline": "Declined for {{name}}.",
+    "permission": {
+      "reports_view_all": "Sees all reports",
+      "reports_export": "Exports reports"
+    },
+    "error": {
+      "not_found": "This request is no longer there. It may have been withdrawn.",
+      "forbidden": "Only an officer can answer this request.",
+      "not_pending": "This request is no longer waiting. It was already answered or it lapsed.",
+      "user_not_approved": "This account is no longer approved, so it cannot be confirmed. You can decline the request.",
+      "it_admin_role_conflict": "This account now holds an admin role, so it cannot be confirmed. You can decline the request."
+    },
+    "until": "Until {{date}}"
   }
 }

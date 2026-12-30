@@ -16,7 +16,7 @@ const LOOKS = (['1440', '390'] as const).flatMap((size) => (['light', 'dark'] as
 const SCREENS: [string, P11Who, string, string | RegExp][] = [
   ['treasurer-home', 'treasurer', '/dashboard', 'Total received'],
   ['this-sabbath', 'treasurer', '/treasury/sabbath', /Nakato Grace/],
-  ['declaration', 'treasurer', '/treasury/declaration', 'CASH DECLARATION'],
+  ['declaration', 'treasurer', '/treasury/declaration', 'LOCAL CHURCH TREASURY CASH DECLARATION FORM'],
   ['givers', 'treasurer', '/treasury/givers', 'Okello Peter'],
   ['history', 'treasurer', '/treasury/history', /19 December 2026/],
   ['weekly-report-sent', 'treasurer', '/reports/2', /Deposit slip/],
@@ -79,6 +79,18 @@ test.describe('p11 treasury', () => {
       await page.getByRole('button', { name: 'Raise a finding' }).click();
       await expect(page.getByText('Part of the report').first()).toBeVisible();
       await page.screenshot({ path: path.join(OUT, `finding-raise-${size}-${scheme}.png`) });
+    });
+  }
+
+  for (const { size, scheme } of LOOKS) {
+    test(`weekly paper, both papers ${size} ${scheme}`, async ({ page }) => {
+      // Tall enough that both papers are on screen at once.
+      await page.setViewportSize({ width: Number(size), height: size === '1440' ? 3800 : 1600 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await open(page, 'treasurer', '/reports/2', /Deposit slip/);
+      const paper = page.locator('[data-paper-pages]').first();
+      await expect(paper.getByText('LOCAL CHURCH TREASURY CASH DECLARATION FORM').first()).toBeAttached({ timeout: 60_000 });
+      await paper.screenshot({ path: path.join(OUT, `weekly-paper-${size}-${scheme}.png`) });
     });
   }
 

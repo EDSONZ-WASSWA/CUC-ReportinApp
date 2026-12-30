@@ -31,6 +31,7 @@ export function AccountChanges() {
             <Line soft={false}>{t(`account_changes.change.${c.change}`, c.change.replace(/_/g, ' '))}</Line>
             {c.posting ? <Line soft={false}>{[t(`accounts.position.${c.posting.position}`, c.posting.position), target].filter(Boolean).join(' · ')}</Line> : null}
             <Line>{t('account_changes.by', { name: c.by?.name ?? '—', date: date.dateTime(c.at) })}</Line>
+            {c.confirmed_by ? <Line>{t('account_changes.confirmed_by', { name: c.confirmed_by.name })}</Line> : null}
           </GlassCard>
         );
       })}

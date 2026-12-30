@@ -124,6 +124,21 @@ function Dots({ s, width }: { s: Styles; width?: number }) {
   return <View style={[s.dots, width ? { flex: 0, width } : null]} />;
 }
 
+/** The conference's letterhead, at the head of each paper. */
+function Letterhead({ paper, s }: { paper: PaperCtx['paper']; s: Styles }) {
+  const lh = paper.letterhead;
+  return (
+    <View style={s.head}>
+      <Image source={lh.logo_url ? { uri: lh.logo_url } : DEFAULT_LOGO} style={s.logo} contentFit="contain" accessibilityLabel={lh.conference} />
+      <View style={s.heads}>
+        <Text style={s.conf}>{lh.conference}</Text>
+        {lh.lines.map((l, i) => <Text key={i} style={[s.small, { textAlign: 'center' }]}>{l}</Text>)}
+      </View>
+      <View style={s.logo} />
+    </View>
+  );
+}
+
 /** A checkbox group as the paper has it: every option with its own box, ticked or empty (D9). */
 function Ticks({ ticks, s, t, bold = false }: { ticks: PaperTick[]; s: Styles; t: PaperT; bold?: boolean }) {
   return (
@@ -184,18 +199,10 @@ export function UnitView({ unit, ctx, s: base, closing = false, pageTop = false,
       return null;
 
     case 'head': {
-      const lh = paper.letterhead;
       const lines = metaLines(paper, t, ctx.level);
       return (
         <View>
-          <View style={s.head}>
-            <Image source={lh.logo_url ? { uri: lh.logo_url } : DEFAULT_LOGO} style={s.logo} contentFit="contain" accessibilityLabel={lh.conference} />
-            <View style={s.heads}>
-              <Text style={s.conf}>{lh.conference}</Text>
-              {lh.lines.map((l, i) => <Text key={i} style={[s.small, { textAlign: 'center' }]}>{l}</Text>)}
-            </View>
-            <View style={s.logo} />
-          </View>
+          <Letterhead paper={paper} s={s} />
           <Text style={s.h1} accessibilityRole="header">{paper.title}</Text>
           {paper.subtitle ? <Text style={s.subtitle}>{paper.subtitle}</Text> : null}
           {paper.title_block.length > 0 ? (
@@ -241,6 +248,15 @@ export function UnitView({ unit, ctx, s: base, closing = false, pageTop = false,
 
     case 'section_title': {
       const b = unit.block;
+      // The second paper of the report (the cash declaration) starts like the first: letterhead, then its title.
+      if (b.letterhead) {
+        return (
+          <View>
+            <Letterhead paper={paper} s={s} />
+            <Text style={s.h1} accessibilityRole="header">{b.title}</Text>
+          </View>
+        );
+      }
       const heading = sectionHeading(b);
       const office = b.review_panel && paper.letterhead.office_use_label ? paper.letterhead.office_use_label : null;
       return (

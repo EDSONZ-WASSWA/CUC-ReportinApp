@@ -33,7 +33,7 @@ const TREASURERS_DISTRICT = 'Kireka';
 // ---- helpers ----------------------------------------------------------------------------------------------
 
 function sql(query: string): string[][] {
-  if (!DB.endsWith('p8shots')) throw new Error(`refusing database ${DB}`);
+  if (!/p(8|9)shots$/.test(DB)) throw new Error(`refusing database ${DB}`);
   const out = execFileSync(MARIADB, ['--skip-ssl', '-uroot', '--batch', '--raw', '-N', DB, '-e', query], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return out.split(/\r?\n/).filter(Boolean).map((l) => l.split('\t'));
 }

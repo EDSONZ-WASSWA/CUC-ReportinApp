@@ -26,7 +26,7 @@ type Who = {
   zoneForms?: boolean;
 };
 
-const OFFICERS = ['president', 'executive_secretary', 'executive_treasurer'];
+export const OFFICERS = ['president', 'executive_secretary', 'executive_treasurer'];
 const ADMINS = ['it_admin', 'system_owner'];
 
 const HOME: NavItem = { href: '/(app)/dashboard', labelKey: 'nav.home', icon: 'home' };
@@ -79,8 +79,8 @@ export function navFor({ roles, can, view = 'district', station = false, signOff
     if (can('structure.rename')) out.push(CHURCHES);
     if (can('staff.view')) out.push(STAFF);
     if (canAnnounce) out.push(ANNOUNCEMENTS);
+    // Targets are the officers' only (L249, L313.8): never in the IT admin's menu.
     if (can('auditors.assign')) out.push(AUDITORS);
-    if (can('targets.manage')) out.push(TARGETS);
     return out;
   }
 

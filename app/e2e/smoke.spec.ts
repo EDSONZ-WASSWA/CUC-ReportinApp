@@ -113,6 +113,8 @@ async function login(page: Page, role: Role): Promise<void> {
 async function apiGet(request: APIRequestContext, token: string, path: string) {
   const res = await request.get(`${API}/${path}`, {
     headers: { Authorization: `Bearer ${token}` },
+    // `php -S` answers one request at a time: this waits behind what the open page is loading.
+    timeout: 180_000,
   });
   return res.ok() ? res.json() : null;
 }
@@ -197,7 +199,8 @@ async function visitRoutes(page: Page, routes: string[]): Promise<string[]> {
     await page.goto(route, { waitUntil: 'domcontentloaded' });
     await settle(page, 1200);
     const overlay = await page.locator('text=/something went wrong|error boundary/i').count();
-    if (overlay > 0) problems.push('error overlay text rendered');
+    // The translations page lists the English strings, the error message among them.
+    if (overlay > 0 && route !== '/admin/translations') problems.push('error overlay text rendered');
     const newProblems = problems.slice(mark);
     problems.length = mark;
     if (newProblems.length) failures.push(`${route}:\n  ${newProblems.join('\n  ')}`);
@@ -253,6 +256,8 @@ test.describe('core flow', () => {
     page,
     request,
   }, testInfo) => {
+    // Looking for a report that can be sent asks the API many things, one at a time.
+    test.setTimeout(900_000);
     test.skip(testInfo.project.name !== 'desktop', 'flow runs once on desktop');
 
     // --- Pastor: open a fillable form ---
@@ -317,8 +322,9 @@ test.describe('core flow', () => {
     await page.waitForTimeout(800);
     const firstBox = page.locator(formBox).first();
     // fill() skips hit-target checks — church_table cells sit under sticky overlays.
-    await firstBox.fill('77');
-    await expect(page.getByText(/Saved \d/i).first()).toBeVisible({ timeout: 30_000 });
+    // A value the draft does not hold yet: a run before may have left 77, and nothing is saved then.
+    await firstBox.fill((await firstBox.inputValue()) === '77' ? '78' : '77');
+    await expect(page.getByText(/Saved (\d|· synced)/i).first()).toBeVisible({ timeout: 30_000 });
 
     await page.getByRole('button', { name: /Preview & submit/i }).click();
     // Warnings appear only after the preview API call returns — wait for the

@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Fonts, Radius } from '../../../constants/theme';
+import { useScreenTitles } from '../../../features/treasury/live/useScreenTitles';
 import { changesByRevision } from '../../../features/forms/historyChanges';
 import { changeLine, churchNames } from '../../../features/forms/editChangeLabel';
 import { answerChurchNames } from '../../../features/forms/naFlags';
@@ -62,6 +63,7 @@ export default function ReportDetailScreen() {
   const grouped = useMemo(() => changesByRevision(revisions ?? [], changes ?? []), [revisions, changes]);
   const doReturn = action('return');
   const doReceived = action('received');
+  const screenDefinition = useScreenTitles(submission?.definition);
 
   if (isLoading || !submission) {
     return (
@@ -213,7 +215,7 @@ export default function ReportDetailScreen() {
         locale={exportLocale}
         details={(
           <GlassCard>
-            <FormRenderer definition={submission.definition!} answers={submission.answers ?? {}} readOnly rollups={submission.rollups} confirmations={signOffConfirmations(submission)} autoValues={submission.auto_values} />
+            <FormRenderer definition={screenDefinition!} answers={submission.answers ?? {}} readOnly rollups={submission.rollups} confirmations={signOffConfirmations(submission)} autoValues={submission.auto_values} />
           </GlassCard>
         )}
       />

@@ -78,10 +78,16 @@ const ANSWERS = {
   funds_remitted: { cash: 0, bankslips_cash: 922000, bankslips_cheques: 0, cheques_total: 0, grand_total: 922000 },
   statement: { brought_forward: 410000, received_week: 45000, statement_total: 455000, less_payment: 100000, balance_end: 355000, cash_in_hand: 55000, cash_at_bank: 300000 },
   cash: [{ denomination: 50000, qty: 18, amount: 900000 }, { denomination: 20000, qty: 3, amount: 60000 }, { denomination: 1000, qty: 7, amount: 7000 }],
-  decl_totals: { total_cash: 967000, total_bankings: 967000 },
+  decl_head: { receipt_from: 101, receipt_to: 104 },
+  decl_totals: { total_trust: 922000, total_local: 45000, total_bankings: 967000 },
 };
 
 const SIGN_SENT = { treasurer: { by: 'Tina Treasurer', at: '2026-12-26T16:10:00Z' }, pastor: null, finalised_at: null, requires: [{ condition: 'attachment:deposit_slips', met: false }], deposit_slip_missing: true, conference_receipt: null, audited: null };
+
+/** What the server fills (`auto_values`). */
+const AUTO: Record<string, string> = {
+  'header.church_name': CHURCH.name, 'decl_head.decl_date': 'Sabbath 19 December 2026', 'decl_head.decl_church': CHURCH.name, 'decl_head.decl_district': DISTRICT.name,
+};
 
 function submission(id: number, sent: boolean, who: P11Who) {
   return {
@@ -91,7 +97,7 @@ function submission(id: number, sent: boolean, who: P11Who) {
     subject: { type: 'church', id: CHURCH.id, name: CHURCH.name, church: CHURCH },
     status: sent ? 'submitted' : 'draft', display_status: sent ? 'submitted' : 'draft', is_late: false, completeness_pct: sent ? 100 : 60,
     submitted_at: sent ? '2026-12-19T16:10:00Z' : null, received_at: null, answers_version: 2, form_version: 1,
-    definition: weeklyDefinition(), answers: ANSWERS, attachments: [], auto_values: { 'header.church_name': CHURCH.name },
+    definition: weeklyDefinition(), answers: ANSWERS, attachments: [], auto_values: AUTO,
     can: sent ? { sign_off: who === 'pastor', return: who === 'pastor' } : { edit: who === 'treasurer' },
     sent: sent ? { by: { id: 40, name: 'Tina Treasurer' }, at: '2026-12-19T16:10:00Z' } : null,
     sign_off: sent ? SIGN_SENT : { treasurer: null, pastor: null, requires: SIGN_SENT.requires, deposit_slip_missing: true },
@@ -99,11 +105,12 @@ function submission(id: number, sent: boolean, who: P11Who) {
 }
 
 /**
- * The weekly report's paper (§17 cash book, then §18 declaration on a new page), laid out from the same proposed
- * definition in the block kinds `GET /submissions/{id}/paper` answers. A mock: the server's own model is the truth.
+ * The weekly report's two papers (§17 cash book, §18 cash declaration under its own letterhead), laid out from the same
+ * proposed definition in the block kinds `GET /submissions/{id}/paper` answers. A mock: the server's model is the truth.
  */
 function weeklyPaper(id: number, sent: boolean) {
-  const def = weeklyDefinition() as unknown as { title: { en: string }; sections: (Obj & { key: string; layout: string; title?: { en: string }; columns?: Obj[]; rows?: Obj[]; fields?: Obj[]; entries?: Obj[]; page_break_before?: boolean })[] };
+  type Section = Obj & { key: string; layout: string; title?: { en: string }; columns?: Obj[]; rows?: Obj[]; fields?: Obj[]; entries?: Obj[]; totals_label?: { en: string } };
+  const def = weeklyDefinition() as unknown as { title: { en: string }; notes: { en: string }; header: Obj[]; pages: { title?: { en: string }; sections: string[] }[]; sections: Section[] };
   const answers = ANSWERS as unknown as Record<string, unknown>;
   const en = (v: unknown) => (v as { en?: string } | undefined)?.en ?? '';
   const show = (v: unknown): string | null => {
@@ -112,53 +119,67 @@ function weeklyPaper(id: number, sent: boolean) {
     if (typeof v === 'object') return (v as { name?: string }).name ?? 'Loose cash';
     return String(v);
   };
-  const table = (columns: { label: string; width: number; align: string }[], rows: (string | null)[][], totals: (string | null)[] | null) => ({
+  const auto: Record<string, string> = { ...AUTO, 'header.sabbath_label': 'Sabbath 19 December 2026' };
+  const table = (columns: { label: string; width: number; align: string }[], rows: unknown[], totals: unknown[] | null) => ({
     kind: 'table', repeat_header: true,
     columns: columns.map((c, i) => ({ key: `c${i}`, ...c })),
     header_rows: [columns.map((c) => ({ text: c.label, colspan: 1, rowspan: 1 }))],
-    rows: rows.map((r) => ({ kind: 'data', cells: r.map((text) => ({ kind: 'value', text })) })),
-    totals: totals ? { cells: totals.map((text) => ({ kind: 'calc', text })) } : null,
+    rows,
+    totals: totals ? { cells: totals } : null,
   });
+  const values = (cells: (string | null)[]) => ({ kind: 'data', cells: cells.map((text) => ({ kind: 'value', text })) });
   const blocks: unknown[] = [];
-  for (const section of def.sections.slice(1)) {
-    if (section.layout === 'fields' && section.fields?.every((f) => f.type === 'attachment')) continue;
-    if (section.page_break_before) blocks.push({ kind: 'page_break' });
-    if (section.layout !== 'sign_off') blocks.push({ kind: 'section_title', section: section.key, letter: null, title: en(section.title), instructions: null, keep_together: true });
-    const values = (answers[section.key] ?? {}) as Record<string, unknown>;
-    if (section.layout === 'fields') {
-      blocks.push({ kind: 'lines', section: section.key, items: section.fields!.map((f) => ({ no: null, label: en(f.label), value: show(values[f.key as string]) })) });
-    } else if (section.layout === 'table') {
-      blocks.push(table(
-        [{ label: en(section.columns![0]!.label), width: 4, align: 'left' }, { label: en(section.columns![1]!.label), width: 1.5, align: 'right' }],
-        section.rows!.map((r) => [en(r.label), show(values[r.key as string])]), null,
-      ));
-    } else if (section.layout === 'repeating_table') {
-      const data = (Array.isArray(answers[section.key]) ? answers[section.key] : []) as Record<string, unknown>[];
-      const cols = section.columns!;
-      const giver = cols.findIndex((c) => c.type === 'giver');
-      const headed = cols.map((c) => ({ label: en(c.label), width: c.type === 'giver' ? 2.2 : 1, align: c.type === 'giver' || c.type === 'text' ? 'left' : 'right' }));
-      if (giver >= 0) headed.splice(giver + 1, 0, { label: en(cols[giver]!.gender_label), width: 0.7, align: 'center' });
-      const cells = (read: (c: Obj, i: number) => string | null, sex: string | null) => {
-        const out = cols.map(read);
-        if (giver >= 0) out.splice(giver + 1, 0, sex);
-        return out;
-      };
-      const rows = data.map((r) => cells((c) => show(r[c.key as string]), (r.giver as { gender?: string } | undefined)?.gender ?? null));
-      const totals = cols.some((c) => c.total) ? cells((c, i) => (c.total ? show(data.reduce((sum, r) => sum + Number(r[c.key as string] ?? 0), 0)) : i === 0 ? 'TOTAL' : null), null) : null;
-      blocks.push(table(headed, rows, totals));
-    } else if (section.layout === 'sign_off') {
-      blocks.push({ kind: 'sign_off', section: section.key, entries: section.entries!.map((e) => ({
-        role: e.role, label: en(e.label), name: sent && e.role === 'treasurer' ? 'Tina Treasurer' : null, at: sent && e.role === 'treasurer' ? '2026-12-19T16:10:00Z' : null,
-      })) });
+  def.pages.forEach((page, p) => {
+    if (p > 0) {
+      blocks.push({ kind: 'page_break' });
+      blocks.push({ kind: 'section_title', section: null, letter: null, title: en(page.title), instructions: null, page_title: true, letterhead: true });
     }
-  }
+    for (const key of page.sections) {
+      const section = def.sections.find((s) => s.key === key)!;
+      if (section.fields?.every((f) => f.type === 'attachment')) continue;
+      if (en(section.title)) blocks.push({ kind: 'section_title', section: key, letter: null, title: en(section.title), instructions: null, keep_together: true });
+      const own = (answers[key] ?? {}) as Record<string, unknown>;
+      if (section.layout === 'fields') {
+        blocks.push({ kind: 'lines', section: key, items: section.fields!.map((f) => ({ no: null, label: en(f.label), value: show(auto[`${key}.${String(f.key)}`] ?? own[f.key as string]) })) });
+      } else if (section.layout === 'table') {
+        blocks.push(table(
+          [{ label: en(section.columns![0]!.label), width: 4, align: 'left' }, { label: en(section.columns![1]!.label), width: 1.5, align: 'right' }],
+          section.rows!.map((r) => (r.type === 'blank' ? values([null, null])
+            : r.type === 'heading' ? { kind: 'heading', cells: [{ kind: 'heading', text: en(r.label), colspan: 2 }] }
+              : values([en(r.label), show(own[r.key as string])]))), null,
+        ));
+      } else if (section.layout === 'repeating_table') {
+        const data = (Array.isArray(answers[key]) ? answers[key] : []) as Record<string, unknown>[];
+        const cols = section.columns!;
+        // A giver prints as two columns, the name and the gender (B12); the row number column is the paper's.
+        const printed = cols.flatMap((c) => (c.type === 'giver' ? [{ c, gender: false }, { c, gender: true }] : [{ c, gender: false }]));
+        const headed = [{ label: 'No.', width: 0.4, align: 'center' }, ...printed.map(({ c, gender }) => ({
+          label: en(gender ? c.gender_label : c.label), width: gender ? 0.6 : c.type === 'giver' ? 2.2 : 1,
+          align: gender ? 'center' : c.type === 'giver' || c.type === 'text' ? 'left' : 'right',
+        }))];
+        const rows = data.map((r, i) => values([String(i + 1), ...printed.map(({ c, gender }) => (gender ? (r.giver as { gender?: string } | undefined)?.gender ?? null : show(r[c.key as string])))]));
+        // The total row is named across the number and the leading columns with no total (B11).
+        const first = Math.max(0, printed.findIndex(({ c, gender }) => !gender && c.total === 'sum'));
+        const totals = cols.some((c) => c.total) ? [
+          { kind: 'heading', text: en(section.totals_label) || 'Total', colspan: first + 1 },
+          ...printed.slice(first).map(({ c, gender }) => (!gender && c.total ? { kind: 'calc', text: show(data.reduce((sum, r) => sum + Number(r[c.key as string] ?? 0), 0)) } : { kind: 'value', text: null })),
+        ] : null;
+        blocks.push(table(headed, rows, totals));
+      } else if (section.layout === 'sign_off') {
+        blocks.push({ kind: 'sign_off', section: key, entries: section.entries!.map((e) => ({
+          role: e.role, label: en(e.label), name: sent && e.role === 'treasurer' ? 'Tina Treasurer' : null, at: sent && e.role === 'treasurer' ? '2026-12-19T16:10:00Z' : null,
+        })) });
+      }
+    }
+  });
+  blocks.push({ kind: 'note', role: 'footnote', text: en(def.notes) });
   return {
     model: 1, locale: 'en', form: { key: 'church_weekly', version: 1, entry_mode: 'district' },
     submission: { id, status: sent ? 'submitted' : 'draft', revision: sent ? 1 : null, latest_revision: sent ? 1 : null },
-    page: { size: 'A4', orientation: 'landscape', font_pt: 8, margins_mm: { top: 12, right: 10, bottom: 12, left: 10 }, width_mm: 297, height_mm: 210 },
+    page: { size: 'A4', orientation: 'landscape', font_pt: 8, margins_mm: { top: 12, right: 10, bottom: 18, left: 10 }, width_mm: 297, height_mm: 210 },
     letterhead: { conference: 'Central Uganda Conference', lines: [], logo_url: null, office_use_label: null },
     title: def.title.en, subtitle: null,
-    title_block: [{ label: 'Church/Company', value: CHURCH.name }, { label: 'District', value: DISTRICT.name }, { label: 'Sabbath', value: '19 December 2026' }, { label: 'Book no.', value: '14' }],
+    title_block: def.header.map((h) => ({ label: en(h.label), value: auto[`header.${String(h.key)}`] ?? null })),
     meta: { period: 'Sabbath 19 December 2026', subject: CHURCH.name, subject_level: 'church', submitted_by: sent ? 'Tina Treasurer' : null, submitted_at: sent ? '2026-12-19T16:10:00Z' : null, received_at: null },
     blocks,
     footer: { reference_no: sent ? `CUC/W/${id}/2026` : null, version: sent ? 1 : null, verify: null, edited: null, text: null },
@@ -193,8 +214,8 @@ const ASSIGNMENTS = [
 
 const REGISTER = {
   document: {
-    organisation: 'Central Uganda Conference of the Seventh-day Adventist Church', title: 'TITHE AND OFFERING REGISTER', lines: ['Kasubi Church, Makerere District', 'December 2026'], orientation: 'landscape',
-    tables: [{ caption: null, head: ['#', "Member's Name", 'Sex', 'Age', 'Tithe', 'Offering', 'Camp Meeting'], align: ['right', 'left', 'center', 'center', 'right', 'right', 'right'], rows: [['1', 'Nakato Grace', 'F', '', '1,000,000', '120,000', '0'], ['2', 'Okello Peter', 'M', '', '720,000', '0', '60,000'], ['3', 'Loose cash', '', '', '0', '348,000', '0']], foot: ['', 'Total', '', '', '1,720,000', '468,000', '60,000'] }],
+    organisation: 'Central Uganda Conference of the Seventh-day Adventist Church', title: 'TITHE AND OFFERING REGISTER', lines: ['Kasubi Church, Makerere District', 'December 2026', 'Total Members Involved in Tithes and Offerings: 2'], orientation: 'landscape',
+    tables: [{ caption: null, head: ['#', "Member's Name", 'Age', 'Sex', 'Tithe', 'Offering', 'Camp Meeting'], align: ['right', 'left', 'center', 'center', 'right', 'right', 'right'], rows: [['1', 'Nakato Grace', '', 'F', '1,000,000', '120,000', '0'], ['2', 'Okello Peter', '', 'M', '720,000', '0', '60,000'], ['3', 'Loose cash', '', '', '0', '348,000', '0']], foot: ['', 'Total', '', '', '1,720,000', '468,000', '60,000'] }],
   },
   meta: { weeks_final: 2, weeks_expected: 4, givers: 2 },
 };
@@ -202,7 +223,7 @@ const REGISTER = {
 const ANALYSIS = {
   document: {
     organisation: 'Central Uganda Conference of the Seventh-day Adventist Church', title: 'SABBATH COLLECTIONS ANALYSIS', lines: ['Makerere District, 2026'], orientation: 'landscape',
-    tables: ['Kasubi Church', 'Wandegeya Church'].map((caption) => ({ caption, head: ['Fund', 'Oct', 'Nov', 'Dec', 'Total'], align: ['left', 'right', 'right', 'right', 'right'], rows: [['Tithe', '2,100,000', '2,350,000', '2,200,000', '6,650,000'], ['Variance %', '', '11.90', '-6.38', ''], ['Offering', '400,000', '380,000', '520,000', '1,300,000']], foot: ['Total', '2,500,000', '2,730,000', '2,720,000', '7,950,000'] })),
+    tables: ['Kasubi Church', 'Wandegeya Church'].map((caption) => ({ caption, head: ['Fund', 'Oct', 'Nov', 'Dec', 'Total'], align: ['left', 'right', 'right', 'right', 'right'], rows: [['Tithe', '2,100,000', '2,350,000', '2,200,000', '6,650,000'], ['Tithe Variance', '', '11.90', '-6.38', ''], ['Offering', '400,000', '380,000', '520,000', '1,300,000']], foot: ['Total', '2,500,000', '2,730,000', '2,720,000', '7,950,000'] })),
   },
   meta: { district: DISTRICT.name, year: 2026 },
 };
@@ -212,7 +233,7 @@ const USERS: Record<P11Who, Obj> = {
   pastor: { ...USER, name: 'Pr. Paul Pastor', roles: ['district_pastor'], permissions: ['reports.fill.district', 'reports.fill.church', 'reports.view.district', 'reports.export', 'giving.view', 'treasurers.approve', 'structure.rename', 'givers.view', 'givers.merge.confirm', 'audit.findings.confirm', 'reports.sign_off'], views: ['district'], postings: [{ position: 'district_pastor', district: DISTRICT, zone: ZONE }], zone_leaderships: [] },
   et: { ...USER, name: 'Treasurer Moses', roles: ['executive_treasurer'], permissions: ['reports.view.all', 'reports.export', 'giving.view', 'givers.view', 'treasury.workspace', 'treasury.manage', 'auditors.assign', 'audit.findings.raise', 'targets.manage', 'staff.view'], views: ['conference'], postings: [], zone_leaderships: [] },
   auditor: { ...USER, name: 'Ann Auditor', roles: ['church_auditor'], permissions: ['givers.view', 'giving.view', 'reports.export', 'audit.findings.raise', 'audit.periods.mark'], views: [], postings: [], zone_leaderships: [] },
-  it: { ...USER, name: 'Ivan Admin', roles: ['it_admin'], permissions: ['users.manage', 'auditors.assign', 'targets.manage', 'staff.view', 'settings.manage'], views: [], postings: [], zone_leaderships: [] },
+  it: { ...USER, name: 'Ivan Admin', roles: ['it_admin'], permissions: ['users.manage', 'auditors.assign', 'staff.view', 'settings.manage'], views: [], postings: [], zone_leaderships: [] },
 };
 
 /** `filled`: the draft's "Book no." is a roll-up field, only to show how a locked figure reads (L307.4). */

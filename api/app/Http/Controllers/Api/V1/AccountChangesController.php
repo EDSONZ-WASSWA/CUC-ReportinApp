@@ -36,7 +36,8 @@ class AccountChangesController extends Controller
             ->orderByDesc('id')
             ->paginate(25);
 
-        $ids = $page->getCollection()->flatMap(fn (AuditLog $a) => [(int) $a->subject_id, (int) $a->user_id])->filter()->unique()->values();
+        $ids = $page->getCollection()->flatMap(fn (AuditLog $a) => [(int) $a->subject_id, (int) $a->user_id, (int) ($a->meta['confirmed_by'] ?? 0)])
+            ->filter()->unique()->values();
         $people = User::query()->whereIn('id', $ids)->get(['id', 'name', 'conference_id'])->keyBy('id');
         $places = self::places($page->getCollection());
         // L265.4: the accounts' roles in one query for the page.
@@ -46,6 +47,8 @@ class AccountChangesController extends Controller
             'data' => $page->getCollection()->map(function (AuditLog $a) use ($people, $places, $roles) {
                 $account = $people->get((int) $a->subject_id);
                 $by = $people->get((int) $a->user_id);
+                // L265.9: a seat or a delegation names the officer who confirmed it.
+                $confirmedBy = isset($a->meta['confirmed_by']) ? $people->get((int) $a->meta['confirmed_by']) : null;
                 $posting = $a->meta['posting'] ?? null;
 
                 return [
@@ -54,6 +57,7 @@ class AccountChangesController extends Controller
                     'change' => $a->meta['change'] ?? null,
                     'account' => $account ? ['id' => $account->id, 'name' => $account->name, 'roles' => $roles[$account->id] ?? []] : null,
                     'by' => $by ? ['id' => $by->id, 'name' => $by->name] : null,
+                    'confirmed_by' => $confirmedBy ? ['id' => $confirmedBy->id, 'name' => $confirmedBy->name] : null,
                     'posting' => is_array($posting) ? [
                         'post_type' => $posting['post_type'] ?? null, 'position' => $posting['position'] ?? null,
                         'target' => self::target($posting, $places),

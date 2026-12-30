@@ -747,9 +747,13 @@ export function qrSize(): number {
   return mmToPx(QR_MM);
 }
 
-/** The server's SVG with crisp edges, so the modules stay sharp at any scale (a blurred edge fails to decode). */
+/**
+ * The server's SVG with crisp edges, so the modules stay sharp at any scale (a blurred edge fails to decode), and
+ * without its `class` names: nothing styles them here, and `SvgXml` hands them to React, which refuses `class`.
+ */
 export function crispQr(svg: string): string {
-  return /shape-rendering=/.test(svg) ? svg : svg.replace(/<svg\b/, '<svg shape-rendering="crispEdges"');
+  const plain = svg.replace(/\sclass="[^"]*"/g, '');
+  return /shape-rendering=/.test(plain) ? plain : plain.replace(/<svg\b/, '<svg shape-rendering="crispEdges"');
 }
 
 /** "30/11/2026 14:05" from an ISO 8601 time that is already in conference time (the model sends it so). */

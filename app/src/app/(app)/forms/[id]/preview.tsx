@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { FontSize, Radius } from '../../../../constants/theme';
+import { useScreenTitles } from '../../../../features/treasury/live/useScreenTitles';
 import { usePreview, useSubmission, useSubmit } from '../../../../features/forms/api';
 import { PaperPanel } from '../../../../features/forms/paper/PaperPanel';
 import { FormRenderer } from '../../../../features/forms/renderer/FormRenderer';
@@ -71,6 +72,7 @@ export default function PreviewScreen() {
   const { data: submission, error: loadError, refetch } = useSubmission(numId);
   const preview = usePreview();
   const submit = useSubmit();
+  const screenDefinition = useScreenTitles(submission?.definition);
 
   const [ack, setAck] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -166,7 +168,7 @@ export default function PreviewScreen() {
           <ErrorState message={t('fill.preview_offline')} onRetry={() => preview.mutate(numId)} />
           <GlassCard style={{ marginTop: 12 }}>
             <FormRenderer rollups={submission.rollups}
-              definition={submission.definition}
+              definition={screenDefinition!}
               answers={submission.answers as Answers}
               readOnly
               autoValues={submission.auto_values}
@@ -205,7 +207,7 @@ export default function PreviewScreen() {
               submissionId={numId}
               details={(
                 <FormRenderer rollups={submission.rollups}
-                  definition={submission.definition!}
+                  definition={screenDefinition!}
                   answers={result.answers}
                   readOnly
                   missing={missing}

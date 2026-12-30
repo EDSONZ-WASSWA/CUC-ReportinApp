@@ -103,7 +103,7 @@ export function PaperHeader({ church, month, date }: { church: string; month: st
 export function SignatureBlock() {
   const { t } = useTranslation();
   const { theme } = useTheme();
-  const names = ['sign_treasurer', 'sign_pastor', 'sign_district_treasurer', 'sign_auditor'] as const;
+  const names = ['sign_treasurer', 'sign_pastor'] as const;
   return (
     <GlassCard style={styles.sign}>
       {names.map((k) => (

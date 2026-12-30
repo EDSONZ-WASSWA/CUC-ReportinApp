@@ -20,7 +20,7 @@ final class Registry
     // L239, L238.2 (phase 9): `security` holds the roles that must also use the second step.
     // L254.1: `privacy` holds the privacy notice, shown by GET /privacy.
     // Phase 11 (L304, L305.5, L306.5): `treasury` holds the church treasury's numbers.
-    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'privacy', 'treasury'];
+    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'treasury', 'privacy'];
 
     public const LANGUAGES = ['en', 'lg'];
 

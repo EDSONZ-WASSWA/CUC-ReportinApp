@@ -29,6 +29,10 @@ export type SectionTitleBlock = BlockSize & {
   page_break_before?: boolean;
   keep_together?: boolean;
   review_panel?: boolean;
+  /** A page's own title (`pages`), with `section` null. */
+  page_title?: boolean;
+  /** A later page that is a paper of its own: the letterhead again, with `title` under it as the document's (P54). */
+  letterhead?: boolean;
   caption?: boolean;
   block?: string | null;
 };

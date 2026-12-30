@@ -119,8 +119,8 @@ test.describe('p5 real screenshots', () => {
       await shot(page, 'import-report', 1440, scheme);
 
       await page.goto('/admin/audit', { waitUntil: 'domcontentloaded' });
-      await expect(page.getByText(/^Form (draft|published|sent for review|review)/).first()).toBeVisible({ timeout: 90_000 });
-      await page.getByText(/^Form (published|sent for review|draft saved)/).first().click();
+      await expect(page.getByText(/^Form (draft|published|sent for review|review|imported|exported)/).first()).toBeVisible({ timeout: 90_000 });
+      await page.getByText(/^Form (published|sent for review|draft saved|imported)/).first().click();
       await page.waitForTimeout(1200);
       await shot(page, 'audit-detail', 1440, scheme);
     });
@@ -131,7 +131,7 @@ test.describe('p5 real screenshots', () => {
         await expect(page.getByText('Waiting for your approval')).toBeVisible({ timeout: 90_000 });
         await page.waitForTimeout(1500);
         await shot(page, 'requests', width, scheme);
-        await page.getByRole('button', { name: /^YOUTH MINISTRIES REPORTING ACTIVITIES/i }).first().click();
+        await page.getByRole('button', { name: /^(YOUTH MINISTRIES REPORTING ACTIVITIES|Youth Ministries Quarterly Report:)/i }).first().click();
         await expect(page.getByText('What changes', { exact: false }).first()).toBeVisible({ timeout: 60_000 });
         await page.waitForTimeout(1500);
         await shot(page, 'review', width, scheme, true);

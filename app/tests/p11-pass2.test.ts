@@ -4,7 +4,9 @@ import { applyRollups, lockedPaths, type Rollups } from '../src/features/forms/r
 import type { FormDefinition } from '../src/features/forms/types';
 import { cleanFunds, fundProblem, moveFund, type Fund } from '../src/features/settings/funds';
 import { cellName, correctable, correctionPath } from '../src/features/treasury/live/correctable';
+import { definitionPart, screenTitles } from '../src/features/treasury/live/model';
 import { periodName } from '../src/features/treasury/live/workspaceRows';
+import { navFor } from '../src/lib/nav';
 
 // `label()` reads the app language, which would pull Expo into a node test.
 vi.mock('../src/i18n', () => ({ default: { language: 'en' } }));
@@ -83,4 +85,37 @@ it('names a month, and leaves another period as it is', () => {
   const month = (y: number, m: number) => `M${m}`;
   expect(periodName('2026-11', month)).toBe('M11 2026');
   expect(periodName('2026-Q4', month)).toBe('2026-Q4');
+});
+
+describe('the weekly report on screen', () => {
+  const definition = {
+    pages: [{ no: 1, sections: ['head', 'cash_book', 'remitted', 'sign_cb'] }, { no: 2, title: { en: 'CASH DECLARATION FORM' }, sections: ['decl_head', 'cash'] }],
+    sections: [
+      { key: 'head', layout: 'fields', fields: [{ key: 'book_no', label: { en: 'B No.' } }] },
+      { key: 'cash_book', layout: 'repeating_table', columns: [{ key: 'giver', type: 'giver' }] },
+      { key: 'remitted', layout: 'table', columns: [{ key: 'fund', label: { en: 'Trust Funds Remitted' } }] },
+      { key: 'sign_cb', layout: 'sign_off', entries: [{ role: 'treasurer' }, { role: 'pastor' }] },
+      { key: 'decl_head', layout: 'fields', fields: [{ key: 'a' }, { key: 'b' }] },
+      { key: 'cash', layout: 'repeating_table', title: { en: 'Cash' }, columns: [] },
+    ],
+  } as unknown as FormDefinition;
+  const words = { cashBook: 'Cash book', cashCount: 'Cash count', totals: 'Totals', signatures: 'Signatures' };
+
+  it('names the untitled parts and keeps a title the form has', () => {
+    expect(screenTitles(definition, words).sections.map((s) => (s.title as { en: string }).en)).toEqual(['B No.', 'Cash book', 'Trust Funds Remitted', 'Signatures', 'CASH DECLARATION FORM', 'Cash']);
+  });
+  it('leaves any other form as it is', () => {
+    const other = { sections: [{ key: 's', layout: 'fields', fields: [] }] } as unknown as FormDefinition;
+    expect(screenTitles(other, words)).toBe(other);
+  });
+  it('splits the parts at the paper\'s second page', () => {
+    expect(definitionPart(definition, 1).sections.map((s) => s.key)).toEqual(['head', 'cash_book', 'remitted', 'sign_cb']);
+    expect(definitionPart(definition, 2).sections.map((s) => s.key)).toEqual(['decl_head', 'cash']);
+  });
+});
+
+it('keeps Targets out of the IT admin\'s menu (officers only, L249)', () => {
+  const perms = ['users.manage', 'auditors.assign', 'staff.view', 'settings.manage', 'targets.manage'];
+  const menu = navFor({ roles: ['it_admin'], can: (p) => perms.includes(p) });
+  expect(menu.map((i) => i.labelKey)).not.toContain('nav.targets');
 });

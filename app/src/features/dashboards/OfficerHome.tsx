@@ -30,6 +30,7 @@ import { RangeMenu } from './RangeMenu';
 import { StatusDonut } from './StatusDonut';
 import { shortQuarter, trunc } from './labels';
 import { ZoneRings } from './ZoneRings';
+import { ConfirmationsCard } from '../confirmations/ConfirmationsCard';
 
 /** From ten million, a money figure shows in millions so it fits its card. */
 const COMPACT_FROM = 10_000_000;
@@ -66,6 +67,7 @@ export function OfficerHome() {
       {isLoading ? <DashboardSkeleton /> : null}
       <RequestsLink />
       <AccessRequestsCard />
+      <ConfirmationsCard />
       {data && !notStored(dashboard) ? <Body data={data} range={filters.span.kind} trendRange={trendRange} onTrendRange={setTrendRange} day={cd.day} textColor={theme.textSoft} /> : null}
     </Screen>
   );

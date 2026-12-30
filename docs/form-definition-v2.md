@@ -174,6 +174,22 @@ Choice values on a draft: any text value is kept on save (an offline draft is ne
 - **Columns:** one `currency` column per active fund, in the setting's order, with the key `fund_<key>`, the fund's label, and `fund: {key, kind, group}`. The expansion adds `local_1` … `local_N` (N is `treasury.local_columns_max` at publish), whose label is the church's own local fund name (`church_local_funds`) when the report is shown, or blank.
 - **Rows:** one `calculated` row per fund of the kinds listed, `calc: sumcol($<table>.fund_<key>)` on the table named by `"of"`. A `combined` group adds one row, "Combined Offerings − <100 − pct>%", whose `calc` is the group's sum times the remitted share; `pct` is `money.combined_local_pct` at publish (D92). The local share is `"combined_local": true` on a row or column, calculated as the group's sum minus the remitted share, so the two always add up to the whole (L304.3).
 - **Validation:** `invalid_columns_from` (not a repeating table, an unknown setting) and `invalid_rows_from` (not a table, an unknown kind, a missing `of`).
+- **The keys as built (B3, phase 11):**
+  - `columns_from`: `{"setting": "money.fund_columns", "after": "<column key>"}`.
+    - The fund columns follow the column named by `after`, or go at the end when `after` is absent.
+    - At publish the key gains `"expanded": {"funds": n, "local_columns": N, "combined_local_pct": pct}`.
+    - Each generated column has `"generated": true`. A fund column carries `fund: {key, kind, group?}`. A local column is `local_<n>`, with `local_slot: n` and `fund: {key: "local_<n>", kind: "local"}`.
+  - `rows_from`: `{"setting": "money.fund_columns", "kind": ["trust", "combined", "local"], "of": "<repeating table>", "prefix": "fund_", "combined_label": {…}}`.
+    - The combined group's row is placed at the group's first fund.
+    - Local rows are `local_<n>`.
+    - At publish the key gains `"expanded": {"rows", "combined_local_pct"}`.
+  - `sum_of_funds` on a column: `"all"`, `"trust"` or `"local"`. The column becomes calculated, summing that row's fund cells:
+    - `trust` adds the remitted share of each combined group (`round(sum(group) * share, 4)`);
+    - `local` adds each group's local share.
+  - `sum_of_funds` on a table row: the same string (read over the table named in `rows_from.of`), or `{"measure": "all" | "trust" | "local", "of": "<repeating table>"}`. The calc is built over `sumcol($<of>.…)`.
+  - `combined_local: true` on a column or table row: the sum, over the combined groups, of `sum(group) - round(sum(group) * share, 4)`, where `share` is `(100 - pct) / 100`, written as a literal at publish.
+  - `seed_rows_from` on a repeating table: `{"setting": "money.denominations", "column": "<key>"}` expands to `seed_rows`, largest note first. A new draft starts with those rows, and the seeded cells are read-only.
+  - Labels may hold `{local_pct}` and `{remitted_pct}`, which are filled at publish.
 
 ### 6.5 `rollup`: a figure from the treasurer's weekly reports (phase 11, L307)
 
@@ -181,6 +197,8 @@ Choice values on a draft: any text value is kept on save (an offline draft is ne
 
 - **What it reads:** the final weekly totals (`treasury_week_totals`) of the subject church, or of the church row's `_church_id`, for the Sabbaths falling in the period part. Instead of `fund`, `kind` (`trust`, `local`) or `group` (`combined_offering`) sums several funds. `measure` is `total`, `remitted` (the trust funds and the remitted share of the combined offering) or `local`. `part` is `period`, `month_1`, `month_2`, `month_3` or `ytd` (the fiscal year to the period's end).
 - **When it applies:** only for a church whose `treasury_live_from` is on or before the period's start. There the server fills the value and it is read-only, with the note "from the treasurer's weekly reports: n of m Sabbaths confirmed". Before that date the field is typed as before. A district scalar field is filled only when every church of the district is live.
+- **On a matrix row (B4, phase 11):** the same object with `parts: {"<column key>": "<part>"}` in place of `part`, so one row fills each period column from its own part. `parts` must be a non-empty object, and `part` may not appear with it.
+- At most one of `fund`, `kind` and `group` is given.
 - **Validation:** `invalid_rollup` (an unknown key, fund, kind, measure or part, or a field type other than `currency` or `integer`).
 
 ## 7. Rules
@@ -259,6 +277,8 @@ Each violation is `{id: "<code>.<path>", code, path, severity, message, row}`.
 
 `letter` holds "A" and `title` holds "GENERAL INFORMATION". The print shows "A. GENERAL INFORMATION" exactly like the paper. Titles of other shapes ("SECTION A: LAND INVENTORY") are kept exactly as written (D44) and have no `letter`. Bracketed department tags ("[Stewardship]") are routing notes from the owner's edited paper; they are never printed (D71), and the upgrader drops a trailing one.
 
+A `section_title` element may carry `page_title` and `letterhead: true` (phase 11, B10). The section starts a new printed page that repeats the conference letterhead and prints the title under it, as a second paper of the same report does (the weekly report's cash declaration). `GET /submissions/{id}/pdf?part=<section>` prints that paper alone, with its own title and header lines.
+
 ### 8.3 Page flow
 
 `page_break_before` starts a section on a new page. `keep_together` avoids splitting a section that fits on one page. Table headers repeat on every printed page (L107, L109).
@@ -309,6 +329,10 @@ The PDF is the printed truth: the app's paper view uses these rules and numbers 
 ### 8.4 Columns
 
 `width` is a relative weight. The print divides the table width in proportion to the weights, but never makes a column narrower than its widest piece that cannot break (a header word or a figure; words break at spaces and after hyphens, 8.3a rule 10). A figure (a cell with `num`, such as '-12.5%' or '-1,500,000') is one piece: it never splits after its minus sign; that width is taken from the other columns, and the paper model carries the fitted weights. On a table too wide for both, figures come first: they stay whole and the header words wrap. `align` sets the cell alignment. A grid row label with no definition `width` takes the room the other columns' text and headers do not use, up to its widest label; a label with a definition width is never widened.
+
+- **Total rows (phase 11, B11):** `totals_label` also names a `repeating_table`'s total row ("TOTAL", "TOTAL CASH"). A total cell may span the label columns.
+- **A giver column (B12):** it prints as two columns, the name and the gender (`<key>__gender`), headed by its `label` and `gender_label`.
+- **Blank lines (B13):** a printed total treats a blank line as 0, and a total over no lines at all prints 0 when its formula ends in `, 0` (`sum(…, 0)`).
 
 ### 8.5 Empty rows and answers
 
