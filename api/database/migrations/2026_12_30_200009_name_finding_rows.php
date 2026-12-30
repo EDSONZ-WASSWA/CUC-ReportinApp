@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  * as it is now may not be the report the finding was raised on, so only what is sure is converted:
  * a correction only when the cell at its place still holds its `old` (compared as the confirmation
  * compares: numbers by value, a giver cell by its keys); the finding's own `path` only when its
- * report has no edit, audit adjustment or resend from the moment it was raised, or when it names
+ * report has no edit, audit adjustment, return or resend from the moment it was raised, or when it names
  * the row of a correction converted with it. Anything else keeps its place. A row without a valid
  * id, or a place the report no longer holds, is left as it is; an id path is never changed, so a
  * second run writes nothing. Only `path` and `correction` are updated, through the query builder,
@@ -24,8 +24,11 @@ use Illuminate\Support\Facades\DB;
  */
 return new class extends Migration
 {
-    /** The revisions that change a sent report's rows (L337.7). */
-    private const EDITS = ['edit', 'audit_adjustment', 'resubmit'];
+    /**
+     * The revisions after which a sent report's rows may have changed (L337.7). L338.1: a return
+     * too, since a returned report takes draft saves that write no revision.
+     */
+    private const EDITS = ['edit', 'audit_adjustment', 'return', 'resubmit'];
 
     /** @var array<int, array{0: array<string, mixed>, 1: list<array<string, mixed>>}> answers and sections by submission id */
     private array $reports = [];
@@ -70,7 +73,7 @@ return new class extends Migration
         // An id path names the same row; nothing is undone.
     }
 
-    /** Whether the report's rows may have changed since $since: an edit, an audit adjustment or a resend at or after it. */
+    /** Whether the report's rows may have changed since $since: an edit, an audit adjustment, a return or a resend at or after it. */
     private function editedSince(int $submissionId, ?string $since): bool
     {
         return $since === null || DB::table('submission_revisions')->where('submission_id', $submissionId)

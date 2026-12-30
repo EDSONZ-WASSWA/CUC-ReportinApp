@@ -574,3 +574,28 @@ test('migration 200009 keeps by place a correction whose cell changed and a find
     (require database_path('migrations/2026_12_30_200009_name_finding_rows.php'))->up();
     expect($read())->toBe($now);
 });
+
+test('migration 200009 keeps by place a finding whose report was returned after it, since a draft save writes no revision (L338.1)', function () {
+    [$church, $treasurer, $pastor, $form] = p11kSetup('Returned Paths Church');
+    $auditor = p336fAuditor($church);
+    $sent = p11kSend($treasurer, $form, p11kSabbath('2026-11-14'), [[null, 7, 5000, 0, 0], [null, 8, 6000, 0, 0], [null, 9, 7000, 0, 0]]);
+    $ids = array_column($sent->answers['cash_book'], '_row');
+    $finding = $this->postJson("/api/v1/submissions/{$sent->id}/findings", ['note' => 'Receipt 8 not seen', 'path' => 'cash_book.1'], p11kH($auditor))->assertCreated()->json('finding.id');
+    // Returned, then the first row removed in the draft: place 1 now holds the receipt-9 row.
+    $this->postJson("/api/v1/submissions/{$sent->id}/return", ['note' => 'Recount the cash'], p11kH($pastor))->assertOk();
+    $sent->refresh();
+    $rows = array_values(array_filter($sent->answers['cash_book'], fn ($row, $key) => is_int($key) && ($row['_row'] ?? null) !== $ids[0], ARRAY_FILTER_USE_BOTH));
+    $revisions = DB::table('submission_revisions')->where('submission_id', $sent->id)->count();
+    $this->putJson("/api/v1/submissions/{$sent->id}", ['answers' => ['cash_book' => $rows], 'changed_paths' => ["cash_book.~{$ids[0]}"], 'base_version' => $sent->answers_version], p11kH($treasurer))->assertOk();
+    expect(DB::table('submission_revisions')->where('submission_id', $sent->id)->count())->toBe($revisions)
+        ->and(array_column(array_filter($sent->refresh()->answers['cash_book'], 'is_int', ARRAY_FILTER_USE_KEY), '_row'))->toBe([$ids[1], $ids[2]]);
+    // As stored before L336.8, by place: raised at 9:00, returned at 10:00.
+    DB::table('submission_revisions')->where('submission_id', $sent->id)->where('action', 'return')->update(['created_at' => '2026-11-15 10:00:00']);
+    DB::table('audit_findings')->where('id', $finding)->update(['path' => 'cash_book.1', 'created_at' => '2026-11-15 09:00:00']);
+    $stored = (array) DB::table('audit_findings')->where('id', $finding)->first(['path', 'correction', 'status', 'updated_at']);
+
+    (require database_path('migrations/2026_12_30_200009_name_finding_rows.php'))->up();
+
+    // Never named onto the receipt-9 row, which now holds its place: kept by place, whole.
+    expect((array) DB::table('audit_findings')->where('id', $finding)->first(['path', 'correction', 'status', 'updated_at']))->toBe($stored);
+});
