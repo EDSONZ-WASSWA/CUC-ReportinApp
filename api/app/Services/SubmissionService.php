@@ -1145,6 +1145,45 @@ final class SubmissionService
     }
 
     /**
+     * L332 N2: each repeating table's rows renumbered 0..n-1 in their order, `_` keys (`_totals`)
+     * kept last; tables inside blocks too. Nothing is dropped (a version move, D45).
+     */
+    public static function renumberRows(Definition $definition, array $answers): array
+    {
+        foreach ($definition->sections() as $section) {
+            $key = $section['key'];
+            if (! is_array($answers[$key] ?? null)) {
+                continue;
+            }
+            if ($section['layout'] === 'blocks') {
+                $inner = $definition->blockDefinition($section);
+                foreach ($answers[$key] as $blockKey => $block) {
+                    if (is_array($block) && ! in_array((string) $blockKey, ['_meta', '_totals'], true)) {
+                        $answers[$key][$blockKey] = self::renumberRows($inner, $block);
+                    }
+                }
+
+                continue;
+            }
+            if ($section['layout'] !== 'repeating_table') {
+                continue;
+            }
+            $rows = [];
+            $extra = [];
+            foreach ($answers[$key] as $rowKey => $row) {
+                if (is_string($rowKey) && str_starts_with($rowKey, '_')) {
+                    $extra[$rowKey] = $row;
+                } else {
+                    $rows[] = $row;
+                }
+            }
+            $answers[$key] = $extra === [] ? $rows : $rows + $extra;
+        }
+
+        return $answers;
+    }
+
+    /**
      * L327.2: once the changed paths are on the stored rows, a repeating table's fully blank rows
      * are dropped and the rest renumbered (spec 9.3), so a cleared middle row is removed and the
      * rows after it keep their own figures. A row is blank when none of its input cells holds a

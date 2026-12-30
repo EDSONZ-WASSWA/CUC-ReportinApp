@@ -26,7 +26,7 @@ import { cacheGet, cacheKeys } from '../src/offline/cache';
 import { noteStarted, sweepCopies } from '../src/offline/copies';
 import { upgradeSubmission } from '../src/features/forms/upgradeSubmission';
 import { asAnswers } from '../src/features/forms/answers';
-import { acrossSections, recalculate } from '../src/features/forms/calc';
+import { recalculate } from '../src/features/forms/calc';
 import { loadUser } from '../src/lib/meSession';
 import { setOwner, userKey } from '../src/offline/owner';
 import { storage } from '../src/offline/storage';
@@ -147,7 +147,13 @@ describe('L319', () => {
 describe('L323 (N4): the live count reads giver cells as the server does', () => {
   it('reads masked, anonymised and loose giver cells as blank', () => {
     const rows = [{ giver: { giver_id: 4, name: 'A' } }, { giver: { loose: true } }, { giver: { masked: true } }, { giver: { anonymised: true } }];
-    expect(Object.values(acrossSections({ cash_book: rows }).cash_book as Record<string, { giver: unknown }>).map((r) => r.giver)).toEqual([4, null, null, null]);
+    const sections = [
+      { key: 'book', layout: 'repeating_table', columns: [{ key: 'giver' }] },
+      { key: 'sums', layout: 'fields', fields: [{ key: 'named', calc: 'count($book.giver)' }] },
+    ] as never;
+    const answers: Record<string, Record<string, unknown> | unknown[]> = { book: rows, sums: {} };
+    recalculate(sections, answers as never);
+    expect(answers.sums).toEqual({ named: 1 });
   });
 });
 
@@ -192,7 +198,7 @@ describe('a one-name reference never reads a table (L325)', () => {
       { key: 'cash', layout: 'repeating_table', columns: [{ key: 'amount' }] },
     ] as never;
     const answers: Record<string, unknown> = { sums: { cheques_total: 5 }, cash: [] };
-    recalculate(sections, answers as never, { across: {} });
+    recalculate(sections, answers as never);
     expect(answers.sums).toEqual({ cheques_total: 5, grand_total: 5 });
   });
 });

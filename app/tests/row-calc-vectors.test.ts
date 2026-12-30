@@ -24,9 +24,9 @@ function at(answers: Answers, path: string): unknown {
 describe('a row reads only its own cells (shared fixture)', () => {
   for (const c of data.cases) {
     it(c.name, () => {
-      // As the app loads answers (L326.1), then the calculator, as on a treasury form.
+      // As the app loads answers (L326.1), then the calculator, as the fill screen calls it.
       const answers = asAnswers(JSON.parse(JSON.stringify(c.answers)), data.definition) as Answers;
-      recalculate(data.definition.sections, answers, { across: {} });
+      recalculate(data.definition.sections, answers);
       for (const [path, want] of Object.entries(c.expect)) {
         if (want === 'absent') expect(at(answers, path), path).toBeUndefined();
         else expect(at(answers, path), path).toBe(want);

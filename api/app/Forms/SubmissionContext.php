@@ -214,6 +214,7 @@ class SubmissionContext implements Context
      * list of row maps is a repeating table, not a field, and its cells are never searched.
      * L325: nor are a table's of the definition, nor a stored table's (rows keyed with `_totals`).
      * L330.5: nor a table inside a block of a `blocks` section, with or without `_totals`.
+     * L333: and a table of the level is never taken for the field, even stored empty (`[]`).
      *
      * @param  array<array-key, mixed>|null  $skip  the keys at this level that are tables (null: the top)
      */
@@ -222,7 +223,8 @@ class SubmissionContext implements Context
         $top = $skip === null;
         $skip ??= $this->tables;
         foreach ($answers as $k => $value) {
-            if ($k === $key && (! is_array($value) || self::isValueList($value))) {
+            // L333: a table of this level is never the field, not even stored empty (`[]`).
+            if ($k === $key && ! isset($skip[$k]) && (! is_array($value) || self::isValueList($value))) {
                 return $value;
             }
         }

@@ -14,44 +14,94 @@ type Host = {
   monthlySums?: Record<string, unknown>;
   /** Hidden items (L122): they read as blank in every calculation; their stored values are kept (D45). */
   hidden?: HiddenItems | null;
-  /** Phase 11: a treasury report's totals read other sections (`$cash.amount`, `$total_remitted`): all answers, flattened. */
-  across?: Record<string, unknown> | null;
-  /** L330.6: the fields of the whole form, which a row reads for a name that is not one of its table's columns. */
-  found?: Record<string, unknown> | null;
+  /** L331: what the formulas search, set by `recalculate`: the whole form's answers and its tables. */
+  form?: Form;
 };
 
-/**
- * Every section's scalars by their own key, and every table as `section.column` rows, so a formula that reads another
- * section works on the device as it does on the server. A giver cell reads as the giver id, or null for loose, masked or anonymised (L302.5).
- */
-export function acrossSections(answers: Answers): Record<string, unknown> {
-  // L323 (N4), as the server's `SubmissionContext::cell`: a masked or anonymised giver cell is blank too.
-  const cell = (v: unknown) => {
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
-    const g = v as { giver_id?: unknown; loose?: unknown; masked?: unknown; anonymised?: unknown };
-    if (!('giver_id' in g) && g.loose == null && g.masked == null && g.anonymised == null) return v;
-    return g.giver_id != null && !Number.isNaN(Number(g.giver_id)) ? Number(g.giver_id) : null;
-  };
-  const out: Record<string, unknown> = {};
-  for (const [key, data] of Object.entries(answers)) {
-    if (Array.isArray(data)) {
-      out[key] = Object.fromEntries(data.map((row, i) => [String(i), Object.fromEntries(Object.entries((row ?? {}) as Record<string, unknown>).map(([k, v]) => [k, cell(v)]))]));
-    } else if (data && typeof data === 'object') {
-      for (const [k, v] of Object.entries(data)) if (!(k in out) && (v === null || typeof v !== 'object')) out[k] = v;
-    }
-  }
-  return out;
+type Form = {
+  answers: Record<string, unknown>;
+  /** The keys of the repeating tables, matrices and church tables: a plain name never reads one (L329). */
+  tables: Set<string>;
+  /** The tables inside each `blocks` section, by its key (L330.5). */
+  blocks: Map<string, Set<string>>;
+};
+
+const TABLE_LAYOUTS = ['repeating_table', 'matrix', 'church_table'];
+
+function formOf(sections: readonly SectionDef[], answers: Record<string, unknown>): Form {
+  const tables = (list: readonly SectionDef[]) => new Set(list.filter((s) => TABLE_LAYOUTS.includes(s.layout)).map((s) => s.key));
+  const blocks = sections.filter((s) => s.layout === 'blocks').map((s) => [s.key, tables(s.block_sections ?? [])] as const);
+  return { answers, tables: tables(sections), blocks: new Map(blocks) };
 }
 
-function contextFor(values: Record<string, unknown>, host: Host, blankAsZero = false): FormulaContext {
-  return createArrayContext(
-    values,
-    host.prev ?? {},
-    host.churchCounts ?? {},
-    host.statsMetrics ?? {},
-    host.monthlySums ?? {},
-    blankAsZero,
-  );
+const isMap = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** A giver cell reads as the giver id, or null for loose, masked or anonymised (L302.5, L323). */
+function cell(v: unknown): unknown {
+  if (!isMap(v) || (!('giver_id' in v) && v.loose == null && v.masked == null && v.anonymised == null)) return v;
+  return v.giver_id != null && !Number.isNaN(Number(v.giver_id)) ? Number(v.giver_id) : null;
+}
+
+/**
+ * The server's field search (SubmissionContext::findScalar): a plain value or a list of ticked values with this key,
+ * here or in any section that is not a table. A hidden field reads as blank (L122). `section` names the object searched,
+ * `at` is null at the top of the form.
+ */
+function findField(at: Record<string, unknown>, key: string, form: Form, hidden: HiddenItems | null | undefined, section: string | null, skip: Set<string>): unknown {
+  const top = section === null;
+  if (Object.prototype.hasOwnProperty.call(at, key) && !(top && skip.has(key))) {
+    const v = at[key];
+    if (v === null || typeof v !== 'object' || (Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object'))) {
+      return !top && hidden?.fields.has(`${section}.${key}`) ? null : v;
+    }
+  }
+  for (const [k, v] of Object.entries(at)) {
+    if (!isMap(v) || '_totals' in v || skip.has(k) || (top && hidden?.sections.has(k))) continue;
+    const inBlocks = top ? form.blocks.get(k) : undefined;
+    const found = inBlocks
+      ? Object.values(v).map((b) => (isMap(b) ? findField(b, key, form, null, k, inBlocks) : null)).find((x) => x !== null && x !== undefined)
+      : findField(v, key, form, hidden, top ? k : section, new Set());
+    if (found !== null && found !== undefined) return found;
+  }
+  return null;
+}
+
+/** The rows of a table by key, without the totals and the hidden rows; null when there is no such table. */
+function rowsOf(form: Form, hidden: HiddenItems | null | undefined, table: string): [string, Record<string, unknown>][] | null {
+  const data = hidden?.sections.has(table) ? null : form.answers[table];
+  if (!data || typeof data !== 'object') return null;
+  return Object.entries(data).filter((e): e is [string, Record<string, unknown>] => e[0] !== '_totals' && isMap(e[1]) && !hidden?.rows.has(`${table}.${e[0]}`));
+}
+
+/**
+ * The server's SubmissionContext for one formula: `$name` is the row's own cell, else a field of the form; `$table.col`
+ * and `$table.row.col` read any table. `row` is given for a calculated cell of a table row.
+ */
+function contextFor(host: Host, blankAsZero: boolean, row?: { section: SectionDef; data: Record<string, unknown> }): FormulaContext {
+  const form = host.form!;
+  const { hidden } = host;
+  const columns = new Set((row?.section.columns ?? []).map((c) => c.key));
+  const read = (table: string, column: string, data: Record<string, unknown>) =>
+    hidden?.columns.has(`${table}.${column}`) ? null : cell(data[column] ?? null);
+  const base = createArrayContext({}, host.prev ?? {}, host.churchCounts ?? {}, host.statsMetrics ?? {}, host.monthlySums ?? {}, blankAsZero);
+  return {
+    ...base,
+    resolve(path) {
+      const [first, second, third] = path as [string, string, string];
+      if (path.length === 1) {
+        let value: unknown;
+        if (row && first in row.data) value = read(row.section.key, first, row.data);
+        // L325: a column of this table the row does not hold is blank, never another row's.
+        else value = columns.has(first) ? null : findField(form.answers, first, form, hidden, null, form.tables);
+        return value ?? (blankAsZero ? 0 : null);
+      }
+      const rows = rowsOf(form, hidden, first);
+      if (!rows) return null;
+      if (path.length === 2) return rows.map(([, data]) => read(first, second, data));
+      const found = rows.find(([key]) => key === second);
+      return found ? read(first, third, found[1]) : null;
+    },
+  };
 }
 
 function evalSafe(expr: string, ctx: FormulaContext): unknown {
@@ -62,39 +112,13 @@ function evalSafe(expr: string, ctx: FormulaContext): unknown {
   }
 }
 
-/** A copy of `values` where the hidden items of this section read as null (Visibility::mask). */
-function maskedScalars(values: Record<string, unknown>, section: SectionDef, host: Host): Record<string, unknown> {
-  const hidden = host.hidden;
-  if (!hidden) return values;
-  const copy = { ...values };
-  for (const path of hidden.fields) {
-    if (path.startsWith(`${section.key}.`)) {
-      const k = path.slice(section.key.length + 1);
-      if (k in copy) copy[k] = null;
-    }
-  }
-  return copy;
-}
-
-function maskedRow(row: Record<string, unknown>, section: SectionDef, host: Host): Record<string, unknown> {
-  const hidden = host.hidden;
-  if (!hidden) return row;
-  const copy = { ...row };
-  for (const path of hidden.columns) {
-    if (path.startsWith(`${section.key}.`)) {
-      const k = path.slice(section.key.length + 1);
-      if (k in copy) copy[k] = null;
-    }
-  }
-  return copy;
-}
-
 function isBlank(v: unknown): boolean {
   return v === null || v === undefined || v === '';
 }
 
 /** Recalculate one section's stored value in place and return it. */
 export function recalcSection(section: SectionDef, answers: Answers, host: Host = {}): void {
+  if (!host.form) host = { ...host, form: formOf([section], answers) };
   const key = section.key;
   const data = answers[key];
   if (data === undefined) return;
@@ -125,13 +149,11 @@ export function recalcSection(section: SectionDef, answers: Answers, host: Host 
 
     case 'blocks':
       for (const [blockKey, block] of Object.entries(data as Record<string, Answers>)) {
-        if (blockKey.startsWith('_') || !block || typeof block !== 'object') continue;
-        for (const inner of section.block_sections ?? []) {
-          const scoped: Answers = { [inner.key]: block[inner.key] };
-          if (scoped[inner.key] === undefined) scoped[inner.key] = inner.layout === 'matrix' ? {} : {};
-          recalcSection(inner, scoped, { ...host, hidden: null });
-          block[inner.key] = scoped[inner.key];
-        }
+        if (blockKey === '_meta' || blockKey === '_totals' || !block || typeof block !== 'object') continue;
+        // Each block is its own small form, as on the server.
+        const inner = section.block_sections ?? [];
+        for (const s of inner) if (block[s.key] === undefined) block[s.key] = {};
+        recalculate(inner, block, { ...host, hidden: undefined, form: undefined });
       }
       return;
   }
@@ -144,43 +166,20 @@ function recalcScalars(
   host: Host,
 ): void {
   for (const field of fields) {
-    const scalars = maskedScalars(data, section, host);
-    const base = contextFor(host.across ? { ...host.across, ...scalars } : scalars, host, field.blank_as_zero === true);
-    // L325, as on the server: a one-name reference never reads a table. The weekly form has both a `cash` table and a
-    // `cash` field; with the field blank, reading the table made a figure the server never agreed with, saved for ever.
-    const ctx: FormulaContext = {
-      ...base,
-      resolve: (path) => {
-        const other = path.length === 1 && !(path[0]! in scalars) ? host.across?.[path[0]!] : null;
-        if (other && typeof other === 'object') return field.blank_as_zero === true ? 0 : null;
-        return base.resolve(path);
-      },
-    };
     if (field.calc) {
-      const value = evalSafe(field.calc, ctx);
+      const value = evalSafe(field.calc, contextFor(host, field.blank_as_zero === true));
       data[field.key] = isBlank(value) ? null : value;
     } else if (field.default_expr && isBlank(data[field.key])) {
-      const value = evalSafe(field.default_expr, ctx);
+      const value = evalSafe(field.default_expr, contextFor(host, false));
       if (!isBlank(value)) data[field.key] = value;
     }
   }
 }
 
 function recalcColumns(section: SectionDef, row: Record<string, unknown>, host: Host): void {
-  const columns = new Set((section.columns ?? []).map((c) => c.key));
   for (const column of section.columns ?? []) {
     if (column.calc) {
-      const base = contextFor(maskedRow(row, section, host), host, column.blank_as_zero === true);
-      // L325 and the server's order of looking: a column is read from this row only; another name is a field of the form.
-      const ctx: FormulaContext = {
-        ...base,
-        resolve: (path) => {
-          const name = path[0]!;
-          const field = path.length === 1 && !columns.has(name) && !(name in row) ? host.found?.[name] : undefined;
-          return field !== undefined && field !== null && typeof field !== 'object' ? field : base.resolve(path);
-        },
-      };
-      const value = evalSafe(column.calc, ctx);
+      const value = evalSafe(column.calc, contextFor(host, column.blank_as_zero === true, { section, data: row }));
       row[column.key] = isBlank(value) ? null : value;
     }
   }
@@ -222,24 +221,23 @@ export function tableTotals(section: SectionDef, rows: Record<string, unknown>[]
   return totals;
 }
 
-const TABLE_LAYOUTS = ['repeating_table', 'matrix', 'church_table'];
-
 /** Recalculate every section; returns the same answers object (mutated). */
 export function recalculate(sections: SectionDef[], answers: Answers, host: Host = {}): Answers {
-  const hostMasked: Host = { ...host, hidden: host.hidden === undefined ? hiddenItems(sections, answers) : host.hidden };
+  const hostMasked: Host = { ...host, form: formOf(sections, answers), hidden: host.hidden === undefined ? hiddenItems(sections, answers) : host.hidden };
   // L326.3: tables first, so a field reads a table after it is recalculated, wherever the field sits.
   const tablesFirst = [...sections].sort((a, b) => Number(TABLE_LAYOUTS.includes(b.layout)) - Number(TABLE_LAYOUTS.includes(a.layout)));
   // L330.6: again until nothing changes, as the server does, so a column that reads a calculated field gets its new
   // value. The limit only stops a formula that reads itself.
-  let before = '';
-  for (let pass = 0; pass < 10 && before !== JSON.stringify(answers); pass++) {
-    before = JSON.stringify(answers);
+  let before = JSON.stringify(answers);
+  for (let pass = 0; pass < 10; pass++) {
     for (const section of tablesFirst) {
       if (section.review_panel) continue;
       if (hostMasked.hidden?.sections.has(section.key)) continue;
-      const found = acrossSections(answers);
-      recalcSection(section, answers, { ...hostMasked, found, across: host.across ? found : hostMasked.across });
+      recalcSection(section, answers, hostMasked);
     }
+    const after = JSON.stringify(answers);
+    if (after === before) break;
+    before = after;
   }
   return answers;
 }

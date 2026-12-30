@@ -16,7 +16,7 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
-import { editedPaths, typedPaths } from '../../../../features/forms/calculatedPaths';
+import { dirtyAfterSave, editedPaths, keepBlankRows, typedPaths } from '../../../../features/forms/calculatedPaths';
 import { settleMarks, dropCovered, isMarkConflict, resolveMarkConflict, keepsTheirsMasked } from '../../../../features/forms/markConflicts';
 import { toReview, classifyEditFailure } from '../../../../features/forms/editReview';
 import { editErrorText } from '../../../../features/forms/editErrors';
@@ -58,9 +58,6 @@ import { useScreenTitles } from '../../../../features/treasury/live/useScreenTit
 import { applyRollups, lockedPaths, type Replaced, type Rollups } from '../../../../features/forms/rollups';
 
 type SyncState = 'idle' | 'saving' | 'saved' | 'failed' | 'offline';
-
-/** A treasury report's totals read other sections on the device too (L302). */
-const acrossHost = (definition: { filler?: string }) => (definition.filler === 'treasury' ? { across: {} } : {});
 
 /**
  * Fill screen — shared draft editor (spec 3, 9.9). Autosaves 1.5s after the last
@@ -182,10 +179,10 @@ export default function FillScreen() {
     if (filled.answers === draftAnswers) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the draft and the server's figures are synchronised here
     noteReplaced(filled.replaced);
-    if (definition) recalculate(definition.sections, filled.answers, acrossHost(definition));
+    if (definition) recalculate(definition.sections, filled.answers);
     if (baselineRef.current) {
       const base = applyRollups(baselineRef.current, rollups).answers;
-      if (base !== baselineRef.current && definition) recalculate(definition.sections, base, acrossHost(definition));
+      if (base !== baselineRef.current && definition) recalculate(definition.sections, base);
       baselineRef.current = base;
     }
     answersRef.current = filled.answers;
@@ -208,6 +205,8 @@ export default function FillScreen() {
     const current = answersRef.current;
     // An edit of a sent report is saved once, with "Save changes"; there is no draft to autosave.
     if (editMode || !id || !current || changedRef.current.length === 0) return Promise.resolve();
+    // Everything pending goes now, so a timer still waiting would only send it a second time.
+    if (timerRef.current) clearTimeout(timerRef.current);
     const paths = [...new Set(changedRef.current)];
     const sentNa = { ...naTouchedRef.current };
     setSync('saving');
@@ -228,11 +227,7 @@ export default function FillScreen() {
           // is still dirty when its local value differs from what the server
           // now holds — re-editing a just-saved field mid-flight included.
           const local = answersRef.current ?? {};
-          const stillDirty = [...new Set(changedRef.current)].filter((p) => {
-            const lv = readPath(local, p);
-            const sv = readPath(server, p);
-            return JSON.stringify(lv.found ? lv.value ?? null : null) !== JSON.stringify(sv.found ? sv.value ?? null : null);
-          });
+          const stillDirty = dirtyAfterSave(d.submission.definition?.sections, changedRef.current, local, server);
           // Keys the user touched while this save was in flight stay touched, and their paths stay to be sent (L196.4);
           // the server's marks fill in the rest.
           const settled = settleMarks(sentNa, naTouchedRef.current);
@@ -251,7 +246,7 @@ export default function FillScreen() {
           setNaFlags(nextNa);
           if (asked.owner !== null) void clearQueue(id, asked.owner);
           setPendingCount(dirty.length);
-          const merged: Answers = JSON.parse(JSON.stringify(server));
+          const merged: Answers = JSON.parse(JSON.stringify(keepBlankRows(d.submission.definition?.sections, local, server)));
           for (const p of split.kept) {
             const r = readPath(local, p);
             if (r.found) writePath(merged, p, r.value);
@@ -344,13 +339,16 @@ export default function FillScreen() {
       naFlagsRef.current = polledNa;
       setNaFlags(polledNa);
       const pending = changedRef.current;
+      // A row just added and still blank stays on the screen (L332).
+      const sections = res.submission.definition?.sections;
       if (pending.length === 0) {
         formVersionRef.current = res.submission.form_version ?? formVersionRef.current;
-        answersRef.current = remote;
-        setDraftAnswers(remote);
+        const shown = keepBlankRows(sections, answersRef.current ?? {}, remote);
+        answersRef.current = shown;
+        setDraftAnswers(shown);
       } else {
         setDraftAnswers((cur) => {
-          const merged = cur ? mergeRemoteAnswers(cur, remote, pending).merged : remote;
+          const merged = cur ? mergeRemoteAnswers(cur, keepBlankRows(sections, cur, remote), pending).merged : remote;
           answersRef.current = merged;
           return merged;
         });
@@ -422,7 +420,7 @@ export default function FillScreen() {
       setDraftAnswers((current) => {
         const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
         writePath(next, path, value);
-        if (definition) recalculate(definition.sections, next, acrossHost(definition)); // instant feedback
+        if (definition) recalculate(definition.sections, next); // instant feedback
         if (baselineRef.current) {
           changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
         }
@@ -441,7 +439,7 @@ export default function FillScreen() {
         const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
         // Re-check at apply time: a cell the filler typed meanwhile is left alone.
         for (const cell of planSuggestions(next, cells).apply) writePath(next, cell.path, cell.value);
-        if (definition) recalculate(definition.sections, next, acrossHost(definition));
+        if (definition) recalculate(definition.sections, next);
         if (baselineRef.current) {
           changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
         }
@@ -460,15 +458,12 @@ export default function FillScreen() {
         const rows: unknown[] = Array.isArray(next[sectionKey]) ? [...next[sectionKey]] : [];
         rows.push({});
         next[sectionKey] = rows;
-        if (baselineRef.current) {
-          changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
-        }
+        // L332: a blank row is nothing to save (the server drops it); the first thing typed in it is.
         answersRef.current = next;
         return next;
       });
-      scheduleSave();
     },
-    [scheduleSave],
+    [],
   );
 
   const onRemoveRow = useCallback(
@@ -503,7 +498,7 @@ export default function FillScreen() {
         setDraftAnswers((current) => {
           const answers: Answers = JSON.parse(JSON.stringify(current ?? {}));
           removePath(answers, path);
-          if (definition) recalculate(definition.sections, answers, acrossHost(definition));
+          if (definition) recalculate(definition.sections, answers);
           if (baselineRef.current) changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, answers)])];
           answersRef.current = answers;
           return answers;

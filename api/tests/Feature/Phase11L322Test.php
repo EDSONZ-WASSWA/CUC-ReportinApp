@@ -1,5 +1,6 @@
 <?php
 
+use App\Forms\Calculator;
 use App\Forms\Definition;
 use App\Models\Church;
 use App\Models\DraftFieldEdit;
@@ -10,6 +11,8 @@ use App\Models\Period;
 use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\User;
+use App\Services\Forms\FormImpact;
+use App\Services\Forms\VersionMove;
 use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionService;
 use App\Support\Access;
@@ -308,4 +311,58 @@ test('the _district block is cleaned like any block, and the rows a dropped row 
     expect($out['church']['_district']['items'])->toBe([['name' => 'a'], ['name' => 'c']])
         ->and($out['church']['church_1']['items'])->toBe([['name' => 'x']])
         ->and($moved)->toBe(['church._district.items.1', 'church._district.items.2']);
+});
+
+test('a version move renumbers a stored table with a gap: {0, 2, _totals} comes out {0, 1, _totals} with the same rows (L332 N2, D45)', function () {
+    [, $treasurer, $form] = p322Setup('Gap Rows Church');
+    $current = p322In(fn () => FormImpact::currentPeriod('weekly', (int) $form->conference_id));
+    $draft = p322In(function () use ($treasurer, $form, $current) {
+        $draft = SubmissionService::draft($treasurer, $form, $current);
+        SubmissionService::saveDraft($draft, ['cash_book' => array_slice(p330Rows(), 0, 2), 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], [], $treasurer);
+
+        return $draft->refresh();
+    });
+    // Older data: the second row stored under key 2.
+    $answers = $draft->answers;
+    $answers['cash_book'] = [0 => $answers['cash_book'][0], 2 => $answers['cash_book'][1], '_totals' => $answers['cash_book']['_totals']];
+    p322In(fn () => Submission::query()->whereKey($draft->id)->update(['answers' => json_encode($answers)]));
+    expect(array_keys($draft->refresh()->answers['cash_book']))->toBe([0, 2, '_totals']);
+
+    $old = p322In(fn () => FormVersion::query()->findOrFail($draft->form_version_id));
+    $moved = p322In(function () use ($old, $form, $treasurer) {
+        $new = $old->replicate(['alive_key']);
+        $new->forceFill(['version' => $old->version + 1, 'published_at' => now(), 'applies_from' => null, 'applies_to_current_period' => true])->save();
+
+        return VersionMove::moveDrafts($form, $new, $treasurer);
+    });
+
+    $book = $draft->refresh()->answers['cash_book'];
+    expect($moved)->toBe(1)
+        ->and(array_keys($book))->toBe([0, 1, '_totals'])
+        ->and(array_column(p325Rows($draft), 'receipt_no'))->toBe([1, 2])
+        ->and(array_map(fn ($r) => $r['fund_tithe'] + 0, p325Rows($draft)))->toBe([1000, 2000])
+        ->and($book['_totals']['fund_tithe'] + 0)->toBe(3000);
+});
+
+test('an empty declaration table never stands in for the funds remitted cash: grand_total adds funds_remitted.cash (L333)', function () {
+    [, $treasurer, $form] = p322Setup('Empty Cash Church');
+    $draft = p322In(function () use ($treasurer, $form) {
+        $draft = SubmissionService::draft($treasurer, $form, p322Sabbath('2026-11-14'));
+        SubmissionService::saveDraft($draft, [
+            'cash_book' => [['giver' => ['loose' => true], 'receipt_no' => 1, 'fund_tithe' => 900]],
+            'funds_remitted' => ['cash' => 500, 'bankslips_cash' => 300, 'bankslips_cheques' => 100],
+            'statement' => ['brought_forward' => 0, 'less_payment' => 0],
+        ], [], $treasurer);
+
+        return $draft->refresh();
+    });
+    // Saved, as stored; and recalculated from answers whose declaration `cash` holds no rows at all.
+    $definition = new Definition($draft->formVersion->definition);
+    $answers = $draft->answers;
+    $answers['cash'] = [];
+    $again = Calculator::recalculate($definition, $answers);
+
+    expect($draft->answers['funds_remitted']['grand_total'] + 0)->toBe(900)
+        ->and($again['cash'])->toBe([])
+        ->and($again['funds_remitted']['grand_total'] + 0)->toBe(900);
 });

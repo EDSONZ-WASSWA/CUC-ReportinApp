@@ -76,3 +76,26 @@ test('a one-name reference outside the blocks never reads a table inside a block
             ->and($out['church']['church_1']['grid']['_totals']['m1'])->toBe(5);
     }
 });
+
+// The server's own case (L333): an empty table (`[]`) never stands in for a field of the same name.
+test('a field and a block table with the same name: the empty table never answers for the field, in the block or from outside (L333)', function () {
+    $definition = new Definition([
+        'schema_version' => 2, 'key' => 'block_names', 'title' => ['en' => 'BLOCK NAMES'],
+        'cycle' => 'quarterly', 'subject_level' => 'district', 'entry_mode' => 'district',
+        'sections' => [
+            ['key' => 'main', 'layout' => 'fields', 'fields' => [['key' => 'outer', 'type' => 'calculated', 'calc' => '$items', 'blank_as_zero' => true]]],
+            ['key' => 'church', 'layout' => 'blocks', 'block_sections' => [
+                ['key' => 'head', 'layout' => 'fields', 'fields' => [
+                    ['key' => 'items', 'type' => 'integer'],
+                    ['key' => 'double', 'type' => 'calculated', 'calc' => '$items * 2', 'blank_as_zero' => true],
+                ]],
+                ['key' => 'items', 'layout' => 'repeating_table', 'columns' => [['key' => 'name', 'type' => 'text']]],
+            ]],
+        ],
+    ]);
+
+    $out = Calculator::recalculate($definition, ['church' => ['church_1' => ['items' => [], 'head' => ['items' => 4]]]]);
+    expect($out['church']['church_1']['head']['double'])->toBe(8)
+        ->and($out['main']['outer'])->toBe(4)
+        ->and($out['church']['church_1']['items'])->toBe([]);
+});
