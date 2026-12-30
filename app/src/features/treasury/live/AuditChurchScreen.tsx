@@ -13,6 +13,7 @@ import { Screen } from '../../../ui/Screen';
 import { SegmentedControl } from '../../../ui/SegmentedControl';
 import { EmptyState, ErrorState, LoadNotice, SkeletonBlock } from '../../../ui/states';
 import { downloadExport } from '../../reports/download';
+import { waitingReports } from '../refusals';
 import { useAuditedPeriods, useFindings, useMarkPeriod, useVisitList } from './api';
 import { FindingsList } from './FindingsList';
 import { Line, Panel, useErrorText, NoAccess } from './parts';
@@ -94,6 +95,13 @@ function AuditedPeriods({ church }: { church: number }) {
         <PeriodSelect value={period} onChange={(v) => { setPeriod(v); setConfirming(false); mark.reset(); }} />
         <NeuInput label={t('p11.common.note_optional')} value={note} onChangeText={setNote} multiline />
         {mark.error ? <Line>{errorText(mark.error)}</Line> : null}
+        {waitingReports(mark.error).length > 0 ? (
+          <View style={styles.actions}>
+            {waitingReports(mark.error).map((id, i) => (
+              <NeuButton key={id} title={t('p11.refused.open_waiting', { n: i + 1 })} size="sm" variant="ghost" onPress={() => router.push(`/(app)/reports/${id}` as never)} />
+            ))}
+          </View>
+        ) : null}
         {error ? <ErrorState message={error} /> : null}
         {confirming ? <Line strong>{t('p11.audit.mark_warning')}</Line> : null}
         <View style={styles.actions}>

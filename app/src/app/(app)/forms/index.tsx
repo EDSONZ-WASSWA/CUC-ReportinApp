@@ -11,7 +11,7 @@ import { useNotSent } from '../../../features/forms/useNotSent';
 import type { QueueStates } from '../../../offline/queue';
 import { useDraft, useMyForms, useMyFormsMeta } from '../../../features/forms/api';
 import { dueText } from '../../../features/forms/dueText';
-import { attentionOrder, itemKey, defaultFilter, refusedFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
+import { attentionOrder, isOwed, itemKey, defaultFilter, refusedFilter, departmentGroups, filtersFor, inFilter, itemsForView, ordinalKey, quarterEndPending, type DepartmentGroup } from '../../../features/forms/myFormsModel';
 import type { MyFormItem } from '../../../features/forms/types';
 import { startFailText } from '../../../features/structure/model';
 import { useAuth } from '../../../lib/auth';
@@ -58,7 +58,8 @@ export default function MyFormsScreen() {
 
   const open = (item: MyFormItem) => {
     if (item.submission_id) {
-      router.push(`/(app)/forms/${item.submission_id}` as never);
+      // L319.2: a closed draft opens on the report page, which only reads.
+      router.push(`/(app)/${item.closed ? 'reports' : 'forms'}/${item.submission_id}` as never);
       return;
     }
     draft.mutate(
@@ -145,7 +146,7 @@ export default function MyFormsScreen() {
       <View style={styles.filterRow} accessibilityRole="tablist">
         {filters.map((f) => {
           const active = f === filter;
-          const count = items.filter((i) => inFilter(i, f) && !isSent(i.display_status)).length;
+          const count = items.filter((i) => inFilter(i, f) && isOwed(i)).length;
           return (
             <Pressable
               key={f}
@@ -215,7 +216,9 @@ function DepartmentCard({ group, open, onToggle, onOpenForm, pending, queue }: {
         </View>
         {group.toSend > 0
           ? <ToneBadge tone={group.tone} label={t('forms.to_send', { count: group.toSend })} />
-          : <ToneBadge tone="sent" label={t('forms.all_sent')} />}
+          : group.items.some((i) => i.closed)
+            ? <ToneBadge tone="closed" label={t('forms.period_audited')} />
+            : <ToneBadge tone="sent" label={t('forms.all_sent')} />}
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={20} color={theme.textSoft} />
       </Pressable>
       {open ? (
@@ -235,27 +238,30 @@ function FormRow({ item, onOpen, pending, queued }: { item: MyFormItem; onOpen: 
   const cd = useConfDate();
   const sent = isSent(item.display_status);
   const tone = reportTone({ sent, daysLeft: item.days_left });
-  const action = sent ? 'view' : item.display_status === 'not_started' ? 'start' : 'continue';
+  const closed = !!item.closed;
+  const action = sent || closed ? 'view' : item.display_status === 'not_started' ? 'start' : 'continue';
   return (
     <View style={[styles.formRow, { borderTopColor: theme.border }]}>
       <View style={styles.formText}>
         <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={2}>{formName(item.form)} · {item.period.label}</Text>
         <Text style={[styles.goes, { color: theme.textSoft }]}>
           {t('forms.goes_to', { who: item.form.goes_to ?? t('forms.goes_officers') })}
-          {!sent && item.completeness_pct > 0 ? ` · ${Math.round(item.completeness_pct)}%` : ''}
+          {!sent && !closed && item.completeness_pct > 0 ? ` · ${Math.round(item.completeness_pct)}%` : ''}
         </Text>
         <View style={styles.formBadges}>
           {queued ? <ToneBadge tone={queued.tone} label={t(queued.labelKey)} /> : null}
           <ToneBadge
-            tone={tone}
-            label={sent
-              ? t('forms.sent_on', { date: item.submitted_at ? cd.day(item.submitted_at) : '—' })
-              : dueText(t, item.days_left)}
+            tone={closed ? 'closed' : tone}
+            label={closed
+              ? t('forms.period_audited')
+              : sent
+                ? t('forms.sent_on', { date: item.submitted_at ? cd.day(item.submitted_at) : '—' })
+                : dueText(t, item.days_left)}
           />
           {item.quarter_end ? <Text style={[styles.qe, { color: theme.textSoft }]}>{t('forms.quarter_end')}</Text> : null}
-          <Text style={[styles.dueText, { color: theme.textSoft }]}>{t('common.due', { date: cd.day(item.period.due_on) })}</Text>
+          {closed ? null : <Text style={[styles.dueText, { color: theme.textSoft }]}>{t('common.due', { date: cd.day(item.period.due_on) })}</Text>}
         </View>
-        {!sent && item.send_open === false && item.send_opens_on ? (
+        {!sent && !closed && item.send_open === false && item.send_opens_on ? (
           <Text style={[styles.dueText, { color: theme.textSoft }]}>{t('forms.send_opens_on', { date: cd.day(item.send_opens_on, true) })}</Text>
         ) : null}
       </View>

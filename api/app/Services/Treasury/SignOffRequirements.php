@@ -162,6 +162,33 @@ final class SignOffRequirements
         return self::auditedOn((int) $submission->church_id, GiverRows::sabbathOf($submission->period));
     }
 
+    /**
+     * L319.1: the reports of the list that fall in an audited period of their church, in one query
+     * (list rows and the full payload alike).
+     *
+     * @param  iterable<Submission>  $submissions
+     * @return array<int, true> by submission id
+     */
+    public static function auditedIds(iterable $submissions): array
+    {
+        $list = collect($submissions)->filter(fn (Submission $s) => $s->church_id !== null && self::isTreasury($s))->values();
+        if ($list->isEmpty()) {
+            return [];
+        }
+        $marks = AuditedPeriod::query()->whereIn('church_id', $list->pluck('church_id')->unique()->values()->all())
+            ->get(['id', 'church_id', 'starts_on', 'ends_on'])->groupBy('church_id');
+        $out = [];
+        foreach ($list as $s) {
+            $day = GiverRows::sabbathOf($s->period);
+            if ($day !== null && $marks->get($s->church_id, collect())
+                ->contains(fn (AuditedPeriod $m) => $m->starts_on->toDateString() <= $day && $m->ends_on->toDateString() >= $day)) {
+                $out[(int) $s->id] = true;
+            }
+        }
+
+        return $out;
+    }
+
     /** The church's audited period holding the day, or null (L315.4). */
     public static function auditedOn(int $churchId, ?string $day): ?AuditedPeriod
     {

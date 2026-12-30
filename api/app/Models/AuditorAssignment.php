@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToConference;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -24,6 +25,9 @@ class AuditorAssignment extends Model
 
     public const LAPSED = 'lapsed';
 
+    /** L319.5: ended the day before its start, so it never granted anything. */
+    public const CANCELLED = 'cancelled';
+
     protected function casts(): array
     {
         return [
@@ -32,15 +36,30 @@ class AuditorAssignment extends Model
         ];
     }
 
-    /** L310.2: pending until the Executive Treasurer confirms; only a confirmed assignment grants anything. */
+    /**
+     * L310.2: pending until the Executive Treasurer confirms; only a confirmed assignment grants
+     * anything. L319.5: one ended before it started is cancelled, whatever came before.
+     */
     public function confirmation(): string
     {
         return match (true) {
+            $this->isCancelled() => self::CANCELLED,
             $this->confirmed_at !== null => self::CONFIRMED,
             $this->declined_at !== null => self::DECLINED,
             $this->lapsed_at !== null => self::LAPSED,
             default => self::PENDING,
         };
+    }
+
+    public function isCancelled(): bool
+    {
+        return $this->ends_on !== null && $this->starts_on !== null && $this->ends_on->lessThan($this->starts_on);
+    }
+
+    /** L319.5: the assignments not cancelled (an end on or after the start, or none). */
+    public function scopeNotCancelled(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNull('ends_on')->orWhereColumn('ends_on', '>=', 'starts_on'));
     }
 
     public function confirmer(): BelongsTo

@@ -315,7 +315,7 @@ export default function PreviewScreen() {
                     pickAndUploadAttachment(numId, 'stamped_page')
                       .catch((e) => {
                         if (!(e instanceof ApiError && e.code === 'cancelled')) {
-                          setSubmitError(e instanceof Error ? e.message : t('fill.upload_failed'));
+                          setSubmitError(refusalText(e, (k, v) => t(k, v ?? {})) ?? (e instanceof Error ? e.message : t('fill.upload_failed')));
                         }
                       })
                       .finally(() => setAttaching(false));

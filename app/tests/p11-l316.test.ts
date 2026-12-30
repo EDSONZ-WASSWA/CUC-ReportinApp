@@ -96,9 +96,9 @@ describe('the treasury refusals in words (L317.6)', () => {
   });
 });
 
-it('ends an assignment today, or on its first day when it has not begun', () => {
-  expect(assignmentEndDate('2026-01-01', '2026-12-29')).toBe('2026-12-29');
-  expect(assignmentEndDate('2027-02-01', '2026-12-29')).toBe('2027-02-01');
+it('ends an assignment today, or cancels one not begun with the day before its start', () => {
+  expect(assignmentEndDate('2026-01-01', '2026-12-29', 'end')).toBe('2026-12-29');
+  expect(assignmentEndDate('2027-02-01', '2026-12-29', 'cancel')).toBe('2027-01-31');
 });
 
 it('keeps label_template and title_template through a builder edit', () => {

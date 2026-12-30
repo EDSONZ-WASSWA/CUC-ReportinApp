@@ -350,7 +350,8 @@ final class AuditWork
     }
 
     /** An input cell of the report: `section.field` or `section.<row>.<column>` that is not calculated. */
-    private static function isGivingPath(AuditFinding $f, string $path): bool
+    /** Whether the path is in a giving section of the finding's report (members' giving, D2). */
+    public static function isGivingPath(AuditFinding $f, string $path): bool
     {
         $definition = (array) ($f->submission?->formVersion?->definition ?? []);
 

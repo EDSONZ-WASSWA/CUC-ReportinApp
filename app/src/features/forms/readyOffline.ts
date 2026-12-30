@@ -5,6 +5,7 @@
  */
 import { askSession, readThrough } from '../../lib/askSession';
 import { cacheGet, cacheKeys } from '../../offline/cache';
+import { keepCopy } from '../../offline/copies';
 import { reminders } from './myFormsModel';
 import type { MyFormItem } from './types';
 
@@ -38,7 +39,7 @@ export async function storeForOffline(items: MyFormItem[], deps: OfflineDeps): P
     // The same version is here already. A list without `answers_version` says nothing, so the report is read again.
     if (item.answers_version !== undefined && kept?.submission?.answers_version === item.answers_version) continue;
     try {
-      await readThrough(deps.getToken, () => cacheKeys.submission(id), () => deps.fetchReport(id));
+      await readThrough(deps.getToken, () => cacheKeys.submission(id), () => deps.fetchReport(id), (key, answer, owner) => keepCopy(key, answer, owner, id));
     } catch (error) {
       // Refused for this one report: the others are still tried.
       const status = (error as { status?: number }).status;

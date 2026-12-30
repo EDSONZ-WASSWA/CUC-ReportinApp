@@ -13,6 +13,7 @@ import { PageHeader } from '../../../ui/PageHeader';
 import { Screen } from '../../../ui/Screen';
 import { StatusBadge } from '../../../ui/StatusBadge';
 import { EmptyState, LoadNotice, SkeletonBlock } from '../../../ui/states';
+import { ToneBadge } from '../../../ui/ToneBadge';
 import { useMyForms } from '../../forms/api';
 import { useSubmissions } from '../../reports/api';
 import { Line, NoAccess } from './parts';
@@ -41,7 +42,9 @@ export function HistoryScreen() {
       {mine.isLoading || list.isLoading ? <SkeletonBlock lines={6} /> : null}
       {!mine.isLoading && !list.isLoading && weeks.length === 0 ? <EmptyState title={t('p11.history.empty')} /> : null}
       {weeks.map((w) => {
-        const draft = w.status === 'draft' || w.status === 'returned';
+        // L319.2: a draft of an audited week only reads.
+        const closed = mine.data?.some((i) => i.submission_id === w.id && i.closed) ?? false;
+        const draft = !closed && (w.status === 'draft' || w.status === 'returned');
         return (
           <Pressable key={w.id} accessibilityRole="button" onPress={() => router.push(`/(app)/${draft ? 'forms' : 'reports'}/${w.id}` as never)}>
             <GlassCard style={styles.row}>
@@ -49,7 +52,7 @@ export function HistoryScreen() {
                 <Line strong>{w.period?.label ?? w.reference_no}</Line>
                 {w.submitted_at ? <Line soft>{t('p11.history.sent', { date: cd.dateTime(w.submitted_at) })}</Line> : null}
               </View>
-              <StatusBadge status={w.display_status} />
+              {closed ? <ToneBadge tone="closed" label={t('forms.period_audited')} /> : <StatusBadge status={w.display_status} />}
             </GlassCard>
           </Pressable>
         );

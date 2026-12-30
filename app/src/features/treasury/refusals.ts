@@ -9,8 +9,17 @@ export function refusal(error: unknown): Refusal | null {
   const { code, details } = (error ?? {}) as { code?: string; details?: { count?: number; by?: string; submission_ids?: number[] } };
   if (code === 'assignment_closed') return { key: 'p11.refused.assignment_closed' };
   if (code === 'weeks_open') return { key: 'p11.refused.weeks_open', values: { count: details?.count ?? details?.submission_ids?.length ?? 1 } };
-  if (code === 'period_audited') return { key: 'p11.refused.period_audited', values: { name: details?.by ?? '' } };
+  if (code === 'period_audited') {
+    // L320.3: the auditor's account may be gone, and their name with it.
+    return details?.by ? { key: 'p11.refused.period_audited', values: { name: details.by } } : { key: 'p11.refused.period_audited_unnamed' };
+  }
   return null;
+}
+
+/** The reports a `409 weeks_open` waits for (L319.6). */
+export function waitingReports(error: unknown): number[] {
+  const { code, details } = (error ?? {}) as { code?: string; details?: { submission_ids?: number[] } };
+  return code === 'weeks_open' ? (details?.submission_ids ?? []) : [];
 }
 
 export function refusalText(error: unknown, say: (key: string, values?: Record<string, unknown>) => string): string | null {

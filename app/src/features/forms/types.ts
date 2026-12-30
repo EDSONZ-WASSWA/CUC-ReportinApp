@@ -250,6 +250,8 @@ export type MyFormItem = {
   /** L219.2: the stored copy of this version is not read again. */
   answers_version?: number | null;
   display_status: DisplayStatus;
+  /** L319.2: a draft started before its period was marked audited: read only, and counted nowhere as owed. */
+  closed?: 'period_audited' | null;
   completeness_pct: number;
   submitted_at?: string | null;
   is_late?: boolean;

@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +12,7 @@ import type { Suggestion } from '../../../../features/forms/paper/types';
 import { hasSuggestions, planSuggestions, reportsSummary, sourceReports } from '../../../../features/forms/paper/suggestions';
 import { asAnswers } from '../../../../features/forms/answers';
 import { newFieldPaths } from '../../../../features/forms/newFields';
-import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
+import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent, useMyForms, useRevisions, useSave, useSubmission } from '../../../../features/forms/api';
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
@@ -83,6 +83,7 @@ export default function FillScreen() {
 
   const { data: fetched, isLoading, error, refetch } = useSubmission(id);
   const draft = useDraft();
+  const { data: mine } = useMyForms();
   const save = useSave();
   const editSent = useEditSent();
   const dryRun = useEditDryRun();
@@ -627,6 +628,9 @@ export default function FillScreen() {
     () => [...(revisions ?? [])].reverse().find((r) => r.action === 'return')?.note ?? null,
     [revisions],
   );
+
+  // L319.2: a draft of an audited period only reads, however it was reached.
+  if (id !== null && mine?.some((i) => i.submission_id === id && i.closed)) return <Redirect href={`/(app)/reports/${id}` as never} />;
 
   if (isNew) {
     return (

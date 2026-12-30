@@ -9,7 +9,10 @@ export function editErrorText(e: unknown, t: TFunction): string {
     if (e.status === 0) return t('reports.edit_needs_connection');
     switch (e.code) {
       case 'edit_window_closed': return t('reports.edit_window_closed');
-      case 'period_audited': return t('p11.audit.period_audited', { name: (e.details as { by?: string } | undefined)?.by ?? '' });
+      case 'period_audited': {
+        const by = (e.details as { by?: string | null } | undefined)?.by;
+        return by ? t('p11.audit.period_audited', { name: by }) : t('p11.refused.period_audited_unnamed');
+      }
       case 'rollup_locked': return t('p11.rollup.locked_edit');
       case 'hidden_problems': return t('reports.edit_hidden_blocked', { count: Math.max(1, hiddenProblemsCount(e.details)) });
       case 'warnings_unacknowledged': return t('reports.edit_warnings_unacknowledged');

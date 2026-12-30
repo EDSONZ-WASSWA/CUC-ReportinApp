@@ -22,6 +22,7 @@ use App\Services\Treasury\GiverRows;
 use App\Services\Treasury\LocalFunds;
 use App\Services\Treasury\SignOffRequirements;
 use App\Support\ConferenceClock;
+use App\Support\CurrencyPlaces;
 use App\Support\Settings\Settings;
 use ArrayObject;
 use Carbon\CarbonImmutable;
@@ -72,6 +73,9 @@ final class PaperData
     /** The language labels print in while a print is built (L11; English fallback per label). */
     private static string $locale = 'en';
 
+    /** The places money prints with while a model is built: the conference currency's (L319.4). */
+    private static int $moneyPlaces = 0;
+
     /** The page of the model being built: table columns are fitted to it (ColumnFit). */
     private static ?array $page = null;
 
@@ -82,7 +86,8 @@ final class PaperData
      */
     public static function build(Submission $submission, ?User $viewer = null, string $locale = 'en', ?SubmissionRevision $revision = null, string $context = 'export'): array
     {
-        return self::inLocale($locale, fn () => self::model($submission, $viewer, $locale, $revision, $context));
+        return self::inLocale($locale, fn () => self::inMoney((int) $submission->conference_id,
+            fn () => self::model($submission, $viewer, $locale, $revision, $context)));
     }
 
     /**
@@ -100,7 +105,7 @@ final class PaperData
     {
         $locale = $ctx['locale'] ?? 'en';
 
-        return self::inLocale($locale, fn () => self::sampleModel($definition, $answers, $ctx, $locale));
+        return self::inLocale($locale, fn () => self::inMoney((int) $ctx['conference_id'], fn () => self::sampleModel($definition, $answers, $ctx, $locale)));
     }
 
     /**
@@ -117,7 +122,7 @@ final class PaperData
     {
         $locale = $ctx['locale'] ?? 'en';
 
-        return self::inLocale($locale, fn () => self::sampleModel($definition, $answers, $ctx, $locale, true));
+        return self::inLocale($locale, fn () => self::inMoney((int) $ctx['conference_id'], fn () => self::sampleModel($definition, $answers, $ctx, $locale, true)));
     }
 
     /** A label in the print's language, falling back to English. */
@@ -141,6 +146,18 @@ final class PaperData
             return $callback();
         } finally {
             self::$locale = $previous;
+        }
+    }
+
+    /** Runs $callback with money printing in the places of the conference's default currency (L319.4). */
+    private static function inMoney(int $conferenceId, callable $callback): mixed
+    {
+        $previous = self::$moneyPlaces;
+        self::$moneyPlaces = CurrencyPlaces::of($conferenceId);
+        try {
+            return $callback();
+        } finally {
+            self::$moneyPlaces = $previous;
         }
     }
 
@@ -1670,9 +1687,10 @@ final class PaperData
         }
         if (is_numeric($value) && (in_array($type, self::NUMERIC_TYPES, true) || ! empty($field['calc']))) {
             $number = $value + 0;
-            // L316.1.2: a calculated money cell is grouped by the same formatter as a typed one.
+            // L316.1.2: a calculated money cell is grouped by the same formatter as a typed one;
+            // L319.4: in the places of the currency (UGX: none).
             if ($type === 'currency' || ! empty($field['_money'])) {
-                return ['text' => number_format((float) $number, 0), 'num' => $number, 'money' => true];
+                return ['text' => number_format((float) $number, self::$moneyPlaces), 'num' => $number, 'money' => true];
             }
             if ($type === 'percent') {
                 $decimals = self::decimals($field, self::PERCENT_DECIMALS);
