@@ -815,8 +815,10 @@ test.describe('phase 11 real API', () => {
     };
     const total = (Number((await district()).head?.total_membership ?? 100) % 100) + 101;
     await step('total membership', () => members.fill(String(total)), async () => (await district()).head?.total_membership, total);
-    await step('tithe participants', () => s.page.getByLabel('Membership Participating in Returning Tithe', { exact: true }).first().fill('40'),
-      async () => (await district()).head?.tithe_participants, 40);
+    const paying = (Number((await district()).head?.tithe_participants ?? 0) % 50) + 1;
+    await step('tithe participants', () => s.page.getByLabel('Membership Participating in Returning Tithe', { exact: true }).first().fill(String(paying)),
+      async () => (await district()).head?.tithe_participants, paying);
+    expect(writes[0]).toEqual(['church._district.head.tithe_participants']);
     const note = `Checked ${total}`;
     await step('challenges', () => s.page.getByLabel('What Challenges do you face in this ministry?', { exact: true }).first().fill(`${note} `),
       async () => (await district()).questions?.challenges, note);

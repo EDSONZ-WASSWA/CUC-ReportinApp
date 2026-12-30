@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { recalculate } from '../src/features/forms/calc';
 import { afterPoll, afterSave, conflictKeeps, sentCopy, type DroppedRows } from '../src/features/forms/afterSave';
 import type { Answers, FormDefinition } from '../src/features/forms/types';
+import { editedPaths } from '../src/features/forms/calculatedPaths';
 import { diffPaths, readPath, removePath, writePath } from '../src/features/forms/paths';
 import { toV2 } from '../src/features/forms/upgrade';
 
@@ -185,7 +186,7 @@ describe('a stewardship_q keystroke sends only what was typed (L334.6)', () => {
       const again = clone(server);
       writePath(again, `church.${block}.head.tithe_participants`, 40);
       recalculate(sections, again);
-      expect(diffPaths(server, again).filter((p) => !p.endsWith('_pct'))).toEqual([`church.${block}.head.tithe_participants`]);
+      expect(editedPaths(sections, diffPaths(server, again))).toEqual([`church.${block}.head.tithe_participants`]);
     });
   }
 });

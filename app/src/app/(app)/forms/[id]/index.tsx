@@ -207,10 +207,12 @@ export default function FillScreen() {
   const flush = useCallback((): Promise<void> => {
     const current = answersRef.current;
     // An edit of a sent report is saved once, with "Save changes"; there is no draft to autosave.
-    if (editMode || !id || !current || changedRef.current.length === 0) return Promise.resolve();
+    if (editMode || !id || !current) return Promise.resolve();
+    // Only what was typed is sent: the server works out the calculated figures itself (L334).
+    const paths = editedPaths(definition?.sections, changedRef.current);
+    if (paths.length === 0) return Promise.resolve();
     // Everything pending goes now, so a timer still waiting would only send it a second time.
     if (timerRef.current) clearTimeout(timerRef.current);
-    const paths = [...new Set(changedRef.current)];
     const sentNa = { ...naTouchedRef.current };
     setSync('saving');
     const sent = sentCopy(definition?.sections, current, baselineRef.current, paths);
