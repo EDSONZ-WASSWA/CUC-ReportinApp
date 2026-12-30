@@ -1,5 +1,6 @@
 <?php
 
+use App\Forms\Calculator;
 use App\Forms\Definition;
 use App\Models\Church;
 use App\Models\DraftFieldEdit;
@@ -341,4 +342,27 @@ test('a version move renumbers a stored table with a gap: {0, 2, _totals} comes 
         ->and(array_column(p325Rows($draft), 'receipt_no'))->toBe([1, 2])
         ->and(array_map(fn ($r) => $r['fund_tithe'] + 0, p325Rows($draft)))->toBe([1000, 2000])
         ->and($book['_totals']['fund_tithe'] + 0)->toBe(3000);
+});
+
+test('an empty declaration table never stands in for the funds remitted cash: grand_total adds funds_remitted.cash (L333)', function () {
+    [, $treasurer, $form] = p322Setup('Empty Cash Church');
+    $draft = p322In(function () use ($treasurer, $form) {
+        $draft = SubmissionService::draft($treasurer, $form, p322Sabbath('2026-11-14'));
+        SubmissionService::saveDraft($draft, [
+            'cash_book' => [['giver' => ['loose' => true], 'receipt_no' => 1, 'fund_tithe' => 900]],
+            'funds_remitted' => ['cash' => 500, 'bankslips_cash' => 300, 'bankslips_cheques' => 100],
+            'statement' => ['brought_forward' => 0, 'less_payment' => 0],
+        ], [], $treasurer);
+
+        return $draft->refresh();
+    });
+    // Saved, as stored; and recalculated from answers whose declaration `cash` holds no rows at all.
+    $definition = new Definition($draft->formVersion->definition);
+    $answers = $draft->answers;
+    $answers['cash'] = [];
+    $again = Calculator::recalculate($definition, $answers);
+
+    expect($draft->answers['funds_remitted']['grand_total'] + 0)->toBe(900)
+        ->and($again['cash'])->toBe([])
+        ->and($again['funds_remitted']['grand_total'] + 0)->toBe(900);
 });
