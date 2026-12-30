@@ -10,7 +10,7 @@ import { cachePut } from './cache';
 import { userKey } from './owner';
 import { storage } from './storage';
 
-type Copy = { submission?: { status?: string; definition?: { sections?: SectionDef[] } } };
+type Copy = { submission?: { status?: string; closed?: string | null; definition?: { sections?: SectionDef[] } } };
 type Listed = { data?: { submission_id: number | null; display_status: string }[] };
 
 const COPY_KEY = /^offline:u(\d+):sub:(\d+)$/;
@@ -19,16 +19,37 @@ export const holdsGiving = (sections: SectionDef[] | undefined): boolean =>
   !!sections?.some((s) => s.personal_data === 'giving' || holdsGiving(s.block_sections));
 
 /**
- * A draft is only ever shown to its fillers (L199), until My Forms says it has been sent. A returned report is also
- * read by others, so it needs My Forms to list it as still to send by this person.
+ * A giving report is kept only while My Forms lists it as still to send by this person (L323, N1): an ex-treasurer's
+ * draft, a sent one and one older than My Forms' window all go. With no My Forms stored yet, a draft is kept (only its
+ * fillers are shown one, L199) and a returned report, which others read too, is not.
  */
 export async function mayKeep(userId: number, id: number, answer: unknown): Promise<boolean> {
   const submission = (answer as Copy | null)?.submission;
   if (!holdsGiving(submission?.definition?.sections)) return true;
   if ((await storage.get<unknown[]>(userKey(userId, `queue:${id}`)))?.length) return true;
-  const listed = (await storage.get<Listed>(userKey(userId, 'my-forms')))?.data?.filter((i) => i.submission_id === id) ?? [];
-  if (submission?.status === 'draft') return !listed.some((i) => isSent(i.display_status));
-  return submission?.status === 'returned' && listed.some((i) => !isSent(i.display_status));
+  // L322.2: nobody fills a report of an audited period.
+  if (submission?.closed || (submission?.status !== 'draft' && submission?.status !== 'returned')) return false;
+  const listed = (await storage.get<Listed>(userKey(userId, 'my-forms')))?.data;
+  if (!listed) return submission.status === 'draft';
+  return listed.some((i) => i.submission_id === id && !isSent(i.display_status));
+}
+
+/**
+ * A report just started is given its number in the stored My Forms, as the server will list it, so that its copy is
+ * not dropped before My Forms is read again.
+ */
+export async function noteStarted(userId: number | null, formKey: string, periodId: number, id: number): Promise<void> {
+  if (userId === null) return;
+  const key = userKey(userId, 'my-forms');
+  try {
+    const kept = await storage.get<{ data?: { form: { key: string }; period: { id: number }; submission_id: number | null }[] }>(key);
+    const item = kept?.data?.find((i) => i.form.key === formKey && i.period.id === periodId && i.submission_id === null);
+    if (!item) return;
+    item.submission_id = id;
+    await storage.set(key, kept);
+  } catch {
+    // cache failures never break the screen
+  }
 }
 
 /** Saves a report read, or drops the copy that would break the rule. */

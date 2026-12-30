@@ -241,18 +241,79 @@ final class Evaluator
         if ($value === null) {
             return null;
         }
-        if (! is_array($value)) {
-            return $value === null ? 0 : 1;
+        if (! is_array($value) || ! array_is_list($value)) {
+            return 1; // a scalar, or one record
         }
         $seen = [];
-        foreach (self::flatten($value) as $entry) {
-            if ($entry === null || in_array($entry, $seen)) {
+        foreach (self::entries($value) as $entry) {
+            if ($entry === null) {
                 continue;
+            }
+            foreach ($seen as $known) {
+                if (self::sameEntry($known, $entry)) {
+                    continue 2;
+                }
             }
             $seen[] = $entry;
         }
 
         return count($seen);
+    }
+
+    /**
+     * L322.1: the entries `countdistinct` compares. Lists are expanded; a record (an associative
+     * array, such as a giver `{id, name, gender}`) is one entry and is never split into its values.
+     *
+     * @param  list<mixed>  $value
+     * @return list<mixed>
+     */
+    private static function entries(array $value): array
+    {
+        $out = [];
+        foreach ($value as $item) {
+            if (is_array($item) && array_is_list($item)) {
+                array_push($out, ...self::entries($item));
+            } else {
+                $out[] = $item;
+            }
+        }
+
+        return $out;
+    }
+
+    /** Two records are one entry by their `id` when both have one, else when all keys and values are equal. */
+    private static function sameEntry(mixed $a, mixed $b): bool
+    {
+        if (! is_array($a) || ! is_array($b)) {
+            return ! is_array($a) && ! is_array($b) && $a == $b;
+        }
+        if (isset($a['id'], $b['id'])) {
+            return ! is_array($a['id']) && ! is_array($b['id']) && $a['id'] == $b['id'];
+        }
+
+        return self::sameWhole($a, $b);
+    }
+
+    /** All keys and values equal, whatever their order; numbers compare by value. */
+    private static function sameWhole(mixed $a, mixed $b): bool
+    {
+        if (is_array($a) && is_array($b)) {
+            if (count($a) !== count($b)) {
+                return false;
+            }
+            foreach ($a as $key => $item) {
+                if (! array_key_exists($key, $b) || ! self::sameWhole($item, $b[$key])) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+        if ((is_int($a) || is_float($a)) && (is_int($b) || is_float($b))) {
+            return $a == $b;
+        }
+
+        return $a === $b;
     }
 
     /** @param list<mixed> $args */

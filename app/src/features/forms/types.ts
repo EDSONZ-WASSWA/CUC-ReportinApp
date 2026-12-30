@@ -182,6 +182,8 @@ export type Submission = {
   zone: string | null;
   department: { id: number; key?: string; name: string } | null;
   status: 'draft' | 'submitted' | 'returned';
+  /** L322.2: the report's period has been marked audited, so it only reads. */
+  closed?: 'period_audited' | null;
   display_status: DisplayStatus;
   is_late: boolean;
   completeness_pct: number;

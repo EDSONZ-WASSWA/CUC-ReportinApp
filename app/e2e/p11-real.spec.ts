@@ -13,6 +13,8 @@ import { apiToken } from './second-step';
  * tools/e2e-enrol-second-step.php and one live church, Bunga Central, with weeks 31 October to 19 December 2026.
  * The tests change it (a slip, confirmations, a new week, a giver merge, a finding), so each step looks first and
  * does only what is not yet done. Output: design/p11/real-*.png and real-*.pdf (gitignored).
+ * THIS SPEC MARKS A PERIOD AND CANCELS AN ASSIGNMENT: test 12 marks November 2026 audited (test 5 then no longer sees
+ * the mark refused) and test 11 makes and cancels an assignment. Rebuild the database from its seed before a full run.
  */
 const ENABLED = !!process.env.P11_E2E;
 const API = process.env.E2E_API_BASE_URL ?? 'http://127.0.0.1:8021/api/v1';

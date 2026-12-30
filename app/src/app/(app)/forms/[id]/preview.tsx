@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -98,6 +98,9 @@ export default function PreviewScreen() {
   const canSubmit = missing.size === 0 && errors.length === 0 && allAcked && confirm && !submit.isPending;
   const sectionCount = (submission?.definition?.sections ?? []).filter((s) => !s.review_panel).length;
   const figures = keyFigures(submission?.definition, result?.answers);
+
+  // L322.2: nothing is sent from an audited period.
+  if (submission?.closed) return <Redirect href={`/(app)/reports/${numId}` as never} />;
 
   if (!submission) {
     return (

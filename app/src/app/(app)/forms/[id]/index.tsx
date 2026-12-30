@@ -629,8 +629,9 @@ export default function FillScreen() {
     [revisions],
   );
 
-  // L319.2: a draft of an audited period only reads, however it was reached.
-  if (id !== null && mine?.some((i) => i.submission_id === id && i.closed)) return <Redirect href={`/(app)/reports/${id}` as never} />;
+  // L319.2, L322.2: a report of an audited period only reads, however it was reached. It says so itself; My Forms
+  // says it too, for a copy stored before the mark.
+  if (id !== null && (submission?.closed || mine?.some((i) => i.submission_id === id && i.closed))) return <Redirect href={`/(app)/reports/${id}` as never} />;
 
   if (isNew) {
     return (
