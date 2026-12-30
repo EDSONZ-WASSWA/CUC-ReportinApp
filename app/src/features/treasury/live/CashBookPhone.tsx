@@ -32,7 +32,12 @@ export function CashBookPhone({ section, rows, readOnly, errors, footer, onChang
   const { theme } = useTheme();
   const { money } = useAmount();
   const form = useTreasuryForm();
-  const [open, setOpen] = useState<number | null>(null);
+  // L335: the row open in the sheet is followed by its id, as rows above it may come and go.
+  const [opened, setOpen] = useState<{ at: number; id?: string } | null>(null);
+  const found = opened?.id ? rows.findIndex((r) => r?._row === opened.id) : opened?.at ?? -1;
+  const open = found < 0 ? null : found;
+  const openRow = (at: number) => setOpen({ at, id: rows[at]?._row as string | undefined });
+  if (opened && !opened.id && rows[opened.at]?._row) setOpen({ at: opened.at, id: rows[opened.at]!._row as string });
   const giver = giverColumn(section)!;
   const columns = section.columns ?? [];
   const words = { loose: t('p11.givers.loose'), removed: t('p11.givers.removed') };
@@ -54,12 +59,12 @@ export function CashBookPhone({ section, rows, readOnly, errors, footer, onChang
       </View>
     );
   };
-  const add = () => { onAddRow(); setOpen(rows.length); };
+  const add = () => { onAddRow(); setOpen({ at: rows.length }); };
 
   return (
     <View testID="cash-book-phone">
       {rows.map((r, i) => (
-        <Pressable key={i} accessibilityRole="button" onPress={() => setOpen(i)} style={[styles.row, { borderColor: theme.border, backgroundColor: theme.surface1 }]}>
+        <Pressable key={(r._row as string | undefined) ?? i} accessibilityRole="button" onPress={() => openRow(i)} style={[styles.row, { borderColor: theme.border, backgroundColor: theme.surface1 }]}>
           <Text style={[styles.number, { color: theme.textSoft }]}>{i + 1}</Text>
           <View style={styles.who}>
             <Text style={[styles.name, { color: theme.text }]} numberOfLines={1}>{giverText(r[giver.key], words) ?? t('p11.book.no_name')}</Text>

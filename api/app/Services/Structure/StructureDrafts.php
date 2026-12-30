@@ -351,7 +351,7 @@ final class StructureDrafts
         return $answers;
     }
 
-    /** Any cell other than the row's own church id and name holds a value. */
+    /** Any cell other than the row's own church id and name (and a table row's id, L335) holds a value. */
     private static function rowsHaveValues(array $rows): bool
     {
         foreach ($rows as $row) {
@@ -359,7 +359,7 @@ final class StructureDrafts
                 continue;
             }
             foreach ($row as $column => $value) {
-                if (str_starts_with((string) $column, '_church_')) {
+                if (str_starts_with((string) $column, '_church_') || $column === SubmissionService::ROW_ID) {
                     continue;
                 }
                 if (is_array($value) ? self::rowsHaveValues([$value]) : ($value !== null && $value !== '')) {

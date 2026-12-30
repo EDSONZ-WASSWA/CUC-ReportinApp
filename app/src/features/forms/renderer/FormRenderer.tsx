@@ -751,6 +751,8 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
   const shown = Math.max(rows.length, Math.min(printed, 1)); // at least one editable row
   const list = rows.length >= shown ? rows : [...rows, ...Array.from({ length: shown - rows.length }, () => ({}))];
   const phone = usePhone();
+  // L335: a row keeps its own inputs when rows above it come and go. A table's only row is keyed apart: it may get its id as it is typed in.
+  const rowKey = (row: any, i: number) => (printed > 0 && list.length === 1 ? 'first' : row?._row ?? i);
   // L326.2: added up from the rows on the screen, so it follows each figure typed.
   const totals = tableTotals(section, rows);
   // L330.3: a totalled column with no figure keeps its place, blank.
@@ -787,7 +789,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
     return (
       <View>
         {list.map((row, i) => (
-          <View key={i} style={[styles.card, { borderColor: theme.border, backgroundColor: theme.surface1 }]}>
+          <View key={rowKey(row, i)} style={[styles.card, { borderColor: theme.border, backgroundColor: theme.surface1 }]}>
             <View style={styles.cardHead}>
               <Text style={[styles.cardTitle, styles.cardHeadTitle, { color: headColor }]}>{t('forms.row_card', { n: i + 1 })}</Text>
               {!props.readOnly ? (
@@ -834,7 +836,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
             {!props.readOnly ? <View style={{ width: 44 }} /> : null}
           </View>
           {list.map((row, i) => (
-            <View key={i} style={styles.gridRow}>
+            <View key={rowKey(row, i)} style={styles.gridRow}>
               <Text style={[styles.gridCell, { width: 40, color: theme.text }]}>{i + 1}</Text>
               {columns.map((c) => (
                 <View key={c.key} style={[styles.gridCellWrap, c.type === 'giver' && styles.giverCell]}>

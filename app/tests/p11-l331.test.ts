@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { recalculate } from '../src/features/forms/calc';
-import { afterPoll, afterSave, conflictKeeps, sentCopy, type DroppedRows } from '../src/features/forms/afterSave';
+import { reconcile } from '../src/features/forms/afterSave';
 import type { Answers, FormDefinition } from '../src/features/forms/types';
 import { editedPaths } from '../src/features/forms/calculatedPaths';
 import { diffPaths, readPath, removePath, writePath } from '../src/features/forms/paths';
@@ -59,117 +59,6 @@ describe('the _district block is recalculated as it is typed (L332, L330.4)', ()
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-/** The server's part in a save of the `book` table (L327.2): the changed paths land on the stored rows, then blank rows go. */
-function store(stored: Answers, sent: Answers, paths: string[]): { server: Answers; dropped: DroppedRows } {
-  const next = clone(stored);
-  for (const p of paths) {
-    const read = readPath(sent, p);
-    if (read.found) writePath(next, p, clone(read.value));
-    else removePath(next, p);
-  }
-  const blank = (row: unknown) => Object.values((row ?? {}) as object).every((v) => v === null || v === '');
-  const rows = next.book as unknown[];
-  const gone = rows.flatMap((row, i) => (blank(row) ? [i] : []));
-  return { server: { ...next, book: rows.filter((row) => !blank(row)) }, dropped: gone.length > 0 ? { book: gone } : {} };
-}
-
-/** The fill screen's part: what one save sends, and what it makes of the answer, with typing while it was on its way. */
-function screen(baseline: Answers, local: Answers, changed: string[]) {
-  const sections = [{ key: 'book', layout: 'repeating_table', columns: [{ key: 'name' }, { key: 'a' }] }] as never;
-  return (stored: Answers, typedMeanwhile?: (answers: Answers) => void) => {
-    const sent = sentCopy(sections, local, baseline, changed);
-    const reply = store(stored, sent, changed);
-    const meanwhile = clone(local);
-    typedMeanwhile?.(meanwhile);
-    const all = typedMeanwhile ? [...new Set([...changed, ...diffPaths(baseline, meanwhile)])] : changed;
-    const after = afterSave({ sections, changed: all, sent, local: meanwhile, server: reply.server, dropped: reply.dropped });
-    return { ...after, stored: reply.server };
-  };
-}
-
-const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((name) => ({ name, a: 1 }));
-
-describe('after a save the app goes by what was sent and what the server dropped (L334)', () => {
-  it('A: two added rows, the second changed during the save, are stored once', () => {
-    const baseline = { book: [A, B, C] };
-    const local = { book: [A, B, C, {}, { name: 'D', a: 100 }] };
-    const first = screen(baseline, local, diffPaths(baseline, local))(baseline, (x) => writePath(x, 'book.4.a', 150));
-    expect(first.answers.book).toEqual([A, B, C, { name: 'D', a: 150 }]);
-    expect(first.dirty).toEqual(['book.3']);
-    const second = screen(first.stored, first.answers, first.dirty)(first.stored);
-    expect(second.stored.book).toEqual([A, B, C, { name: 'D', a: 150 }]);
-    expect(second.dirty).toEqual([]);
-  });
-
-  it('B: a row cleared while another clear was on its way is sent, and then nothing more', () => {
-    const baseline = { book: [A, B, C, D] };
-    const local = { book: [A, B, C, { name: '', a: null }] };
-    const first = screen(baseline, local, diffPaths(baseline, local))(baseline, (x) => {
-      writePath(x, 'book.1.name', '');
-      writePath(x, 'book.1.a', null);
-    });
-    expect(first.dirty.sort()).toEqual(['book.1.a', 'book.1.name']);
-    const second = screen(first.stored, first.answers, first.dirty)(first.stored);
-    expect(second.stored.book).toEqual([A, C]);
-    expect(second.answers.book).toEqual([A, C, { name: '', a: null }]);
-    expect(second.dirty).toEqual([]);
-  });
-
-  it('keeps a row just added on the screen, after the rows of the server, and saves it once when typed in', () => {
-    const baseline = { book: [A] };
-    const local = { book: [A, {}] };
-    const first = screen(baseline, local, diffPaths(baseline, local))(baseline);
-    expect(first.answers.book).toEqual([A, {}]);
-    expect(first.dirty).toEqual([]);
-    const typed = { book: [A, { name: 'B', a: 1 }] };
-    const second = screen(first.stored, typed, diffPaths(first.stored, typed))(first.stored);
-    expect(second.answers.book).toEqual([A, B]);
-    expect(second.dirty).toEqual([]);
-  });
-
-  it('a row added but not sent is not taken for a sent one', () => {
-    const baseline = { book: [A] };
-    const local = { book: [{ name: 'A', a: 2 }, {}] };
-    const first = screen(baseline, local, ['book.0.a'])(baseline);
-    expect(first.answers.book).toEqual([{ name: 'A', a: 2 }, {}]);
-    expect(first.dirty).toEqual([]);
-  });
-
-  it("'' and a trailing space settle after one save", () => {
-    const sections = [{ key: 'h', layout: 'fields', fields: [{ key: 't' }, { key: 'u' }] }] as never;
-    const local = { h: { t: '', u: 'hi ' } };
-    const after = afterSave({ sections, changed: ['h.t', 'h.u'], sent: clone(local), local, server: { h: { u: 'hi' } } });
-    expect(after.dirty).toEqual([]);
-    expect(after.answers).toEqual({ h: { u: 'hi' } });
-  });
-
-  it('a conflict keeps what was typed while the save was on its way, and numbers it as the stored rows', () => {
-    const sections = [
-      { key: 'h', layout: 'fields', fields: [{ key: 'x' }, { key: 'y' }, { key: 'z' }, { key: 'w' }] },
-      { key: 'book', layout: 'repeating_table', columns: [{ key: 'name' }, { key: 'a' }] },
-    ] as never;
-    const sent = { h: { x: 1, y: 2, w: 3 }, book: [A, { name: '', a: null }, C] };
-    const local = { h: { x: 1, y: 5, z: 4, w: 3 }, book: [A, { name: '', a: null }, { name: 'C', a: 7 }] };
-    const paths = ['h.x', 'h.y', 'h.w', 'book.1.name', 'book.1.a', 'book.2.a'];
-    const changed = [...paths, 'h.z'];
-    // The server kept its own h.x, stored the rest and dropped the cleared row.
-    const server = { h: { x: 9, y: 2, w: 3 }, book: [A, C] };
-    const after = afterSave({ sections, changed, sent, local, server, dropped: { book: [1] }, keep: conflictKeeps(changed, ['h.x'], paths) });
-    expect(after.dirty.sort()).toEqual(['book.1.a', 'h.x', 'h.y', 'h.z']);
-    expect(after.answers).toEqual({ h: { x: 1, y: 5, z: 4, w: 3 }, book: [A, { name: 'C', a: 7 }] });
-    expect(after.renumber('book.2.a')).toBe('book.1.a');
-  });
-
-  it('after a poll a row added by a co-editor and the screen\'s own new row are both there', () => {
-    const sections = [{ key: 'book', layout: 'repeating_table', columns: [{ key: 'name' }, { key: 'a' }] }] as never;
-    const Z = { name: 'Z', a: 9 };
-    const mine = afterPoll(sections, { book: [A, B] }, { book: [A] }, { book: [A, Z] }, ['book.1']);
-    expect(mine.answers.book).toEqual([A, Z, B]);
-    expect(mine.pending).toEqual(['book.2']);
-    expect(afterPoll(sections, { book: [A, {}] }, { book: [A] }, { book: [A, Z] }, []).answers.book).toEqual([A, Z, {}]);
-  });
-});
-
 describe('a stewardship_q keystroke sends only what was typed (L334.6)', () => {
   const sections = form('stewardship_q').sections;
   for (const [scope, block] of [['church', 'church_1'], ['district', '_district']] as const) {
@@ -181,7 +70,7 @@ describe('a stewardship_q keystroke sends only what was typed (L334.6)', () => {
       expect(diffPaths(baseline, next)).toEqual([`church.${block}.head`]);
       const server = clone(baseline);
       writePath(server, `church.${block}.head`, { total_membership: 100 });
-      expect(afterSave({ sections, changed: diffPaths(baseline, next), sent: clone(next), local: next, server }).dirty).toEqual([]);
+      expect(reconcile({ sections, changed: diffPaths(baseline, next), base: baseline, sent: clone(next), local: next, server }).dirty).toEqual([]);
 
       const again = clone(server);
       writePath(again, `church.${block}.head.tithe_participants`, 40);

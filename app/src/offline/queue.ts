@@ -121,7 +121,10 @@ export function collapseQueue(queue: QueuedBatch[]): { paths: string[]; values: 
     for (const p of batch.paths) {
       if (!paths.includes(p)) paths.push(p);
       if (p in batch.values) values[p] = batch.values[p];
-      else delete values[p];
+      else {
+        // What is removed takes the values queued inside it with it.
+        for (const inside of Object.keys(values)) if (inside === p || inside.startsWith(`${p}.`)) delete values[inside];
+      }
     }
   }
   return { paths, values, na_flags: naFlags, base_version: base, form_version: formVersion };

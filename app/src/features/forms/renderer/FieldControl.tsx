@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -13,6 +13,8 @@ import { choiceMode, displayNumber, fieldIssue, maskMonth, normType, orderedSele
 import { fillLayout } from '../fillLayout';
 import { groupDigits } from '../numberFormat';
 import { label, type FieldDef } from '../types';
+import { FieldFocus } from '../fieldFocus';
+import { numericText, typedValue } from '../typedInput';
 import type { RollupMeta } from '../rollups';
 import { GiverCell } from '../../treasury/live/GiverCell';
 
@@ -35,12 +37,16 @@ export type ControlProps = {
 };
 
 const NUMERIC = new Set(['integer', 'decimal', 'percent', 'currency']);
+/** Types whose half-typed text is not yet a value (L335.4). */
+const HELD = new Set([...NUMERIC, 'date', 'month']);
 
 /** One control per field type (spec 9.2). Neumorphic inset input, 1px border, error style. */
 export function FieldControl({ field, value, onChange, onToggleNa, na, locked, readOnly, error, compact, hint, rollup, replaced }: ControlProps) {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const cursor = useContext(FieldFocus);
   const width = useViewportWidth();
   const layout = fillLayout(width);
   const type = normType(field.type);
@@ -219,9 +225,19 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
       <View style={styles.row}>
         <TextInput
           // Thousand separators while reading; the raw digits while editing. The stored value stays a plain number.
-          value={NUMERIC.has(type) && !focused ? groupDigits(showValue, i18n.language) : showValue}
+          value={focused && draft !== null ? draft : NUMERIC.has(type) && !focused ? groupDigits(showValue, i18n.language) : showValue}
           editable={!disabled}
-          onChangeText={(text) => onChange(NUMERIC.has(type) ? numericValue(type, text) : type === 'month' ? maskMonth(text) : text)}
+          onChangeText={(text) => {
+            if (!HELD.has(type)) {
+              onChange(text);
+              return;
+            }
+            // The field shows what is typed; the form gets it once it is complete and valid.
+            const shown = NUMERIC.has(type) ? numericText(type, text) : type === 'month' ? maskMonth(text) : text;
+            setDraft(shown);
+            const next = typedValue(type, shown);
+            if (next !== undefined) onChange(next);
+          }}
           keyboardType={type === 'integer' ? 'number-pad' : NUMERIC.has(type) ? 'decimal-pad' : type === 'month' ? 'number-pad' : 'default'}
           inputMode={type === 'integer' ? 'numeric' : NUMERIC.has(type) ? 'decimal' : type === 'month' ? 'numeric' : undefined}
           maxLength={type === 'month' ? 7 : undefined}
@@ -229,8 +245,19 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
           placeholder={type === 'date' ? 'YYYY-MM-DD' : type === 'month' ? 'YYYY-MM' : ''}
           placeholderTextColor={theme.textSoft}
           accessibilityLabel={label(field.label) || field.key}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => {
+            setFocused(true);
+            // The fill screen learns which field has the cursor: the call that follows only names it.
+            if (cursor) {
+              cursor(true);
+              onChange(value);
+            }
+          }}
+          onBlur={() => {
+            setFocused(false);
+            setDraft(null);
+            cursor?.(false);
+          }}
           style={[
             fieldBox(theme, { focused, error: !!shownError, disabled }),
             styles.input,
@@ -258,14 +285,6 @@ function naPill(field: FieldDef, na: boolean | undefined, onToggleNa: (() => voi
       <Text style={[styles.naText, { color: theme.textSoft }, na && { color: theme.onAccent }]}>N/A</Text>
     </Pressable>
   );
-}
-
-/** Numeric input keeps the raw text until it parses — an empty string stays blank, not 0. */
-function numericValue(type: string, text: string): unknown {
-  const trimmed = text.replace(/[^0-9.\-]/g, '');
-  if (trimmed === '' || trimmed === '-' || trimmed === '.') return trimmed === '' ? null : trimmed;
-  const n = Number(trimmed);
-  return Number.isNaN(n) ? trimmed : n;
 }
 
 const styles = StyleSheet.create({

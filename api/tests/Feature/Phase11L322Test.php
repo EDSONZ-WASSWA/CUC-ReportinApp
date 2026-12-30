@@ -11,6 +11,7 @@ use App\Models\Period;
 use App\Models\Posting;
 use App\Models\Submission;
 use App\Models\User;
+use App\Services\Export\PaperData;
 use App\Services\Forms\FormImpact;
 use App\Services\Forms\VersionMove;
 use App\Services\Structure\StructureTimeline;
@@ -21,6 +22,7 @@ use App\Support\Settings\Settings;
 use Database\Seeders\ProposedFormsSeeder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Testing\TestResponse;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 /*
  * Phase 11, the Lead's decisions L322: "Total No. of Participants" counts the named givers once
@@ -310,8 +312,8 @@ test('the _district block is cleaned like any block, and the rows a dropped row 
     ]], &$moved];
     $out = (new ReflectionMethod(SubmissionService::class, 'dropBlankRows'))->invokeArgs(null, $args);
 
-    expect($out['church']['_district']['items'])->toBe([['name' => 'a'], ['name' => 'c']])
-        ->and($out['church']['church_1']['items'])->toBe([['name' => 'x']])
+    expect(p335Bare($out['church']['_district']['items']))->toBe([['name' => 'a'], ['name' => 'c']])
+        ->and(p335Bare($out['church']['church_1']['items']))->toBe([['name' => 'x']])
         ->and($moved)->toBe(['church._district.items.1', 'church._district.items.2']);
 });
 
@@ -386,7 +388,7 @@ function p334Dropped(TestResponse $response): array
     return json_decode(json_encode($dropped), true);
 }
 
-test('the save names the rows it dropped: a cleared middle row is {"cash_book": [1]}; nothing dropped is {} (L334)', function () {
+test('the save names the rows it dropped by id: a cleared middle row is {"cash_book": [<its id>]}; nothing dropped is {} (L334, L335)', function () {
     [, $treasurer, $form] = p322Setup('Dropped Middle Church');
     $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
     $rows = p325Rows($draft);
@@ -398,23 +400,23 @@ test('the save names the rows it dropped: a cleared middle row is {"cash_book": 
 
     $rows[1] = ['giver' => null, 'receipt_no' => null, 'fund_tithe' => null];
     $response = p334Put($treasurer, $draft, ['cash_book' => $rows], ['cash_book.1.giver', 'cash_book.1.receipt_no', 'cash_book.1.fund_tithe']);
-    expect(p334Dropped($response))->toBe(['cash_book' => [1]])
+    expect(p334Dropped($response))->toBe(['cash_book' => [p325Rows($draft)[1]['_row']]])
         ->and(array_column(p325Rows($draft->refresh()), 'receipt_no'))->toBe([1, 3]);
 });
 
-test('the save names a trailing blank row: [A, B, C, {}] is {"cash_book": [3]}, with and without paths (L334)', function () {
+test('the save names a trailing blank row by its id: [A, B, C, {_row}] is {"cash_book": [<its id>]}, with and without paths (L334, L335)', function () {
     [, $treasurer, $form] = p322Setup('Dropped Trailing Church');
     $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
-    $rows = [...p325Rows($draft), []];
+    $rows = [...p325Rows($draft), ['_row' => 'trailrow01']];
 
-    expect(p334Dropped(p334Put($treasurer, $draft, ['cash_book' => $rows], ['cash_book.3'])))->toBe(['cash_book' => [3]]);
-    expect(p334Dropped(p334Put($treasurer, $draft, ['cash_book' => $rows, 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], null)))->toBe(['cash_book' => [3]])
+    expect(p334Dropped(p334Put($treasurer, $draft, ['cash_book' => $rows], ['cash_book.3'])))->toBe(['cash_book' => ['trailrow01']]);
+    expect(p334Dropped(p334Put($treasurer, $draft, ['cash_book' => $rows, 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], null)))->toBe(['cash_book' => ['trailrow01']])
         ->and(array_column(p325Rows($draft->refresh()), 'receipt_no'))->toBe([1, 2, 3]);
 });
 
 test('a block\'s table is named <section>.<block>.<table>, with and without paths (L334)', function () {
     $submission = new Submission;
-    $submission->answers = ['church' => ['church_1' => ['items' => [['name' => 'a'], ['name' => 'b']]]]];
+    $submission->answers = ['church' => ['church_1' => ['items' => [['_row' => 'blockrowa1', 'name' => 'a'], ['_row' => 'blockrowb1', 'name' => 'b']]]]];
     $submission->setRelation('formVersion', new FormVersion(['definition' => [
         'schema_version' => 2, 'key' => 'block_rows', 'title' => ['en' => 'BLOCK ROWS'],
         'cycle' => 'quarterly', 'subject_level' => 'district', 'entry_mode' => 'district',
@@ -422,14 +424,16 @@ test('a block\'s table is named <section>.<block>.<table>, with and without path
             ['key' => 'items', 'layout' => 'repeating_table', 'columns' => [['key' => 'name', 'type' => 'text']]],
         ]]],
     ]]));
-    $sent = ['church' => ['church_1' => ['items' => [['name' => 'a'], ['name' => null], ['name' => 'c']]]]];
+    $sent = ['church' => ['church_1' => ['items' => [
+        ['_row' => 'blockrowa1', 'name' => 'a'], ['_row' => 'blockrowb1', 'name' => null], ['_row' => 'blockrowc1', 'name' => 'c'],
+    ]]]];
 
-    foreach ([['church.church_1.items.1.name', 'church.church_1.items.2.name'], null] as $paths) {
+    foreach ([['church.church_1.items.1.name', 'church.church_1.items.2'], null] as $paths) {
         $moved = [];
         $dropped = [];
         $out = SubmissionService::applyPaths($submission, $sent, $paths, $moved, $dropped);
-        expect($dropped)->toBe(['church.church_1.items' => [1]])
-            ->and($out['church']['church_1']['items'])->toBe([['name' => 'a'], ['name' => 'c']]);
+        expect($dropped)->toBe(['church.church_1.items' => ['blockrowb1']])
+            ->and($out['church']['church_1']['items'])->toBe([['_row' => 'blockrowa1', 'name' => 'a'], ['_row' => 'blockrowc1', 'name' => 'c']]);
     }
 });
 
@@ -449,13 +453,13 @@ test('a save across a version move names the rows it dropped, with and without p
     $cleared = $seen;
     $cleared[1] = ['giver' => null, 'receipt_no' => null, 'fund_tithe' => null];
     $response = p334Put($treasurer, $draft, ['cash_book' => $cleared], ['cash_book.1.giver', 'cash_book.1.receipt_no', 'cash_book.1.fund_tithe'], $old->version);
-    expect(p334Dropped($response))->toBe(['cash_book' => [1]])
+    expect(p334Dropped($response))->toBe(['cash_book' => [$seen[1]['_row']]])
         ->and(array_column(p325Rows($draft->refresh()), 'receipt_no'))->toBe([1, 3]);
 
     // A whole document from the old screen with an empty last row.
-    $whole = [...p325Rows($draft), ['giver' => null, 'receipt_no' => null]];
+    $whole = [...p325Rows($draft), ['_row' => 'emptyrow01', 'giver' => null, 'receipt_no' => null]];
     $response = p334Put($treasurer, $draft, ['cash_book' => $whole, 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], null, $old->version);
-    expect(p334Dropped($response))->toBe(['cash_book' => [2]])
+    expect(p334Dropped($response))->toBe(['cash_book' => ['emptyrow01']])
         ->and(array_column(p325Rows($draft->refresh()), 'receipt_no'))->toBe([1, 3]);
 });
 
@@ -471,4 +475,219 @@ test('a roll-up form\'s save keeps dropped_rows an object beside rollup_ignored 
     expect($body->submission->dropped_rows)->toBeInstanceOf(stdClass::class)
         ->and((array) $body->submission->dropped_rows)->toBe([])
         ->and($saved->json())->toHaveKey('rollup_ignored');
+});
+
+/** Rows without their `_row` ids (L335), to compare their cells. */
+function p335Bare(array $rows): array
+{
+    return array_map(fn ($r) => is_array($r) ? array_diff_key($r, [SubmissionService::ROW_ID => true]) : $r, $rows);
+}
+
+/** The cash book's row ids in order, read fresh. */
+function p335Ids(Submission $s): array
+{
+    return array_column(p325Rows($s->refresh()), SubmissionService::ROW_ID);
+}
+
+/** PUT a draft save of the cash book with these paths from this base; the response, not asserted. */
+function p335Put(User $user, Submission $draft, array $rows, array $paths, int $base): TestResponse
+{
+    return test()->putJson("/api/v1/submissions/{$draft->id}", [
+        'answers' => ['cash_book' => $rows], 'changed_paths' => $paths, 'base_version' => $base,
+    ], p322H($user));
+}
+
+/** Draft, save and send one week with these cash-book rows, the warnings acknowledged. */
+function p335Send(User $treasurer, Form $form, string $sabbath, array $answers): Submission
+{
+    return p322In(function () use ($treasurer, $form, $sabbath, $answers) {
+        $draft = SubmissionService::draft($treasurer, $form, p322Sabbath($sabbath));
+        SubmissionService::saveDraft($draft, [...$answers, 'statement' => ['brought_forward' => 0, 'less_payment' => 0]], [], $treasurer);
+        $warnings = array_column(array_filter(SubmissionService::preview($draft->refresh())['violations'], fn ($v) => $v['severity'] === 'warning'), 'id');
+
+        return SubmissionService::submit($draft->refresh(), $treasurer, $warnings);
+    });
+}
+
+test('every row of a repeating table holds a _row id: a save keeps a valid one and gives one to a row without it, or with a repeated or malformed one; seeded rows have one from the start; GET answers carry it (L335)', function () {
+    [, $treasurer, $form] = p322Setup('Row Ids Church');
+    $line = fn (int $i, array $id = []) => [...$id, 'giver' => ['loose' => true], 'receipt_no' => $i, 'fund_tithe' => $i * 1000];
+    $draft = p325Draft($treasurer, $form, '2026-11-14', [
+        $line(1, ['_row' => 'keepmeplz1']), $line(2), $line(3, ['_row' => 'keepmeplz1']), $line(4, ['_row' => 'NOT-AN-ID']),
+    ]);
+    $ids = p335Ids($draft);
+    expect($ids)->toHaveCount(4)->and($ids[0])->toBe('keepmeplz1')
+        ->and(array_values(array_unique($ids)))->toBe($ids)
+        ->and($ids)->each->toMatch('/^[a-z0-9]{10}$/')
+        ->and($draft->answers['cash_book']['_totals'])->not->toHaveKey('_row')
+        ->and(array_column(p325Rows($draft), 'receipt_no'))->toBe([1, 2, 3, 4]);
+
+    // Saved again as a whole with the ids it now holds: they stay.
+    p322In(fn () => SubmissionService::saveDraft($draft, $draft->answers, [], $treasurer));
+    expect(p335Ids($draft))->toBe($ids);
+    $this->getJson("/api/v1/submissions/{$draft->id}", p322H($treasurer))->assertOk()
+        ->assertJsonPath('submission.answers.cash_book.0._row', 'keepmeplz1')
+        ->assertJsonPath('submission.answers.cash_book.3._row', $ids[3]);
+
+    // A new draft's seeded rows (the declaration's notes and coins) hold ids before any save.
+    $fresh = p322In(fn () => SubmissionService::draft($treasurer, $form, p322Sabbath('2026-11-07')));
+    $seeded = array_filter($fresh->answers['cash'], fn ($k) => $k !== '_totals', ARRAY_FILTER_USE_KEY);
+    expect($seeded)->not->toBeEmpty()
+        ->and(array_column($seeded, '_row'))->toHaveCount(count($seeded))->each->toMatch('/^[a-z0-9]{10}$/');
+});
+
+test('an id path writes the row it names after a co-editor removed another row; a row is removed and added by its id (L335, D66)', function () {
+    [$church, $treasurer, $form] = p322Setup('Id Paths Church');
+    $assistant = p330Assistant($church);
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    $base = $draft->answers_version;
+    $seen = p325Rows($draft);
+    [$a, $b, $c] = array_column($seen, '_row');
+
+    // The treasurer removes B by its id: the row is absent from what is sent. A removal is not a blank drop.
+    $response = p335Put($treasurer, $draft, [$seen[0], $seen[2]], ["cash_book.~{$b}"], $base)->assertOk();
+    expect(p334Dropped($response))->toBe([])->and(p335Ids($draft))->toBe([$a, $c]);
+
+    // The assistant, still on [A, B, C], changes C by its id: C is written, B stays removed.
+    $mine = $seen;
+    $mine[2]['fund_tithe'] = 3500;
+    p335Put($assistant, $draft, $mine, ["cash_book.~{$c}.fund_tithe"], $base)->assertOk();
+    $rows = p325Rows($draft->refresh());
+    expect(array_column($rows, '_row'))->toBe([$a, $c])
+        ->and(array_map(fn ($r) => $r['fund_tithe'] + 0, $rows))->toBe([1000, 3500]);
+
+    // A row named by an id the table does not hold, as a whole row, is added at the end.
+    $new = ['_row' => 'newrow0001', 'giver' => ['loose' => true], 'receipt_no' => 4, 'fund_tithe' => 4000];
+    p335Put($treasurer, $draft, [...$rows, $new], ['cash_book.~newrow0001'], $draft->answers_version)->assertOk();
+    $rows = p325Rows($draft->refresh());
+    expect(array_column($rows, '_row'))->toBe([$a, $c, 'newrow0001'])
+        ->and(array_column($rows, 'receipt_no'))->toBe([1, 3, 4])
+        ->and($draft->answers['cash_book']['_totals']['fund_tithe'] + 0)->toBe(8500);
+});
+
+test('a cell path to a row the table no longer holds answers 409 row_removed with removed_rows, whoever removed it; the rest is kept and the row comes back by its whole-row path (L335)', function () {
+    [$church, $treasurer, $form] = p322Setup('Removed Id Church');
+    $assistant = p330Assistant($church);
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    $base = $draft->answers_version;
+    $seen = p325Rows($draft);
+    [$a, $b, $c] = array_column($seen, '_row');
+    p335Put($treasurer, $draft, [$seen[0], $seen[2]], ["cash_book.~{$b}"], $base)->assertOk();
+
+    // The assistant, on [A, B, C], changes A and B: A is written, B is a conflict and is not written.
+    $mine = $seen;
+    $mine[0]['fund_tithe'] = 1100;
+    $mine[1]['fund_tithe'] = 2500;
+    $conflict = p335Put($assistant, $draft, $mine, ["cash_book.~{$a}.fund_tithe", "cash_book.~{$b}.fund_tithe"], $base)
+        ->assertStatus(409)->assertJsonPath('error.code', 'draft_conflict')
+        ->assertJsonPath('error.details.paths.0.path', "cash_book.~{$b}.fund_tithe")
+        ->assertJsonPath('error.details.paths.0.reason', 'row_removed')
+        ->assertJsonPath('error.details.paths.0.theirs', null)
+        ->assertJsonPath('error.details.paths.0.mine', 2500)
+        ->assertJsonPath('error.details.paths.0.by.id', $treasurer->id)
+        ->assertJsonPath('error.details.removed_rows', ['cash_book' => [$b]])
+        ->assertJsonPath('error.details.dropped_rows', []);
+    expect($conflict->json('error.details.paths'))->toHaveCount(1)
+        ->and($conflict->json('error.details.paths.0.at'))->toBeString();
+    $rows = p325Rows($draft->refresh());
+    expect(array_column($rows, '_row'))->toBe([$a, $c])
+        ->and(array_map(fn ($r) => $r['fund_tithe'] + 0, $rows))->toBe([1100, 3000]);
+
+    // The one who removed it, from another device whose copy still holds B: the same conflict.
+    p335Put($treasurer, $draft, $mine, ["cash_book.~{$b}.receipt_no"], $draft->answers_version)
+        ->assertStatus(409)->assertJsonPath('error.details.paths.0.reason', 'row_removed')
+        ->assertJsonPath('error.details.paths.0.by.id', $treasurer->id)
+        ->assertJsonPath('error.details.removed_rows', ['cash_book' => [$b]]);
+
+    // "Restore my row": the whole row by its id comes back, at the end.
+    p335Put($assistant, $draft, $mine, ["cash_book.~{$b}"], (int) $conflict->json('error.details.answers_version'))->assertOk();
+    $rows = p325Rows($draft->refresh());
+    expect(array_column($rows, '_row'))->toBe([$a, $c, $b])
+        ->and(array_map(fn ($r) => $r['fund_tithe'] + 0, $rows))->toBe([1100, 3000, 2500]);
+});
+
+test('two people editing different rows of one table at once, each from the same base, both succeed and both rows are right (L335, D66)', function () {
+    [$church, $treasurer, $form] = p322Setup('Two Editors Church');
+    $assistant = p330Assistant($church);
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    $base = $draft->answers_version;
+    $seen = p325Rows($draft);
+    [$a, $b, $c] = array_column($seen, '_row');
+
+    $treasurers = $seen;
+    $treasurers[0]['fund_tithe'] = 1500;
+    $treasurers[] = ['_row' => 'treasrow01', 'giver' => ['loose' => true], 'receipt_no' => 4, 'fund_tithe' => 4000];
+    $assistants = $seen;
+    $assistants[2]['fund_tithe'] = 3500;
+    $assistants[] = ['_row' => 'assisrow01', 'giver' => ['loose' => true], 'receipt_no' => 5, 'fund_tithe' => 5000];
+
+    p335Put($treasurer, $draft, $treasurers, ["cash_book.~{$a}.fund_tithe", 'cash_book.~treasrow01'], $base)->assertOk();
+    p335Put($assistant, $draft, $assistants, ["cash_book.~{$c}.fund_tithe", 'cash_book.~assisrow01'], $base)->assertOk();
+
+    $rows = p325Rows($draft->refresh());
+    expect(array_column($rows, '_row'))->toBe([$a, $b, $c, 'treasrow01', 'assisrow01'])
+        ->and(array_map(fn ($r) => $r['fund_tithe'] + 0, $rows))->toBe([1500, 2000, 3500, 4000, 5000])
+        ->and($draft->answers['cash_book']['_totals']['fund_tithe'] + 0)->toBe(16000);
+});
+
+test('a row cleared through its id paths is dropped and named by its id, and the drop is recorded by that id (L335, L334)', function () {
+    [, $treasurer, $form] = p322Setup('Cleared Id Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    $rows = p325Rows($draft);
+    [$a, $b, $c] = array_column($rows, '_row');
+    $rows[1] = ['_row' => $b, 'giver' => null, 'receipt_no' => null, 'fund_tithe' => null];
+
+    $response = p334Put($treasurer, $draft, ['cash_book' => $rows], array_map(fn ($col) => "cash_book.~{$b}.{$col}", ['giver', 'receipt_no', 'fund_tithe']));
+    expect(p334Dropped($response))->toBe(['cash_book' => [$b]])
+        ->and(p335Ids($draft))->toBe([$a, $c])
+        ->and(p322In(fn () => DraftFieldEdit::query()->where('submission_id', $draft->id)->where('field_path', "cash_book.~{$b}")->exists()))->toBeTrue();
+});
+
+test('a draft keeps text as typed, spaces included; the sent report is trimmed, and a row that held only spaces is dropped (L335)', function () {
+    [, $treasurer, $form] = p322Setup('Typed Text Church');
+    $draft = p322In(function () use ($treasurer, $form) {
+        $draft = SubmissionService::draft($treasurer, $form, p322Sabbath('2026-11-14'));
+        SubmissionService::saveDraft($draft, [
+            'head' => ['book_no' => ' B12  '],
+            'cash_book' => [['giver' => ['loose' => true], 'receipt_no' => 1, 'fund_tithe' => 900]],
+            'other_currencies' => [['currency' => '   ']],
+            'statement' => ['brought_forward' => 0, 'less_payment' => 0],
+        ], [], $treasurer);
+
+        return $draft->refresh();
+    });
+    $typed = array_values(array_filter($draft->answers['other_currencies'], fn ($k) => $k !== '_totals', ARRAY_FILTER_USE_KEY));
+    expect($draft->answers['head']['book_no'])->toBe(' B12  ')
+        ->and(p335Bare($typed))->toBe([['currency' => '   ']]);
+
+    $warnings = array_column(array_filter(p322In(fn () => SubmissionService::preview($draft))['violations'], fn ($v) => $v['severity'] === 'warning'), 'id');
+    $sent = p322In(fn () => SubmissionService::submit($draft->refresh(), $treasurer, $warnings));
+    expect($sent->status)->toBe('submitted')
+        ->and($sent->answers['head']['book_no'])->toBe('B12')
+        ->and(array_filter($sent->answers['other_currencies'] ?? [], fn ($k) => $k !== '_totals', ARRAY_FILTER_USE_KEY))->toBe([]);
+});
+
+test('the paper, its PDF and its Excel file print no row id (L335)', function () {
+    [, $treasurer, $form] = p322Setup('Print Ids Church');
+    $sent = p335Send($treasurer, $form, '2026-11-14', ['cash_book' => p330Rows()]);
+    $ids = [...array_column(p325Rows($sent), '_row'), ...array_column(array_filter($sent->answers['cash'] ?? [], fn ($k) => $k !== '_totals', ARRAY_FILTER_USE_KEY), '_row')];
+    expect(count($ids))->toBeGreaterThanOrEqual(3);
+    $et = $this->makeUser('executive_treasurer');
+
+    $paper = $this->getJson("/api/v1/submissions/{$sent->id}/paper", p322H($et))->assertOk()->json('paper');
+    $html = p322In(fn () => view('reports.submission', PaperData::build(
+        $sent->loadMissing(['form', 'formVersion', 'period', 'district', 'zone', 'submitter', 'conference']), $et, 'en'))->render());
+    $this->get("/api/v1/submissions/{$sent->id}/pdf", p322H($et))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    $xlsx = $this->get("/api/v1/submissions/{$sent->id}/xlsx", p322H($et))->assertOk();
+    $cells = json_encode(array_map(fn ($sheet) => $sheet->toArray(), IOFactory::load($xlsx->getFile()->getPathname())->getAllSheets()));
+
+    $tables = collect($paper['blocks'])->where('kind', 'table')->keyBy('section');
+    expect(array_slice(array_column($tables['cash_book']['rows'][2]['cells'], 'text'), 0, 1))->toBe(['3']);
+    // The key never prints ("header_rows" is the paper's own word), nor any id.
+    expect(json_encode($paper))->not->toContain('"_row"')->and($cells)->not->toContain('"_row"');
+    foreach (['paper' => json_encode($paper), 'pdf' => $html, 'xlsx' => $cells] as $printed) {
+        foreach ($ids as $id) {
+            expect($printed)->not->toContain($id);
+        }
+    }
 });

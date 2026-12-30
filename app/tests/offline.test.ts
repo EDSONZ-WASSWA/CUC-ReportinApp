@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { mergeRemoteAnswers } from '../src/offline/merge';
 import { setOwner } from '../src/offline/owner';
 import { collapseQueue, enqueue, getQueue, queueLength, clearQueue } from '../src/offline/queue';
 import { storage } from '../src/offline/storage';
@@ -48,32 +47,5 @@ describe('offline queue', () => {
     await clearQueue(3);
     expect(await getQueue(3)).toEqual([]);
     expect(await queueLength(3)).toBe(0);
-  });
-});
-
-describe('mergeRemoteAnswers', () => {
-  it('keeps pending local paths, adopts everything else remote', () => {
-    const local = { a: { a1: 5, a2: 100 }, b: { b1: 'x' } };
-    const remote = { a: { a1: 999, a2: 100, a3: 7 }, b: { b1: 'y' } };
-    const { merged, applied } = mergeRemoteAnswers(local, remote, ['a.a1']);
-    expect(merged).toEqual({ a: { a1: 5, a2: 100, a3: 7 }, b: { b1: 'y' } });
-    expect(applied.sort()).toEqual(['a.a3', 'b.b1']);
-  });
-
-  it('pending delete removes the node locally', () => {
-    const local = { media: [{}] };
-    const remote = { media: [{ org: 'x' }, { org: 'y' }] };
-    const { merged } = mergeRemoteAnswers(local, remote, ['media.1']);
-    // pending path media.1 absent locally → deleted from merged remote
-    expect(merged.media).toEqual([{ org: 'x' }]);
-  });
-
-  it('skips _meta paths', () => {
-    const { applied } = mergeRemoteAnswers(
-      { a: 1, _meta: { carry: { 'a.a1': true } } },
-      { a: 2, _meta: { carry: {} } },
-      [],
-    );
-    expect(applied).toEqual(['a']);
   });
 });

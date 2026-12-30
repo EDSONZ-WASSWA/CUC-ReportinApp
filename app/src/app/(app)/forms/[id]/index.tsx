@@ -16,9 +16,12 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
-import { afterPoll, afterSave, conflictKeeps, sentCopy, type DroppedRows } from '../../../../features/forms/afterSave';
+import { byRowId, oneEntryPerRow, reconcile, rowPath, sendable, type RowsByTable } from '../../../../features/forms/afterSave';
+import { FieldFocus } from '../../../../features/forms/fieldFocus';
+import { nameNewRows, rowId } from '../../../../features/forms/rowId';
 import { editedPaths, typedPaths } from '../../../../features/forms/calculatedPaths';
-import { settleMarks, dropCovered, isMarkConflict, resolveMarkConflict, keepsTheirsMasked } from '../../../../features/forms/markConflicts';
+import { settleMarks, dropCovered, isMarkConflict } from '../../../../features/forms/markConflicts';
+import { resolveChoices } from '../../../../features/forms/resolveChoices';
 import { toReview, classifyEditFailure } from '../../../../features/forms/editReview';
 import { editErrorText } from '../../../../features/forms/editErrors';
 import { noteErrors } from '../../../../features/forms/noteErrors';
@@ -35,7 +38,6 @@ import { useConfDate } from '../../../../lib/useConfDate';
 import type { ChurchRowStatus } from '../../../../features/forms/churchStatus';
 import { useTerms } from '../../../../i18n/useTerms';
 import { ApiError } from '../../../../lib/api';
-import { mergeRemoteAnswers } from '../../../../offline/merge';
 import { clearQueue, collapseQueue, getQueue } from '../../../../offline/queue';
 import { GlassCard } from '../../../../ui/GlassCard';
 import { NeuButton } from '../../../../ui/NeuButton';
@@ -96,8 +98,20 @@ export default function FillScreen() {
   const naFlagsRef = useRef<Record<string, boolean>>({});
   const baselineRef = useRef<Answers | null>(null); // last server copy — changed_paths are diffed against this
   const changedRef = useRef<string[]>([]);
-  // L334.4: the tables a row was removed from since the last send: their row numbers no longer match what was sent.
-  const removedRef = useRef(new Set<string>());
+  // L335: the ids of the rows this screen has sent; a row never sent goes only once something is typed in it.
+  const sentRowsRef = useRef(new Set<string>());
+  // The paths of the saves still on their way.
+  const flyingRef = useRef(new Set<string[]>());
+  // The field with the cursor: no save or poll writes over it.
+  const focusRef = useRef<string | null>(null);
+  const typingRef = useRef(false);
+  // Set as a field takes the cursor: the change that follows names the field and changes nothing.
+  const namingRef = useRef(false);
+  const onFieldFocus = useCallback((focused: boolean) => {
+    typingRef.current = focused;
+    namingRef.current = focused;
+    if (!focused) focusRef.current = null;
+  }, []);
   // L193.1: a mark set or lifted travels as the path `na_flags.<key>`; only the keys the user touched are sent.
   const naTouchedRef = useRef<Record<string, boolean>>({});
   const versionRef = useRef(0);
@@ -120,7 +134,18 @@ export default function FillScreen() {
   const etagRef = useRef<string | null>(null);
   const [entryChoice, setEntryChoice] = useState<'district' | 'per_church' | null>(null); // L174: the form-level switch
   const [editError, setEditError] = useState<string | null>(null);
-  const [conflicts, setConflicts] = useState<DraftConflict[] | null>(null);
+  // Kept until the user chooses: nothing of a conflict is sent before that, and closing the dialog keeps it.
+  const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
+  const conflictsRef = useRef<DraftConflict[]>([]);
+  const [conflictsOpen, setConflictsOpen] = useState(false);
+  const holdConflicts = useCallback((found: DraftConflict[]) => {
+    const fresh = found.filter((c) => !conflictsRef.current.some((o) => o.path === c.path));
+    if (fresh.length === 0) return;
+    conflictsRef.current = [...conflictsRef.current, ...fresh];
+    setConflicts(conflictsRef.current);
+    setConflictsOpen(true);
+  }, []);
+  const heldPaths = useCallback(() => conflictsRef.current.flatMap((c) => (c.value_path ? [c.path, c.value_path] : [c.path])), []);
   const droppedToldRef = useRef(false); // the "a value was dropped under a mark" notice is shown once
   const resolvedRef = useRef<string[]>([]); // paths re-sent after a draft_conflict choice (D66)
 
@@ -148,6 +173,7 @@ export default function FillScreen() {
           else removePath(merged, p);
         }
         changedRef.current = paths;
+        sentRowsRef.current = new Set(paths.flatMap((p) => rowPath(p)?.id ?? []));
         const queuedNa = Object.fromEntries(Object.entries(collapsed.na_flags ?? {}).map(([k, v]) => [k, !!v]));
         naTouchedRef.current = queuedNa;
         formVersionRef.current = collapsed.form_version ?? serverFormVersion;
@@ -209,34 +235,41 @@ export default function FillScreen() {
     // An edit of a sent report is saved once, with "Save changes"; there is no draft to autosave.
     if (editMode || !id || !current) return Promise.resolve();
     // Only what was typed is sent: the server works out the calculated figures itself (L334).
-    const paths = editedPaths(definition?.sections, changedRef.current);
+    const paths = sendable({ sections: definition?.sections, changed: changedRef.current, current, baseline: baselineRef.current, held: heldPaths(), sentRows: sentRowsRef.current });
     if (paths.length === 0) return Promise.resolve();
     // Everything pending goes now, so a timer still waiting would only send it a second time.
     if (timerRef.current) clearTimeout(timerRef.current);
-    const sentNa = { ...naTouchedRef.current };
+    const held = heldPaths();
+    const sentNa = Object.fromEntries(Object.entries(naTouchedRef.current).filter(([k]) => !held.includes(`na_flags.${k}`)));
     setSync('saving');
-    const sent = sentCopy(definition?.sections, current, baselineRef.current, paths);
-    removedRef.current = new Set();
+    const sent: Answers = JSON.parse(JSON.stringify(current));
+    for (const p of paths) {
+      const at = rowPath(p);
+      if (at) sentRowsRef.current.add(at.id);
+    }
     const body = { id, answers: answersFor(paths, current), na_flags: sentNa, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined };
+    flyingRef.current.add(paths);
     // Promises, not mutate() callbacks: a save still has to be kept after its screen has gone (L210.1).
     return askSession(getToken).then((asked) => save.mutateAsync(body).then(
       async (d) => {
+          flyingRef.current.delete(paths);
           if (!(await asked.unchanged())) {
             if (asked.owner !== null) await clearQueue(id, asked.owner);
             return;
           }
           resolvedRef.current = [];
           const server = asAnswers(d.submission.answers, d.submission.definition);
+          const seen = baselineRef.current;
           baselineRef.current = server;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
           formVersionRef.current = d.submission.form_version ?? formVersionRef.current;
           // Anything typed while this save was in flight must survive (L334.3).
           const local = answersRef.current ?? {};
-          const after = afterSave({
-            sections: d.submission.definition?.sections, changed: changedRef.current, sent, local, server,
-            dropped: d.submission.dropped_rows, removed: removedRef.current,
+          const after = reconcile({
+            sections: d.submission.definition?.sections, changed: changedRef.current, base: sent, local, server, sent, sentPaths: paths,
+            seen, inFlight: [...flyingRef.current].flat(), dropped: d.submission.dropped_rows, held: heldPaths(), focus: focusRef.current,
           });
-          removedRef.current = new Set();
+          holdConflicts(after.conflicts);
           // Keys the user touched while this save was in flight stay touched, and their paths stay to be sent (L196.4);
           // the server's marks fill in the rest.
           const settled = settleMarks(sentNa, naTouchedRef.current);
@@ -270,12 +303,13 @@ export default function FillScreen() {
           setDraftAnswers(merged); // server's recalculated values win except for in-flight edits
           setSync('saved');
           setSavedAt(new Date());
-          if (dirty.length > 0) {
+          if (sendable({ sections: d.submission.definition?.sections, changed: dirty, current: merged, baseline: server, held: heldPaths(), sentRows: sentRowsRef.current }).length > 0) {
             if (timerRef.current) clearTimeout(timerRef.current);
             timerRef.current = setTimeout(() => flushRef.current(), 1500);
           }
         },
       async (e: unknown) => {
+          flyingRef.current.delete(paths);
           // Offline or a server that cannot answer (L210.3): the pending paths are kept and replay on reconnect.
           const values: Record<string, unknown> = {};
           for (const p of paths) {
@@ -289,31 +323,29 @@ export default function FillScreen() {
             setSync('offline');
           } else if (e instanceof ApiError && e.status === 409 && e.code === 'draft_conflict' && id) {
             // D66: the server kept every other path; the user chooses theirs or mine for these.
-            const d = e.details as { paths?: DraftConflict[]; answers_version?: number; dropped_rows?: DroppedRows } | undefined;
-            const list = d?.paths ?? [];
+            const d = e.details as { paths?: DraftConflict[]; answers_version?: number; dropped_rows?: RowsByTable } | undefined;
+            const list = oneEntryPerRow(d?.paths ?? [], current);
             // A mark-and-value conflict covers the value path too, so the server's copy of it merges in below.
             const conflictPaths = list.flatMap((c) => (isMarkConflict(c) ? [c.path, c.value_path] : [c.path]));
             if (d?.answers_version) versionRef.current = d.answers_version;
-            const removed = removedRef.current;
             void pollSubmission(id, null).then((res) => {
               if (res.notModified) return;
               etagRef.current = res.etag;
               const remote = asAnswers(res.submission.answers, res.submission.definition);
+              const seen = baselineRef.current;
               baselineRef.current = remote;
               versionRef.current = res.submission.answers_version ?? versionRef.current;
-              // What the save did merge is stored, blank rows dropped: the rows are renumbered as after any save.
-              const after = afterSave({
-                sections: res.submission.definition?.sections, changed: changedRef.current, sent,
-                local: answersRef.current ?? {}, server: remote, dropped: d?.dropped_rows, removed,
-                keep: conflictKeeps(changedRef.current, conflictPaths, paths),
+              // What the save did merge is stored; the conflicting paths stay the screen's until the choice.
+              const after = reconcile({
+                sections: res.submission.definition?.sections, changed: changedRef.current, base: sent, local: answersRef.current ?? {},
+                server: remote, sent, sentPaths: paths, seen, inFlight: [...flyingRef.current].flat(), dropped: d?.dropped_rows, held: [...heldPaths(), ...conflictPaths], focus: focusRef.current,
               });
               changedRef.current = after.dirty;
               answersRef.current = after.answers;
               setDraftAnswers(after.answers);
-              setConflicts(list.map((c) => (isMarkConflict(c)
-                ? { ...c, path: after.renumber(c.path), value_path: after.renumber(c.value_path) }
-                : { ...c, path: after.renumber(c.path) })));
-            }).catch(() => setConflicts(list));
+              // The server's entry wins over the device's own for the same path: it says who.
+              holdConflicts([...list, ...after.conflicts]);
+            }).catch(() => holdConflicts(list));
             setSync('failed');
           } else {
             setSync('failed');
@@ -324,7 +356,7 @@ export default function FillScreen() {
       },
     // L216.5: a storage failure while the answer is kept says so.
     )).catch(() => setSync('failed'));
-  }, [id, save, editMode, toast, t, noteReplaced, definition]);
+  }, [id, save, editMode, toast, t, noteReplaced, definition, heldPaths, holdConflicts]);
 
   useEffect(() => {
     flushRef.current = flush;
@@ -356,9 +388,11 @@ export default function FillScreen() {
       naFlagsRef.current = polledNa;
       setNaFlags(polledNa);
       const pending = changedRef.current;
-      // The screen's rows the server has not got yet go after its rows (L334.4).
-      const merged = afterPoll(res.submission.definition?.sections, answersRef.current ?? {}, base, remote, pending);
-      changedRef.current = merged.pending;
+      // Rows are matched by id; what is pending stays the screen's (L335).
+      const sections = res.submission.definition?.sections;
+      const merged = reconcile({ sections, changed: pending, base, local: answersRef.current ?? {}, server: remote, seen: base, inFlight: [...flyingRef.current].flat(), held: heldPaths(), focus: focusRef.current });
+      holdConflicts(merged.conflicts);
+      changedRef.current = merged.dirty;
       answersRef.current = merged.answers;
       setDraftAnswers(merged.answers);
       if (pending.length === 0) formVersionRef.current = res.submission.form_version ?? formVersionRef.current;
@@ -367,7 +401,7 @@ export default function FillScreen() {
     } catch {
       // poll failure is silent — the next tick retries
     }
-  }, [id, editable, editMode, sync, flush, noteReplaced]);
+  }, [id, editable, editMode, sync, flush, noteReplaced, heldPaths, holdConflicts]);
 
   useEffect(() => {
     const t = setInterval(() => void poll(), 15_000);
@@ -380,67 +414,52 @@ export default function FillScreen() {
   }, [poll]);
 
   const resolveConflicts = (choices: Record<string, ConflictChoice>) => {
-    const list = conflicts ?? [];
-    const next: Answers = JSON.parse(JSON.stringify(answersRef.current ?? {}));
-    const paths: string[] = [];
-    const resolved: string[] = [];
-    let marks = { ...naFlagsRef.current };
-    for (const c of list) {
-      const choice = choices[c.path] ?? 'mine';
-      if (isMarkConflict(c)) {
-        const r = resolveMarkConflict(c, choice, readPath(next, c.value_path).value);
-        marks = { ...marks, [r.key]: r.mark };
-        naTouchedRef.current = { ...naTouchedRef.current, [r.key]: r.mark };
-        if (r.skipValue) { /* their value is masked: leave ours as it is, nothing is sent for it */ }
-        else if (r.mark || r.value === undefined || r.value === null) removePath(next, r.valuePath);
-        else writePath(next, r.valuePath, r.value);
-        paths.push(...r.paths);
-        resolved.push(...r.resolved);
-        continue;
-      }
-      if (keepsTheirsMasked(c, choice)) {
-        // Their value is masked from this caller: take nothing, send nothing for the path; the next poll brings theirs.
-        const base = baselineRef.current ? readPath(baselineRef.current, c.path) : { found: false, value: undefined };
-        if (base.found) writePath(next, c.path, base.value);
-        continue;
-      }
-      if (choice === 'theirs') {
-        if (c.theirs === null || c.theirs === undefined) removePath(next, c.path);
-        else writePath(next, c.path, c.theirs);
-      }
-      paths.push(c.path);
-      resolved.push(c.path);
-    }
-    naFlagsRef.current = marks;
-    setNaFlags(marks);
-    answersRef.current = next;
-    setDraftAnswers(next);
-    // What was typed beside the conflicts is still waiting (L334.7).
-    const decided = new Set(list.flatMap((c) => (isMarkConflict(c) ? [c.path, c.value_path] : [c.path])));
-    changedRef.current = [...new Set([...changedRef.current.filter((p) => !decided.has(p)), ...paths])];
-    resolvedRef.current = resolved;
-    setConflicts(null);
+    const list = conflictsRef.current;
+    for (const c of list) if (c.reason === 'row_removed' && choices[c.path] !== 'theirs') sentRowsRef.current.add(rowPath(c.path)!.id);
+    const out = resolveChoices({ conflicts: list, choices, answers: answersRef.current ?? {}, latest: baselineRef.current, marks: naFlagsRef.current, touched: naTouchedRef.current, changed: changedRef.current });
+    naTouchedRef.current = out.touched;
+    naFlagsRef.current = out.marks;
+    setNaFlags(out.marks);
+    answersRef.current = out.answers;
+    setDraftAnswers(out.answers);
+    changedRef.current = out.changed;
+    resolvedRef.current = out.resolved;
+    conflictsRef.current = [];
+    setConflicts([]);
+    setConflictsOpen(false);
     setSync('idle');
     // Every choice was "theirs" and nothing is left to send: nothing is waiting either.
     if (changedRef.current.length === 0 && id) void clearQueue(id);
     flush();
   };
 
+  /** The paths the screen's copy differs from the server's, added to what waits; calculated ones never are. */
+  const noteChanges = useCallback((next: Answers) => {
+    if (!baselineRef.current) return;
+    changedRef.current = editedPaths(definition?.sections, [...changedRef.current, ...diffPaths(baselineRef.current, next)]);
+  }, [definition]);
+
   const onChange = useCallback(
     (path: string, value: unknown) => {
+      if (namingRef.current) {
+        namingRef.current = false;
+        focusRef.current = byRowId(answersRef.current ?? {}, path);
+        return;
+      }
       setDraftAnswers((current) => {
         const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
         writePath(next, path, value);
+        nameNewRows(current, next, path);
+        // Only a text field holds a cursor; a choice made in a list or a box is not "being typed".
+        if (typingRef.current) focusRef.current = byRowId(next, path);
         if (definition) recalculate(definition.sections, next); // instant feedback
-        if (baselineRef.current) {
-          changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
-        }
+        noteChanges(next);
         answersRef.current = next;
         return next;
       });
       scheduleSave();
     },
-    [definition, scheduleSave],
+    [definition, scheduleSave, noteChanges],
   );
 
   // D72: write a whole plan in one update: one clone, one recalculation, one diff (an 80-church district has ~240 cells).
@@ -449,17 +468,18 @@ export default function FillScreen() {
       setDraftAnswers((current) => {
         const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
         // Re-check at apply time: a cell the filler typed meanwhile is left alone.
-        for (const cell of planSuggestions(next, cells).apply) writePath(next, cell.path, cell.value);
-        if (definition) recalculate(definition.sections, next);
-        if (baselineRef.current) {
-          changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
+        for (const cell of planSuggestions(next, cells).apply) {
+          writePath(next, cell.path, cell.value);
+          nameNewRows(current, next, cell.path);
         }
+        if (definition) recalculate(definition.sections, next);
+        noteChanges(next);
         answersRef.current = next;
         return next;
       });
       scheduleSave();
     },
-    [definition, scheduleSave],
+    [definition, scheduleSave, noteChanges],
   );
 
   const onAddRow = useCallback(
@@ -467,7 +487,7 @@ export default function FillScreen() {
       setDraftAnswers((current) => {
         const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
         const rows: unknown[] = Array.isArray(next[sectionKey]) ? [...next[sectionKey]] : [];
-        rows.push({});
+        rows.push({ _row: rowId() });
         next[sectionKey] = rows;
         // L332: a blank row is nothing to save (the server drops it); the first thing typed in it is.
         answersRef.current = next;
@@ -479,21 +499,19 @@ export default function FillScreen() {
 
   const onRemoveRow = useCallback(
     (sectionKey: string, index: number) => {
-      removedRef.current.add(sectionKey);
       setDraftAnswers((current) => {
         const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
         const rows: unknown[] = Array.isArray(next[sectionKey]) ? [...next[sectionKey]] : [];
         rows.splice(index, 1);
         next[sectionKey] = rows;
-        if (baselineRef.current) {
-          changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, next)])];
-        }
+        focusRef.current = null;
+        noteChanges(next);
         answersRef.current = next;
         return next;
       });
       scheduleSave();
     },
-    [scheduleSave],
+    [scheduleSave, noteChanges],
   );
 
   // L193.1, L193.2: a mark set or lifted is the path `na_flags.<key>`, sent as true or false; marking a field
@@ -511,14 +529,14 @@ export default function FillScreen() {
           const answers: Answers = JSON.parse(JSON.stringify(current ?? {}));
           removePath(answers, path);
           if (definition) recalculate(definition.sections, answers);
-          if (baselineRef.current) changedRef.current = [...new Set([...changedRef.current, ...diffPaths(baselineRef.current, answers)])];
+          noteChanges(answers);
           answersRef.current = answers;
           return answers;
         });
       }
       scheduleSave();
     },
-    [scheduleSave, definition],
+    [scheduleSave, definition, noteChanges],
   );
 
   // D72, L113: "Fill from other reports" copies figures from the period's sent reports into blank cells only.
@@ -544,9 +562,10 @@ export default function FillScreen() {
   const [review, setReview] = useState<EditReview | null>(null);
   const [reviewSeq, setReviewSeq] = useState(0);
   const [noteProblems, setNoteProblems] = useState<Record<string, string>>({});
+  const editPaths = () => sendable({ sections: definition?.sections, changed: changedRef.current, current: answersRef.current ?? {}, baseline: baselineRef.current, held: heldPaths() });
   const editBody = () => ({
     // The figures the server works out (calculated cells, totals) are not typed edits: they are left out of the paths (L194.5).
-    id: id!, answers: answersFor(editedPaths(definition?.sections, changedRef.current), answersRef.current!), changed_paths: editedPaths(definition?.sections, changedRef.current), base_version: versionRef.current,
+    id: id!, answers: answersFor(editPaths(), answersRef.current!), changed_paths: editPaths(), base_version: versionRef.current,
     // Only the marks the user changed are sent (L193.1); the path `na_flags.<key>` is in changed_paths.
     na_flags: Object.keys(naTouchedRef.current).length > 0 ? { ...naTouchedRef.current } : undefined,
   });
@@ -565,7 +584,8 @@ export default function FillScreen() {
   };
   const saveEdit = async () => {
     if (!id || !answersRef.current) return;
-    if (editedPaths(definition?.sections, changedRef.current).length === 0 && Object.keys(naTouchedRef.current).length === 0) { void clearIfNothingChanges(id, { code: 'no_changes' }, reportNow()); router.replace(`/(app)/reports/${id}` as never); return; }
+    if (conflictsRef.current.length > 0) { setConflictsOpen(true); return; }
+    if (editPaths().length === 0 && Object.keys(naTouchedRef.current).length === 0) { void clearIfNothingChanges(id, { code: 'no_changes' }, reportNow()); router.replace(`/(app)/reports/${id}` as never); return; }
     setEditError(null);
     const asked = await askSession(getToken);
     dryRun.mutate(editBody(), {
@@ -590,9 +610,10 @@ export default function FillScreen() {
       const remote = asAnswers(res.submission.answers, res.submission.definition);
       baselineRef.current = remote;
       versionRef.current = res.submission.answers_version ?? versionRef.current;
-      const merged = answersRef.current ? mergeRemoteAnswers(answersRef.current, remote, changedRef.current).merged : remote;
-      answersRef.current = merged;
-      setDraftAnswers(merged);
+      const merged = reconcile({ sections: res.submission.definition?.sections, changed: changedRef.current, base: null, local: answersRef.current ?? remote, server: remote });
+      changedRef.current = merged.dirty;
+      answersRef.current = merged.answers;
+      setDraftAnswers(merged.answers);
       const r = await dryRun.mutateAsync(editBody());
       setReviewSeq((n) => n + 1); // earlier ticks were for figures the user has not seen in full: start the sheet clean
       setReview(toReview(r));
@@ -705,8 +726,14 @@ export default function FillScreen() {
   ) : null;
 
   const conflictModal = (
-    <ConflictModal conflicts={conflicts} definition={definition} myValueOf={(p) => readPath(answersRef.current ?? {}, p).value} onResolve={resolveConflicts} onClose={() => setConflicts(null)} />
+    <ConflictModal conflicts={conflictsOpen && conflicts.length > 0 ? conflicts : null} definition={definition} answers={draftAnswers} myValueOf={(p) => readPath(answersRef.current ?? {}, p).value} onResolve={resolveConflicts} onClose={() => setConflictsOpen(false)} />
   );
+  const conflictBanner = conflicts.length > 0 ? (
+    <GlassCard style={[styles.returnBanner, { borderColor: theme.warnBorder }]}>
+      <Text accessibilityRole="alert" style={[styles.returnTitle, { color: theme.warnText }]}>{t('fill.conflicts_waiting', { count: conflicts.length })}</Text>
+      <NeuButton title={t('fill.conflicts_choose')} variant="secondary" size="sm" onPress={() => setConflictsOpen(true)} />
+    </GlassCard>
+  ) : null;
   const syncIndicator = (
     <SyncIndicator state={sync} savedAt={savedAt} pending={pendingCount} updatedBy={updatedBy} onRetry={() => { setSync('idle'); flush(); }} />
   );
@@ -806,6 +833,7 @@ export default function FillScreen() {
         onConfirm={confirmEdit}
         onClose={() => { setReview(null); setEditError(null); }}
       />
+      <FieldFocus.Provider value={onFieldFocus}>
       <TreasuryProvider submission={submission} editable={!!editable}>
       <FillStepper
         key={params.part ?? ''}
@@ -838,12 +866,13 @@ export default function FillScreen() {
         subline={`${submission.district ?? submission.zone ?? ''} · ${t('common.due', { date: cd.day(dueOn, true) })}`}
         chips={chipsAll}
         suggest={suggestButton}
-        banner={<>{attentionPanel}{editBanner}{movedBanner}{returnBanner}</>}
+        banner={<>{conflictBanner}{attentionPanel}{editBanner}{movedBanner}{returnBanner}</>}
         finishLabel={editMode ? (dryRun.isPending ? t('forms.saving') : t('reports.review_changes')) : undefined}
         noFinish={!offersFinish(submission.status, editMode && !!editable)}
-        onFinish={() => { if (editMode) { void saveEdit(); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
+        onFinish={() => { if (editMode) { void saveEdit(); return; } if (conflictsRef.current.length > 0) { setConflictsOpen(true); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
       />
       </TreasuryProvider>
+      </FieldFocus.Provider>
     </>
   );
 }

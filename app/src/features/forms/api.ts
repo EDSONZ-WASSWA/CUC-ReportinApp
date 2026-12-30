@@ -8,7 +8,7 @@ import { REQUEST_MS, withTimeLimit } from '../../lib/timeLimit';
 import { cacheKeys } from '../../offline/cache';
 import { keepCopy, noteStarted } from '../../offline/copies';
 import { getOwner } from '../../offline/owner';
-import type { DroppedRows } from './afterSave';
+import type { RowsByTable } from './afterSave';
 import { upgradeSubmission } from './upgradeSubmission';
 import type { EditReview } from './editReview';
 import type { FieldChange } from './historyChanges';
@@ -124,7 +124,7 @@ export function useSave() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: SaveInput) =>
-      api<{ submission: Submission & { dropped_rows?: DroppedRows }; rollup_ignored?: RollupIgnored[] }>(`submissions/${id}`, { method: 'PUT', body, anySession: true }),
+      api<{ submission: Submission & { dropped_rows?: RowsByTable }; rollup_ignored?: RollupIgnored[] }>(`submissions/${id}`, { method: 'PUT', body, anySession: true }),
     onMutate: () => askSession(getToken),
     onSuccess: async (d, _v, asked) => {
       if (await asked?.unchanged()) qc.setQueryData(['submission', d.submission.id], { submission: d.submission });
