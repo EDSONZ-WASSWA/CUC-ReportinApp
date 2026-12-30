@@ -80,5 +80,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('announcement-uploads', fn (Request $request) => $request->hasFile('attachment')
             ? Limit::perMinute(10)->by('announcement-uploads:'.($request->user()?->id ?? $request->ip()))
             : Limit::none());
+        // Phase 11 (L303.2): the givers type-ahead, 120 a minute per user (a typing treasurer).
+        RateLimiter::for('giver-search', fn (Request $request) => Limit::perMinute(120)->by('giver-search:'.($request->user()?->id ?? $request->ip())));
     }
 }

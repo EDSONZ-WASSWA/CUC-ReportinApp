@@ -30,6 +30,9 @@ use App\Models\Target;
 use App\Models\User;
 use App\Services\Forms\VersionMove;
 use App\Services\Structure\StructureTimeline;
+use App\Services\Treasury\GiverCells;
+use App\Services\Treasury\RollupFill;
+use App\Services\Treasury\ServerChecks;
 use App\Support\ReportingStart;
 use App\Support\Settings\FigureSources;
 use App\Support\Settings\Settings;
@@ -390,6 +393,10 @@ final class SubmissionService
                 $answers[$section['key']][Blocks::DISTRICT_KEY] = ['_church_name' => 'All churches in the district'];
                 $answers['_meta']['scope'] = $answers['_meta']['scope'] ?? 'per_church';
             }
+            // Phase 11 (B3): a table seeded from a setting at publish (the declaration's notes and coins).
+            if ($section['layout'] === 'repeating_table' && is_array($section['seed_rows'] ?? null) && $section['seed_rows'] !== []) {
+                $answers[$section['key']] = array_values($section['seed_rows']);
+            }
         }
 
         return $answers;
@@ -562,6 +569,8 @@ final class SubmissionService
                 : NaFlags::applyPaths($definition, $submission->na_flags ?? [], $naFlags ?? [], $changedPaths);
             $submission->na_flags = $flags === [] ? null : $flags;
             $sanitised = NaFlags::clearMarked($definition, $sanitised, $flags);
+            // Phase 11 (L307.4): a live church's `rollup` figures come from the final weekly totals.
+            [$sanitised] = RollupFill::apply($submission, $definition->data, $sanitised);
             [$prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras] = self::contextData($submission);
             $recalculated = Calculator::recalculate($definition, $sanitised, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
             $completeness = Completeness::measure($definition, $recalculated, $flags);
@@ -787,13 +796,17 @@ final class SubmissionService
         // L193, L196: the marks the definition allows, and a marked field has no value at the send
         // either (as at a save and an edit), whatever the stored answers still hold.
         $flags = NaFlags::sanitise($definition, $submission->na_flags ?? []);
-        $answers = Calculator::recalculate($definition, NaFlags::clearMarked($definition, $submission->answers ?? [], $flags),
+        // Phase 11 (L307.4): the roll-up figures are filled again at the send.
+        [$filled] = RollupFill::apply($submission, $definition->data, NaFlags::clearMarked($definition, $submission->answers ?? [], $flags));
+        $answers = Calculator::recalculate($definition, $filled,
             $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras);
         $completeness = Completeness::measure($definition, $answers, $flags);
         $violations = array_values(array_merge(
             Checks::evaluate($definition, $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras),
             Checks::incompleteRepeatingRows($definition, $answers),
             Checks::emptyChurchTables($definition, $answers),
+            // Phase 11 (L306): the server checks (usual_range), warnings like the formula ones.
+            ServerChecks::evaluate($definition, $submission, $answers),
         ));
 
         return ['definition' => $definition, 'answers' => $answers, 'completeness' => $completeness, 'violations' => $violations, 'flags' => $flags];
@@ -1861,10 +1874,15 @@ final class SubmissionService
                     $columns[$column['key']] = $column;
                 }
                 $rowsOut = [];
-                foreach ($input as $row) {
-                    if (! is_array($row)) {
+                // Phase 11 (B3): seeded rows keep their place and their server values.
+                $seeds = is_array($section['seed_rows'] ?? null) ? array_values($section['seed_rows']) : [];
+                $index = -1;
+                foreach ($input as $inputKey => $row) {
+                    // The stored totals row (`_totals`) is calculated, never an input row.
+                    if (! is_array($row) || str_starts_with((string) $inputKey, '_')) {
                         continue;
                     }
+                    $index++;
                     $rowOut = [];
                     $anyValue = false;
                     foreach ($row as $colKey => $value) {
@@ -1877,13 +1895,24 @@ final class SubmissionService
                             $anyValue = true;
                         }
                     }
+                    if (isset($seeds[$index]) && is_array($seeds[$index])) {
+                        $rowsOut[] = [...$rowOut, ...$seeds[$index]];
+
+                        continue;
+                    }
                     if ($anyValue || ! empty($section['derive_rows'])) {
                         $rowsOut[] = $rowOut;
                     }
                     // fully blank rows are dropped entirely (spec 9.3) — except on derived
                     // tables, where position in the list must stay aligned with the source.
                 }
-                $out[$sectionKey] = $rowsOut;
+                for ($i = count($rowsOut); $i < count($seeds); $i++) {
+                    if (is_array($seeds[$i])) {
+                        $rowsOut[] = $seeds[$i];
+                    }
+                }
+                // Phase 11 (L302.5, L303): giver cells are checked against the church's list.
+                $out[$sectionKey] = GiverCells::resolve($section, $rowsOut, $submission);
 
                 continue;
             }
@@ -1941,6 +1970,8 @@ final class SubmissionService
             'single_choice' => is_scalar($value) ? mb_substr(trim((string) $value), 0, 200) : null,
             'multi_choice', 'checkbox_group' => self::coerceChoices($value),
             'attachment', 'auto', 'calculated' => $value,
+            // Phase 11 (L302.5): {giver_id, name, gender} or {loose: true}; GiverCells resolves it.
+            'giver' => GiverCells::coerce($value),
             default => null, // static_text and unknown types carry no answer
         };
     }

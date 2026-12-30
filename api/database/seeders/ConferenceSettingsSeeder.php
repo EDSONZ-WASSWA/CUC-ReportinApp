@@ -47,6 +47,30 @@ class ConferenceSettingsSeeder extends Seeder
     /** The paper Cash Declaration's UGX notes and coins (INVENTORY row 18, L5). */
     public const UGX_DENOMINATIONS = [50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50];
 
+    /**
+     * Phase 11 (L304.1, D91, D92): every fund on any paper, the cash book's order first, each active.
+     * Migration 2026_12_30_200007 keeps its own frozen copy for existing databases. The kinds of
+     * hope_channel, hope_tv, cuc_media_center, adra and local_offering are the Lead's reading, for the
+     * owner's check.
+     */
+    public const FUND_COLUMNS = [
+        ['key' => 'tithe', 'label' => ['en' => 'Tithe'], 'kind' => 'trust', 'order' => 10, 'active' => true],
+        ['key' => 'camp_meeting_offering', 'label' => ['en' => 'Camp Meeting Offering'], 'kind' => 'trust', 'order' => 20, 'active' => true],
+        ['key' => 'sabbath_school', 'label' => ['en' => 'Sabbath School'], 'kind' => 'combined', 'group' => 'combined_offering', 'order' => 30, 'active' => true],
+        ['key' => 'birthday_thanks', 'label' => ['en' => 'Birthday Thanks'], 'kind' => 'combined', 'group' => 'combined_offering', 'order' => 40, 'active' => true],
+        ['key' => 'divine_offering', 'label' => ['en' => 'Divine Offering'], 'kind' => 'combined', 'group' => 'combined_offering', 'order' => 50, 'active' => true],
+        ['key' => 'thirteenth_sabbath', 'label' => ['en' => '13th Sabbath'], 'kind' => 'trust', 'order' => 60, 'active' => true],
+        ['key' => 'gc_session', 'label' => ['en' => 'GC Session'], 'kind' => 'trust', 'order' => 70, 'active' => true],
+        ['key' => 'kireka_hospital', 'label' => ['en' => 'Kireka Adventist Hospital (Eddwaliro)'], 'kind' => 'trust', 'order' => 80, 'active' => true],
+        ['key' => 'prime_radio', 'label' => ['en' => 'Prime Radio'], 'kind' => 'trust', 'order' => 90, 'active' => true],
+        ['key' => 'camp_meeting_expense', 'label' => ['en' => 'Camp Meeting Expense'], 'kind' => 'local', 'order' => 100, 'active' => true],
+        ['key' => 'hope_channel', 'label' => ['en' => 'Hope Channel'], 'kind' => 'trust', 'order' => 110, 'active' => true],
+        ['key' => 'hope_tv', 'label' => ['en' => 'Hope TV'], 'kind' => 'trust', 'order' => 120, 'active' => true],
+        ['key' => 'cuc_media_center', 'label' => ['en' => 'CUC Media Center'], 'kind' => 'trust', 'order' => 130, 'active' => true],
+        ['key' => 'adra', 'label' => ['en' => 'ADRA'], 'kind' => 'trust', 'order' => 140, 'active' => true],
+        ['key' => 'local_offering', 'label' => ['en' => 'Local Offering'], 'kind' => 'local', 'order' => 150, 'active' => true],
+    ];
+
     /** @return array<string, mixed> */
     public static function values(string $shortName): array
     {
@@ -61,6 +85,8 @@ class ConferenceSettingsSeeder extends Seeder
             'money.denominations' => ['UGX' => self::UGX_DENOMINATIONS],
             'dashboard.figures' => self::FIGURES,
             'backups.file_prefix' => 'cuc-backup-',
+            // Phase 11 (L304.1).
+            'money.fund_columns' => self::FUND_COLUMNS,
         ];
     }
 

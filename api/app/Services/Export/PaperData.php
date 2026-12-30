@@ -18,6 +18,9 @@ use App\Services\SectionVisibility;
 use App\Services\SettingsService;
 use App\Services\SignOffService;
 use App\Services\Translations\FormLabels;
+use App\Services\Treasury\GiverRows;
+use App\Services\Treasury\LocalFunds;
+use App\Services\Treasury\SignOffRequirements;
 use App\Support\ConferenceClock;
 use App\Support\Settings\Settings;
 use ArrayObject;
@@ -205,11 +208,37 @@ final class PaperData
     }
 
     /** @return array<string, mixed> */
+    /** The `local_<slot>` columns headed by the church's approved local funds on the Sabbath (L304.2). */
+    private static function localLabels(array $definition, Submission $submission): array
+    {
+        if ($submission->church_id === null || ! str_contains((string) json_encode($definition), '"local_slot"')) {
+            return $definition;
+        }
+        $day = GiverRows::sabbathOf($submission->period);
+        $labels = $day === null ? [] : LocalFunds::labelsOn((int) $submission->church_id, $day);
+        foreach ($definition['sections'] ?? [] as $i => $section) {
+            foreach ($section['columns'] ?? [] as $j => $column) {
+                if (isset($column['local_slot'])) {
+                    $definition['sections'][$i]['columns'][$j]['label'] = ['en' => $labels[(int) $column['local_slot']] ?? ''];
+                }
+            }
+            foreach ($section['rows'] ?? [] as $j => $row) {
+                if (is_array($row) && isset($row['local_slot'])) {
+                    $definition['sections'][$i]['rows'][$j]['label'] = ['en' => $labels[(int) $row['local_slot']] ?? ''];
+                }
+            }
+        }
+
+        return $definition;
+    }
+
     private static function model(Submission $submission, ?User $viewer, string $locale, ?SubmissionRevision $revision, string $context): array
     {
         $submission->loadMissing(['form', 'formVersion', 'period', 'district', 'zone', 'church', 'submitter', 'lastEditor']);
         $conferenceId = (int) $submission->conference_id;
         $definition = $submission->formVersion->definition;
+        // Phase 11 (L304.2): a blank local column prints the church's own fund name on the report's Sabbath.
+        $definition = self::localLabels($definition, $submission);
 
         $sent = self::sentRevisions($submission);
         $latest = $sent->last();
@@ -1172,11 +1201,26 @@ final class PaperData
                 })(),
                 default => [null, null],
             };
-            $entries[] = [
+            $line = [
                 'role' => $role,
                 'label' => self::label($entry['label'] ?? null),
                 'name' => $name ?: null,
                 'at' => $name ? self::time($at, $context['conference_id']) : null,
+            ];
+            // Phase 11 (L305.4): the Official Use record prints who received it, the date and the receipt number.
+            if ($role === 'conference_receipt' && empty($context['sample']) && is_array($submission->conference_receipt)) {
+                $r = $submission->conference_receipt;
+                $line['name'] = trim(__('cuc.print.received_by', [], self::$locale).': '.($r['received_by'] ?? '').'; '
+                    .__('cuc.print.receipt_no', [], self::$locale).': '.($r['receipt_no'] ?? ''));
+                $line['at'] = isset($r['date']) ? CarbonImmutable::parse((string) $r['date'])->format('d/m/Y') : null;
+            }
+            $entries[] = $line;
+        }
+        // Phase 11 (L310.5): a report of an audited period prints "Audited by … on …" with its sign-offs.
+        if (empty($context['sample']) && ($audited = SignOffRequirements::audited($submission)) !== null && $audited['by'] !== null) {
+            $entries[] = [
+                'role' => 'audited', 'label' => __('cuc.print.audited', [], self::$locale),
+                'name' => $audited['by'], 'at' => $audited['at'] ? self::time(CarbonImmutable::parse($audited['at']), $context['conference_id']) : null,
             ];
         }
 
@@ -1427,6 +1471,18 @@ final class PaperData
             return $type === 'checkbox_group' && ! empty($field['options']) ? self::value($field, ['']) : ['text' => null];
         }
         $locale = self::$locale;
+        // Phase 11 (L302.5): a giver prints as the name and gender the report was sent with;
+        // loose cash and anonymised rows print their words; a masked cell prints the mask (D69).
+        if ($type === 'giver') {
+            $cell = is_array($value) ? $value : [];
+            $text = match (true) {
+                ! empty($cell['loose']) => __('cuc.print.loose_cash', [], $locale),
+                ! empty($cell['anonymised']) => '',
+                default => trim((string) ($cell['name'] ?? '').(isset($cell['gender']) && $cell['gender'] !== '' ? ' ('.$cell['gender'].')' : '')),
+            };
+
+            return ['text' => $text === '' ? null : $text];
+        }
         if (in_array($type, ['yes_no', 'declaration'], true)) {
             return ['text' => in_array($value, [true, 'true', 'yes', 1, '1'], true) ? __('cuc.print.yes', [], $locale) : __('cuc.print.no_answer', [], $locale)];
         }

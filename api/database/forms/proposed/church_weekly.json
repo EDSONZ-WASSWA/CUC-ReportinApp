@@ -1,0 +1,704 @@
+{
+  "schema_version": 2,
+  "key": "church_weekly",
+  "display_name": "Church Weekly Treasury Report",
+  "title": {
+    "en": "CHURCH WEEKLY CASH BOOK, STATEMENT AND DECLARATION"
+  },
+  "cycle": "weekly",
+  "subject_level": "church",
+  "entry_mode": "district",
+  "filler": "treasury",
+  "requires_sign_off": true,
+  "owner_department": "executive_treasurer",
+  "sign_off_requires": [
+    "attachment:deposit_slips"
+  ],
+  "header": [
+    {
+      "key": "church_name",
+      "type": "auto",
+      "source": "church.name",
+      "label": {
+        "en": "Church/Company"
+      }
+    },
+    {
+      "key": "district_name",
+      "type": "auto",
+      "source": "district.name",
+      "label": {
+        "en": "District"
+      }
+    },
+    {
+      "key": "sabbath_label",
+      "type": "auto",
+      "source": "period.label",
+      "label": {
+        "en": "Sabbath"
+      }
+    }
+  ],
+  "sections": [
+    {
+      "id": "HEAD",
+      "key": "head",
+      "title": {
+        "en": "Church weekly report"
+      },
+      "layout": "fields",
+      "fields": [
+        {
+          "key": "book_no",
+          "label": {
+            "en": "Book no."
+          },
+          "type": "text",
+          "_notes": "P48: the cash book's own number, proposal"
+        }
+      ]
+    },
+    {
+      "id": "CB",
+      "key": "cash_book",
+      "title": {
+        "en": "CASH BOOK"
+      },
+      "layout": "repeating_table",
+      "personal_data": "giving",
+      "min_rows": 0,
+      "printed_rows": 20,
+      "columns_from": {
+        "setting": "money.fund_columns",
+        "after": "receipt_total"
+      },
+      "columns": [
+        {
+          "key": "giver",
+          "label": {
+            "en": "Name"
+          },
+          "type": "giver",
+          "gender_label": {
+            "en": "Gender M/F"
+          },
+          "required": true
+        },
+        {
+          "key": "receipt_no",
+          "label": {
+            "en": "Receipt No."
+          },
+          "type": "integer",
+          "required": true
+        },
+        {
+          "key": "receipt_total",
+          "label": {
+            "en": "Receipt Total"
+          },
+          "type": "calculated",
+          "sum_of_funds": "all",
+          "total": "sum"
+        },
+        {
+          "key": "combined_lcb",
+          "label": {
+            "en": "Combined Offering (LCB) {local_pct}%"
+          },
+          "type": "calculated",
+          "combined_local": true,
+          "total": "sum"
+        }
+      ]
+    },
+    {
+      "id": "PART",
+      "key": "participants",
+      "title": {
+        "en": "Participants"
+      },
+      "layout": "fields",
+      "fields": [
+        {
+          "key": "participants",
+          "label": {
+            "en": "Number of givers this Sabbath"
+          },
+          "type": "calculated",
+          "calc": "countdistinct($cash_book.giver)"
+        }
+      ]
+    },
+    {
+      "id": "REM",
+      "key": "remitted",
+      "title": {
+        "en": "FUNDS TO BE REMITTED TO THE CONFERENCE"
+      },
+      "layout": "table",
+      "columns": [
+        {
+          "key": "fund",
+          "label": {
+            "en": "Fund"
+          }
+        },
+        {
+          "key": "value",
+          "label": {
+            "en": "Amount"
+          }
+        }
+      ],
+      "rows_from": {
+        "setting": "money.fund_columns",
+        "kind": [
+          "trust",
+          "combined"
+        ],
+        "of": "cash_book",
+        "prefix": "trust_",
+        "combined_label": {
+          "en": "Combined Offerings − {remitted_pct}%"
+        }
+      },
+      "rows": [
+        {
+          "key": "total_remitted",
+          "label": {
+            "en": "TOTAL TO BE REMITTED"
+          },
+          "type": "calculated",
+          "sum_of_funds": {
+            "measure": "trust",
+            "of": "cash_book"
+          }
+        }
+      ]
+    },
+    {
+      "id": "FR",
+      "key": "funds_remitted",
+      "title": {
+        "en": "HOW THE FUNDS WERE REMITTED"
+      },
+      "layout": "table",
+      "columns": [
+        {
+          "key": "item",
+          "label": {
+            "en": "Item"
+          }
+        },
+        {
+          "key": "value",
+          "label": {
+            "en": "Amount"
+          }
+        }
+      ],
+      "rows": [
+        {
+          "key": "cash",
+          "label": {
+            "en": "Cash"
+          },
+          "type": "currency"
+        },
+        {
+          "key": "bankslips_cash",
+          "label": {
+            "en": "Bank slips (cash)"
+          },
+          "type": "currency"
+        },
+        {
+          "key": "bankslips_cheques",
+          "label": {
+            "en": "Bank slips (cheques)"
+          },
+          "type": "currency"
+        },
+        {
+          "key": "cheques_total",
+          "label": {
+            "en": "Cheques"
+          },
+          "type": "currency"
+        },
+        {
+          "key": "grand_total",
+          "label": {
+            "en": "GRAND TOTAL"
+          },
+          "type": "calculated",
+          "calc": "$cash + $bankslips_cash + $bankslips_cheques + $cheques_total"
+        }
+      ]
+    },
+    {
+      "id": "ST",
+      "key": "statement",
+      "title": {
+        "en": "STATEMENT OF LOCAL CHURCH FUNDS"
+      },
+      "layout": "table",
+      "columns": [
+        {
+          "key": "item",
+          "label": {
+            "en": "Item"
+          }
+        },
+        {
+          "key": "value",
+          "label": {
+            "en": "Amount"
+          }
+        }
+      ],
+      "rows": [
+        {
+          "key": "brought_forward",
+          "label": {
+            "en": "Balance brought forward"
+          },
+          "type": "currency",
+          "default_expr": "prev($balance_end)"
+        },
+        {
+          "key": "received_week",
+          "label": {
+            "en": "Local funds received this week"
+          },
+          "type": "calculated",
+          "sum_of_funds": {
+            "measure": "local",
+            "of": "cash_book"
+          }
+        },
+        {
+          "key": "statement_total",
+          "label": {
+            "en": "Total"
+          },
+          "type": "calculated",
+          "calc": "$brought_forward + $received_week"
+        },
+        {
+          "key": "less_payment",
+          "label": {
+            "en": "Less payments"
+          },
+          "type": "currency"
+        },
+        {
+          "key": "balance_end",
+          "label": {
+            "en": "Balance carried forward"
+          },
+          "type": "calculated",
+          "calc": "$statement_total - $less_payment"
+        },
+        {
+          "key": "cash_in_hand",
+          "label": {
+            "en": "Cash in hand"
+          },
+          "type": "currency"
+        },
+        {
+          "key": "cash_at_bank",
+          "label": {
+            "en": "Cash at bank"
+          },
+          "type": "currency"
+        }
+      ]
+    },
+    {
+      "id": "OFF",
+      "key": "official",
+      "title": {
+        "en": "FOR OFFICIAL USE ONLY"
+      },
+      "layout": "sign_off",
+      "entries": [
+        {
+          "role": "conference_receipt",
+          "label": {
+            "en": "For Official Use Only"
+          }
+        }
+      ]
+    },
+    {
+      "id": "SCB",
+      "key": "sign_cb",
+      "title": {
+        "en": "Signatures"
+      },
+      "layout": "sign_off",
+      "entries": [
+        {
+          "role": "treasurer",
+          "label": {
+            "en": "Church Treasurer"
+          }
+        },
+        {
+          "role": "pastor",
+          "label": {
+            "en": "Church Pastor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "DH",
+      "key": "decl_head",
+      "title": {
+        "en": "CASH DECLARATION"
+      },
+      "layout": "fields",
+      "page_break_before": true,
+      "fields": [
+        {
+          "key": "receipt_from",
+          "label": {
+            "en": "Receipts from"
+          },
+          "type": "calculated",
+          "calc": "min($cash_book.receipt_no)"
+        },
+        {
+          "key": "receipt_to",
+          "label": {
+            "en": "Receipts to"
+          },
+          "type": "calculated",
+          "calc": "max($cash_book.receipt_no)"
+        }
+      ]
+    },
+    {
+      "id": "CASH",
+      "key": "cash",
+      "title": {
+        "en": "Cash"
+      },
+      "layout": "repeating_table",
+      "min_rows": 0,
+      "seed_rows_from": {
+        "setting": "money.denominations",
+        "column": "denomination"
+      },
+      "columns": [
+        {
+          "key": "denomination",
+          "label": {
+            "en": "Denomination"
+          },
+          "type": "currency",
+          "read_only": true
+        },
+        {
+          "key": "qty",
+          "label": {
+            "en": "Quantity"
+          },
+          "type": "integer"
+        },
+        {
+          "key": "amount",
+          "label": {
+            "en": "Amount"
+          },
+          "type": "calculated",
+          "calc": "$denomination * $qty",
+          "total": "sum"
+        }
+      ]
+    },
+    {
+      "id": "OC",
+      "key": "other_currencies",
+      "title": {
+        "en": "Other currencies"
+      },
+      "layout": "repeating_table",
+      "min_rows": 0,
+      "columns": [
+        {
+          "key": "currency",
+          "label": {
+            "en": "Currency"
+          },
+          "type": "text"
+        },
+        {
+          "key": "denomination",
+          "label": {
+            "en": "Denomination"
+          },
+          "type": "text"
+        },
+        {
+          "key": "qty",
+          "label": {
+            "en": "Quantity"
+          },
+          "type": "integer"
+        },
+        {
+          "key": "amount",
+          "label": {
+            "en": "Amount"
+          },
+          "type": "decimal"
+        },
+        {
+          "key": "amount_ugx",
+          "label": {
+            "en": "Amount credited (UGX)"
+          },
+          "type": "currency",
+          "total": "sum",
+          "_notes": "L312: what the bank credited"
+        }
+      ]
+    },
+    {
+      "id": "CHQ",
+      "key": "cheques",
+      "title": {
+        "en": "Cheques, EFT and mobile money"
+      },
+      "layout": "repeating_table",
+      "min_rows": 0,
+      "totals_label": {
+        "en": "TOTAL CHEQUES/EFT/MOMO"
+      },
+      "columns": [
+        {
+          "key": "kind",
+          "label": {
+            "en": "Kind"
+          },
+          "type": "single_choice",
+          "options": [
+            {
+              "value": "cheque",
+              "label": {
+                "en": "Cheque"
+              }
+            },
+            {
+              "value": "eft",
+              "label": {
+                "en": "EFT"
+              }
+            },
+            {
+              "value": "momo",
+              "label": {
+                "en": "Mobile money"
+              }
+            }
+          ]
+        },
+        {
+          "key": "reference",
+          "label": {
+            "en": "Reference"
+          },
+          "type": "text"
+        },
+        {
+          "key": "amount",
+          "label": {
+            "en": "Amount"
+          },
+          "type": "currency",
+          "total": "sum"
+        }
+      ]
+    },
+    {
+      "id": "DT",
+      "key": "decl_totals",
+      "title": {
+        "en": "Totals"
+      },
+      "layout": "fields",
+      "fields": [
+        {
+          "key": "total_cash",
+          "label": {
+            "en": "Total cash"
+          },
+          "type": "calculated",
+          "calc": "sumcol($cash.amount)"
+        },
+        {
+          "key": "other_total",
+          "label": {
+            "en": "Other currencies (UGX)"
+          },
+          "type": "calculated",
+          "calc": "sumcol($other_currencies.amount_ugx)"
+        },
+        {
+          "key": "cheques_sum",
+          "label": {
+            "en": "Total cheques/EFT/MoMo"
+          },
+          "type": "calculated",
+          "calc": "sumcol($cheques.amount)"
+        },
+        {
+          "key": "total_trust",
+          "label": {
+            "en": "Total trust funds"
+          },
+          "type": "calculated",
+          "calc": "$total_remitted"
+        },
+        {
+          "key": "total_local",
+          "label": {
+            "en": "Total local funds"
+          },
+          "type": "calculated",
+          "calc": "$received_week"
+        },
+        {
+          "key": "total_bankings",
+          "label": {
+            "en": "Total bankings"
+          },
+          "type": "calculated",
+          "calc": "$total_cash + $other_total + $cheques_sum"
+        }
+      ]
+    },
+    {
+      "id": "SL",
+      "key": "slips",
+      "title": {
+        "en": "Deposit slips"
+      },
+      "layout": "fields",
+      "fields": [
+        {
+          "key": "deposit_slips",
+          "label": {
+            "en": "Deposit slips"
+          },
+          "type": "attachment",
+          "multiple": true
+        }
+      ]
+    },
+    {
+      "id": "SD",
+      "key": "sign_decl",
+      "title": {
+        "en": "Signatures"
+      },
+      "layout": "sign_off",
+      "entries": [
+        {
+          "role": "treasurer",
+          "label": {
+            "en": "Church Treasurer"
+          }
+        },
+        {
+          "role": "pastor",
+          "label": {
+            "en": "Church Pastor"
+          }
+        }
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "id": "declaration_vs_cash_book",
+      "severity": "warning",
+      "expr": "abs(sumcol($cash_book.receipt_total) - ($total_cash + $other_total + $cheques_sum)) > 0",
+      "message": {
+        "en": "The cash declaration does not equal the cash book total."
+      }
+    },
+    {
+      "id": "total_bankings",
+      "severity": "warning",
+      "expr": "abs($total_bankings - $grand_total) > 0",
+      "message": {
+        "en": "The bankings do not equal the funds remitted."
+      }
+    },
+    {
+      "id": "receipts_repeated",
+      "severity": "warning",
+      "expr": "countdistinct($cash_book.receipt_no) < count($cash_book.receipt_no)",
+      "message": {
+        "en": "A receipt number is used twice."
+      }
+    },
+    {
+      "id": "receipts_gap_within",
+      "severity": "warning",
+      "expr": "count($cash_book.receipt_no) > 0 and max($cash_book.receipt_no) - min($cash_book.receipt_no) + 1 > countdistinct($cash_book.receipt_no)",
+      "message": {
+        "en": "Receipt numbers are missing between the first and the last."
+      }
+    },
+    {
+      "id": "receipts_follow_on",
+      "severity": "warning",
+      "expr": "not blank(prev($receipt_to)) and count($cash_book.receipt_no) > 0 and min($cash_book.receipt_no) != prev($receipt_to) + 1",
+      "message": {
+        "en": "The first receipt does not follow last week's last receipt."
+      }
+    },
+    {
+      "id": "statement_brought_forward",
+      "severity": "warning",
+      "expr": "not blank(prev($balance_end)) and $brought_forward != prev($balance_end)",
+      "message": {
+        "en": "The balance brought forward is not last week's balance."
+      }
+    },
+    {
+      "id": "statement_breakdown",
+      "severity": "warning",
+      "expr": "$cash_in_hand + $cash_at_bank != $balance_end",
+      "message": {
+        "en": "Cash in hand and at bank do not add up to the balance."
+      }
+    },
+    {
+      "id": "usual_range",
+      "severity": "warning",
+      "server": "usual_range"
+    }
+  ],
+  "print": {
+    "paper": "A4",
+    "orientation": "landscape",
+    "font_pt": 8
+  },
+  "_notes": {
+    "status": "P40-P68 proposal (D1, L300): the owner has not given the weekly report's contents. Never published in production; ProposedFormsSeeder only.",
+    "P45": "the declaration starts on its own page; dompdf cannot turn one page portrait (B5)",
+    "P48": "book_no",
+    "P49": "local_1..N: the church's own local funds",
+    "P57": "cheques totals label",
+    "P61": "#19 is generated from the cash book (L308)"
+  }
+}

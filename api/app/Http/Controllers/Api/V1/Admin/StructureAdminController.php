@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Api\V1\TreasuryController;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Church;
@@ -265,10 +266,16 @@ class StructureAdminController extends Controller
             'type' => ['sometimes', 'required', 'string', 'max:16'],
             'sort' => ['sometimes', 'integer', 'min:0', 'max:65535'],
             ...self::churchDetailRules(),
+            // Phase 11 (L307.4): the church's weekly reports roll up from this date.
+            'treasury_live_from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
         ]);
+        if (array_key_exists('treasury_live_from', $input)) {
+            TreasuryController::setLiveFrom($church, $input['treasury_live_from'], (int) $request->user()->id);
+            unset($input['treasury_live_from']);
+        }
 
         return response()->json(['church' => (new StructurePresenter($request->user()))->church(
-            StructureService::updateChurch($church, $input, $request->user()))]);
+            StructureService::updateChurch($church->refresh(), $input, $request->user()))]);
     }
 
     /** @return array<string, list<string>> */

@@ -35,6 +35,7 @@ use App\Services\Structure\StructureTimeline;
 use App\Services\SubmissionEditService;
 use App\Services\SubmissionService;
 use App\Services\Translations\FormLabels;
+use App\Services\Treasury\RollupFill;
 use App\Support\ConferenceClock;
 use App\Support\Rules\WarningNotes;
 use Carbon\CarbonImmutable;
@@ -98,8 +99,14 @@ class SubmissionController extends Controller
             $input['resolved_paths'] ?? null,
             isset($input['form_version']) ? (int) $input['form_version'] : null,
         );
+        $response = $this->withAnswers($request, $submission, 'save');
+        // Phase 11 (L307.4, B7): a value typed into a locked roll-up field is ignored, with a warning.
+        if (RollupFill::has((array) ($submission->formVersion?->definition ?? []))) {
+            $response->setData($response->getData(true)
+                + ['rollup_ignored' => RollupFill::ignored($submission, (array) $input['answers'], $input['changed_paths'] ?? null)]);
+        }
 
-        return $this->withAnswers($request, $submission, 'save');
+        return $response;
     }
 
     /** Submit. Body: { acknowledged_warnings: [...], warning_notes: {...} } */
@@ -1014,6 +1021,10 @@ class SubmissionController extends Controller
                     'field_key' => $a->field_key,
                     'mime' => $a->mime,
                     'size' => $a->size,
+                    // Phase 11 (L305.2): a deposit slip's banking date and amount (null on other files).
+                    'banking_date' => $a->banking_date?->toDateString(),
+                    'amount' => $a->amount === null ? null : (string) $a->amount,
+                    'currency' => $a->amount === null ? null : $a->currency_code,
                 ])->values()->all();
             $user = request()->user();
             $person = fn (?User $u, $at) => $u ? ['by' => ['id' => $u->id, 'name' => $u->name], 'at' => $at?->toIso8601String()] : null;
@@ -1027,6 +1038,10 @@ class SubmissionController extends Controller
             // L174, L186: each church's status by the server's rule, for the sections this viewer sees.
             $out['church_rows'] = SubmissionService::churchRows($s, array_column($definition['sections'] ?? [], 'key'));
             $out['sign_off'] = SignOffService::summary($s);
+            // Phase 11 (L307.4): the figures filled from the final weekly totals, with their weeks.
+            if (RollupFill::has((array) ($s->formVersion?->definition ?? []))) {
+                $out['rollups'] = (object) RollupFill::apply($s, (array) $s->formVersion->definition, (array) ($s->answers ?? []))[1];
+            }
             $out['receipts'] = ReceiptService::summary($s);
             $isRecipient = RecipientResolver::canActOn($user, $s);
             $sent = $s->status === 'submitted';

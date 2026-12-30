@@ -1,0 +1,133 @@
+<?php
+
+namespace App\Services\Treasury;
+
+use App\Models\Church;
+use App\Models\Giver;
+use App\Models\Submission;
+use App\Models\SubmissionChange;
+use App\Models\SubmissionRevision;
+use App\Services\AuditLogger;
+use App\Support\ConferenceClock;
+use App\Support\Settings\Settings;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * The givers' retention (D47, L303.6): cash-book rows older than `privacy.retention.giving_rows`
+ * years after the year of the gift lose the giver's name. Amounts and totals stay. Without
+ * `privacy.retention_confirmed` (set by a system owner) it only counts what it would do.
+ */
+final class Retention
+{
+    public const ANONYMISED = ['anonymised' => true];
+
+    /**
+     * @return array{confirmed: bool, cutoff: string, rows: int, givers: int, by_church: array<int, array<int, int>>}
+     */
+    public static function run(int $conferenceId): array
+    {
+        $settings = Settings::instance();
+        $years = (int) (((array) $settings->get('privacy.retention', $conferenceId))['giving_rows']['years'] ?? 7);
+        $confirmed = $settings->get('privacy.retention_confirmed', $conferenceId) === true;
+        // Kept for `years` years after the year of the gift: a gift of 2019 with 7 years goes in 2027.
+        $cutoff = CarbonImmutable::parse(ConferenceClock::today($conferenceId))->startOfYear()->subYears(max(1, $years))->toDateString();
+
+        $rows = 0;
+        $byChurch = [];
+        $touchedGivers = [];
+        Church::query()->withTrashed()->where('conference_id', $conferenceId)->orderBy('id')
+            ->each(function (Church $church) use ($cutoff, $confirmed, &$rows, &$byChurch, &$touchedGivers) {
+                foreach (GiverRows::submissions($church, false, null, null) as $submission) {
+                    $sabbath = GiverRows::sabbathOf($submission->period);
+                    if ($sabbath === null || $sabbath >= $cutoff) {
+                        continue;
+                    }
+                    $tables = GiverRows::tables((array) $submission->formVersion->definition);
+                    [$answers, $count, $ids] = self::strip((array) $submission->answers, $tables);
+                    if ($count === 0) {
+                        continue;
+                    }
+                    $rows += $count;
+                    $year = (int) substr($sabbath, 0, 4);
+                    $byChurch[$church->id][$year] = ($byChurch[$church->id][$year] ?? 0) + $count;
+                    $touchedGivers += array_fill_keys($ids, true);
+                    if ($confirmed) {
+                        self::apply($submission, $answers, $tables);
+                    }
+                }
+            });
+
+        $givers = 0;
+        if ($confirmed && $touchedGivers !== []) {
+            $givers = self::anonymiseGivers(array_keys($touchedGivers), $cutoff);
+            AuditLogger::record('privacy.retention.run', $conferenceId, null, 'conference', $conferenceId, [
+                'rows' => $rows, 'givers' => $givers, 'cutoff' => $cutoff,
+            ]);
+        }
+
+        return ['confirmed' => $confirmed, 'cutoff' => $cutoff, 'rows' => $rows, 'givers' => $givers, 'by_church' => $byChurch];
+    }
+
+    /**
+     * The answers with every named giver cell of the cash books replaced, the count and the ids.
+     *
+     * @return array{0: array, 1: int, 2: list<int>}
+     */
+    private static function strip(array $answers, array $tables): array
+    {
+        $count = 0;
+        $ids = [];
+        foreach ($tables as $table) {
+            foreach ((array) ($answers[$table['section']] ?? []) as $i => $row) {
+                $cell = is_array($row) ? ($row[$table['giver']] ?? null) : null;
+                if (! is_array($cell) || ! isset($cell['giver_id'])) {
+                    continue;
+                }
+                $ids[] = (int) $cell['giver_id'];
+                $answers[$table['section']][$i][$table['giver']] = self::ANONYMISED;
+                $count++;
+            }
+        }
+
+        return [$answers, $count, array_values(array_unique($ids))];
+    }
+
+    private static function apply(Submission $submission, array $answers, array $tables): void
+    {
+        DB::transaction(function () use ($submission, $answers, $tables) {
+            Submission::query()->whereKey($submission->id)->update(['answers' => json_encode($answers, JSON_UNESCAPED_UNICODE)]);
+            SubmissionRevision::query()->where('submission_id', $submission->id)->get(['id', 'snapshot'])
+                ->each(function (SubmissionRevision $revision) use ($tables) {
+                    $snapshot = (array) $revision->snapshot;
+                    [$stripped, $count] = self::strip((array) ($snapshot['answers'] ?? []), $tables);
+                    if ($count > 0) {
+                        $snapshot['answers'] = $stripped;
+                        SubmissionRevision::query()->whereKey($revision->id)->update(['snapshot' => json_encode($snapshot, JSON_UNESCAPED_UNICODE)]);
+                    }
+                });
+            // The change log keeps old and new values of a cell: a giver cell loses its name too.
+            foreach ($tables as $table) {
+                SubmissionChange::query()->where('submission_id', $submission->id)
+                    ->where('field_path', 'like', $table['section'].'.%.'.$table['giver'])
+                    ->update(['old_value' => json_encode(self::ANONYMISED), 'new_value' => json_encode(self::ANONYMISED)]);
+            }
+        });
+    }
+
+    /** A giver whose rows are all gone keeps the entry with an empty name (L303.6). */
+    private static function anonymiseGivers(array $ids, string $cutoff): int
+    {
+        $count = 0;
+        Giver::query()->withTrashed()->whereIn('id', $ids)->whereNull('anonymised_at')->get()
+            ->each(function (Giver $giver) use ($cutoff, &$count) {
+                $left = collect(GiverRows::rowsOf($giver))->contains(fn (array $row) => $row['sabbath'] !== null && $row['sabbath'] >= $cutoff);
+                if (! $left && $giver->created_at !== null && $giver->created_at->toDateString() < $cutoff) {
+                    $giver->forceFill(['name' => '', 'name_normalised' => '', 'anonymised_at' => now()])->save();
+                    $count++;
+                }
+            });
+
+        return $count;
+    }
+}

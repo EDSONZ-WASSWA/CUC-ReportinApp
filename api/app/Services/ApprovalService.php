@@ -135,6 +135,14 @@ final class ApprovalService
         return DB::transaction(function () use ($approver, $targetId) {
             $target = $this->lockPending($approver, $targetId);
             $claim = $this->treasurerClaim($approver, $target);
+            // Phase 11 (D63, L301.3): one approved holder per seat (treasurer, assistant) and church today.
+            $holder = Posting::query()->current()->where('post_type', Posting::TYPE_CHURCH)
+                ->where('church_id', $claim->church_id)->where('position', $claim->position)
+                ->where('user_id', '!=', $target->id)->with('user:id,name')->lockForUpdate()->first();
+            if ($holder !== null && $holder->user !== null) {
+                throw new AppException(409, 'treasurer_seat_taken', ['name' => $holder->user->name],
+                    details: ['holder' => ['id' => $holder->user->id, 'name' => $holder->user->name]]);
+            }
             $warnings = PostingRules::warningsFor($claim);
             $claim->update(['status' => 'active', 'starts_on' => ConferenceClock::today()]);
             PostingService::assignRole($target, Access::CHURCH_TREASURER, $approver, $claim->id);

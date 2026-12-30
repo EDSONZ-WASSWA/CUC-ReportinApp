@@ -49,6 +49,10 @@ Schedule::command('queue:prune-failed --hours=168')->dailyAt('03:00')->timezone(
 // Phase 9 (L238, L240.2): sign-in challenges a day after they end, lockouts a week after.
 Schedule::command('model:prune', ['--model' => [RevokedToken::class, LoginChallenge::class, SignInLock::class]])->dailyAt('03:10')->timezone($tz);
 
+// ---- Phase 11 (L303.6, D47): the retention rule, monthly; it only counts until a system owner confirms it. ----
+Schedule::command('privacy:retention')->monthlyOn(1, '03:30')->timezone($tz);
+// ---- End of phase 11. ----
+
 // L252.1 (keep last): every task above records its last run in scheduled_task_runs, for the system
 // status page, through the scheduler's before, onSuccess and onFailure hooks.
 ScheduledTasks::track(app(ConsoleSchedule::class));

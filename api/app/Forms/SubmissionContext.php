@@ -117,7 +117,7 @@ class SubmissionContext implements Context
         if ($this->rowSection !== null) {
             $row = $this->answers[$this->rowSection][$this->rowKey] ?? null;
             if (is_array($row) && array_key_exists($key, $row)) {
-                return $row[$key];
+                return self::cell($row[$key]);
             }
         }
 
@@ -178,7 +178,7 @@ class SubmissionContext implements Context
         if (array_is_list($rows)) {
             // repeating table: list of row maps
             foreach ($rows as $row) {
-                $out[] = is_array($row) ? ($row[$column] ?? null) : null;
+                $out[] = is_array($row) ? self::cell($row[$column] ?? null) : null;
             }
 
             return $out;
@@ -211,6 +211,19 @@ class SubmissionContext implements Context
             $target = $rows[$row] ?? null;
         }
 
-        return is_array($target) ? ($target[$column] ?? null) : null;
+        return is_array($target) ? self::cell($target[$column] ?? null) : null;
+    }
+
+    /**
+     * Phase 11 (L302.5): a `giver` cell reads as the giver's id, or null for loose cash (and for a
+     * masked or anonymised cell), so `count` counts named rows and `countdistinct` counts givers.
+     */
+    public static function cell(mixed $value): mixed
+    {
+        if (is_array($value) && ! array_is_list($value) && (array_key_exists('giver_id', $value) || isset($value['loose']) || isset($value['masked']) || isset($value['anonymised']))) {
+            return isset($value['giver_id']) && is_numeric($value['giver_id']) ? (int) $value['giver_id'] : null;
+        }
+
+        return $value;
     }
 }

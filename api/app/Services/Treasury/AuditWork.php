@@ -1,0 +1,227 @@
+<?php
+
+namespace App\Services\Treasury;
+
+use App\Exceptions\AppException;
+use App\Models\AuditedPeriod;
+use App\Models\AuditFinding;
+use App\Models\Church;
+use App\Models\Period;
+use App\Models\Submission;
+use App\Models\User;
+use App\Services\AuditLogger;
+use App\Services\GivingAccess;
+use App\Services\NotificationService;
+use App\Services\ReportScope;
+use App\Services\SubmissionEditService;
+use App\Support\Access;
+use App\Support\ConferenceClock;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Church auditors' work (L310.4, L310.5): findings on a treasury report, answered by the treasurer
+ * and confirmed by the district pastor, an accepted correction applied as an audit adjustment; and
+ * the "Audited" mark on a church's month or quarter, which is final (B6).
+ */
+final class AuditWork
+{
+    public static function raise(User $actor, Submission $submission, array $data): AuditFinding
+    {
+        $church = $submission->church_id ? Church::query()->find($submission->church_id) : null;
+        if ($church === null || ! SignOffRequirements::isTreasury($submission) || $submission->status !== 'submitted') {
+            throw AppException::invalid('not_a_treasury_form', 'submission');
+        }
+        if (! $actor->hasPermissionTo('audit.findings.raise')
+            || (! TreasuryAccess::isAuditorOf($actor, (int) $church->id) && ! $actor->hasRole(Access::EXECUTIVE_TREASURER))) {
+            throw AppException::forbidden();
+        }
+        // L310.4: paths of the report's own version, a repeating row by its 0-based index.
+        $definition = (array) ($submission->formVersion?->definition ?? []);
+        $answers = (array) ($submission->answers ?? []);
+        $path = isset($data['path']) && $data['path'] !== '' ? (string) $data['path'] : null;
+        if ($path !== null && ! FindingPaths::exists($definition, $answers, $path)) {
+            throw AppException::invalid('validation_failed', 'path');
+        }
+        $correction = null;
+        if (is_array($data['correction'] ?? null)) {
+            $target = (string) $data['correction']['path'];
+            $locked = RollupFill::paths($submission, $definition, $answers);
+            if (collect($locked)->contains(fn (string $l) => RollupFill::overlaps($target, $l))) {
+                throw new AppException(422, 'rollup_locked', details: ['field' => 'correction.path', 'paths' => [$target]]);
+            }
+            $element = FindingPaths::inputCell($definition, $answers, $target);
+            if ($element === null) {
+                throw AppException::invalid('validation_failed', 'correction.path');
+            }
+            $value = $data['correction']['value'] ?? null;
+            $valid = FindingPaths::validValue($element, $value, (int) $church->id);
+            if ($valid !== true) {
+                throw AppException::invalid($valid === 'giver_not_in_church' ? 'giver_not_in_church' : 'validation_failed', 'correction.value');
+            }
+            $correction = ['path' => $target, 'old' => data_get($answers, $target), 'new' => $value];
+        }
+
+        return DB::transaction(function () use ($actor, $submission, $church, $data, $correction, $path) {
+            $finding = AuditFinding::query()->create([
+                'conference_id' => $submission->conference_id, 'submission_id' => $submission->id, 'church_id' => $church->id,
+                'path' => $path ?? ($correction['path'] ?? null),
+                'note' => mb_substr(trim((string) $data['note']), 0, 5000), 'correction' => $correction,
+                'status' => AuditFinding::OPEN, 'raised_by' => $actor->id,
+            ]);
+            AuditLogger::record('finding.raise', $submission->conference_id, $actor->id, 'submission', $submission->id, [
+                'finding_id' => $finding->id, 'church_id' => $church->id, 'correction' => $correction !== null,
+            ]);
+            NotificationService::notify(self::treasurersOf($church), $submission->conference_id, 'finding_raised',
+                ['church' => $church->name, 'reference' => (string) $submission->reference_no], ['submission_id' => $submission->id, 'finding_id' => $finding->id]);
+
+            return $finding;
+        });
+    }
+
+    public static function answer(User $actor, AuditFinding $finding, string $response, string $note): AuditFinding
+    {
+        if (! $actor->hasPermissionTo('audit.findings.answer') || ! TreasuryAccess::isTreasurerOf($actor, (int) $finding->church_id)) {
+            throw AppException::notFound();
+        }
+
+        return DB::transaction(function () use ($actor, $finding, $response, $note) {
+            $locked = AuditFinding::query()->with('church')->lockForUpdate()->findOrFail($finding->id);
+            if ($locked->status !== AuditFinding::OPEN) {
+                throw AppException::conflict('finding_answered');
+            }
+            $locked->forceFill([
+                'status' => $response === 'accept' ? AuditFinding::ACCEPTED : AuditFinding::DISPUTED,
+                'answered_by' => $actor->id, 'answered_at' => now(), 'answer_response' => $response, 'answer_note' => mb_substr(trim($note), 0, 5000),
+            ])->save();
+            AuditLogger::record('finding.answer', $locked->conference_id, $actor->id, 'submission', $locked->submission_id, ['finding_id' => $locked->id, 'response' => $response]);
+            NotificationService::notify(GiverMerges::pastors($locked->church), $locked->conference_id, 'finding_answered', [
+                'church' => $locked->church->name, 'response' => __('cuc.treasury.response_'.$response),
+            ], ['submission_id' => $locked->submission_id, 'finding_id' => $locked->id]);
+
+            return $locked;
+        });
+    }
+
+    public static function confirm(User $actor, AuditFinding $finding, ?string $note): AuditFinding
+    {
+        $church = Church::query()->findOrFail($finding->church_id);
+        if (! $actor->hasPermissionTo('audit.findings.confirm') || ! TreasuryAccess::isPastorOf($actor, $church)) {
+            throw AppException::notFound();
+        }
+
+        $closed = DB::transaction(function () use ($actor, $finding, $note) {
+            $locked = AuditFinding::query()->lockForUpdate()->findOrFail($finding->id);
+            if (! in_array($locked->status, [AuditFinding::ACCEPTED, AuditFinding::DISPUTED], true)) {
+                throw AppException::conflict('finding_not_answered');
+            }
+            $applied = false;
+            $version = null;
+            $correction = is_array($locked->correction) ? $locked->correction : null;
+            if ($locked->status === AuditFinding::ACCEPTED && $correction !== null) {
+                $submission = Submission::query()->findOrFail($locked->submission_id);
+                if (data_get($submission->answers ?? [], $correction['path']) != $correction['old']) {
+                    throw AppException::conflict('correction_stale');
+                }
+                $version = SubmissionEditService::auditAdjustment($submission, $actor, (int) $locked->id, (string) $correction['path'], $correction['new']);
+                $applied = true;
+            }
+            $locked->forceFill([
+                'status' => AuditFinding::CLOSED, 'outcome' => $applied ? 'applied' : 'not_applied',
+                'confirmed_by' => $actor->id, 'confirmed_at' => now(), 'confirm_note' => $note === null ? null : mb_substr(trim($note), 0, 5000),
+                'revision_version' => $version,
+            ])->save();
+            AuditLogger::record('finding.confirm', $locked->conference_id, $actor->id, 'submission', $locked->submission_id, ['finding_id' => $locked->id, 'applied' => $applied]);
+
+            return $locked;
+        });
+        $church = Church::query()->findOrFail($closed->church_id);
+        NotificationService::notify(collect([$closed->raised_by])->merge(self::treasurersOf($church)->pluck('id'))->unique()->all(), $closed->conference_id, 'finding_closed', [
+            'church' => $church->name, 'outcome' => __('cuc.treasury.outcome_'.$closed->outcome),
+        ], ['submission_id' => $closed->submission_id, 'finding_id' => $closed->id]);
+
+        return $closed;
+    }
+
+    /** The findings a person may read: those on reports they may view. */
+    public static function visibleTo(User $user, array $filters): Collection
+    {
+        return AuditFinding::query()->with(['church', 'raiser:id,name', 'answerer:id,name', 'confirmer:id,name', 'submission'])
+            ->when(isset($filters['submission_id']), fn ($q) => $q->where('submission_id', (int) $filters['submission_id']))
+            ->when(isset($filters['status']), fn ($q) => $q->where('status', $filters['status']))
+            ->when(isset($filters['church']), fn ($q) => $q->where('church_id', (int) $filters['church']))
+            ->when(isset($filters['district']), fn ($q) => $q->whereIn('church_id', Church::query()->where('district_id', (int) $filters['district'])->select('id')))
+            ->latest('id')->limit(500)->get()
+            ->filter(fn (AuditFinding $f) => $f->submission !== null && ReportScope::canView($user, $f->submission))->values();
+    }
+
+    /** @return array<string, mixed> */
+    public static function present(AuditFinding $f, User $viewer): array
+    {
+        $person = fn (?User $u) => $u ? ['id' => $u->id, 'name' => $u->name] : null;
+        $correction = is_array($f->correction) ? $f->correction : null;
+        if ($correction !== null && $f->church !== null && self::isGivingPath($f, (string) $correction['path']) && ! TreasuryAccess::readsGiving($viewer, $f->church)) {
+            $correction = ['path' => $correction['path'], 'old' => GivingAccess::MASK, 'new' => GivingAccess::MASK];
+        }
+
+        return [
+            'id' => $f->id, 'submission_id' => $f->submission_id,
+            'church' => $f->church ? ['id' => $f->church->id, 'name' => $f->church->name] : null,
+            'path' => $f->path, 'note' => $f->note, 'correction' => $correction,
+            'status' => $f->status, 'outcome' => $f->outcome,
+            'raised_by' => $person($f->raiser), 'raised_at' => $f->created_at?->toIso8601String(),
+            'answer' => $f->answered_at === null ? null : [
+                'by' => $person($f->answerer), 'at' => $f->answered_at->toIso8601String(),
+                'response' => $f->answer_response,
+                'note' => $f->answer_note,
+            ],
+            'confirmed' => $f->confirmed_at === null ? null : ['by' => $person($f->confirmer), 'at' => $f->confirmed_at->toIso8601String(), 'note' => $f->confirm_note],
+            'revision' => $f->revision_version,
+        ];
+    }
+
+    /** L310.5: an assigned auditor marks a church's month or quarter that has ended "Audited". */
+    public static function markPeriod(User $actor, Church $church, Period $period, ?string $note): AuditedPeriod
+    {
+        if (! TreasuryAccess::isAuditorOf($actor, (int) $church->id)) {
+            throw AppException::forbidden();
+        }
+        if (! in_array($period->cycle, ['monthly', 'quarterly'], true) || $period->ends_on->toDateString() >= ConferenceClock::today((int) $church->conference_id)) {
+            throw AppException::invalid('validation_failed', 'period_id');
+        }
+
+        return DB::transaction(function () use ($actor, $church, $period, $note) {
+            $existing = AuditedPeriod::query()->with('auditor:id,name')->where('church_id', $church->id)->where('period_id', $period->id)->lockForUpdate()->first();
+            if ($existing !== null) {
+                throw new AppException(409, 'period_audited', ['name' => (string) $existing->auditor?->name, 'date' => (string) $existing->audited_at?->format('j M Y')],
+                    details: ['by' => $existing->auditor?->name, 'at' => $existing->audited_at?->toIso8601String()]);
+            }
+            $mark = AuditedPeriod::query()->create([
+                'conference_id' => $church->conference_id, 'church_id' => $church->id, 'period_id' => $period->id,
+                'starts_on' => $period->starts_on->toDateString(), 'ends_on' => $period->ends_on->toDateString(),
+                'auditor_id' => $actor->id, 'audited_at' => now(), 'note' => $note === null ? null : mb_substr(trim($note), 0, 1000),
+            ]);
+            AuditLogger::record('audit_period.mark', $church->conference_id, $actor->id, 'church', $church->id, ['period_id' => $period->id]);
+            NotificationService::notify(self::treasurersOf($church)->merge(GiverMerges::pastors($church)), $church->conference_id, 'period_audited',
+                ['church' => $church->name, 'period' => $period->label, 'name' => $actor->name], ['church_id' => $church->id, 'period_id' => $period->id]);
+
+            return $mark;
+        });
+    }
+
+    /** The church's treasurer and assistant today (D63). */
+    public static function treasurersOf(Church $church): Collection
+    {
+        return User::query()->where('status', 'approved')
+            ->whereHas('postings', fn ($q) => $q->current()->where('church_id', $church->id))
+            ->get(['id']);
+    }
+
+    /** An input cell of the report: `section.field` or `section.<row>.<column>` that is not calculated. */
+    private static function isGivingPath(AuditFinding $f, string $path): bool
+    {
+        $definition = (array) ($f->submission?->formVersion?->definition ?? []);
+
+        return in_array(explode('.', $path)[0], GivingAccess::givingSections($definition), true);
+    }
+}

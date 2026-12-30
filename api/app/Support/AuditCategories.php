@@ -49,6 +49,17 @@ final class AuditCategories
         ['reports', 'waiver.', true],
         ['reports', 'reminder.', true],
         ['giving_views', 'giving.view', false],
+        // Phase 11 (L303.3, L310): the givers list is giving by name; treasury and audit steps are reports.
+        ['giving_views', 'givers.view', false],
+        ['reports', 'giver.', true],
+        ['reports', 'giver_rights.', true],
+        ['reports', 'treasury.', true],
+        ['reports', 'finding.', true],
+        ['reports', 'audit_period.', true],
+        ['reports', 'audit.report', false],
+        ['accounts', 'auditor.', true],
+        ['configuration', 'local_fund.', true],
+        ['configuration', 'privacy.', true],
         ['interventions', 'intervention.', true],
         ['backups', 'backup.', true],
     ];

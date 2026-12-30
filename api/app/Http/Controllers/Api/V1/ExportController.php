@@ -35,10 +35,16 @@ class ExportController extends Controller
         Gate::forUser($request->user())->authorize('reports.export');
         abort_unless(ReportScope::canView($request->user(), $submission), 403);
 
+        $part = $request->validate(['part' => ['nullable', 'in:declaration']])['part'] ?? null;
         $data = PaperData::build($submission->loadMissing(['form', 'formVersion', 'period', 'district', 'zone', 'submitter', 'conference']), $request->user(), $this->locale($request));
+        if ($part === 'declaration') {
+            // Phase 11 (B5, the Lead): the cash declaration on its own, portrait as its paper, from
+            // the same model: the blocks from the section that starts its own page.
+            $data = self::declarationOnly($data);
+        }
         self::auditExport($request, $submission, 'pdf');
 
-        return self::pdfOf($data)->download(($submission->reference_no ?? 'draft').'.pdf');
+        return self::pdfOf($data)->download(($submission->reference_no ?? 'draft').($part ? '-'.$part : '').'.pdf');
     }
 
     public function xlsx(Request $request, Submission $submission): BinaryFileResponse
@@ -183,6 +189,24 @@ class ExportController extends Controller
         AuditLogger::record('submission.export', $submission->conference_id, $request->user()->id, 'submission', $submission->id, [
             'format' => $format, 'reference_no' => $submission->reference_no,
         ]);
+    }
+
+    /** The blocks from the first section that starts its own page (`page_break_before`), portrait; `422` when there is none. */
+    private static function declarationOnly(array $paper): array
+    {
+        $blocks = $paper['blocks'] ?? [];
+        $at = null;
+        foreach ($blocks as $i => $block) {
+            if (($block['kind'] ?? null) === 'section_title' && ! empty($block['page_break_before'])) {
+                $at = $i;
+                break;
+            }
+        }
+        abort_if($at === null, 422, __('cuc.errors.validation_failed'));
+        $paper['blocks'] = array_values(array_slice($blocks, $at));
+        $paper['page']['orientation'] = 'portrait';
+
+        return $paper;
     }
 
     /** The PDF of a paper model (L109): A4 (print.paper) in the form's orientation. */

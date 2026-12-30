@@ -32,6 +32,8 @@ class Church extends Model
     {
         return [
             'retired_on' => 'date:Y-m-d',
+            // Phase 11 (L307.4): from this date its roll-up fields are filled from the weekly reports.
+            'treasury_live_from' => 'date:Y-m-d',
         ];
     }
 

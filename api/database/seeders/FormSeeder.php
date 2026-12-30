@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Forms\DefinitionUpgrader;
 use App\Forms\DefinitionValidator;
+use App\Forms\FundExpansion;
 use App\Models\Conference;
 use App\Models\Department;
 use App\Models\Form;
@@ -61,6 +62,12 @@ class FormSeeder extends Seeder
         // L106: the file is stored as written; it must be valid once read as schema v2. A current
         // file passes the review checks a builder publish passes (strict plus owner, L144); a
         // history file is a frozen earlier version and is held to the structural checks only.
+        // Phase 11 (L302.5): `columns_from` / `rows_from` are expanded from the fund setting at
+        // publish; the expanded document is stored, checked and checksummed, so a changed fund list
+        // publishes a new version of such a form on the next run (D45).
+        if (FundExpansion::needed($definition)) {
+            $definition = FundExpansion::expand($definition);
+        }
         $v2 = DefinitionUpgrader::toV2($definition);
         $issues = $historical
             ? DefinitionValidator::structural($v2)

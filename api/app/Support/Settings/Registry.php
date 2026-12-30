@@ -19,7 +19,8 @@ final class Registry
     // L204: `exports` left with its only item, exports.assembled_forms (L197).
     // L239, L238.2 (phase 9): `security` holds the roles that must also use the second step.
     // L254.1: `privacy` holds the privacy notice, shown by GET /privacy.
-    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'privacy'];
+    // Phase 11 (L304, L305.5, L306.5): `treasury` holds the church treasury's numbers.
+    public const GROUPS = ['organisation', 'calendar', 'money', 'languages', 'dashboard', 'session', 'security', 'backups', 'privacy', 'treasury'];
 
     public const LANGUAGES = ['en', 'lg'];
 
@@ -119,8 +120,38 @@ final class Registry
 
             // L254.1: the owner's approved privacy notice, `{en, lg?}`, served by GET /privacy (not by /config).
             'privacy.policy' => self::entry('privacy', 'localized_text', [], rules: ['present', 'array']),
+
+            // ---- Phase 11 (L303.6, L304, L305.5, L306.5) ----
+            // D92: the share of a combined group that stays in the local church budget; read at publish.
+            'money.combined_local_pct' => self::entry('money', 'integer', 50, rules: ['required', 'integer', 'min:0', 'max:100']),
+            // P49: the church-defined local funds of the cash book; read at publish.
+            'treasury.local_columns_max' => self::entry('treasury', 'integer', 4, rules: ['required', 'integer', 'min:0', 'max:8']),
+            'treasury.banking_days' => self::entry('treasury', 'integer', 3, rules: ['required', 'integer', 'min:0', 'max:14']),
+            // B8: the weekly report's field holding the declaration's total, for the reconciliation (L309).
+            'treasury.declaration_total' => self::entry('treasury', 'string', 'total_bankings', rules: ['required', 'string', 'regex:/^[a-z][a-z0-9_]{0,63}$/']),
+            'treasury.usual_range.lookback' => self::entry('treasury', 'integer', 12, rules: ['required', 'integer', 'min:6', 'max:52']),
+            'treasury.usual_range.min_weeks' => self::entry('treasury', 'integer', 6, rules: ['required', 'integer', 'min:3', 'max:52']),
+            'treasury.usual_range.mad' => self::entry('treasury', 'integer', 4, rules: ['required', 'integer', 'min:1', 'max:10']),
+            'treasury.usual_range.ratio' => self::entry('treasury', 'integer', 2, rules: ['required', 'integer', 'min:2', 'max:10']),
+            // D47 (provisional, Q29): the notice read to a new giver; each saved change makes a new version.
+            'privacy.giver_notice' => self::entry('privacy', 'localized_text', ['en' => self::GIVER_NOTICE], rules: ['present', 'array']),
+            'privacy.giver_notice_version' => self::entry('privacy', 'read_only', 1),
+            'privacy.retention' => self::entry('privacy', 'retention', ['giving_rows' => ['years' => 7, 'action' => 'anonymise']], rules: ['present', 'array']),
+            // D47: nothing is anonymised until a system owner confirms (POST /admin/privacy/retention-confirmed).
+            'privacy.retention_confirmed' => self::entry('privacy', 'read_only', false),
         ];
     }
+
+    /**
+     * Phase 11 (D47, Q29): the neutral placeholder notice, until the owner's approved text is saved.
+     * It names what is kept, why, who sees it and for how long.
+     */
+    public const GIVER_NOTICE = 'Your name, your gender and what you give are recorded by the church treasurer to keep the church\'s accounts. '
+        .'They are seen only by the church treasurer, the district pastor, the conference officers and the church auditors. '
+        .'They are kept for 7 years after the year of the gift, then your name is removed. (To be replaced by the conference\'s approved text.)';
+
+    /** Phase 11 (L303.6): the record types `privacy.retention` holds, and what may happen to them. */
+    public const RETENTION_TYPES = ['giving_rows'];
 
     /** @return array<string, mixed>|null */
     public static function get(string $key): ?array

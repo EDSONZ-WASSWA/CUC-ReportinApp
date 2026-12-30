@@ -35,6 +35,8 @@ final class DefinitionValidator
         'integer', 'decimal', 'percent', 'currency', 'text', 'long_text', 'date', 'month',
         'yes_no', 'single_choice', 'multi_choice', 'checkbox_group', 'rating', 'static_text',
         'attachment', 'auto', 'calculated', 'declaration',
+        // Phase 11 (L302.5): a giver picked from the church's list, in a giving repeating table only.
+        'giver',
     ];
 
     /** Row markers inside `rows`/`fields`/`items`: no key, no answer. */
@@ -58,7 +60,19 @@ final class DefinitionValidator
     public const ZERO_RULES = ['allowed', 'not_allowed'];
 
     /** Who can confirm a report digitally (D3): the sender, the treasury sign-off sides, the receiver. */
-    public const SIGN_OFF_ROLES = ['submitter', 'treasurer', 'pastor', 'receiver'];
+    public const SIGN_OFF_ROLES = ['submitter', 'treasurer', 'pastor', 'receiver',
+        // Phase 11 (L305.4): the Executive Treasurer's office's Official Use record.
+        'conference_receipt'];
+
+    /** Phase 11 (L306): checks the server runs, at the dry run and at send. */
+    public const SERVER_CHECKS = ['usual_range'];
+
+    /** Phase 11 (L307, section 6.5): what a `rollup` reads. */
+    public const ROLLUP_MEASURES = ['total', 'remitted', 'local'];
+
+    public const ROLLUP_PARTS = ['period', 'month_1', 'month_2', 'month_3', 'ytd'];
+
+    public const ROLLUP_KINDS = ['trust', 'local', 'combined'];
 
     public const MIN_FONT_PT = 8;
 
@@ -203,6 +217,81 @@ final class DefinitionValidator
             $this->check($check, "checks[{$j}]");
         }
         $this->pages($def, array_keys($sectionKeys));
+        $this->phase11Document($def, $sections);
+    }
+
+    /**
+     * Phase 11 (L302.5, sections 3, 6.4, 6.5): `sign_off_requires` names attachment fields of the
+     * form; `columns_from`, `rows_from` and `seed_rows_from` name the settings they expand and the
+     * sections they read.
+     *
+     * @param  list<mixed>  $sections
+     */
+    private function phase11Document(array $def, array $sections): void
+    {
+        $attachments = [];
+        $repeating = [];
+        foreach ($sections as $section) {
+            if (! is_array($section)) {
+                continue;
+            }
+            if (($section['layout'] ?? null) === 'repeating_table' && is_string($section['key'] ?? null)) {
+                $repeating[$section['key']] = $section;
+            }
+            foreach (['fields', 'rows', 'items'] as $container) {
+                foreach ((array) ($section[$container] ?? []) as $element) {
+                    if (is_array($element) && ($element['type'] ?? null) === 'attachment' && is_string($element['key'] ?? null)) {
+                        $attachments[$element['key']] = true;
+                    }
+                }
+            }
+        }
+        if (array_key_exists('sign_off_requires', $def)) {
+            $requires = $def['sign_off_requires'];
+            $ok = is_array($requires) && array_is_list($requires);
+            foreach ($ok ? $requires : [] as $condition) {
+                $field = is_string($condition) && str_starts_with($condition, 'attachment:') ? substr($condition, 11) : null;
+                if ($field === null || ! isset($attachments[$field])) {
+                    $ok = false;
+                }
+            }
+            if (! $ok) {
+                $this->add('sign_off_requires', 'invalid_sign_off_requires', "sign_off_requires must be a list of 'attachment:<field key>' naming attachment fields");
+            }
+        }
+        foreach ($sections as $i => $section) {
+            if (! is_array($section)) {
+                continue;
+            }
+            $layout = $section['layout'] ?? null;
+            if (array_key_exists('columns_from', $section)) {
+                $from = $section['columns_from'];
+                $after = is_array($from) ? ($from['after'] ?? null) : null;
+                $keys = array_map(fn ($c) => is_array($c) ? ($c['key'] ?? null) : null, (array) ($section['columns'] ?? []));
+                if ($layout !== 'repeating_table' || ! is_array($from) || ($from['setting'] ?? null) !== FundExpansion::FUND_SETTING
+                    || ($after !== null && ! in_array($after, $keys, true))) {
+                    $this->add("sections[{$i}].columns_from", 'invalid_columns_from', 'columns_from needs a repeating table and the setting money.fund_columns (after: one of its columns)');
+                }
+            }
+            if (array_key_exists('seed_rows_from', $section)) {
+                $from = $section['seed_rows_from'];
+                $keys = array_map(fn ($c) => is_array($c) ? ($c['key'] ?? null) : null, (array) ($section['columns'] ?? []));
+                if ($layout !== 'repeating_table' || ! is_array($from) || ($from['setting'] ?? null) !== FundExpansion::DENOMINATION_SETTING
+                    || ! in_array($from['column'] ?? null, $keys, true)) {
+                    $this->add("sections[{$i}].seed_rows_from", 'invalid_rows_from', 'seed_rows_from needs a repeating table, the setting money.denominations and one of its columns');
+                }
+            }
+            if (array_key_exists('rows_from', $section)) {
+                $from = $section['rows_from'];
+                $kinds = is_array($from) ? ($from['kind'] ?? null) : null;
+                $of = is_array($from) ? ($from['of'] ?? null) : null;
+                $kindsOk = is_array($kinds) && $kinds !== [] && array_is_list($kinds) && array_diff($kinds, FundExpansion::KINDS) === [];
+                if ($layout !== 'table' || ! is_array($from) || ($from['setting'] ?? null) !== FundExpansion::FUND_SETTING || ! $kindsOk
+                    || ! is_string($of) || ! isset($repeating[$of]['columns_from'])) {
+                    $this->add("sections[{$i}].rows_from", 'invalid_rows_from', 'rows_from needs a table, the setting money.fund_columns, kinds of trust, local or combined, and of: a repeating table with columns_from');
+                }
+            }
+        }
     }
 
     /** The structural walk of `structural()`: the rules the engine needs to run a stored version. */
@@ -408,6 +497,13 @@ final class DefinitionValidator
             } else {
                 $this->typed($column, $path);
             }
+            // Phase 11 (L302.5): a giver column only in a giving repeating table.
+            if ($type === 'giver' && ($layout !== 'repeating_table' || ($section['personal_data'] ?? null) !== 'giving')) {
+                $this->add("{$path}.type", 'invalid_giver_column', "a giver column belongs to a repeating table marked personal_data: 'giving'");
+            }
+            if (array_key_exists('rollup', $column)) {
+                $this->rollup($column['rollup'], "{$path}.rollup", $type, $layout === 'church_table', null);
+            }
             if (array_key_exists('width', $column) && (! self::isNumber($column['width']) || $column['width'] <= 0)) {
                 $this->add("{$path}.width", 'invalid_width', 'width must be a positive number');
             }
@@ -466,10 +562,20 @@ final class DefinitionValidator
         }
         if ($matrixRow) {
             $this->visibleIf($element, $path);
+            // Phase 11 (B4): a matrix row's cells may be filled from the roll-ups, per column.
+            if (array_key_exists('rollup', $element)) {
+                $this->rollup($element['rollup'], "{$path}.rollup", 'currency', false, true);
+            }
 
             return;
         }
         $this->typed($element, $path);
+        if ($type === 'giver') {
+            $this->add("{$path}.type", 'invalid_giver_column', "a giver column belongs to a repeating table marked personal_data: 'giving'");
+        }
+        if (array_key_exists('rollup', $element)) {
+            $this->rollup($element['rollup'], "{$path}.rollup", (string) ($type ?? 'integer'), true, null);
+        }
         if ($type === 'static_text') {
             if (! self::isLabel($element['text'] ?? null) && ! self::isLabel($element['label'] ?? null)) {
                 $this->add("{$path}.text", 'missing_text', 'static_text needs text');
@@ -514,6 +620,34 @@ final class DefinitionValidator
             $this->formula($element[$name] ?? null, "{$path}.{$name}");
         }
         $this->visibleIf($element, $path);
+    }
+
+    /**
+     * Phase 11 (section 6.5, B4): `{fund | kind | group, measure, part}` on a currency or integer
+     * field or church-table column; on a matrix row `parts: {column: part}` instead of `part`.
+     */
+    private function rollup(mixed $rollup, string $path, string $type, bool $allowed, ?bool $matrixRow): void
+    {
+        $ok = $allowed && is_array($rollup) && ! array_is_list($rollup) && in_array($type, ['currency', 'integer'], true);
+        if ($ok) {
+            $selectors = array_values(array_intersect(['fund', 'kind', 'group'], array_keys($rollup)));
+            $ok = count($selectors) <= 1
+                && (! isset($rollup['fund']) || (is_string($rollup['fund']) && preg_match('/^[a-z][a-z0-9_]{0,39}$/', $rollup['fund']) === 1))
+                && (! isset($rollup['kind']) || in_array($rollup['kind'], self::ROLLUP_KINDS, true))
+                && (! isset($rollup['group']) || (is_string($rollup['group']) && preg_match('/^[a-z][a-z0-9_]{0,39}$/', $rollup['group']) === 1))
+                && in_array($rollup['measure'] ?? 'total', self::ROLLUP_MEASURES, true)
+                && array_diff(array_keys($rollup), ['fund', 'kind', 'group', 'measure', 'part', 'parts', '_notes']) === [];
+            if ($ok && $matrixRow) {
+                $parts = $rollup['parts'] ?? null;
+                $ok = ! isset($rollup['part']) && is_array($parts) && $parts !== [] && ! array_is_list($parts)
+                    && array_diff(array_values($parts), self::ROLLUP_PARTS) === [];
+            } elseif ($ok) {
+                $ok = ! isset($rollup['parts']) && in_array($rollup['part'] ?? 'period', self::ROLLUP_PARTS, true);
+            }
+        }
+        if (! $ok) {
+            $this->add($path, 'invalid_rollup', 'rollup is {fund|kind|group, measure: total|remitted|local, part: period|month_1|month_2|month_3|ytd} on a currency or integer field or church-table column');
+        }
     }
 
     private function options(array $element, string $path): void
@@ -574,6 +708,18 @@ final class DefinitionValidator
     {
         if (! is_array($check)) {
             $this->add($path, 'invalid_check', 'a check must be an object');
+
+            return;
+        }
+        // Phase 11 (L306.5): a server check names what the server runs instead of an expression.
+        if (array_key_exists('server', $check)) {
+            if (array_key_exists('expr', $check) || ! in_array($check['server'], self::SERVER_CHECKS, true)
+                || ($check['severity'] ?? null) !== 'warning' || (array_key_exists('params', $check) && ! is_array($check['params']))) {
+                $this->add("{$path}.server", 'invalid_server_check', 'a server check is a warning naming one of '.implode(', ', self::SERVER_CHECKS).', without expr');
+            }
+            if (empty($check['id'])) {
+                $this->add("{$path}.id", 'missing_check_id', "check missing 'id'");
+            }
 
             return;
         }
