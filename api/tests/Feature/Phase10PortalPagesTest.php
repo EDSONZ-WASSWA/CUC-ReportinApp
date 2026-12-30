@@ -13,11 +13,14 @@ use App\Services\BackupService;
 use App\Services\Translations\Terms;
 use App\Services\Treasury\Retention;
 use App\Support\Access;
+use App\Support\ConferenceClock;
 use App\Support\CurrentConference;
 use App\Support\Owner\Format;
 use App\Support\Owner\PortalAccess;
 use App\Support\Settings\Registry;
 use App\Support\Settings\Settings;
+use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Schedule as ConsoleSchedule;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -323,8 +326,11 @@ it('shows the retention of givers\' names and lets a system owner confirm it on 
         ->assertSee(__('owner.retention.never'))->assertSee('href="'.e($page.'confirm').'"', false)
         ->assertDontSee('name="note"', false)->assertDontSee(SENTINEL_MEMBER)->assertDontSee('Quillfeather');
     // L340.6: the confirm page names the conference, what goes and from which year, and holds the form.
-    $year = (int) substr(Retention::cutoff($cuc->id), 0, 4) - 1;
-    p10Get($page.'confirm')->assertOk()->assertSee(__('owner.retention.confirm_text', ['conference' => $cuc->name, 'year' => $year]))
+    // L340.8: the year the next run removes, worked out at that run's time (the suite's 15 November: the 1 December run).
+    $next = Retention::nextRunAt();
+    $year = (int) substr(Retention::cutoff($cuc->id, $next), 0, 4) - 1;
+    p10Get($page.'confirm')->assertOk()
+        ->assertSee(__('owner.retention.confirm_text', ['conference' => $cuc->name, 'date' => Format::time($next), 'year' => $year]))
         ->assertSee(__('owner.retention.confirm_reach'))->assertSee(__('owner.retention.removes_year', ['year' => $year]))
         ->assertSee('name="note"', false)->assertSee('name="_token"', false)->assertSee('href="/retention"', false)
         ->assertDontSee(SENTINEL_MEMBER)->assertDontSee('Quillfeather');
@@ -417,4 +423,37 @@ it('keeps the retention pages from an IT admin and an officer, and the confirmat
     Settings::instance()->forget();
     expect(Settings::instance()->get('privacy.retention_confirmed', $cuc->id))->toBeFalse()
         ->and(p10Audits('privacy.retention.confirm'))->toBe([]);
+});
+
+it('names the date of the next run and the year it removes, worked out at that run\'s time, as the run itself does (L340.8)', function () {
+    /** @var TestCase $this */
+    $cuc = $this->cuc();
+    $tz = ConferenceClock::timezone($cuc->id);
+    $page = "/retention/confirm?conference_id={$cuc->id}&action=confirm";
+    // Kept 7 years (the default). The page, opened at each moment, names the run and the year.
+    $cases = [
+        '2026-12-01 02:00' => ['2026-12-01 03:30', 2018], // the 1st before the run's time: today's run
+        '2026-12-01 04:00' => ['2027-01-01 03:30', 2019], // the 1st after it: next month's, past 1 January
+        '2026-12-30 12:00' => ['2027-01-01 03:30', 2019], // late December: the January run's year, not today's (2018)
+    ];
+    foreach ($cases as $at => [$run, $year]) {
+        $this->travelTo(CarbonImmutable::parse($at, $tz));
+        expect(Retention::nextRunAt()->setTimezone($tz)->format('Y-m-d H:i'))->toBe($run, "opened {$at}")
+            ->and(Retention::state($cuc)['last_year'])->toBe($year, "opened {$at}");
+        p10SignIn($this->owner);
+        p10Get($page)->assertOk()
+            ->assertSee(__('owner.retention.confirm_text', ['conference' => $cuc->name, 'date' => $run, 'year' => $year]))
+            ->assertSee(__('owner.retention.removes_year', ['year' => $year]))
+            ->assertSee('<dd>'.$run.'</dd>', false);
+    }
+    // The monthly run itself still works its cutoff out at its own time: what the page named.
+    foreach ($cases as [$run, $year]) {
+        $this->travelTo(CarbonImmutable::parse($run, $tz));
+        expect((int) substr(Retention::cutoff($cuc->id), 0, 4) - 1)->toBe($year, "run {$run}")
+            ->and(app(CurrentConference::class)->within($cuc->id, fn () => Retention::run((int) $cuc->id))['cutoff'])->toBe(($year + 1).'-01-01');
+    }
+    // The schedule reads the same day and time.
+    $event = collect(app(ConsoleSchedule::class)->events())->first(fn ($e) => str_contains((string) $e->command, 'privacy:retention'));
+    expect($event->expression)->toBe('30 3 1 * *')->and($event->timezone)->toBe(ConferenceClock::scheduleTimezone())
+        ->and([Retention::RUN_DAY, Retention::RUN_TIME])->toBe([1, '03:30']);
 });

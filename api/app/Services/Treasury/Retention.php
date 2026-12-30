@@ -17,6 +17,7 @@ use App\Support\Owner\PortalAccess;
 use App\Support\Settings\Registry;
 use App\Support\Settings\Settings;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
@@ -28,6 +29,15 @@ use Illuminate\Support\Facades\Validator;
 final class Retention
 {
     public const ANONYMISED = ['anonymised' => true];
+
+    /**
+     * L340.8: when the monthly `privacy:retention` runs: this day of the month at this time, in the
+     * schedule's clock (`ConferenceClock::scheduleTimezone()`). `routes/console.php` schedules it
+     * from these, and the portal's confirm page names the next run from them, so they cannot drift.
+     */
+    public const RUN_DAY = 1;
+
+    public const RUN_TIME = '03:30';
 
     /** A confirmation's fields (D47, L303.6): the same for the API and the owner portal (L340.4). */
     public const CONFIRM_RULES = [
@@ -76,10 +86,10 @@ final class Retention
     /**
      * L340.4, L340.6: a conference's retention as set (per record type: years and action), whether it
      * is confirmed, its last change (when, and whether by hand or because the period was shortened)
-     * and what a run would reach today: the rows before `cutoff`, so the gifts of `last_year` and
-     * earlier. No names and no counts of rows.
+     * and what the next run reaches (L340.8): the rows before `cutoff` as that run works it out at
+     * `next_run_at`, so the gifts of `last_year` and earlier. No names and no counts of rows.
      *
-     * @return array{id: int, name: string, rules: list<array{type: string, years: int, action: string}>, confirmed: bool, changed_at: ?CarbonImmutable, change: ?string, cutoff: string, last_year: int}
+     * @return array{id: int, name: string, rules: list<array{type: string, years: int, action: string}>, confirmed: bool, changed_at: ?CarbonImmutable, change: ?string, next_run_at: CarbonImmutable, cutoff: string, last_year: int}
      */
     public static function state(Conference $conference): array
     {
@@ -93,7 +103,8 @@ final class Retention
         }
         $last = AuditLog::query()->where('conference_id', $conference->id)->where('action', 'privacy.retention.confirm')
             ->latest('id')->first(['id', 'meta', 'created_at']);
-        $cutoff = self::cutoff((int) $conference->id);
+        $next = self::nextRunAt();
+        $cutoff = self::cutoff((int) $conference->id, $next);
 
         return [
             'id' => (int) $conference->id,
@@ -107,20 +118,37 @@ final class Retention
                 ($last->meta['confirmed'] ?? false) === true => 'confirmed',
                 default => 'withdrawn',
             },
+            'next_run_at' => $next,
             'cutoff' => $cutoff,
             'last_year' => (int) substr($cutoff, 0, 4) - 1,
         ];
     }
 
     /**
-     * The first day a run keeps today: rows are kept for `years` years after the year of the gift,
-     * so a gift of 2019 with 7 years goes in 2027 (cutoff 2020-01-01 that year).
+     * The first day a run keeps, worked out on the conference's date at $at (default now, as the
+     * monthly run does): rows are kept for `years` years after the year of the gift, so a gift of
+     * 2019 with 7 years goes in 2027 (cutoff 2020-01-01 that year).
      */
-    public static function cutoff(int $conferenceId): string
+    public static function cutoff(int $conferenceId, ?CarbonInterface $at = null): string
     {
         $years = (int) (((array) Settings::instance()->get('privacy.retention', $conferenceId))['giving_rows']['years'] ?? 7);
+        $today = $at === null ? ConferenceClock::today($conferenceId)
+            : CarbonImmutable::instance($at)->setTimezone(ConferenceClock::timezone($conferenceId))->toDateString();
 
-        return CarbonImmutable::parse(ConferenceClock::today($conferenceId))->startOfYear()->subYears(max(1, $years))->toDateString();
+        return CarbonImmutable::parse($today)->startOfYear()->subYears(max(1, $years))->toDateString();
+    }
+
+    /**
+     * L340.8: when the scheduled run next starts after $from (default now): RUN_DAY at RUN_TIME in
+     * the schedule's clock, this month's while it is still ahead, else next month's.
+     */
+    public static function nextRunAt(?CarbonInterface $from = null): CarbonImmutable
+    {
+        $now = CarbonImmutable::instance($from ?? CarbonImmutable::now())->setTimezone(ConferenceClock::scheduleTimezone());
+        [$hour, $minute] = array_map('intval', explode(':', self::RUN_TIME));
+        $run = $now->setDay(self::RUN_DAY)->setTime($hour, $minute);
+
+        return $run->greaterThan($now) ? $run : $run->addMonthNoOverflow();
     }
 
     /**

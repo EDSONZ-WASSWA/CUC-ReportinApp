@@ -1,11 +1,12 @@
+@use('App\Support\Owner\Format')
 @extends('owner.layout')
 
-{{-- L340.6 (D47): the confirm page of a retention change: what a run removes and from which year. No name and no figure. --}}
+{{-- L340.6 (D47): the confirm page of a retention change: what the next run removes, from which year and when (L340.8). No name and no figure. --}}
 @section('content')
 <h1>{{ $title }}</h1>
 <div class="card">
   @if ($action === 'confirm')
-    <p>{{ __('owner.retention.confirm_text', ['conference' => $conference['name'], 'year' => $conference['last_year']]) }}</p>
+    <p>{{ __('owner.retention.confirm_text', ['conference' => $conference['name'], 'date' => Format::time($conference['next_run_at']), 'year' => $conference['last_year']]) }}</p>
     <p>{{ __('owner.retention.confirm_reach') }}</p>
     <p class="warning">{{ __('owner.retention.confirm_years') }}</p>
   @else
@@ -17,6 +18,8 @@
       <dd>{{ __('owner.retention.years', ['years' => $rule['years']]) }} · {{ __('owner.retention.actions.'.$rule['action']) }}</dd>
     @endforeach
     @if ($action === 'confirm')
+      <dt>{{ __('owner.retention.next_run') }}</dt>
+      <dd>{{ Format::time($conference['next_run_at']) }}</dd>
       <dt>{{ __('owner.retention.removes') }}</dt>
       <dd>{{ __('owner.retention.removes_year', ['year' => $conference['last_year']]) }}</dd>
     @endif
