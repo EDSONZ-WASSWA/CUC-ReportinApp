@@ -5,7 +5,7 @@ import { isBehind, isOldAnswer } from '../src/features/forms/afterSave';
 import { tableText } from '../src/features/forms/conflictRows';
 import { hasUnnamedRows, readPath } from '../src/features/forms/paths';
 import { holdRefusal } from '../src/features/forms/refusal';
-import { spareFor } from '../src/features/forms/rowId';
+import { holdBlankRow, isGoneRow, spareFor } from '../src/features/forms/rowId';
 import { unfinishedPath, type Unfinished } from '../src/features/forms/unfinished';
 import { cellName, correctable, correctionPath } from '../src/features/treasury/live/correctable';
 import { isRemovedRow } from '../src/features/treasury/live/model';
@@ -105,5 +105,19 @@ describe("the auditor's finding names a row by its id (L337.7)", () => {
     expect(isRemovedRow('cash_book.~cccccccccc.fund_tithe', true)).toBe(true);
     expect(isRemovedRow('cash_book.1.fund_tithe', false)).toBe(false);
     expect(isRemovedRow('h.book_no', true)).toBe(false);
+  });
+});
+
+describe('a change that arrives for a removed row (L338.2)', () => {
+  it('is known as such; a row in the table and a blank row on the screen are not', () => {
+    const answers = { book: [{ _row: 'aaaaaaaaaa' }], church: { church_1: { list: [] } } };
+    expect(isGoneRow(answers, 'book.~aaaaaaaaaa.giver')).toBe(false);
+    expect(isGoneRow(answers, 'book.~bbbbbbbbbb.giver')).toBe(true);
+    expect(isGoneRow(answers, 'church.church_1.list.~bbbbbbbbbb.name')).toBe(true);
+    expect(isGoneRow(answers, 'h.book_no')).toBe(false);
+    const release = holdBlankRow('cccccccccc');
+    expect(isGoneRow(answers, 'book.~cccccccccc.giver')).toBe(false);
+    release();
+    expect(isGoneRow(answers, 'book.~cccccccccc.giver')).toBe(true);
   });
 });

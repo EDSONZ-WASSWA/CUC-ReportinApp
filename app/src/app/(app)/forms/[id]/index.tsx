@@ -21,7 +21,7 @@ import { fieldLabelForPath } from '../../../../features/forms/fieldLabel';
 import { UnfinishedInput, unfinishedPath, type Unfinished } from '../../../../features/forms/unfinished';
 import { holdRefusal, type RefusalDetails } from '../../../../features/forms/refusal';
 import { FieldFocus } from '../../../../features/forms/fieldFocus';
-import { nameNewRows, rowId } from '../../../../features/forms/rowId';
+import { isGoneRow, nameNewRows, rowId } from '../../../../features/forms/rowId';
 import { editedPaths, typedPaths } from '../../../../features/forms/calculatedPaths';
 import { settleMarks, dropCovered } from '../../../../features/forms/markConflicts';
 import { resolveChoices } from '../../../../features/forms/resolveChoices';
@@ -472,6 +472,8 @@ export default function FillScreen() {
 
   const onChange = useCallback(
     (path: string, value: unknown) => {
+      // L338.2: a picker left open while a poll removed its row must not bring the row back.
+      if (isGoneRow(answersRef.current, path)) return;
       if (namingRef.current) {
         namingRef.current = false;
         focusRef.current = byRowId(answersRef.current ?? {}, path);

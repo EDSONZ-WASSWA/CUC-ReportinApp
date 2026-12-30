@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -22,7 +22,7 @@ import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
 import { confirmationText, type Confirmations } from '../signOff';
 import { sectionHeadingText } from '../sectionLabel';
-import { rowId, spareFor } from '../rowId';
+import { holdBlankRow, rowId, spareFor } from '../rowId';
 import { label, type Answers, type FieldDef, type FormDefinition, type RowDef, type SectionDef } from '../types';
 import type { Replaced, Rollups } from '../rollups';
 import { FieldControl } from './FieldControl';
@@ -761,6 +761,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
   const [kept, setSpare] = useState(rowId);
   const spare = spareFor(kept, rows);
   if (spare !== kept) setSpare(spare);
+  useEffect(() => holdBlankRow(spare), [spare]);
   const list = rows.length >= shown ? rows : [{ _row: spare }];
   /** The path of a cell: its row by id (L337), the printed blank row by the id it will have. */
   const cellPath = (i: number, key: string) => `${prefix}.${list[i]?._row ? `~${list[i]._row}` : i}.${key}`;
