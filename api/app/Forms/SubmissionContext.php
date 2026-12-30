@@ -15,8 +15,11 @@ use App\Forms\Formula\Context;
  *  - blocks (scope switch):    answers[section][blockKey][key] = scalar|null
  *
  * Resolution rules for $x / $t.c / $t[r].c:
- *  - one segment: the current row scope first (when evaluating a row calc),
- *    then scalar fields anywhere in the form. Unknown is null, never an error.
+ *  - one segment: the current row scope first (when evaluating a row calc), then scalar fields
+ *    anywhere in the form. Unknown is null, never an error. L325: inside a table row, a column of
+ *    that table is read from that row only (blank when the row does not hold it), and the search
+ *    for a field never enters a table (repeating table, matrix, church table), whatever its
+ *    stored shape (a list, or rows keyed with `_totals`).
  *  - two segments: column list across the rows of that table/section.
  *  - three segments: one cell.
  */
@@ -39,7 +42,30 @@ class SubmissionContext implements Context
         private readonly array $rowChurchIds = [],
         private readonly array $churchStatCounts = [],
         private readonly int $deptReportsCount = 0,
+        private readonly array $tables = [],
     ) {}
+
+    /**
+     * L325: the tables of these sections (repeating table, matrix, church table) with their
+     * column keys, so a row reads only its own row and the field search never enters a table.
+     *
+     * @param  list<array<string, mixed>>  $sections
+     * @return array<string, list<string>>
+     */
+    public static function tablesOf(array $sections): array
+    {
+        $out = [];
+        foreach ($sections as $section) {
+            if (! is_array($section) || ! is_string($section['key'] ?? null)
+                || ! in_array($section['layout'] ?? null, ['matrix', 'church_table', 'repeating_table'], true)) {
+                continue;
+            }
+            $out[$section['key']] = array_values(array_filter(array_map(
+                fn ($c) => is_array($c) && is_string($c['key'] ?? null) ? $c['key'] : null, $section['columns'] ?? [])));
+        }
+
+        return $out;
+    }
 
     /** Same answers with a row scope for evaluating one row's calculated cells. */
     public function inRow(string $section, int|string $rowKey): self
@@ -47,6 +73,7 @@ class SubmissionContext implements Context
         return new static(
             $this->answers, $this->prevAnswers, $this->churchCounts, $this->statsMetrics, $this->monthlySums,
             $section, $rowKey, $this->prevYearAnswers, $this->rowChurchIds, $this->churchStatCounts, $this->deptReportsCount,
+            $this->tables,
         );
     }
 
@@ -64,12 +91,20 @@ class SubmissionContext implements Context
     {
         // In a row scope the previous value for *this row* wins; the flat search
         // stays as the fallback for scalar fields (key is unique per form).
+        if ($this->isRowColumn($this->prevAnswers, $fieldKey)) {
+            return $this->prevInRow($this->prevAnswers, $fieldKey);
+        }
+
         return $this->prevInRow($this->prevAnswers, $fieldKey)
             ?? $this->findScalar($this->prevAnswers, $fieldKey);
     }
 
     public function prevYear(string $fieldKey): mixed
     {
+        if ($this->isRowColumn($this->prevYearAnswers, $fieldKey)) {
+            return $this->prevInRow($this->prevYearAnswers, $fieldKey);
+        }
+
         return $this->prevInRow($this->prevYearAnswers, $fieldKey)
             ?? $this->findScalar($this->prevYearAnswers, $fieldKey);
     }
@@ -119,30 +154,56 @@ class SubmissionContext implements Context
             if (is_array($row) && array_key_exists($key, $row)) {
                 return self::cell($row[$key]);
             }
+            // L325: a column of this table the row does not hold is blank, never another row's.
+            if ($this->isRowColumn($this->answers, $key)) {
+                return null;
+            }
         }
 
         return $this->findScalar($this->answers, $key);
     }
 
     /**
+     * L325: in a row scope, whether the key is a column of the row's table: by the definition's
+     * columns when known, else when another row or the `_totals` row of the table holds it.
+     */
+    private function isRowColumn(array $answers, string $key): bool
+    {
+        if ($this->rowSection === null) {
+            return false;
+        }
+        if (isset($this->tables[$this->rowSection])) {
+            return in_array($key, $this->tables[$this->rowSection], true);
+        }
+        foreach (is_array($answers[$this->rowSection] ?? null) ? $answers[$this->rowSection] : [] as $row) {
+            if (is_array($row) && ! array_is_list($row) && array_key_exists($key, $row)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Depth-first search for a field with this key anywhere in the answers: a scalar leaf, or the
      * list a list-valued field holds (checkbox_group, multi_choice: the ticked values, L121). A
      * list of row maps is a repeating table, not a field, and its cells are never searched.
+     * L325: nor are a table's of the definition, nor a stored table's (rows keyed with `_totals`).
      */
-    private function findScalar(array $answers, string $key): mixed
+    private function findScalar(array $answers, string $key, bool $top = true): mixed
     {
         foreach ($answers as $k => $value) {
             if ($k === $key && (! is_array($value) || self::isValueList($value))) {
                 return $value;
             }
         }
-        foreach ($answers as $value) {
+        foreach ($answers as $k => $value) {
             if (is_array($value)) {
                 // Repeating-table row lists are numerically indexed; their cells are not scalar fields.
-                if (array_is_list($value)) {
+                if (array_is_list($value) || array_key_exists('_totals', $value) || ($top && isset($this->tables[$k]))) {
                     continue;
                 }
-                $found = $this->findScalar($value, $key);
+                $found = $this->findScalar($value, $key, false);
                 if ($found !== null) {
                     return $found;
                 }

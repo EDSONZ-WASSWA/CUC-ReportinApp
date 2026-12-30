@@ -461,6 +461,65 @@ She never edits a church's record. A correction goes to the treasurer as a findi
    3. **Cancel follows the server (N3).** The app offers Cancel on any assignment that has not started to everyone the server lets cancel it, as `API_CONTRACT.md` says, not only to the person who made a pending one.
    4. **The live count reads giver cells as the server does (N4).** `calc.ts` reads masked and anonymised giver cells as blank, as `SubmissionContext` does.
    5. **Kept: a 4-place version prints both shares rounded (N5).** A version from before L319 stores 6,500.5 and 6,500.5 for 13,001 and prints 6,501 and 6,501, as it did before. Only the scratch database's v1 weekly reports are on such a version. `church_weekly` will be published at the L319 rule, so no real report will print this way.
+**L324. A saved repeating table opens with its rows (61ba535, 29 December 2026).**
+1. **The fault.** A repeating table with column totals is stored as an object of rows plus `_totals`, as `{"0": …, "1": …, "_totals": …}`, but the app read a list. So a saved table opened empty in the fill screen and in Details, and its live totals did not run. "Add row" on such a screen risked saving over the stored rows.
+   - The paper view is drawn by the server, so it was right.
+   - The real checks typed into empty drafts, and the mocks sent lists, so neither showed it.
+2. **The fix.** The app reads that object as the list of its rows, in row order and without `_totals`, wherever answers are loaded: the fill screen, Details and the preview. It applies to every form with such a table, not only the treasury.
+3. **Proved before phase 11 closes:**
+   - a real test opens a saved weekly report, adds a row and saves, and the server then holds every earlier row and the new one;
+   - the reviewer reads the change.
+
+   The full run of every suite repeats it.
+**L325. A row's calculation reads only its own row (the real check's test 13, 29 December 2026).**
+1. **The fault.** Inside a table row, a column the row does not hold fell through to `SubmissionContext::findScalar`, a search over all the answers.
+   - That search skipped a table only when it was a list. A saved table is keyed with `_totals`, so the search entered it and took the first value another row or `_totals` held.
+   - On the real server, a weekly row of 1,001 got a receipt total of 41,001, and the stored totals were wrong: 83,003 for 41,001.
+   - A matrix (church tables, district reports) is keyed by row too, so a row missing a cell could take another row's figure.
+   - The app's calculator was right, so the screen and the server disagreed.
+2. **The rule.** Inside a table row, a column of that table is read from that row only. A blank, null or missing cell is blank: never a value from another row, from `_totals` or from anywhere else. The search for a field never enters a table of the definition, whatever its stored shape.
+3. **Shared cases.** `tests/row-calc-vectors.json` gives each table as first sent and as stored after a save. Both sides run it: Pest through `Calculator::recalculate`, and Vitest through the app's calculator.
+4. **Stored values.**
+   - **The scratch databases:** saved reports whose row calculations change under the fix are recomputed in place, with no revision. The backend reports how many there were, by form.
+   - **Production:** no real report exists before the release, so nothing there needs it.
+   - **The full run:** it repeats the add-row test on the real server.
+**L326. The shared row cases on the app's side.** The app reads each row's own cells. Two gaps showed up:
+1. **The app's test runs the cases as the app loads answers:** through `asAnswers` (L324), then the calculator. The raw calculator never sees a stored object of rows in the app.
+2. **The app adds up a repeating table's totals as the treasurer types.** Until now the app computed `_totals` only for matrices and church tables, and showed a repeating table's TOTAL row from the last save. A cash book's TOTAL row is what the treasurer checks against the cash counted, so it updates with each figure typed.
+   - It follows the same rule as the server: each column with `total`, over every row, blank as nothing.
+3. **Where a field sits never changes its result.** A calculated field that reads a table, such as `sumcol($book.row_total)`, reads it after the table's rows and totals are recalculated, wherever the field sits in the form. Both calculators follow this.
+   - The shared case keeps its summary field before the tables to prove it.
+   - The server checks its own order too. Its result goes in the report.
+**L327. The review of L324 and L323.3 (technical-reviewer, 29 December 2026: APPROVE WITH NITS).** All of these are fixed before phase 11 closes.
+1. **Only a repeating table is read as a list (M1).**
+   - `asRows` converts a section only when the definition says its layout is `repeating_table`.
+   - A matrix whose row keys happen to be digits stays keyed by row. Otherwise its figures would move to the wrong rows with no error. No form has one today, but the builder can make one.
+   - Every caller passes the definition. A Vitest case covers a matrix with digit row keys.
+2. **A cleared middle row is removed, not overwritten (O1).**
+   - **The fault:** the server drops fully blank rows and renumbers the rest *before* it applies the screen's changed cell paths. So clearing row B of [A, B, C] stored [A, C, C].
+   - **The rule:** the changed paths are applied to the stored rows first; then fully blank rows are dropped and the rest renumbered. The rows after a cleared row keep their own figures.
+   - `removePath` renumbers a table's rows while ignoring `_` keys such as `_totals`, so removing a middle row leaves no gap.
+   - Pest: "a cleared middle row of a repeating table is removed, not overwritten by the next row", and the same with `_totals` present.
+3. **Nits:**
+   - `upgradeSubmission` keeps `answers: null` as null;
+   - the L324 test adds "10" against "2";
+   - `noteStarted` matches the subject too, not only the form and period.
+**L328. L325 to L327.2 as built (1ac7e2b, 44c510e, 29 December 2026).**
+1. **The shared row cases use the schema's money type, `currency`.** The fixture first said `money`, which is not a field type. The type does not enter the calculation, so no expectation changes, and the Pest runner's mapping from `money` to `currency` is no longer needed.
+2. **Accepted: removed rows are renumbered once, after all the paths are applied.** Renumbering inside `removePath` would shift the rows that later paths in the same save name. Removing rows 2 and 3 of four would then keep the wrong row. The final renumbering ignores `_totals`, so no gap is left.
+3. **Accepted: the server's order was already right.** `Calculator::recalculate` clears every calculated target, then repeats passes until nothing changes, so a field before a table reads the recalculated table. The app now recalculates tables before fields (L326.3), and both give 41,001 on the shared stored case.
+4. **A calculated money column without `blank_as_zero` stays blank in a row with nothing to add up.** For example, `combined_lcb` on a tithe-only row is blank, not 0. This matches the paper, where an empty cell is blank.
+**L329. The last real add-row test (test 13, 7fd61cc, 29 December 2026).** It passed on the real server:
+- a fourth row was added, giving 46,001;
+- a middle row's figures were cleared and the row removed, giving 26,001;
+- no row was doubled;
+- the TOTAL row matched the server at each step.
+1. **A plain name never reads a table, on both sides.** The weekly form names a row of "Trust Funds Remitted" `cash`, and its cash declaration table is also `cash`.
+   - **The fault:** the app read `$cash` as the table, so `grand_total` came out blank where the server gave 0. The path never stopped being "changed", and the report saved itself every 1.5 seconds without end.
+   - **The fix:** `calc.ts` follows the server's L325 rule; a one-name reference never reads a table. Each edit now makes one save.
+   - **The name stays:** the rule makes the reference clear, and renaming a proposed key would touch the checks and roll-ups for no gain.
+2. **A Name cell is not cleared; the row is removed.** The giver picker offers a giver or loose cash. A row without a giver is removed with its × button.
+3. **The desktop × that removes a row has an accessible name,** as the phone card's does ("Remove row n").
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 

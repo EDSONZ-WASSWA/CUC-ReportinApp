@@ -547,7 +547,7 @@ final class SubmissionService
                     ->where('submission_id', $submission->id)->where('user_id', '!=', $editor->id)
                     ->where('answers_version', '>', $baseVersion)->orderBy('id')->get();
                 $mergedWith = $theirs->pluck('user')->filter()->unique('id');
-                $mine = self::sanitise($definition, $clientAnswers, $submission);
+                $mine = self::sanitise($definition, $clientAnswers, $submission, asSent: true);
                 [$conflicts, $excluded] = self::draftConflicts($definition, $submission, $theirs, $changedPaths, $mine, $naFlags ?? []);
                 $changedPaths = array_values(array_diff($changedPaths, $excluded));
                 // L196 (D2): members' giving in a conflict is shown only to D2, and that is a read.
@@ -727,7 +727,9 @@ final class SubmissionService
     public static function applyPaths(Submission $submission, array $clientAnswers, ?array $changedPaths): array
     {
         $definition = new Definition($submission->formVersion->definition);
-        $sanitised = self::sanitise($definition, $clientAnswers, $submission);
+        // L327.2: with paths, the client's rows keep their keys and a cleared row stays (blank), so
+        // each path reads the row it names; blank rows are dropped once the paths are applied.
+        $sanitised = self::sanitise($definition, $clientAnswers, $submission, asSent: $changedPaths !== null);
 
         if ($changedPaths !== null) {
             $base = $submission->answers ?? [];
@@ -742,7 +744,7 @@ final class SubmissionService
                     self::removePath($base, (string) $path);
                 }
             }
-            $sanitised = $base;
+            $sanitised = self::dropBlankRows($definition, $base);
         }
 
         // Structural rows the server owns (church register rows) survive every save.
@@ -1123,11 +1125,86 @@ final class SubmissionService
             $node = &$node[$segment];
         }
         unset($node[$leaf]);
-        if ($node !== [] && count(array_filter(array_keys($node), 'is_int')) === count($node)) {
-            // All remaining keys are list indices — reindex so a gap doesn't
-            // JSON-encode as an object.
-            $node = array_values($node);
+        if ($node === [] || count(array_filter(array_keys($node), 'is_int')) !== count($node)) {
+            return;
         }
+        // L327.2: the rows of a table (row maps) keep their keys until every changed path is
+        // applied, so a later path still names the row it meant; applyPaths renumbers them after,
+        // ignoring `_totals` (dropBlankRows). A list of plain values (a list-valued answer) is
+        // reindexed now, so a gap doesn't JSON-encode as an object.
+        foreach ($node as $value) {
+            if (is_array($value)) {
+                return;
+            }
+        }
+        $node = array_values($node);
+    }
+
+    /**
+     * L327.2: once the changed paths are on the stored rows, a repeating table's fully blank rows
+     * are dropped and the rest renumbered (spec 9.3), so a cleared middle row is removed and the
+     * rows after it keep their own figures. A row is blank when none of its input cells holds a
+     * value (calculated and read-only cells do not count). Seeded rows keep their places, and a
+     * derived table's rows are renumbered but never dropped; `_totals` stays (the calculator writes
+     * it again).
+     */
+    private static function dropBlankRows(Definition $definition, array $answers): array
+    {
+        foreach ($definition->sections() as $section) {
+            $key = $section['key'];
+            if (! is_array($answers[$key] ?? null)) {
+                continue;
+            }
+            if ($section['layout'] === 'blocks') {
+                $inner = $definition->blockDefinition($section);
+                foreach ($answers[$key] as $blockKey => $block) {
+                    if (is_array($block) && ! str_starts_with((string) $blockKey, '_')) {
+                        $answers[$key][$blockKey] = self::dropBlankRows($inner, $block);
+                    }
+                }
+
+                continue;
+            }
+            if ($section['layout'] !== 'repeating_table') {
+                continue;
+            }
+            $derived = ! empty($section['derive_rows']);
+            $inputs = [];
+            foreach ($definition->columnsOf($section) as $column) {
+                if (empty($column['calc']) && empty($column['read_only'])) {
+                    $inputs[] = $column['key'];
+                }
+            }
+            $seeds = is_array($section['seed_rows'] ?? null) ? count($section['seed_rows']) : 0;
+            $rows = [];
+            $extra = [];
+            $index = -1;
+            foreach ($answers[$key] as $rowKey => $row) {
+                if (is_string($rowKey) && str_starts_with($rowKey, '_')) {
+                    $extra[$rowKey] = $row;
+
+                    continue;
+                }
+                if (! is_array($row)) {
+                    continue;
+                }
+                $index++;
+                $filled = $derived || $index < $seeds;
+                foreach ($inputs as $column) {
+                    $value = $row[$column] ?? null;
+                    if ($value !== null && $value !== '') {
+                        $filled = true;
+                        break;
+                    }
+                }
+                if ($filled) {
+                    $rows[] = $row;
+                }
+            }
+            $answers[$key] = $extra === [] ? $rows : $rows + $extra;
+        }
+
+        return $answers;
     }
 
     /**
@@ -1813,7 +1890,7 @@ final class SubmissionService
      *
      * @return array<string, mixed>
      */
-    private static function sanitise(Definition $definition, array $clientAnswers, Submission $submission): array
+    private static function sanitise(Definition $definition, array $clientAnswers, Submission $submission, bool $asSent = false): array
     {
         $out = [];
         $scalarTypes = [];
@@ -1844,7 +1921,7 @@ final class SubmissionService
                     if (! is_array($block) || $blockKey === '_totals') {
                         continue;
                     }
-                    $sanitisedBlock = self::sanitise($inner, $block, $submission);
+                    $sanitisedBlock = self::sanitise($inner, $block, $submission, $asSent);
                     // Block metadata is server-owned; the inner sanitise sees it as undeclared keys.
                     foreach ($block as $k => $v) {
                         if (str_starts_with((string) $k, '_') && $k !== '_meta') {
@@ -1909,16 +1986,19 @@ final class SubmissionService
                             $anyValue = true;
                         }
                     }
+                    // L327.2: read for changed paths ($asSent), a row keeps the key the client gave it.
+                    $at = $asSent ? $inputKey : count($rowsOut);
                     if (isset($seeds[$index]) && is_array($seeds[$index])) {
-                        $rowsOut[] = [...$rowOut, ...$seeds[$index]];
+                        $rowsOut[$at] = [...$rowOut, ...$seeds[$index]];
 
                         continue;
                     }
-                    if ($anyValue || ! empty($section['derive_rows'])) {
-                        $rowsOut[] = $rowOut;
+                    if ($anyValue || ! empty($section['derive_rows']) || $asSent) {
+                        $rowsOut[$at] = $rowOut;
                     }
                     // fully blank rows are dropped entirely (spec 9.3) — except on derived
-                    // tables, where position in the list must stay aligned with the source.
+                    // tables, where position in the list must stay aligned with the source,
+                    // and while changed paths are applied (L327.2: dropped after, dropBlankRows).
                 }
                 for ($i = count($rowsOut); $i < count($seeds); $i++) {
                     if (is_array($seeds[$i])) {

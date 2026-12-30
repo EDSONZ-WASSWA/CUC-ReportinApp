@@ -5,7 +5,7 @@
  * Pure, so Vitest runs it in node.
  */
 import { isSent } from '../lib/reportTone';
-import type { SectionDef } from '../features/forms/types';
+import type { MyFormItem, SectionDef, Submission } from '../features/forms/types';
 import { cachePut } from './cache';
 import { userKey } from './owner';
 import { storage } from './storage';
@@ -38,12 +38,16 @@ export async function mayKeep(userId: number, id: number, answer: unknown): Prom
  * A report just started is given its number in the stored My Forms, as the server will list it, so that its copy is
  * not dropped before My Forms is read again.
  */
-export async function noteStarted(userId: number | null, formKey: string, periodId: number, id: number): Promise<void> {
+export async function noteStarted(userId: number | null, formKey: string, periodId: number, id: number, subject?: Submission['subject']): Promise<void> {
   if (userId === null) return;
   const key = userKey(userId, 'my-forms');
   try {
-    const kept = await storage.get<{ data?: { form: { key: string }; period: { id: number }; submission_id: number | null }[] }>(key);
-    const item = kept?.data?.find((i) => i.form.key === formKey && i.period.id === periodId && i.submission_id === null);
+    const kept = await storage.get<{ data?: Pick<MyFormItem, 'form' | 'period' | 'submission_id' | 'subject'>[] }>(key);
+    // L327.3: two churches can hold the same form and period, so the subject counts too when the item has one.
+    const of = subject?.type === 'church' || subject?.type === 'district' || subject?.type === 'zone' ? subject[subject.type]?.id : undefined;
+    const subjectId = subject?.id ?? of;
+    const item = kept?.data?.find((i) => i.form.key === formKey && i.period.id === periodId && i.submission_id === null
+      && (i.subject?.id === undefined || subjectId === undefined || (i.subject.type === subject?.type && i.subject.id === subjectId)));
     if (!item) return;
     item.submission_id = id;
     await storage.set(key, kept);

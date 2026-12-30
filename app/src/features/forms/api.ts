@@ -98,7 +98,7 @@ export function useDraft() {
     mutationFn: ({ formKey, periodId }: { formKey: string; periodId: number }) =>
       api<{ submission: Submission }>(`forms/${formKey}/periods/${periodId}/draft`, { method: 'POST', body: {} }),
     onSuccess: async (d, { formKey, periodId }) => {
-      await noteStarted(getOwner(), formKey, periodId, d.submission.id);
+      await noteStarted(getOwner(), formKey, periodId, d.submission.id, d.submission.subject);
       qc.setQueryData(['submission', d.submission.id], { submission: upgradeSubmission(d.submission) });
     },
   });

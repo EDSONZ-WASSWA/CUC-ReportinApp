@@ -20,7 +20,7 @@ final class Checks
         $violations = [];
         // visible_if (L107): hidden items are not checked; checks read their kept values as blank.
         $answers = Visibility::mask($definition->sections(), $answers);
-        $context = new SubmissionContext(...self::contextArgs($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras));
+        $context = new SubmissionContext(...self::contextArgs($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras, $definition->tables()));
 
         foreach ($definition->checks() as $check) {
             if (Evaluator::evaluateString($check['expr'], $context) === true) {
@@ -49,7 +49,7 @@ final class Checks
                 if ($rowKey === '_totals' || ! is_array($row)) {
                     continue;
                 }
-                $rowContext = (new SubmissionContext(...self::contextArgs($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras)))->inRow($check['section'], $rowKey);
+                $rowContext = (new SubmissionContext(...self::contextArgs($answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums, $extras, $definition->tables())))->inRow($check['section'], $rowKey);
                 if (Evaluator::evaluateString($check['expr'], $rowContext) === true) {
                     $violations[] = [
                         'id' => $check['id'],
@@ -71,7 +71,7 @@ final class Checks
                 $block = Visibility::mask($inner->sections(), $answers[$section['key']][$blockKey]);
                 $prevBlock = $prevAnswers[$section['key']][$blockKey] ?? [];
                 foreach ($section['block_checks'] ?? [] as $check) {
-                    $blockContext = new SubmissionContext(...self::contextArgs($block, is_array($prevBlock) ? $prevBlock : [], $churchCounts, $statsMetrics, $monthlySums, $extras));
+                    $blockContext = new SubmissionContext(...self::contextArgs($block, is_array($prevBlock) ? $prevBlock : [], $churchCounts, $statsMetrics, $monthlySums, $extras, $inner->tables()));
                     if (Evaluator::evaluateString($check['expr'], $blockContext) === true) {
                         $violations[] = [
                             'id' => $check['id'],
@@ -336,7 +336,8 @@ final class Checks
     }
 
     /** SubmissionContext constructor args including the extras bag (row counts, prev-year answers). */
-    private static function contextArgs(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums, array $extras): array
+    /** @param array<string, list<string>> $tables the definition's tables and their columns (L325) */
+    private static function contextArgs(array $answers, array $prevAnswers, array $churchCounts, array $statsMetrics, array $monthlySums, array $extras, array $tables = []): array
     {
         return [
             $answers, $prevAnswers, $churchCounts, $statsMetrics, $monthlySums,
@@ -345,6 +346,7 @@ final class Checks
             $extras['row_church_ids'] ?? [],
             $extras['church_stats_counts'] ?? [],
             (int) ($extras['dept_reports_count'] ?? 0),
+            $tables,
         ];
     }
 }

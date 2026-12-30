@@ -24,7 +24,9 @@ import { assignmentClose, currentWeek } from '../src/features/treasury/live/mode
 import { refusalText, waitingReports } from '../src/features/treasury/refusals';
 import { cacheGet, cacheKeys } from '../src/offline/cache';
 import { noteStarted, sweepCopies } from '../src/offline/copies';
-import { acrossSections } from '../src/features/forms/calc';
+import { upgradeSubmission } from '../src/features/forms/upgradeSubmission';
+import { asAnswers } from '../src/features/forms/answers';
+import { acrossSections, recalculate } from '../src/features/forms/calc';
 import { loadUser } from '../src/lib/meSession';
 import { setOwner, userKey } from '../src/offline/owner';
 import { storage } from '../src/offline/storage';
@@ -71,6 +73,11 @@ describe('L320.1: giving by name stays off the device except for the person fill
     await storage.set(userKey(1, 'my-forms'), { data: [{ form: { key: 'church_weekly' }, period: { id: 72 }, submission_id: null, display_status: 'not_started' }] });
     await noteStarted(1, 'church_weekly', 72, 19);
     expect(await read(19, report('draft'))).toBeTruthy();
+    const item = (id: number) => ({ form: { key: 'church_weekly' }, period: { id: 72 }, subject: { type: 'church', id }, submission_id: null, display_status: 'not_started' });
+    await storage.set(userKey(1, 'my-forms'), { data: [item(5), item(6)] });
+    await noteStarted(1, 'church_weekly', 72, 20, { type: 'church', church: { id: 6, name: 'B' } });
+    const kept = await storage.get<{ data: { submission_id: number | null }[] }>(userKey(1, 'my-forms'));
+    expect(kept!.data.map((i) => i.submission_id)).toEqual([null, 20]);
   });
 
   it('sweeps at a start with no token and after a 401 (L323, N2)', async () => {
@@ -141,5 +148,51 @@ describe('L323 (N4): the live count reads giver cells as the server does', () =>
   it('reads masked, anonymised and loose giver cells as blank', () => {
     const rows = [{ giver: { giver_id: 4, name: 'A' } }, { giver: { loose: true } }, { giver: { masked: true } }, { giver: { anonymised: true } }];
     expect(Object.values(acrossSections({ cash_book: rows }).cash_book as Record<string, { giver: unknown }>).map((r) => r.giver)).toEqual([4, null, null, null]);
+  });
+});
+
+describe('a repeating table with totals is read as its rows', () => {
+  it('turns the server\'s object into the list, and leaves other sections alone', () => {
+    const church = { church_1: { a: 1 }, _totals: { a: 1 } };
+    const definition = { sections: ['cash_book', 'empty'].map((key) => ({ key, layout: 'repeating_table' })) } as never;
+    const read = asAnswers({ cash_book: { '1': { a: 2 }, '0': { a: 1 }, _totals: { a: 3 } }, empty: { _totals: {} }, church, head: { book_no: 'B' } }, definition);
+    expect(read).toEqual({ cash_book: [{ a: 1 }, { a: 2 }], empty: [], church, head: { book_no: 'B' } });
+  });
+
+  it('keeps every row of a form that is not treasury\'s, stored as an object and saved back as a list (L324)', () => {
+    // digital_media_q's `media` table has column totals, so the server answers it as an object.
+    const stored = { media: { '0': { platform: 'Radio', yt_reach: 10 }, '1': { platform: 'TV', yt_reach: 20 }, _totals: { yt_reach: 30 } } };
+    const read = upgradeSubmission({ answers: stored, definition: { sections: [{ key: 'media', layout: 'repeating_table' }] } } as never).answers!;
+    const rows = read.media as Record<string, unknown>[];
+    const saved = JSON.parse(JSON.stringify({ answers: { ...read, media: [...rows, { platform: 'Web', yt_reach: 5 }] } })).answers;
+    expect(saved.media).toEqual([stored.media['0'], stored.media['1'], { platform: 'Web', yt_reach: 5 }]);
+  });
+
+  it('keeps a matrix with digit row keys keyed by row (L327.1)', () => {
+    const matrix = { '1': { a: 1 }, '2': { a: 2 }, '3': { a: 3 }, _totals: { a: 6 } };
+    const definition = { sections: [{ key: 'grid', layout: 'matrix' }] } as never;
+    expect(asAnswers({ grid: matrix }, definition).grid).toBe(matrix);
+  });
+
+  it('orders row 10 after row 2 (L327.3)', () => {
+    const definition = { sections: [{ key: 'book', layout: 'repeating_table' }] } as never;
+    const read = asAnswers({ book: { '10': { a: 10 }, '2': { a: 2 }, _totals: {} } }, definition);
+    expect(read.book).toEqual([{ a: 2 }, { a: 10 }]);
+  });
+
+  it('keeps null answers null (L327.3)', () => {
+    expect(upgradeSubmission({ answers: null } as never).answers).toBeNull();
+  });
+});
+
+describe('a one-name reference never reads a table (L325)', () => {
+  it('reads a blank field as blank when a table has the same name, as the server does', () => {
+    const sections = [
+      { key: 'sums', layout: 'table', rows: [{ key: 'grand_total', calc: '$cash + $cheques_total', blank_as_zero: true }] },
+      { key: 'cash', layout: 'repeating_table', columns: [{ key: 'amount' }] },
+    ] as never;
+    const answers: Record<string, unknown> = { sums: { cheques_total: 5 }, cash: [] };
+    recalculate(sections, answers as never, { across: {} });
+    expect(answers.sums).toEqual({ cheques_total: 5, grand_total: 5 });
   });
 });
