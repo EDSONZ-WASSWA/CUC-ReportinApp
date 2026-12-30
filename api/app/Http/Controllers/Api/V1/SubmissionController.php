@@ -852,7 +852,8 @@ class SubmissionController extends Controller
 
         $payload = $this->present($submission, true);
         if ($showsGiving) {
-            GivingAccess::record($request->user(), $submission, 'submission.show');
+            // L318 (L220.4): the offline store's read is recorded as one; the parameter changes only the context.
+            GivingAccess::record($request->user(), $submission, $request->query('for') === 'offline' ? 'offline_store' : 'submission.show');
         }
         $payload['last_edit'] = $lastEdit ? [
             'user_name' => $lastEdit->user?->name,

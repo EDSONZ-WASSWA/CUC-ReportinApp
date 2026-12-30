@@ -11,6 +11,23 @@ vi.hoisted(() => {
   };
 });
 
+// L318: the two real call sites, with the hooks run directly.
+const paths = vi.hoisted(() => [] as string[]);
+vi.mock('react-native', () => ({ Platform: { OS: 'web', select: (o: Record<string, unknown>) => o.web ?? o.default }, AppState: { addEventListener: () => ({ remove: () => undefined }) } }));
+vi.mock('react', async (actual) => ({ ...(await actual<typeof import('react')>()), useEffect: (run: () => void) => run(), useRef: <T>(current: T) => ({ current }) }));
+vi.mock('@tanstack/react-query', async (actual) => ({ ...(await actual<typeof import('@tanstack/react-query')>()), useQuery: (options: unknown) => options }));
+vi.mock('../src/lib/api', () => ({
+  API_BASE: '',
+  ApiError: class extends Error {},
+  tokenRefused: () => undefined,
+  api: async (path: string) => { paths.push(path); return { submission: { answers_version: 3 } }; },
+}));
+vi.mock('../src/lib/storage', () => ({ getToken: async () => 't' }));
+vi.mock('../src/offline/net', () => ({ isOnline: async () => true }));
+
+import { useSubmission } from '../src/features/forms/api';
+import { useReadyOffline } from '../src/features/forms/useReadyOffline';
+import { cacheGet, cacheKeys } from '../src/offline/cache';
 import { chooseForOffline, storeForOffline, type OfflineDeps } from '../src/features/forms/readyOffline';
 import type { MyFormItem } from '../src/features/forms/types';
 import { setOwner, userKey } from '../src/offline/owner';
@@ -72,5 +89,18 @@ describe('L219.2: which reports are stored for offline', () => {
     await storeForOffline([item(1, 1), item(2, 2)], d);
     expect(d.fetchReport).toHaveBeenCalledTimes(1);
     expect(await storage.keys()).toEqual([]);
+  });
+});
+
+describe('L318: a read made to fill the store says so', () => {
+  it('asks with ?for=offline, keeps it where the fill screen looks, and the fill screen read asks plainly', async () => {
+    paths.length = 0;
+    useReadyOffline([item(7, 1)], 1, true);
+    await vi.waitFor(async () => expect(await cacheGet(cacheKeys.submission(7))).toBeTruthy());
+    expect(paths).toEqual(['submissions/7?for=offline']);
+
+    paths.length = 0;
+    await (useSubmission(7) as unknown as { queryFn: () => Promise<unknown> }).queryFn();
+    expect(paths).toEqual(['submissions/7']);
   });
 });

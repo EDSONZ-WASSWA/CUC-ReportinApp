@@ -24,6 +24,9 @@ export type OfflineDeps = {
   fetchReport: (id: number) => Promise<{ submission: { answers_version?: number } }>;
 };
 
+/** L318: a read made to fill the store says so, and is audited as "stored for offline". It never widens who may read. */
+export const storeReadPath = (id: number): string => `submissions/${id}?for=offline`;
+
 /** One at a time. It stops with no connection, at the first request that fails to arrive, and when the session changes. */
 export async function storeForOffline(items: MyFormItem[], deps: OfflineDeps): Promise<void> {
   const asked = await askSession(deps.getToken);
