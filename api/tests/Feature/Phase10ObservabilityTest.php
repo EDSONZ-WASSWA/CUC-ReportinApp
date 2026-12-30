@@ -1,8 +1,10 @@
 <?php
 
 use App\Models\AuditLog;
+use App\Models\Church;
 use App\Models\DeviceSyncState;
 use App\Models\OwnerAlertSent;
+use App\Models\Period;
 use App\Models\RequestSample;
 use App\Models\SecurityFinding;
 use App\Models\ServerSample;
@@ -15,6 +17,7 @@ use App\Services\Owner\RequestAggregator;
 use App\Services\Owner\SecurityScan;
 use App\Services\Owner\ServerSampler;
 use App\Services\OwnerAlerts;
+use App\Support\CurrentConference;
 use App\Support\Observability\RequestId;
 use App\Support\Observability\RequestLines;
 use App\Support\Observability\SlowQueries;
@@ -233,6 +236,50 @@ it('flags the five suspicious patterns once per window and never locks an accoun
     p10Setting('security.scan.giving_churches', 0);
     $this->travel(2)->hours();
     expect(app(SecurityScan::class)->run())->toBe(0);
+});
+
+it('counts phase 11\'s reads of giving by name: the register and the givers list name the church as the subject (L340.1)', function () {
+    /** @var TestCase $this */
+    $district = $this->district('Makerere');
+    $churches = app(CurrentConference::class)->within($this->cuc()->id, fn () => collect(range(1, 30))
+        ->map(fn (int $i) => Church::query()->create(['district_id' => $district->id, 'name' => "P10 Scan Church {$i}", 'type' => 'organised'])));
+    $month = Period::withoutGlobalScope('conference')->where('cycle', 'monthly')->where('starts_on', '2026-11-01')->firstOrFail();
+    $treasurer = $this->makeUser('executive_treasurer');
+    $president = $this->makeUser('president');
+    $secretary = $this->makeUser('executive_secretary');
+    $headers = function (User $user) {
+        Auth::forgetGuards();
+
+        return $this->tokenHeaders($user);
+    };
+    // The Executive Treasurer opens the register (#19) of 30 churches; the President the givers
+    // list of 30; the Executive Secretary the register of 29, one short of the threshold.
+    foreach ($churches as $church) {
+        $this->getJson("/api/v1/treasury/register?church={$church->id}&period={$month->id}", $headers($treasurer))->assertOk();
+        $this->getJson("/api/v1/churches/{$church->id}/givers", $headers($president))->assertOk();
+    }
+    foreach ($churches->take(29) as $church) {
+        $this->getJson("/api/v1/treasury/register?church={$church->id}&period={$month->id}", $headers($secretary))->assertOk();
+    }
+    // As written: the church is the subject and the meta holds no church_id.
+    $register = AuditLog::query()->where('action', 'giving.view')->where('user_id', $treasurer->id)->latest('id')->firstOrFail();
+    expect($register->subject_type)->toBe('church')->and($register->meta)->not->toHaveKey('church_id')
+        ->and(AuditLog::query()->where('action', 'givers.view')->where('user_id', $president->id)->count())->toBe(30);
+
+    expect(app(SecurityScan::class)->run())->toBe(2);
+    $found = SecurityFinding::query()->where('rule', 'giving_churches')->get()->keyBy('user_id');
+    expect($found->keys()->sort()->values()->all())->toBe(collect([$treasurer->id, $president->id])->sort()->values()->all())
+        ->and($found[$treasurer->id]->details)->toBe(['churches' => 30, 'hours' => 24])
+        ->and($found[$president->id]->details)->toBe(['churches' => 30, 'hours' => 24])
+        ->and($found[$treasurer->id]->conference_id)->toBe($this->cuc()->id);
+
+    // One church read both ways, and the same church twice, counts once: the Secretary's 30th
+    // church is a givers list read of a church already counted, so the rule still sees 29.
+    $this->getJson("/api/v1/churches/{$churches[0]->id}/givers", $headers($secretary))->assertOk();
+    expect(app(SecurityScan::class)->run())->toBe(0);
+    $this->getJson("/api/v1/churches/{$churches[29]->id}/givers", $headers($secretary))->assertOk();
+    expect(app(SecurityScan::class)->run())->toBe(1)
+        ->and(SecurityFinding::query()->where('rule', 'giving_churches')->where('user_id', $secretary->id)->firstOrFail()->details)->toBe(['churches' => 30, 'hours' => 24]);
 });
 
 it('prunes request files after 14 days, samples after 30 and statistics after 400 (L268.4)', function () {

@@ -20,9 +20,16 @@ use Illuminate\Support\Facades\DB;
  * L283.3: the sixth, `reset_pair`, is one person changing an account's email or password and also
  * resetting its second step within a few hours (how an account is taken over); each new one is
  * told to the system owners (`security_reset_pair`).
+ * L340.1: `giving_churches` counts every read of giving by name, whichever way its entry names the church.
  */
 final class SecurityScan
 {
+    /**
+     * The reads of members' giving by name the `giving_churches` rule counts (L340.1): the audit
+     * log's `giving_views` category (AuditCategories), a report's giving and the givers list.
+     */
+    public const GIVING_ACTIONS = ['giving.view', 'givers.view'];
+
     /**
      * Runs every rule. Returns the number of new findings.
      */
@@ -101,12 +108,12 @@ final class SecurityScan
         $threshold = (int) $settings->system('security.scan.giving_churches');
         if ($threshold > 0) {
             $churches = [];
-            AuditLog::query()->where('action', 'giving.view')->whereNotNull('user_id')
+            AuditLog::query()->whereIn('action', self::GIVING_ACTIONS)->whereNotNull('user_id')
                 ->where('created_at', '>', $now->subDay())->where('created_at', '<=', $now)
-                ->select(['id', 'user_id', 'meta', 'conference_id'])->orderBy('id')
+                ->select(['id', 'user_id', 'subject_type', 'subject_id', 'meta', 'conference_id'])->orderBy('id')
                 ->chunk(1000, function ($entries) use (&$churches) {
                     foreach ($entries as $entry) {
-                        $church = $entry->meta['church_id'] ?? null;
+                        $church = self::churchOf($entry);
                         if ($church !== null) {
                             $churches[(int) $entry->user_id]['ids'][(string) $church] = true;
                             $churches[(int) $entry->user_id]['conference_id'] = $entry->conference_id;
@@ -189,6 +196,20 @@ final class SecurityScan
         }
 
         return $found;
+    }
+
+    /**
+     * L340.1: the church a giving read is of. A report's read names it in `meta.church_id`; phase
+     * 11's register, rights export and givers list name it as the entry's subject.
+     */
+    private static function churchOf(AuditLog $entry): ?string
+    {
+        $church = $entry->meta['church_id'] ?? null;
+        if ($church === null && $entry->subject_type === 'church') {
+            $church = $entry->subject_id;
+        }
+
+        return $church === null || $church === '' ? null : (string) (int) $church;
     }
 
     /** Who made an entry: `u<id>` for an account, `c<operator>` at the console, null when unknown. */
