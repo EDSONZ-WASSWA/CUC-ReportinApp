@@ -165,6 +165,13 @@ it('sweeps every GET route as the IT admin and finds neither sentinel in any ans
         '/api/v1/admin/support-issues?search=Quillfeather',
         "/api/v1/churches/{$church}/givers?q=Quillfeather", "/api/v1/churches/{$church}/givers?include_merged=1",
     );
+    // L340.8: the register (#19) and the analysis (#20) with what they need, so their D2 check answers, not validation.
+    $treasury = [];
+    foreach (['', '.pdf', '.xlsx'] as $file) {
+        $treasury[] = "/api/v1/treasury/register{$file}?church={$church}&period={$sentinel->period_id}";
+        $treasury[] = "/api/v1/treasury/analysis{$file}?district={$district->id}&year=2026";
+    }
+    array_push($uris, ...$treasury);
     // The support log's own routes, which show the issue's text to its writer (L253).
     $supportLog = ['/api/v1/admin/support-issues', "/api/v1/admin/support-issues/{$issue}", '/api/v1/admin/support-issues?search=Quillfeather'];
 
@@ -210,6 +217,10 @@ it('sweeps every GET route as the IT admin and finds neither sentinel in any ans
         // ... and so does the sentinel giver (L340.3): the givers list, the record and the search.
         "/api/v1/givers/{$giver->id}", "/api/v1/churches/{$church}/givers", "/api/v1/churches/{$church}/givers?q=Quillfeather"] as $uri) {
         expect($statuses[$uri])->toBeGreaterThanOrEqual(400, "GET {$uri}");
+    }
+    // ... and the register and the analysis refuse the IT admin at their D2 check (L340.8).
+    foreach ($treasury as $uri) {
+        expect($statuses[$uri] ?? null)->toBe(403, "GET {$uri}");
     }
     expect(count($statuses))->toBeGreaterThan(90);
 });
