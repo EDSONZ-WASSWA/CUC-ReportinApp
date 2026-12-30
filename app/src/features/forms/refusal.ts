@@ -16,14 +16,17 @@ export function holdRefusal(input: {
   sent: Answers;
   baseline: Answers | null;
   hold: (conflicts: DraftConflict[]) => void;
-}): void {
+}): Answers | null {
   const list = oneEntryPerRow(input.details?.paths ?? [], input.sent);
   input.hold(list);
   // The refusal says what the server holds there, so "theirs" is right even before the next copy arrives.
+  // A copy is patched: the baseline shares its sections with the cached server copy.
+  const baseline: Answers | null = input.baseline && JSON.parse(JSON.stringify(input.baseline));
   for (const c of list) {
-    if (!input.baseline || isMarkConflict(c) || isMasked(c.theirs)) continue;
-    if (c.reason === 'row_removed' && rowPath(c.path)) removePath(input.baseline, c.path);
-    else if (c.theirs === null || c.theirs === undefined) removePath(input.baseline, c.path);
-    else writePath(input.baseline, c.path, c.theirs);
+    if (!baseline || isMarkConflict(c) || isMasked(c.theirs)) continue;
+    if (c.reason === 'row_removed' && rowPath(c.path)) removePath(baseline, c.path);
+    else if (c.theirs === null || c.theirs === undefined) removePath(baseline, c.path);
+    else writePath(baseline, c.path, c.theirs);
   }
+  return baseline;
 }

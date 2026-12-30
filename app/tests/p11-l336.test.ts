@@ -26,7 +26,7 @@ describe('a 409 holds its conflicts at once (major 1)', () => {
     const baseline = { h: { book_no: '1' }, book: [] };
     const current = { h: { book_no: '3' }, book: [] };
     let held: DraftConflict[] = [];
-    holdRefusal({
+    const patched = holdRefusal({
       details: { paths: [{ path: 'h.book_no', theirs: '2', mine: '3', by: { id: 1, name: 'A' }, at: '' }] },
       sent: current, baseline, hold: (found) => { held = addConflicts(held, found); },
     });
@@ -34,7 +34,7 @@ describe('a 409 holds its conflicts at once (major 1)', () => {
     writePath(current, 'h.note', 'x');
     const paths = sendable({ sections, changed: diffPaths(baseline, current), current, baseline, held: held.map((c) => c.path) });
     expect(paths).toEqual(['h.note']);
-    expect(baseline.h.book_no).toBe('2');
+    expect((patched!.h as { book_no: string }).book_no).toBe('2');
     // The poll's own find for the same path does not replace the server's entry.
     expect(addConflicts(held, [{ ...held[0]!, by: null }])[0]!.by?.name).toBe('A');
   });

@@ -22,7 +22,7 @@ import { isNewPath } from '../newFields';
 import { isVisible, visibleItems } from '../visibility';
 import { confirmationText, type Confirmations } from '../signOff';
 import { sectionHeadingText } from '../sectionLabel';
-import { rowId } from '../rowId';
+import { rowId, spareFor } from '../rowId';
 import { label, type Answers, type FieldDef, type FormDefinition, type RowDef, type SectionDef } from '../types';
 import type { Replaced, Rollups } from '../rollups';
 import { FieldControl } from './FieldControl';
@@ -180,6 +180,7 @@ function Field({
       ) : (
         <FieldControl
           field={field}
+          draftKey={`${prefix}.${field.key}`}
           value={value}
           onChange={onChange}
           readOnly={readOnly}
@@ -352,6 +353,7 @@ function TableRow({ row, data, set, prefix, section, ...props }: { row: RowDef; 
         <FieldControl
           field={row}
           value={withAutoValue(data?.[row.key], props.autoValues, `${prefix}.${row.key}`)}
+          draftKey={`${prefix}.${row.key}`}
           onChange={(v) => set(row.key, v)}
           readOnly={props.readOnly}
           na={props.naFlags?.[markKey(prefix, row.key)]}
@@ -413,6 +415,7 @@ function GridTable({ section, data, set, prefix, ...props }: { section: SectionD
     <FieldControl
       field={column}
       value={data?.[rowKey]?.[column.key]}
+      draftKey={`${prefix}.${rowKey}.${column.key}`}
       onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${column.key}`, v)}
       readOnly={props.readOnly}
       locked={cellLocked(props, section.key, rowKey, column.key, column.read_only)}
@@ -515,6 +518,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
                     <FieldControl
                       field={c}
                       value={row?.[c.key]}
+                      draftKey={`${prefix}.${rowKey}.${c.key}`}
                       onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${c.key}`, v)}
                       readOnly={props.readOnly}
                       locked={cellLocked(props, section.key, rowKey, c.key, c.read_only || c.carry_forward)}
@@ -531,6 +535,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
                   <FieldControl
                     field={c}
                     value={row?.[c.key]}
+                    draftKey={`${prefix}.${rowKey}.${c.key}`}
                     onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${c.key}`, v)}
                     readOnly={props.readOnly}
                     locked={cellLocked(props, section.key, rowKey, c.key, c.read_only || c.carry_forward)}
@@ -611,6 +616,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
                   <FieldControl
                     field={c}
                     value={row?.[c.key]}
+                    draftKey={`${prefix}.${rowKey}.${c.key}`}
                     onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${c.key}`, v)}
                     readOnly={props.readOnly}
                     locked={cellLocked(props, section.key, rowKey, c.key, c.read_only || c.carry_forward)}
@@ -661,6 +667,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
             <FieldControl
               field={c}
               value={data?.[activeRow]?.[c.key]}
+              draftKey={cellPath}
               onChange={(v) => props.onChange?.(cellPath, v)}
               readOnly={props.readOnly}
               locked={cellLocked(props, section.key, activeRow, c.key, c.read_only || c.carry_forward)}
@@ -751,10 +758,12 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
   const printed = book ? 0 : section.printed_rows ?? 0;
   const shown = Math.max(rows.length, Math.min(printed, 1)); // at least one editable row
   // The printed blank row has its id before anything is typed in it, so its inputs stay when it becomes a row (L336).
-  const [spare] = useState(rowId);
+  const [kept, setSpare] = useState(rowId);
+  const spare = spareFor(kept, rows);
+  if (spare !== kept) setSpare(spare);
   const list = rows.length >= shown ? rows : [{ _row: spare }];
-  /** The path of a cell; a row the table does not hold yet is named by the id it will have. */
-  const cellPath = (i: number, key: string) => `${prefix}.${i < rows.length ? i : `~${spare}`}.${key}`;
+  /** The path of a cell: its row by id (L337), the printed blank row by the id it will have. */
+  const cellPath = (i: number, key: string) => `${prefix}.${list[i]?._row ? `~${list[i]._row}` : i}.${key}`;
   const phone = usePhone();
   // L335: a row keeps its own inputs when rows above it come and go.
   const rowKey = (row: any, i: number) => row?._row ?? i;
@@ -813,6 +822,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
                 <FieldControl
                   field={c}
                   value={row?.[c.key]}
+                  draftKey={cellPath(i, c.key)}
                   onChange={(v) => props.onChange?.(cellPath(i, c.key), v)}
                   readOnly={props.readOnly}
                   locked={c.read_only || cellLocked(props, section.key, String(i), c.key)}
@@ -848,6 +858,7 @@ function RepeatingTable({ section, data, prefix, ...props }: { section: SectionD
                   <FieldControl
                     field={c}
                     value={row?.[c.key]}
+                    draftKey={cellPath(i, c.key)}
                     onChange={(v) => props.onChange?.(cellPath(i, c.key), v)}
                     readOnly={props.readOnly}
                     locked={c.read_only || cellLocked(props, section.key, String(i), c.key)}

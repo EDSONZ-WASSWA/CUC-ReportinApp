@@ -51,11 +51,12 @@ export function CashBookPhone({ section, rows, readOnly, errors, footer, onChang
   });
   const control = (key: string) => {
     const column = localColumnLabel(columns.find((c) => c.key === key)!, form?.funds);
-    const path = `${section.key}.${open}.${key}`;
+    // Written by the row's id (L337); errors stay keyed by the row's place.
+    const path = `${section.key}.${row?._row ? `~${row._row as string}` : open}.${key}`;
     return (
       <View key={key} style={styles.field}>
         <Text style={[styles.label, { color: theme.text }]}>{label(column.label)}</Text>
-        <FieldControl field={column} value={row?.[key]} onChange={(v) => onChange(path, v)} readOnly={readOnly} locked={column.read_only} error={errors?.[path]} />
+        <FieldControl field={column} value={row?.[key]} onChange={(v) => onChange(path, v)} readOnly={readOnly} locked={column.read_only} error={errors?.[`${section.key}.${open}.${key}`]} draftKey={path} />
       </View>
     );
   };

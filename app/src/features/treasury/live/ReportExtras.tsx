@@ -15,6 +15,7 @@ import { DepositSlips } from './DepositSlips';
 import { FindingsList } from './FindingsList';
 import { useTreasuryForm } from './context';
 import { lockedPaths } from '../../forms/rollups';
+import { readPath } from '../../forms/paths';
 import { cellName, correctable, correctionPath } from './correctable';
 import { cashBookSection, giverColumn, giverText, localColumnLabel } from './model';
 import { useScreenTitles } from './useScreenTitles';
@@ -113,7 +114,8 @@ function RaiseFinding({ submission, onDone }: { submission: Submission; onDone: 
         loading={raise.isPending}
         disabled={note.trim().length < 2}
         onPress={() => raise.mutate(
-          { note: note.trim(), path, correction: path && given ? { path, value } : undefined },
+          // L337.7: with the value the auditor saw; a cell changed since is refused, `correction_stale`.
+          { note: note.trim(), path, correction: path && given ? { path, value, old: readPath(submission.answers ?? {}, path).value ?? null } : undefined },
           { onSuccess: onDone },
         )}
       />

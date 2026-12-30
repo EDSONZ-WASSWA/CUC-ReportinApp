@@ -161,13 +161,13 @@ export const useAssignmentAction = () =>
 export type VisitRow = { church: Named; district: Named | null; open_exceptions: number; open_findings: number; last_audited: { period: string | null; at: string | null } | null };
 export const useVisitList = (enabled = true) => useQuery({ queryKey: ['audit', 'churches'], enabled, queryFn: () => api<{ data: VisitRow[] }>('audit/churches'), select: (d) => d.data });
 
-export type Finding = { id: number; submission_id: number; church: Named | null; path: string | null; note: string; correction: { path: string; old: unknown; new: unknown } | null; status: 'open' | 'accepted' | 'disputed' | 'closed'; outcome: 'applied' | 'not_applied' | null; raised_by: Named | null; raised_at: string | null; answer: { by: Named | null; at: string; response: 'accept' | 'dispute'; note: string } | null; confirmed: { by: Named | null; at: string; note: string | null } | null };
+export type Finding = { id: number; submission_id: number; church: Named | null; path: string | null; row_removed?: boolean; note: string; correction: { path: string; old: unknown; new: unknown } | null; status: 'open' | 'accepted' | 'disputed' | 'closed'; outcome: 'applied' | 'not_applied' | null; raised_by: Named | null; raised_at: string | null; answer: { by: Named | null; at: string; response: 'accept' | 'dispute'; note: string } | null; confirmed: { by: Named | null; at: string; note: string | null } | null };
 export const useSubmissionFindings = (id: number | undefined, enabled = true) =>
   useQuery({ queryKey: ['findings', 'submission', id], enabled: enabled && id !== undefined, retry: false, queryFn: () => api<{ data: Finding[] }>(`submissions/${id}/findings`), select: (d) => d.data });
 export const useFindings = (params: { status?: string; church?: number }, enabled = true) =>
   useQuery({ queryKey: ['findings', params], enabled, retry: false, queryFn: () => api<{ data: Finding[] }>(`findings${query(params)}`), select: (d) => d.data });
 export const useRaiseFinding = (submissionId: number) =>
-  useWrite((body: { note: string; path?: string; correction?: { path: string; value: unknown } }) => api(`submissions/${submissionId}/findings`, { method: 'POST', body }), [['findings'], ['audit']]);
+  useWrite((body: { note: string; path?: string; correction?: { path: string; value: unknown; old: unknown } }) => api(`submissions/${submissionId}/findings`, { method: 'POST', body }), [['findings'], ['audit']]);
 export const useFindingAction = () =>
   useWrite(({ id, action, body }: { id: number; action: 'answer' | 'confirm'; body: Record<string, unknown> }) => api(`findings/${id}/${action}`, { method: 'POST', body }), [['findings'], ['submission'], ['audit']]);
 

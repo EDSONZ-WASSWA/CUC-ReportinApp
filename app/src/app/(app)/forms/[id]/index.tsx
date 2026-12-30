@@ -16,7 +16,9 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
-import { addConflicts, byRowId, isOldAnswer, reconcile, rowPath, sendable } from '../../../../features/forms/afterSave';
+import { addConflicts, byRowId, isBehind, isOldAnswer, reconcile, rowPath, sendable } from '../../../../features/forms/afterSave';
+import { fieldLabelForPath } from '../../../../features/forms/fieldLabel';
+import { UnfinishedInput, unfinishedPath, type Unfinished } from '../../../../features/forms/unfinished';
 import { holdRefusal, type RefusalDetails } from '../../../../features/forms/refusal';
 import { FieldFocus } from '../../../../features/forms/fieldFocus';
 import { nameNewRows, rowId } from '../../../../features/forms/rowId';
@@ -28,7 +30,7 @@ import { editErrorText } from '../../../../features/forms/editErrors';
 import { noteErrors } from '../../../../features/forms/noteErrors';
 import { ConflictModal, type ConflictChoice, type DraftConflict } from '../../../../features/forms/ConflictModal';
 import { recalculate } from '../../../../features/forms/calc';
-import { diffPaths, readPath, removePath, writePath } from '../../../../features/forms/paths';
+import { diffPaths, hasUnnamedRows, readPath, removePath, writePath } from '../../../../features/forms/paths';
 import { FillStepper } from '../../../../features/forms/FillStepper';
 import { label, type Answers, type Submission } from '../../../../features/forms/types';
 import { fillLayout } from '../../../../features/forms/fillLayout';
@@ -101,6 +103,8 @@ export default function FillScreen() {
   const changedRef = useRef<string[]>([]);
   // L335: the ids of the rows this screen has sent; a row never sent goes only once something is typed in it.
   const sentRowsRef = useRef(new Set<string>());
+  // Half-typed text by path, kept while its field is off the screen.
+  const unfinishedRef = useRef<Unfinished>(new Map());
   // The paths of the saves still on their way.
   const flyingRef = useRef(new Set<string[]>());
   // The field with the cursor: no save or poll writes over it.
@@ -259,11 +263,15 @@ export default function FillScreen() {
             return;
           }
           resolvedRef.current = [];
-          const server = asAnswers(d.submission.answers, d.submission.definition);
-          const seen = baselineRef.current;
-          baselineRef.current = server;
-          versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
-          formVersionRef.current = d.submission.form_version ?? formVersionRef.current;
+          // L337: when another save's answer came first, this one's copy is older; what it sent is still settled.
+          const old = isBehind(d.submission.answers_version, versionRef.current);
+          const seen = old ? undefined : baselineRef.current;
+          const server = (old && baselineRef.current) || asAnswers(d.submission.answers, d.submission.definition);
+          if (!old) {
+            baselineRef.current = server;
+            versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
+            formVersionRef.current = d.submission.form_version ?? formVersionRef.current;
+          }
           // Anything typed while this save was in flight must survive (L334.3).
           const local = answersRef.current ?? {};
           const after = reconcile({
@@ -275,7 +283,7 @@ export default function FillScreen() {
           // the server's marks fill in the rest.
           const settled = settleMarks(sentNa, naTouchedRef.current);
           naTouchedRef.current = settled.touched;
-          const serverMarks = naFromSubmission(d.submission.na_flags);
+          const serverMarks = old ? { ...naFlagsRef.current } : naFromSubmission(d.submission.na_flags);
           // A typed value under a mark the server holds is gone there: drop it from the dirty set so it is not re-sent in a loop.
           const split = dropCovered(after.dirty, serverMarks);
           if (split.dropped.length > 0 && !droppedToldRef.current) {
@@ -296,9 +304,11 @@ export default function FillScreen() {
             else removePath(merged, p);
           }
           answersRef.current = merged;
-          setChurchRows(d.submission.church_rows);
-          noteReplaced(applyRollups(local, d.submission.rollups).replaced);
-          if (d.submission.rollups) setRollups(d.submission.rollups);
+          if (!old) {
+            setChurchRows(d.submission.church_rows);
+            noteReplaced(applyRollups(local, d.submission.rollups).replaced);
+            if (d.submission.rollups) setRollups(d.submission.rollups);
+          }
           // A value the server ignored in a locked field is shown beside the figure it kept.
           if (d.rollup_ignored?.length) setReplaced((cur) => ({ ...cur, ...Object.fromEntries(d.rollup_ignored!.map((r) => [r.path, r.typed])) }));
           setDraftAnswers(merged); // server's recalculated values win except for in-flight edits
@@ -325,15 +335,18 @@ export default function FillScreen() {
           } else if (e instanceof ApiError && e.status === 409 && e.code === 'draft_conflict' && id) {
             // D66: the server kept every other path; the user chooses theirs or mine for these.
             const d = e.details as RefusalDetails | undefined;
-            holdRefusal({ details: d, sent: current, baseline: baselineRef.current, hold: holdConflicts });
+            baselineRef.current = holdRefusal({ details: d, sent: current, baseline: baselineRef.current, hold: holdConflicts });
             // The version moves on with the server's copy: without it, the next poll still brings theirs.
             void pollSubmission(id, null).then((res) => {
               if (res.notModified) return;
-              etagRef.current = res.etag;
-              const remote = asAnswers(res.submission.answers, res.submission.definition);
-              const seen = baselineRef.current;
-              baselineRef.current = remote;
-              versionRef.current = res.submission.answers_version ?? versionRef.current;
+              const old = isBehind(res.submission.answers_version, versionRef.current);
+              const seen = old ? undefined : baselineRef.current;
+              const remote = (old && baselineRef.current) || asAnswers(res.submission.answers, res.submission.definition);
+              if (!old) {
+                etagRef.current = res.etag;
+                baselineRef.current = remote;
+                versionRef.current = res.submission.answers_version ?? versionRef.current;
+              }
               // What the save did merge is stored; the conflicting paths stay the screen's until the choice.
               const after = reconcile({
                 sections: res.submission.definition?.sections, changed: changedRef.current, base: sent, local: answersRef.current ?? {},
@@ -372,11 +385,13 @@ export default function FillScreen() {
   const poll = useCallback(async () => {
     if (!id || !editable || editMode || sync === 'saving') return;
     try {
-      const res = await pollSubmission(id, etagRef.current);
+      // L337: a copy without row ids is asked for in full: naming them changed neither its version nor its ETag.
+      const unnamed = hasUnnamedRows(answersRef.current) || hasUnnamedRows(baselineRef.current);
+      const res = await pollSubmission(id, unnamed ? null : etagRef.current);
       if (res.notModified) return;
       // L336: an answer older than the last save would move the screen back and look like someone else's change.
       const version = res.submission.answers_version;
-      if (isOldAnswer(version, versionRef.current)) {
+      if (isOldAnswer(version, versionRef.current) && !(unnamed && version === versionRef.current)) {
         // The answers are not news; the weekly reports' figures may be, and what waits still goes.
         if (version === versionRef.current) {
           etagRef.current = res.etag;
@@ -412,6 +427,12 @@ export default function FillScreen() {
       // poll failure is silent — the next tick retries
     }
   }, [id, editable, editMode, sync, flush, noteReplaced, heldPaths, holdConflicts]);
+
+  // L337: a copy from before rows had ids is replaced as soon as it is on the screen, not at the next tick.
+  const loaded = draftAnswers !== null;
+  useEffect(() => {
+    if (loaded && hasUnnamedRows(answersRef.current)) void poll();
+  }, [loaded, poll]);
 
   useEffect(() => {
     const t = setInterval(() => void poll(), 15_000);
@@ -843,6 +864,8 @@ export default function FillScreen() {
         onConfirm={confirmEdit}
         onClose={() => { setReview(null); setEditError(null); }}
       />
+      {/* eslint-disable-next-line react-hooks/refs -- one map for the life of the screen; nothing renders from it here */}
+      <UnfinishedInput.Provider value={unfinishedRef.current}>
       <FieldFocus.Provider value={onFieldFocus}>
       <TreasuryProvider submission={submission} editable={!!editable}>
       <FillStepper
@@ -879,10 +902,15 @@ export default function FillScreen() {
         banner={<>{conflictBanner}{attentionPanel}{editBanner}{movedBanner}{returnBanner}</>}
         finishLabel={editMode ? (dryRun.isPending ? t('forms.saving') : t('reports.review_changes')) : undefined}
         noFinish={!offersFinish(submission.status, editMode && !!editable)}
-        onFinish={() => { if (editMode) { void saveEdit(); return; } if (conflictsRef.current.length > 0) { setConflictsOpen(true); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
+        onFinish={() => {
+          // L337: half-typed input would be left behind: name the field and stay.
+          const half = unfinishedPath(unfinishedRef.current, answersRef.current ?? {});
+          if (half) { toast.error(t('fill.finish_field', { field: fieldLabelForPath(definition, half, answersRef.current) })); return; }
+          if (editMode) { void saveEdit(); return; } if (conflictsRef.current.length > 0) { setConflictsOpen(true); return; } void flush().then(() => router.push(`/(app)/forms/${id}/preview` as never)); }}
       />
       </TreasuryProvider>
       </FieldFocus.Provider>
+      </UnfinishedInput.Provider>
     </>
   );
 }

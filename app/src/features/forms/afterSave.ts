@@ -48,6 +48,9 @@ export function rowPath(path: string): { table: string; id: string; row: string;
 /** A poll's answer at or before the version the screen already has holds no newer answers (L336). */
 export const isOldAnswer = (polled: number | undefined, mine: number) => polled !== undefined && polled <= mine;
 
+/** A save's or a refusal's copy from before the screen's (another save's answer came first) is not taken over it (L337). */
+export const isBehind = (version: number | undefined, mine: number) => version !== undefined && version < mine;
+
 /** One of the paths lies inside the other. */
 export const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
 

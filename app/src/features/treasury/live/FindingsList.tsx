@@ -8,7 +8,7 @@ import { useConfDate } from '../../../lib/useConfDate';
 import { NeuButton } from '../../../ui/NeuButton';
 import { useFindingAction, type Finding } from './api';
 import { Line, Panel, Pill, ReasonDialog, useAmount, useErrorText } from './parts';
-import { pathWords, giverText } from './model';
+import { pathWords, giverText, isRemovedRow } from './model';
 
 /**
  * Audit findings (L310.4): the note, the proposed correction, and the step that is the caller's: the treasurer
@@ -35,6 +35,7 @@ function FindingCard({ finding: f, openReport, describe }: { finding: Finding; o
   const { amount } = useAmount();
   // A cash book cell reads as its row and column; without the report's definition another path reads as its words.
   const cell = (path: string) => {
+    if (isRemovedRow(path, f.row_removed)) return t('p11.findings.removed_row');
     const named = describe?.(path);
     if (named) return named;
     const m = /^cash_book\.(\d+)\.(.+)$/.exec(path);
