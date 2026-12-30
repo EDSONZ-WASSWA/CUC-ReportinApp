@@ -330,6 +330,17 @@ function p336fRemove(User $treasurer, Submission $sent, string $id): void
     test()->postJson("/api/v1/submissions/{$sent->id}/edits", $body + ['acknowledged_warnings' => array_column($preview['warnings'], 'id')], p11kH($treasurer))->assertOk();
 }
 
+/** L337.7: the treasurer changes one cell of a sent week, named by its row's id, acknowledging the dry run's warnings. */
+function p337Edit(User $treasurer, Submission $sent, string $path, mixed $value): void
+{
+    $sent->refresh();
+    $answers = $sent->answers;
+    data_set($answers, (string) SubmissionService::resolvePath($answers, $path), $value);
+    $body = ['answers' => $answers, 'changed_paths' => [$path], 'base_version' => $sent->answers_version];
+    $preview = test()->postJson("/api/v1/submissions/{$sent->id}/edits", $body + ['dry_run' => true], p11kH($treasurer))->assertOk()->json();
+    test()->postJson("/api/v1/submissions/{$sent->id}/edits", $body + ['acknowledged_warnings' => array_column($preview['warnings'], 'id')], p11kH($treasurer))->assertOk();
+}
+
 test('a finding raised by a row\'s place is stored by the row\'s id and shown at its place; after an earlier row is removed the correction lands on the same giver (L336.8)', function () {
     [$church, $treasurer, $pastor, $form] = p11kSetup('Rows Church');
     $auditor = p336fAuditor($church);
@@ -358,6 +369,17 @@ test('a finding raised by a row\'s place is stored by the row\'s id and shown at
     $listed = collect($this->getJson("/api/v1/submissions/{$sent->id}/findings", p11kH($pastor))->assertOk()->json('data'))->keyBy('id');
     expect($listed[$finding['id']]['path'])->toBe('cash_book.0.fund_tithe')->and($listed[$finding['id']]['correction']['path'])->toBe('cash_book.0.fund_tithe')
         ->and($listed[$finding['id']]['row_removed'])->toBeFalse()->and($listed[$byId['id']]['path'])->toBe('cash_book.1');
+
+    // L337.7: a screen loaded before the edit sends what it saw at place 0 (the loose row's 5,000); that cell
+    // now holds Nakato's 6,000, so the raise is refused and nothing is raised. The same value is taken, by place
+    // or by id, a number by its value and a giver cell by its keys.
+    $count = DB::table('audit_findings')->where('submission_id', $sent->id)->count();
+    $raise(['correction' => ['path' => 'cash_book.0.fund_tithe', 'value' => 4000, 'old' => 5000]])->assertStatus(409)->assertJsonPath('error.code', 'correction_stale');
+    $raise(['correction' => ['path' => "cash_book.~{$ids[1]}.fund_tithe", 'value' => 4000, 'old' => null]])->assertStatus(409)->assertJsonPath('error.code', 'correction_stale');
+    expect(DB::table('audit_findings')->where('submission_id', $sent->id)->count())->toBe($count);
+    $raise(['correction' => ['path' => "cash_book.~{$ids[2]}.fund_tithe", 'value' => 6100, 'old' => 6000.0]])->assertCreated();
+    $seen = array_reverse((array) $sent->refresh()->answers['cash_book'][0]['giver'], true);
+    $raise(['correction' => ['path' => 'cash_book.0.giver', 'value' => ['loose' => true], 'old' => $seen]])->assertCreated();
 
     // Accepted and confirmed: Nakato's tithe is corrected, never Mukasa's (who now holds the old place).
     $this->postJson("/api/v1/findings/{$finding['id']}/answer", ['response' => 'accept', 'note' => 'Agreed'], p11kH($treasurer))->assertOk();
@@ -505,4 +527,50 @@ test('migration 200009 names the row of a finding stored by its place, read from
         'church.church_1.notes.text' => 'church.church_1.notes.text', 'church.church_1.items.~blockrow01' => 'church.church_1.items.~blockrow01'] as $path => $named) {
         expect($frozen($path))->toBe($named)->and(FindingPaths::byId($definition, $blockAnswers, $path))->toBe($named);
     }
+});
+
+test('migration 200009 keeps by place a correction whose cell changed and a finding whose report was edited after it, and converts the rest (L337.7)', function () {
+    [$church, $treasurer, , $form] = p11kSetup('Edited Paths Church');
+    $auditor = p336fAuditor($church);
+    $sent = p11kSend($treasurer, $form, p11kSabbath('2026-11-14'), [[null, 7, 5000, 0, 0], [null, 8, 6000, 0, 0], [null, 9, 7000, 0, 0]]);
+    $ids = array_column($sent->answers['cash_book'], '_row');
+    $raise = fn (array $body) => $this->postJson("/api/v1/submissions/{$sent->id}/findings", ['note' => 'Checked at the visit'] + $body, p11kH($auditor))->assertCreated()->json('finding.id');
+    $held = $raise(['correction' => ['path' => 'cash_book.1.fund_tithe', 'value' => 6500]]);
+    $changed = $raise(['correction' => ['path' => 'cash_book.0.fund_tithe', 'value' => 4000]]);
+    $before = $raise(['path' => 'cash_book.2']);
+    // The treasurer then changes the first row's tithe; one more finding is raised after that.
+    p337Edit($treasurer, $sent, "cash_book.~{$ids[0]}.fund_tithe", 5500);
+    $after = $raise(['path' => 'cash_book.2.receipt_no']);
+    $edit = DB::table('submission_revisions')->where('submission_id', $sent->id)->where('action', 'edit')->value('id');
+    expect($edit)->not->toBeNull();
+    // As stored before L336.8, by place: three findings at 9:00, the edit at 10:00, the last finding at 11:00.
+    DB::table('submission_revisions')->where('id', $edit)->update(['created_at' => '2026-11-15 10:00:00']);
+    foreach ([$held => ['cash_book.1.fund_tithe', 6000, 6500], $changed => ['cash_book.0.fund_tithe', 5000, 4000]] as $id => [$place, $old, $new]) {
+        DB::table('audit_findings')->where('id', $id)->update(['path' => $place, 'correction' => json_encode(['path' => $place, 'old' => $old, 'new' => $new]), 'created_at' => '2026-11-15 09:00:00']);
+    }
+    DB::table('audit_findings')->where('id', $before)->update(['path' => 'cash_book.2', 'created_at' => '2026-11-15 09:00:00']);
+    DB::table('audit_findings')->where('id', $after)->update(['path' => 'cash_book.2.receipt_no', 'created_at' => '2026-11-15 11:00:00']);
+    $read = fn () => DB::table('audit_findings')->whereIn('id', [$held, $changed, $before, $after])->orderBy('id')
+        ->get(['id', 'path', 'correction', 'status', 'updated_at'])->keyBy('id')->map(fn ($r) => (array) $r)->all();
+    $stored = $read();
+
+    (require database_path('migrations/2026_12_30_200009_name_finding_rows.php'))->up();
+    $now = $read();
+
+    // Its cell still holds 6,000: the correction, and the finding's path on the same row, by id.
+    expect($now[$held]['path'])->toBe("cash_book.~{$ids[1]}.fund_tithe")
+        ->and(json_decode((string) $now[$held]['correction'], true))->toBe(['path' => "cash_book.~{$ids[1]}.fund_tithe", 'old' => 6000, 'new' => 6500])
+        // Its cell now holds 5,500: kept by place, whole.
+        ->and($now[$changed])->toBe($stored[$changed])
+        // Raised before the edit, with no correction: kept by place.
+        ->and($now[$before])->toBe($stored[$before])
+        // Raised after the edit: by id.
+        ->and($now[$after]['path'])->toBe("cash_book.~{$ids[2]}.receipt_no");
+    foreach ([$held, $after] as $id) {
+        expect($now[$id]['status'])->toBe($stored[$id]['status'])->and($now[$id]['updated_at'])->toBe($stored[$id]['updated_at']);
+    }
+
+    // Run again: nothing changes.
+    (require database_path('migrations/2026_12_30_200009_name_finding_rows.php'))->up();
+    expect($read())->toBe($now);
 });

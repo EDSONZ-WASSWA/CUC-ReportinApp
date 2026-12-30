@@ -74,6 +74,8 @@ class AuditController extends Controller
             'correction' => ['nullable', 'array'],
             'correction.path' => ['required_with:correction', 'string', 'max:200', 'regex:/^[a-z0-9_]+(\.([a-z0-9_]+|~[a-z0-9]{10})){1,4}$/'],
             'correction.value' => ['present_with:correction'],
+            // L337.7: the value the auditor saw; when sent, a cell that holds another is 409 correction_stale.
+            'correction.old' => ['sometimes', 'nullable'],
         ]);
         $finding = AuditWork::raise($request->user(), $submission, $data);
 

@@ -63,6 +63,10 @@ final class AuditWork
             if ($valid !== true) {
                 throw AppException::invalid($valid === 'giver_not_in_church' ? 'giver_not_in_church' : 'validation_failed', 'correction.value');
             }
+            // L337.7: the auditor's screen says what it saw; a report edited since never takes the correction.
+            if (array_key_exists('old', $data['correction']) && ! self::sameValue(data_get($answers, $target), $data['correction']['old'])) {
+                throw AppException::conflict('correction_stale');
+            }
             $correction = ['path' => FindingPaths::byId($definition, $answers, $target), 'old' => data_get($answers, $target), 'new' => $value];
         }
 
