@@ -1,22 +1,51 @@
 /**
- * L334: what stays to be sent once a save, a poll or a refused save has answered. The app goes by facts, never by
- * comparing its values with the server's: what was sent, what changed on the screen since, and which rows the server
- * says it dropped.
+ * L334, L335: what the screen holds and what stays to be sent once a save, a poll or a refused save has answered. The
+ * app goes by facts: what was sent, what changed on the screen since, the rows the server says it dropped, and the
+ * id of each row. A row is never matched by its place.
  */
-import { mergeRemoteAnswers } from '../../offline/merge';
 import { editedPaths, isCalculatedPath } from './calculatedPaths';
 import { readPath, removePath, writePath } from './paths';
 import type { Answers, SectionDef } from './types';
 
-/** `dropped_rows` of a save's answer: by table (`section`, or `section.block.table`), the row numbers it dropped. */
-export type DroppedRows = Record<string, number[]>;
+/** `dropped_rows` and `removed_rows`: by table, the ids of its rows. */
+export type RowsByTable = Record<string, string[]>;
+
+/** A difference found on this device: a row someone removed, or the field being typed changed by someone else. */
+export type DeviceConflict = { path: string; theirs: unknown; mine: unknown; by: null; at: string; reason?: 'row_removed' };
+
+/** A 409 lists a removed row cell by cell; the user decides once for the row. */
+export function oneEntryPerRow<T extends { path: string; mine: unknown; reason?: string }>(list: T[], answers: Answers): T[] {
+  const out = new Map<string, T>();
+  for (const c of list) {
+    const at = c.reason === 'row_removed' ? rowPath(c.path) : null;
+    if (!at) out.set(c.path, c);
+    else out.set(at.row, { ...c, path: at.row, theirs: null, mine: readPath(answers, at.row).value });
+  }
+  return [...out.values()];
+}
+
+type Row = Record<string, unknown>;
 
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
+const isBlankValue = (v: unknown) => v === null || v === undefined || v === '';
 
-const rowsAt = (answers: Answers, table: string): unknown[] | null => {
+/** The table, row id and column of a path that names a row by id. */
+export function rowPath(path: string): { table: string; id: string; row: string; column: string } | null {
+  const parts = path.split('.');
+  const at = parts.findIndex((p) => p.startsWith('~'));
+  if (at < 1) return null;
+  const table = parts.slice(0, at).join('.');
+  return { table, id: parts[at]!.slice(1), row: `${table}.${parts[at]}`, column: parts.slice(at + 1).join('.') };
+}
+
+/** One of the paths lies inside the other. */
+export const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
+
+const rowsAt = (answers: Answers, table: string): Row[] => {
   const value = readPath(answers, table).value;
-  return Array.isArray(value) ? value : null;
+  return Array.isArray(value) ? (value as Row[]) : [];
 };
+const rowById = (answers: Answers, table: string, id: string) => rowsAt(answers, table).find((r) => r?._row === id);
 
 /** The repeating tables of these answers, those inside blocks included. */
 function tablesIn(sections: SectionDef[] | undefined, answers: Answers): string[] {
@@ -29,183 +58,201 @@ function tablesIn(sections: SectionDef[] | undefined, answers: Answers): string[
   });
 }
 
-/** The row a path lies in, when it lies in this table. */
-function rowOf(path: string, table: string): { index: number; rest: string } | null {
-  if (!path.startsWith(`${table}.`)) return null;
-  const [index, ...rest] = path.slice(table.length + 1).split('.');
-  return { index: Number(index), rest: rest.map((r) => `.${r}`).join('') };
-}
-
-/** A value as it is compared: without calculated and missing cells. */
+/** A value as it is compared: without calculated and empty cells, its keys in one order. */
 function typed(sections: SectionDef[] | undefined, value: unknown, path: string): unknown {
   if (Array.isArray(value)) return value.map((v, i) => typed(sections, v, `${path}.${i}`));
-  if (!value || typeof value !== 'object') return value ?? null;
+  if (!value || typeof value !== 'object') return isBlankValue(value) ? null : value;
   const kept = Object.keys(value).sort().flatMap((k) => {
     const at = `${path}.${k}`;
-    const v = isCalculatedPath(sections, at) ? null : typed(sections, (value as Record<string, unknown>)[k], at);
+    const v = k === '_row' || isCalculatedPath(sections, at) ? null : typed(sections, (value as Row)[k], at);
     return v === null ? [] : [[k, v] as const];
   });
   return Object.fromEntries(kept);
 }
 
-/** Has nothing been typed at this path since the copy was taken? */
-function unchanged(sections: SectionDef[] | undefined, screen: Answers, sent: Answers, path: string): boolean {
+/** Do the two documents hold the same at this path? */
+function same(sections: SectionDef[] | undefined, a: Answers, b: Answers, path: string): boolean {
   const at = (answers: Answers) => {
-    const read = readPath(answers, path);
-    return JSON.stringify(read.found ? typed(sections, read.value, path) : null);
+    return JSON.stringify(typed(sections, readPath(answers, path).value ?? null, path));
   };
-  return at(screen) === at(sent);
+  return at(a) === at(b);
+}
+
+/** L327.2, the server's rule: no input cell holds a value. A list counts as filled; a seeded or derived row is never blank. */
+function isBlankRow(sections: SectionDef[] | undefined, table: string, row: Row): boolean {
+  const key = table.split('.').pop()!;
+  const all = [...(sections ?? []), ...(sections ?? []).flatMap((s) => s.block_sections ?? [])];
+  const section = all.find((s) => s.key === key && s.layout === 'repeating_table') as (SectionDef & { derive_rows?: unknown; seed_rows?: unknown[] }) | undefined;
+  if (!section || section.derive_rows || (section.seed_rows?.length ?? 0) > 0) return false;
+  return (section.columns ?? []).every((c) => !!c.calc || !!c.read_only || isBlankValue(row[c.key]));
 }
 
 /**
- * The copy of what a save sends. A row the server did not hold and that no changed path names (one just added, still
- * blank) was not sent: it is left off, and so counts as added after the send.
+ * The paths a save sends now. Left out: the calculated ones, those of a conflict the user has not decided (L335.5),
+ * and a row this device added that is still blank or was removed again before the server ever had it (L335.3).
  */
-export function sentCopy(sections: SectionDef[] | undefined, current: Answers, baseline: Answers | null, paths: string[]): Answers {
-  const sent = clone(current);
-  for (const table of tablesIn(sections, sent)) {
-    const rows = rowsAt(sent, table);
-    if (!rows || paths.includes(table)) continue;
-    const named = paths.map((p) => rowOf(p, table)?.index ?? -1);
-    rows.length = Math.min(rows.length, Math.max(rowsAt(baseline ?? {}, table)?.length ?? 0, ...named.map((i) => i + 1)));
-  }
-  return sent;
-}
-
-/** The server's row with the screen's values at what is still to be sent; the screen's row when all of it is. */
-function overlay(stored: unknown, mine: unknown, row: string, dirty: string[]): unknown {
-  if (stored === undefined || dirty.includes(row)) return mine;
-  const out = clone(stored) as Answers;
-  for (const path of dirty.filter((p) => p.startsWith(`${row}.`))) {
-    const cell = path.slice(row.length + 1);
-    const read = readPath((mine ?? {}) as Answers, cell);
-    if (read.found) writePath(out, cell, clone(read.value));
-    else removePath(out, cell);
-  }
-  return out;
-}
-
-/**
- * After a save: a sent value unchanged since is settled and the server's replaces it; what changed stays to be sent.
- * A row the server dropped at the end (every sent row after it dropped too) stays on the screen after the server's
- * rows; any other dropped row leaves it, unless it was typed in again, and then the whole table is sent next time.
- *
- * `removed` names the tables a row was removed from while the save was on its way. `keep` lists what stays to be sent
- * although it did not change (the paths of a conflict). `renumber` gives a path of the sent rows its number now.
- */
-export function afterSave(input: {
+export function sendable(input: {
   sections: SectionDef[] | undefined;
   changed: string[];
-  sent: Answers;
+  current: Answers;
+  baseline: Answers | null;
+  held?: string[];
+  sentRows?: ReadonlySet<string>;
+}): string[] {
+  const { sections, current, baseline, held = [], sentRows } = input;
+  const out = editedPaths(sections, input.changed).flatMap((path) => {
+    if (held.some((h) => overlaps(path, h))) return [];
+    const at = rowPath(path);
+    if (!at) return [path];
+    const known = sentRows?.has(at.id) || !!rowById(baseline ?? {}, at.table, at.id);
+    const row = rowById(current, at.table, at.id);
+    // A removed row goes as the row itself, never cell by cell.
+    if (!row) return known ? [at.row] : [];
+    return known || !isBlankRow(sections, at.table, row) ? [path] : [];
+  });
+  return [...new Set(out)];
+}
+
+/**
+ * The screen under a newer server copy. Each row is the server's row with the same id, with the screen's still-changed
+ * cells over it. A row the server does not hold stays only while this device added it and has not sent it, or while the
+ * user has changed it (a conflict). After a save, `sent` is the copy that went: a value unchanged since is settled.
+ */
+export function reconcile(input: {
+  sections: SectionDef[] | undefined;
+  changed: string[];
+  /** The server copy the screen was built on. */
+  base: Answers | null;
   local: Answers;
   server: Answers;
-  dropped?: DroppedRows;
-  removed?: ReadonlySet<string>;
-  keep?: string[];
-}): { answers: Answers; dirty: string[]; renumber: (path: string) => string } {
-  const { sections, sent, local, server, keep = [] } = input;
-  let dirty = editedPaths(sections, input.changed).filter((p) => keep.includes(p) || !unchanged(sections, local, sent, p));
-  const answers = clone(server);
-  const tables: string[] = [];
-  const renumbered = new Map<string, Map<number, number>>();
-  const renumber = (path: string) => {
-    for (const [table, moved] of renumbered) {
-      const at = rowOf(path, table);
-      const to = at ? moved.get(at.index) : undefined;
-      if (at && to !== undefined) return `${table}.${to}${at.rest}`;
+  sent?: Answers;
+  sentPaths?: string[];
+  dropped?: RowsByTable;
+  /** Paths that stay the screen's whatever the server holds: an undecided conflict's. */
+  held?: string[];
+  /** The path of the field being typed: nothing overwrites it. */
+  focus?: string | null;
+}): { answers: Answers; dirty: string[]; conflicts: DeviceConflict[] } {
+  const { sections, local, server, sent, held = [], focus } = input;
+  const base = input.base ?? {};
+  // Ids are unique, so the table's name (which a version move may change) does not matter.
+  const dropped = new Set(Object.values(input.dropped ?? {}).flat());
+  const sentIds = new Set((input.sentPaths ?? []).flatMap((p) => rowPath(p)?.id ?? []));
+  const before = sent ?? base;
+  const conflicts: DeviceConflict[] = [];
+  const conflict = (path: string, reason?: 'row_removed') => {
+    if (!conflicts.some((c) => c.path === path)) {
+      conflicts.push({ path, theirs: readPath(server, path).value ?? null, mine: readPath(local, path).value ?? null, by: null, at: new Date().toISOString(), reason });
     }
-    return path;
   };
+  const isHeld = (path: string) => held.some((h) => overlaps(path, h));
 
-  for (const table of tablesIn(sections, local)) {
-    const mine = rowsAt(local, table);
-    if (!mine) continue;
-    tables.push(table);
-    const inTable = (p: string) => p === table || p.startsWith(`${table}.`);
-    if (input.removed?.has(table)) {
-      // The row numbers on the screen are no longer the sent ones: the screen's table is what is sent next.
-      writePath(answers, table, clone(mine));
-      dirty = [...dirty.filter((p) => !inTable(p)), table];
+  const dirty: string[] = [];
+  for (const path of editedPaths(sections, input.changed)) {
+    const at = rowPath(path);
+    if (!at) {
+      if (!sent || isHeld(path) || !same(sections, local, sent, path)) dirty.push(path);
       continue;
     }
-    const before = rowsAt(sent, table) ?? [];
-    const theirs = rowsAt(server, table) ?? [];
-    const gone = new Set(input.dropped?.[table] ?? []);
-    const trailing = (i: number) => before.slice(i).every((_, k) => gone.has(i + k));
-    const touched = (i: number) => dirty.some((p) => p === table || rowOf(p, table)?.index === i);
-    const rows: unknown[] = [];
-    const after: number[] = [];
-    const moved = new Map<number, number>();
-    let next = 0;
-    let whole = false;
-    mine.forEach((row, i) => {
-      if (i >= before.length || trailing(i)) return void after.push(i);
-      let stored: unknown;
-      if (gone.has(i)) {
-        if (!touched(i)) return;
-        whole = true;
-      } else if (next >= theirs.length) return void after.push(i);
-      else stored = theirs[next++];
-      moved.set(i, rows.length);
-      rows.push(overlay(stored, row, `${table}.${i}`, dirty));
-    });
-    rows.push(...theirs.slice(next));
-    for (const i of after) {
-      moved.set(i, rows.length);
-      rows.push(mine[i]);
+    const mine = rowById(local, at.table, at.id);
+    const theirs = rowById(server, at.table, at.id);
+    if (!mine) {
+      // Removed on the screen: still to be sent while the server holds the row.
+      if (theirs) dirty.push(at.row);
+      else if (isHeld(path)) dirty.push(path);
+    } else if (!theirs) {
+      const went = sent ? sentIds.has(at.id) : !!rowById(base, at.table, at.id);
+      if (!went) {
+        dirty.push(sent && !rowById(sent, at.table, at.id) ? at.row : path);
+      } else if (dropped.has(at.id)) {
+        if (!same(sections, local, before, at.row)) dirty.push(at.row);
+      } else if (!sent || isHeld(path) || !same(sections, local, sent, path)) {
+        // Someone removed the row the user has changed.
+        dirty.push(path);
+        conflict(at.row, 'row_removed');
+      }
+    } else if (!sent || isHeld(path)) {
+      dirty.push(path);
+    } else if (!same(sections, local, sent, path)) {
+      const was = rowById(sent, at.table, at.id);
+      // The server has the row now: what changed since goes cell by cell, so a co-editor's cells stay.
+      if (at.column || !was) dirty.push(path);
+      else {
+        for (const column of new Set([...Object.keys(mine), ...Object.keys(was)])) {
+          const cell = `${at.row}.${column}`;
+          if (column !== '_row' && !isCalculatedPath(sections, cell) && !same(sections, local, sent, cell)) dirty.push(cell);
+        }
+      }
     }
-    if (rows.length > 0 || readPath(server, table).found) writePath(answers, table, clone(rows));
-    renumbered.set(table, moved);
-    const kept = dirty.flatMap((p) => {
-      const at = rowOf(p, table);
-      if (!at) return [p];
-      return moved.has(at.index) ? [renumber(p)] : [];
-    });
-    dirty = whole ? [...dirty.filter((p) => !inTable(p)), table] : kept;
   }
 
-  // Everything outside the tables: what is still to be sent stays as the screen shows it.
-  for (const path of dirty) {
-    if (tables.some((t) => path === t || path.startsWith(`${t}.`))) continue;
+  // The field being typed is not overwritten; a change someone else made to it is a conflict.
+  const focused = focus && !isHeld(focus) && readPath(local, focus).found ? focus : null;
+  if (focused) {
+    const at = rowPath(focused);
+    if (at && !rowById(server, at.table, at.id)) {
+      // The row went while one of its fields had the cursor.
+      if (rowById(before, at.table, at.id) && !dropped.has(at.id)) {
+        dirty.push(focused);
+        conflict(at.row, 'row_removed');
+      }
+    } else if (!same(sections, local, server, focused) && !same(sections, server, before, focused)) {
+      dirty.push(focused);
+      conflict(focused);
+    }
+  }
+
+  const answers = clone(server);
+  const tables = tablesIn(sections, local);
+  for (const table of tables) {
+    const theirs = rowsAt(server, table);
+    const byId = new Map(theirs.flatMap((r) => (typeof r._row === 'string' ? [[r._row, r] as const] : [])));
+    const onScreen = new Set<string>();
+    const rows: Row[] = [];
+    for (const mine of rowsAt(local, table)) {
+      if (typeof mine._row !== 'string') continue;
+      const name = `${table}.~${mine._row}`;
+      onScreen.add(mine._row);
+      const stored = byId.get(mine._row);
+      const changed = dirty.filter((p) => overlaps(p, name));
+      const typing = focused?.startsWith(`${name}.`) ? focused : null;
+      if (!stored) {
+        const unsent = !sentIds.has(mine._row) && !rowById(base, table, mine._row) && !dropped.has(mine._row);
+        if (unsent || changed.length > 0 || typing || isHeld(name)) rows.push(mine);
+      } else if (changed.includes(name)) {
+        rows.push(mine);
+      } else {
+        const row = clone(stored);
+        for (const path of [...changed, ...(typing ? [typing] : [])]) {
+          const cell = path.slice(name.length + 1);
+          if (cell in mine) row[cell] = clone(mine[cell]);
+          else delete row[cell];
+        }
+        rows.push(row);
+      }
+    }
+    // Rows the screen does not have yet: a co-editor's. One removed here and not yet sent stays away.
+    rows.push(...theirs.filter((r) => typeof r._row !== 'string' || (!onScreen.has(r._row) && !dirty.includes(`${table}.~${r._row}`))));
+    if (rows.length > 0 || readPath(server, table).found) writePath(answers, table, clone(rows));
+  }
+
+  for (const path of [...dirty, ...(focused && !rowPath(focused) ? [focused] : [])]) {
+    if (rowPath(path) && tables.includes(rowPath(path)!.table)) continue;
     const read = readPath(local, path);
     if (read.found) writePath(answers, path, clone(read.value));
     else removePath(answers, path);
   }
-  return { answers, dirty: [...new Set(dirty)], renumber };
+  return { answers, dirty: [...new Set(dirty)], conflicts };
 }
 
-/**
- * A newer server copy under the screen's pending changes. The screen's rows that the server has not got yet go after
- * the server's rows, never in the place of one a co-editor added.
- */
-export function afterPoll(
-  sections: SectionDef[] | undefined,
-  local: Answers,
-  baseline: Answers | null,
-  remote: Answers,
-  pending: string[],
-): { answers: Answers; pending: string[] } {
-  const extras = tablesIn(sections, local).flatMap((table) => {
-    const from = rowsAt(baseline ?? {}, table)?.length ?? 0;
-    const rows = rowsAt(local, table)?.slice(from) ?? [];
-    return rows.length > 0 ? [{ table, from, rows }] : [];
-  });
-  const inExtras = (path: string) => extras.some(({ table, from }) => path === table || (rowOf(path, table)?.index ?? -1) >= from);
-  const { merged } = mergeRemoteAnswers(local, remote, pending.filter((p) => !inExtras(p)));
-  let paths = pending;
-  for (const { table, from, rows } of extras) {
-    const theirs = rowsAt(merged, table) ?? [];
-    writePath(merged, table, [...theirs, ...clone(rows)]);
-    paths = paths.flatMap((p) => {
-      if (p === table) return rows.map((_, k) => `${table}.${theirs.length + k}`);
-      const at = rowOf(p, table);
-      return at && at.index >= from ? [`${table}.${theirs.length + at.index - from}${at.rest}`] : [p];
-    });
-  }
-  return { answers: merged, pending: paths };
-}
-
-/** A save refused as a conflict keeps the conflict paths, and everything the save did not send (L334.7). */
-export function conflictKeeps(changed: string[], conflicts: string[], sentPaths: string[]): string[] {
-  return changed.filter((p) => conflicts.includes(p) || !sentPaths.includes(p));
+/** The same path with a row named by its id, as the save protocol names it. */
+export function byRowId(answers: Answers, path: string): string {
+  const parts = path.split('.');
+  let node: unknown = answers;
+  return parts.map((part) => {
+    const child = (node as Row | undefined)?.[part];
+    const id = Array.isArray(node) ? (child as Row | undefined)?._row : undefined;
+    node = child;
+    return typeof id === 'string' ? `~${id}` : part;
+  }).join('.');
 }

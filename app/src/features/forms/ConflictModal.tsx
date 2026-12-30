@@ -7,7 +7,7 @@ import { useTheme } from '../../lib/theme';
 import { Modal } from '../../ui/Modal';
 import { fieldLabelForPath } from './fieldLabel';
 import { isMarkConflict, markConflictSides, valueSide, type Side } from './markConflicts';
-import type { FormDefinition } from './types';
+import type { Answers, FormDefinition } from './types';
 import { NeuButton } from '../../ui/NeuButton';
 
 /** One path both people changed (409 draft_conflict, D66). */
@@ -20,22 +20,34 @@ export type DraftConflict = {
   /** A mark against a typed value (L196.5): `path` is `na_flags.<key>`, `theirs` and `mine` are the mark on each side. */
   value_path?: string;
   value?: unknown;
+  /** L335: someone removed the row at `path`; "mine" restores it, "theirs" leaves it removed. */
+  reason?: string;
 };
 
 export type ConflictChoice = 'theirs' | 'mine';
 
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
+/** What a removed row held, to tell it apart. */
+const rowText = (row: unknown) => Object.entries((row ?? {}) as Record<string, unknown>)
+  .filter(([k, v]) => !k.startsWith('_') && v !== null && v !== '')
+  .map(([, v]) => (typeof v === 'object' ? (v as { name?: string }).name ?? '' : String(v)))
+  .filter(Boolean)
+  .join(' · ');
+
 /** Asks, per field, whether to keep the other person's value or your own. */
 export function ConflictModal({
   conflicts,
   definition,
+  answers,
   myValueOf,
   onResolve,
   onClose,
 }: {
   conflicts: DraftConflict[] | null;
   definition?: Pick<FormDefinition, 'sections'> | null;
+  /** The screen's answers, to number the rows a path names by id. */
+  answers?: Answers | null;
   /** Your current value at an answer path, for a mark conflict. */
   myValueOf?: (path: string) => unknown;
   onResolve: (choices: Record<string, ConflictChoice>) => void;
@@ -61,7 +73,10 @@ export function ConflictModal({
           : t(k === 'theirs' ? 'fill.conflict_typed' : 'fill.conflict_mine_typed', { name, value: show(side.value) }));
         return (
           <View key={c.path} style={[styles.row, { borderColor: theme.glassBorder }]}>
-            <Text style={[styles.path, { color: theme.text }]}>{fieldLabelForPath(definition, mark ? (c.value_path as string) : c.path)}</Text>
+            <Text style={[styles.path, { color: theme.text }]}>{fieldLabelForPath(definition, mark ? (c.value_path as string) : c.path, answers)}</Text>
+            {c.reason === 'row_removed' ? (
+              <Text style={[styles.optLabel, { color: theme.textSoft }]}>{t('fill.conflict_row_removed', { name })} {rowText(c.mine)}</Text>
+            ) : null}
             {(['theirs', 'mine'] as const).map((k) => {
               const on = choices[c.path] === k;
               return (
@@ -72,7 +87,9 @@ export function ConflictModal({
                   onPress={() => choose(c.path, k)}
                   style={[styles.option, { borderColor: on ? theme.accent : theme.glassBorder, backgroundColor: theme.inputBg }]}
                 >
-                  {sides ? (
+                  {c.reason === 'row_removed' ? (
+                    <Text style={[styles.optValue, { color: theme.text }]}>{t(k === 'mine' ? 'fill.conflict_restore_row' : 'fill.conflict_leave_removed')}</Text>
+                  ) : sides ? (
                     <Text style={[styles.optValue, { color: theme.text }]}>{sideText(k, sides[k])}</Text>
                   ) : (
                     <>
