@@ -566,6 +566,14 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
    - Vitest: `_district` recalculates live.
    - The real L331 test also taps Add row, waits 5 s and counts no save.
    - The backend's N1 and N2: the draft-move file and the L322 file.
+**L333. The server's plain-name search skips tables in its first look too (found by the frontend while building L331, read in `api/app/Forms/SubmissionContext.php:224-228`).**
+1. **The fault.** `findScalar` first looks for an exact key at the current level, and only then descends. That first look did not skip the level's tables (`$skip`). An empty table is stored as `[]`, which `isValueList` accepts.
+   - So on `church_weekly`, `$cash` would return the empty declaration table `cash` in place of `funds_remitted.cash`.
+   - `grand_total` would then be wrong whenever the declaration had no rows.
+   - The same could happen inside a block whose table shares a name with a field.
+   - L329 and L331 state the rule, that a plain name never reads a table, and the app follows it. The server's second loop followed it; its first did not.
+2. **The rule.** The first look skips a key that is a table at that level (the definition's tables at the top, a block's tables inside a block), as the second loop does.
+3. **Proof.** A Pest case on `church_weekly`: `funds_remitted.cash` = 500 with the declaration table empty (`[]`) gives `grand_total` 500 plus the other parts, not blank. A block case in `RowCalcVectorsTest` covers the same for a block. The L322 and row-vector files are run once.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
