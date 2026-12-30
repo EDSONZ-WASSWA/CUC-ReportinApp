@@ -635,6 +635,8 @@ return [
         'response_dispute' => 'disputed',
         'outcome_applied' => 'the correction was applied',
         'outcome_not_applied' => 'no change',
+        // L336.9: a confirmed correction whose row was no longer in the report (notice and audit report).
+        'outcome_row_removed' => 'no change, the row it named was removed from the report',
         'type_access' => 'a copy',
         'type_correction' => 'a correction',
         'register_title' => 'Monthly Tithe / Offering Register',

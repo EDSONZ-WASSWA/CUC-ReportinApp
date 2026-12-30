@@ -510,7 +510,7 @@ final class Workspace
                     // L336.8: the row's place now, never its id.
                     $day(GiverRows::sabbathOf($f->submission->period)), (string) $f->submission->reference_no, FindingPaths::printed((array) ($f->submission->answers ?? []), $f->path, $t('row_removed')), (string) $f->note,
                     is_array($f->correction) ? $value($f->correction['old'] ?? null).' → '.$value($f->correction['new'] ?? null) : '',
-                    $t('finding_'.$f->status), $f->outcome === null ? '' : $t('outcome_'.$f->outcome),
+                    $t('finding_'.$f->status), $f->outcome === null ? '' : AuditWork::outcomeWords($f),
                     $f->answer_response === null ? '' : trim($t('response_'.$f->answer_response).' '.(string) $f->answer_note),
                 ])->all(),
                 'empty' => $t('none'),
