@@ -7,9 +7,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { recalculate } from '../src/features/forms/calc';
-import { dirtyAfterSave, keepBlankRows } from '../src/features/forms/calculatedPaths';
+import { afterPoll, afterSave, conflictKeeps, sentCopy, type DroppedRows } from '../src/features/forms/afterSave';
 import type { Answers, FormDefinition } from '../src/features/forms/types';
-import { diffPaths } from '../src/features/forms/paths';
+import { diffPaths, readPath, removePath, writePath } from '../src/features/forms/paths';
 import { toV2 } from '../src/features/forms/upgrade';
 
 const form = (name: string) =>
@@ -45,46 +45,6 @@ describe('a plain name and a hidden field', () => {
   });
 });
 
-describe('after a save, a calculated figure is never sent again (L331.3)', () => {
-  const sections = form('district_monthly').sections;
-
-  it('leaves nothing to save when only a calculated path differs from the answer', () => {
-    const local = { e: { e_submitted: 3, e_not_submitted: null } };
-    const server = { e: { e_submitted: 3, e_not_submitted: 2 } };
-    expect(dirtyAfterSave(sections, ['e.e_not_submitted', 'e.e_submitted'], local, server)).toEqual([]);
-  });
-
-  it('keeps what was typed while the save was on its way', () => {
-    const local = { e: { e_submitted: 4, e_not_submitted: 1 } };
-    const server = { e: { e_submitted: 3, e_not_submitted: 2 } };
-    expect(dirtyAfterSave(sections, ['e.e_not_submitted', 'e.e_submitted'], local, server)).toEqual(['e.e_submitted']);
-  });
-});
-
-describe('a blank added row never saves without end (L332)', () => {
-  const sections = [{ key: 'book', layout: 'repeating_table', columns: [{ key: 'name' }, { key: 'a' }, { key: 'total', calc: '$a', blank_as_zero: true }] }] as never;
-
-  it('is not sent again once the server has dropped it, stays on the screen, and saves once when typed in', () => {
-    const stored = { book: [{ name: 'A', a: 1, total: 1 }] };
-    const added = { book: [{ name: 'A', a: 1, total: 1 }, {}] };
-    expect(dirtyAfterSave(sections, diffPaths(stored, added), added, stored)).toEqual([]);
-    const screen = keepBlankRows(sections, added, stored);
-    expect(screen.book).toEqual([stored.book[0], {}]);
-
-    const typed = { book: [stored.book[0], { a: 5, total: 5 }] };
-    const changed = diffPaths(stored, typed);
-    expect(changed).toEqual(['book.1']);
-    expect(dirtyAfterSave(sections, changed, typed, { book: [stored.book[0], { total: 5, a: 5 }] })).toEqual([]);
-  });
-
-  it('keeps a blank row between two filled ones where it is', () => {
-    const local = { book: [{ a: 1 }, {}, { a: 3 }] };
-    const server = { book: [{ a: 1, total: 1 }, { a: 3, total: 3 }] };
-    expect(keepBlankRows(sections, local, server).book).toEqual([server.book[0], {}, server.book[1]]);
-    expect(dirtyAfterSave(sections, ['book.1', 'book.2'], local, server)).toEqual([]);
-  });
-});
-
 describe('the _district block is recalculated as it is typed (L332, L330.4)', () => {
   it('stewardship_q in district scope: the percentage and the TOTAL row follow', () => {
     const answers = filled('stewardship_q', {
@@ -93,5 +53,178 @@ describe('the _district block is recalculated as it is typed (L332, L330.4)', ()
     const block = (answers.church as Record<string, Record<string, Record<string, unknown>>>)._district!;
     expect(block.head!.tithe_pct).toBe(40);
     expect((block.tithes!._totals as Record<string, unknown>).m1).toBe(12);
+  });
+});
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/** The server's part in a save of the `book` table (L327.2): the changed paths land on the stored rows, then blank rows go. */
+function store(stored: Answers, sent: Answers, paths: string[]): { server: Answers; dropped: DroppedRows } {
+  const next = clone(stored);
+  for (const p of paths) {
+    const read = readPath(sent, p);
+    if (read.found) writePath(next, p, clone(read.value));
+    else removePath(next, p);
+  }
+  const blank = (row: unknown) => Object.values((row ?? {}) as object).every((v) => v === null || v === '');
+  const rows = next.book as unknown[];
+  const gone = rows.flatMap((row, i) => (blank(row) ? [i] : []));
+  return { server: { ...next, book: rows.filter((row) => !blank(row)) }, dropped: gone.length > 0 ? { book: gone } : {} };
+}
+
+/** The fill screen's part: what one save sends, and what it makes of the answer, with typing while it was on its way. */
+function screen(baseline: Answers, local: Answers, changed: string[]) {
+  const sections = [{ key: 'book', layout: 'repeating_table', columns: [{ key: 'name' }, { key: 'a' }] }] as never;
+  return (stored: Answers, typedMeanwhile?: (answers: Answers) => void) => {
+    const sent = sentCopy(sections, local, baseline, changed);
+    const reply = store(stored, sent, changed);
+    const meanwhile = clone(local);
+    typedMeanwhile?.(meanwhile);
+    const all = typedMeanwhile ? [...new Set([...changed, ...diffPaths(baseline, meanwhile)])] : changed;
+    const after = afterSave({ sections, changed: all, sent, local: meanwhile, server: reply.server, dropped: reply.dropped });
+    return { ...after, stored: reply.server };
+  };
+}
+
+const [A, B, C, D] = ['A', 'B', 'C', 'D'].map((name) => ({ name, a: 1 }));
+
+describe('after a save the app goes by what was sent and what the server dropped (L334)', () => {
+  it('A: two added rows, the second changed during the save, are stored once', () => {
+    const baseline = { book: [A, B, C] };
+    const local = { book: [A, B, C, {}, { name: 'D', a: 100 }] };
+    const first = screen(baseline, local, diffPaths(baseline, local))(baseline, (x) => writePath(x, 'book.4.a', 150));
+    expect(first.answers.book).toEqual([A, B, C, { name: 'D', a: 150 }]);
+    expect(first.dirty).toEqual(['book.3']);
+    const second = screen(first.stored, first.answers, first.dirty)(first.stored);
+    expect(second.stored.book).toEqual([A, B, C, { name: 'D', a: 150 }]);
+    expect(second.dirty).toEqual([]);
+  });
+
+  it('B: a row cleared while another clear was on its way is sent, and then nothing more', () => {
+    const baseline = { book: [A, B, C, D] };
+    const local = { book: [A, B, C, { name: '', a: null }] };
+    const first = screen(baseline, local, diffPaths(baseline, local))(baseline, (x) => {
+      writePath(x, 'book.1.name', '');
+      writePath(x, 'book.1.a', null);
+    });
+    expect(first.dirty.sort()).toEqual(['book.1.a', 'book.1.name']);
+    const second = screen(first.stored, first.answers, first.dirty)(first.stored);
+    expect(second.stored.book).toEqual([A, C]);
+    expect(second.answers.book).toEqual([A, C, { name: '', a: null }]);
+    expect(second.dirty).toEqual([]);
+  });
+
+  it('keeps a row just added on the screen, after the rows of the server, and saves it once when typed in', () => {
+    const baseline = { book: [A] };
+    const local = { book: [A, {}] };
+    const first = screen(baseline, local, diffPaths(baseline, local))(baseline);
+    expect(first.answers.book).toEqual([A, {}]);
+    expect(first.dirty).toEqual([]);
+    const typed = { book: [A, { name: 'B', a: 1 }] };
+    const second = screen(first.stored, typed, diffPaths(first.stored, typed))(first.stored);
+    expect(second.answers.book).toEqual([A, B]);
+    expect(second.dirty).toEqual([]);
+  });
+
+  it('a row added but not sent is not taken for a sent one', () => {
+    const baseline = { book: [A] };
+    const local = { book: [{ name: 'A', a: 2 }, {}] };
+    const first = screen(baseline, local, ['book.0.a'])(baseline);
+    expect(first.answers.book).toEqual([{ name: 'A', a: 2 }, {}]);
+    expect(first.dirty).toEqual([]);
+  });
+
+  it("'' and a trailing space settle after one save", () => {
+    const sections = [{ key: 'h', layout: 'fields', fields: [{ key: 't' }, { key: 'u' }] }] as never;
+    const local = { h: { t: '', u: 'hi ' } };
+    const after = afterSave({ sections, changed: ['h.t', 'h.u'], sent: clone(local), local, server: { h: { u: 'hi' } } });
+    expect(after.dirty).toEqual([]);
+    expect(after.answers).toEqual({ h: { u: 'hi' } });
+  });
+
+  it('a conflict keeps what was typed while the save was on its way, and numbers it as the stored rows', () => {
+    const sections = [
+      { key: 'h', layout: 'fields', fields: [{ key: 'x' }, { key: 'y' }, { key: 'z' }, { key: 'w' }] },
+      { key: 'book', layout: 'repeating_table', columns: [{ key: 'name' }, { key: 'a' }] },
+    ] as never;
+    const sent = { h: { x: 1, y: 2, w: 3 }, book: [A, { name: '', a: null }, C] };
+    const local = { h: { x: 1, y: 5, z: 4, w: 3 }, book: [A, { name: '', a: null }, { name: 'C', a: 7 }] };
+    const paths = ['h.x', 'h.y', 'h.w', 'book.1.name', 'book.1.a', 'book.2.a'];
+    const changed = [...paths, 'h.z'];
+    // The server kept its own h.x, stored the rest and dropped the cleared row.
+    const server = { h: { x: 9, y: 2, w: 3 }, book: [A, C] };
+    const after = afterSave({ sections, changed, sent, local, server, dropped: { book: [1] }, keep: conflictKeeps(changed, ['h.x'], paths) });
+    expect(after.dirty.sort()).toEqual(['book.1.a', 'h.x', 'h.y', 'h.z']);
+    expect(after.answers).toEqual({ h: { x: 1, y: 5, z: 4, w: 3 }, book: [A, { name: 'C', a: 7 }] });
+    expect(after.renumber('book.2.a')).toBe('book.1.a');
+  });
+
+  it('after a poll a row added by a co-editor and the screen\'s own new row are both there', () => {
+    const sections = [{ key: 'book', layout: 'repeating_table', columns: [{ key: 'name' }, { key: 'a' }] }] as never;
+    const Z = { name: 'Z', a: 9 };
+    const mine = afterPoll(sections, { book: [A, B] }, { book: [A] }, { book: [A, Z] }, ['book.1']);
+    expect(mine.answers.book).toEqual([A, Z, B]);
+    expect(mine.pending).toEqual(['book.2']);
+    expect(afterPoll(sections, { book: [A, {}] }, { book: [A] }, { book: [A, Z] }, []).answers.book).toEqual([A, Z, {}]);
+  });
+});
+
+describe('a stewardship_q keystroke sends only what was typed (L334.6)', () => {
+  const sections = form('stewardship_q').sections;
+  for (const [scope, block] of [['church', 'church_1'], ['district', '_district']] as const) {
+    it(`${scope} scope: one path, no empty sections, and nothing after its save`, () => {
+      const baseline = { church: { church_1: {}, church_2: {}, _district: {} } } as Answers;
+      const next = clone(baseline);
+      writePath(next, `church.${block}.head.total_membership`, 100);
+      recalculate(sections, next);
+      expect(diffPaths(baseline, next)).toEqual([`church.${block}.head`]);
+      const server = clone(baseline);
+      writePath(server, `church.${block}.head`, { total_membership: 100 });
+      expect(afterSave({ sections, changed: diffPaths(baseline, next), sent: clone(next), local: next, server }).dirty).toEqual([]);
+
+      const again = clone(server);
+      writePath(again, `church.${block}.head.tithe_participants`, 40);
+      recalculate(sections, again);
+      expect(diffPaths(server, again).filter((p) => !p.endsWith('_pct'))).toEqual([`church.${block}.head.tithe_participants`]);
+    });
+  }
+});
+
+describe('a plain name never reads a table, inside a block either (L333)', () => {
+  const sections = [
+    { key: 'main', layout: 'fields', fields: [{ key: 'outer', calc: '$items', blank_as_zero: true }] },
+    { key: 'church', layout: 'blocks', block_sections: [
+      { key: 'head', layout: 'fields', fields: [{ key: 'items', type: 'integer' }, { key: 'double', calc: '$items * 2', blank_as_zero: true }] },
+      { key: 'items', layout: 'repeating_table', columns: [{ key: 'name', type: 'text' }] },
+    ] },
+  ] as never;
+
+  it('an empty block table never answers for a field of the same name', () => {
+    const out = recalculate(sections, { main: {}, church: { church_1: { items: [], head: { items: 4 } } } }) as never as {
+      main: { outer: number }; church: { church_1: { head: { double: number }; items: unknown[] } };
+    };
+    expect(out.church.church_1.head.double).toBe(8);
+    expect(out.main.outer).toBe(4);
+    expect(out.church.church_1.items).toEqual([]);
+  });
+
+  it('a name outside the blocks never reads a table inside one (L330.5)', () => {
+    const inner = [
+      { key: 'main', layout: 'fields', fields: [{ key: 'outer', calc: '$m1', blank_as_zero: true }] },
+      { key: 'church', layout: 'blocks', block_sections: [{ key: 'grid', layout: 'matrix', columns: [{ key: 'm1', total: 'sum' }], rows: [{ key: 'r1' }] }] },
+    ] as never;
+    for (const grid of [{ r1: { m1: 5 } }, { r1: { m1: 5 }, _totals: { m1: 5 } }]) {
+      const out = recalculate(inner, { main: {}, church: { church_1: { grid } } }) as never as {
+        main: { outer: number }; church: { church_1: { grid: { _totals: { m1: number } } } };
+      };
+      expect(out.main.outer).toBe(0);
+      expect(out.church.church_1.grid._totals.m1).toBe(5);
+    }
+  });
+
+  it('the weekly report adds the funds remitted cash when the declaration has no rows', () => {
+    const weekly = (JSON.parse(readFileSync(resolve(__dirname, '../../api/database/forms/proposed/church_weekly.json'), 'utf8')) as FormDefinition).sections;
+    const out = recalculate(weekly, { cash: [], funds_remitted: { cash: 500, bankslips_cash: 300, bankslips_cheques: 100 } }) as never as { funds_remitted: { grand_total: number } };
+    expect(out.funds_remitted.grand_total).toBe(900);
   });
 });

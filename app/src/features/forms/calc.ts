@@ -49,7 +49,7 @@ function cell(v: unknown): unknown {
  */
 function findField(at: Record<string, unknown>, key: string, form: Form, hidden: HiddenItems | null | undefined, section: string | null, skip: Set<string>): unknown {
   const top = section === null;
-  if (Object.prototype.hasOwnProperty.call(at, key) && !(top && skip.has(key))) {
+  if (Object.prototype.hasOwnProperty.call(at, key) && !skip.has(key)) {
     const v = at[key];
     if (v === null || typeof v !== 'object' || (Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object'))) {
       return !top && hidden?.fields.has(`${section}.${key}`) ? null : v;
@@ -144,19 +144,31 @@ export function recalcSection(section: SectionDef, answers: Answers, host: Host 
       if (!Array.isArray(data)) return;
       for (const row of data) recalcColumns(section, row, host);
       // L326.2: kept on the list itself, so formulas and the screen read it; a JSON copy drops it and it is worked out again.
-      (data as unknown as { _totals: Record<string, number> })._totals = tableTotals(section, data, host.hidden);
+      const list = data as unknown as { _totals?: Record<string, number> };
+      const totals = tableTotals(section, data, host.hidden);
+      // No figure, no totals row (L334.6).
+      if (Object.keys(totals).length > 0) list._totals = totals;
+      else delete list._totals;
       return;
 
     case 'blocks':
       for (const [blockKey, block] of Object.entries(data as Record<string, Answers>)) {
         if (blockKey === '_meta' || blockKey === '_totals' || !block || typeof block !== 'object') continue;
-        // Each block is its own small form, as on the server.
+        // Each block is its own small form, as on the server. It is worked out on a copy, and a section the block
+        // does not hold is written only when a figure came out: an empty one would look like a change to save (L334.6).
         const inner = section.block_sections ?? [];
-        for (const s of inner) if (block[s.key] === undefined) block[s.key] = {};
-        recalculate(inner, block, { ...host, hidden: undefined, form: undefined });
+        const work: Answers = { ...block };
+        for (const s of inner) work[s.key] = block[s.key] ?? {};
+        recalculate(inner, work, { ...host, hidden: undefined, form: undefined });
+        for (const s of inner) if (block[s.key] !== undefined || holdsValue(work[s.key])) block[s.key] = work[s.key];
       }
       return;
   }
+}
+
+function holdsValue(v: unknown): boolean {
+  if (v && typeof v === 'object') return Object.values(v).some(holdsValue);
+  return !isBlank(v);
 }
 
 function recalcScalars(
@@ -207,6 +219,8 @@ function recalcGrid(section: SectionDef, data: Record<string, Record<string, unk
       else if (column.total === 'sum' || column.calc || host.hidden?.columns.has(`${section.key}.${column.key}`)) delete data._totals[column.key];
     }
   }
+  // A totals row with no figure is not written at all (L334.6).
+  if (data._totals && Object.keys(data._totals).length === 0) delete data._totals;
 }
 
 /** A table's totals as the server adds them: each column with `total`, over every row. A column with no figure has none (L330.3). */

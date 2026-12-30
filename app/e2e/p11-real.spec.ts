@@ -675,7 +675,7 @@ test.describe('phase 11 real API', () => {
     const receipt = Math.max(...before.map((r) => Number(r.receipt_no ?? 0))) + 1;
     // Someone not yet in the book.
     // A run that stopped half way has already added the 5,000 row: it goes on from there.
-    const earlier = before.find((r) => Number(r.fund_tithe) === 5000);
+    const earlier = before.length > 3 ? before.find((r) => Number(r.fund_tithe) === 5000) : undefined;
     const giver: string = earlier?.giver.name ?? ['Nakato Sarah', 'Achieng Ruth', 'Ssemwogerere John'].find((n) => !before.some((r) => r.giver?.name === n))!;
 
     const s = await open(browser, request, TREASURER, `/forms/${id}`);
@@ -732,7 +732,7 @@ test.describe('phase 11 real API', () => {
     added(cleared);
     for (const i of [0, 2, 3]) expect(cleared.rows[i], `row ${i + 1}`).toEqual(after.rows[i]);
 
-    await button(s.page, 'Remove row 2').click();
+    await button(s.page, 'Remove row 2').first().click();
     await expect(names).toHaveCount(after.rows.length - 1);
     await expect.poll(async () => rowsOf(await read()).length, { timeout: SLOW }).toBe(after.rows.length - 1);
     const removed = await log('3b. GET after removing row 2');
@@ -785,6 +785,44 @@ test.describe('phase 11 real API', () => {
     fact('writes after Add row', writes);
     expect(writes).toHaveLength(0);
     fact('GET', { submission: id, answers_version: after.answers_version, a_organised_churches: after.answers.a?.a_organised_churches, e_submitted: after.answers.e?.e_submitted, e_not_submitted: after.answers.e?.e_not_submitted });
+    await done(s);
+  });
+
+  test('15. the district stewardship report, whole district, saves once for each edit (L334)', async ({ browser, request }) => {
+    const mine = (await call(request, PASTOR, 'GET', 'my/forms')).body.data as { form: { key: string }; period: { id: number }; submission_id: number | null; display_status: string }[];
+    const item = mine.find((i) => i.form.key === 'stewardship_q' && !['submitted', 'late_submitted'].includes(i.display_status))!;
+    const id = item.submission_id ?? (await call(request, PASTOR, 'POST', `forms/stewardship_q/periods/${item.period.id}/draft`, {})).body.submission.id;
+    const read = async () => (await call(request, PASTOR, 'GET', `submissions/${id}`)).body.submission;
+    const district = async () => (await read()).answers.church?._district ?? {};
+
+    const s = await open(browser, request, PASTOR, `/forms/${id}`);
+    const writes: string[][] = [];
+    s.page.on('request', (r) => { if (r.url().startsWith(API) && r.method() === 'PUT') writes.push(r.postDataJSON()?.changed_paths); });
+    const members = s.page.getByLabel('Total Membership', { exact: true }).first();
+    await members.waitFor();
+    await s.page.getByText('Whole district', { exact: true }).click();
+    await s.page.waitForTimeout(8000);
+    fact('writes on opening', writes);
+    expect(writes).toHaveLength(0);
+
+    const step = async (name: string, type: () => Promise<void>, stored: () => Promise<unknown>, want: unknown) => {
+      writes.length = 0;
+      await type();
+      await expect.poll(stored, { timeout: SLOW }).toBe(want);
+      await s.page.waitForTimeout(12_000);
+      fact(`writes after ${name}`, writes);
+      expect(writes).toHaveLength(1);
+    };
+    const total = (Number((await district()).head?.total_membership ?? 100) % 100) + 101;
+    await step('total membership', () => members.fill(String(total)), async () => (await district()).head?.total_membership, total);
+    await step('tithe participants', () => s.page.getByLabel('Membership Participating in Returning Tithe', { exact: true }).first().fill('40'),
+      async () => (await district()).head?.tithe_participants, 40);
+    const note = `Checked ${total}`;
+    await step('challenges', () => s.page.getByLabel('What Challenges do you face in this ministry?', { exact: true }).first().fill(`${note} `),
+      async () => (await district()).questions?.challenges, note);
+    await expect(s.page.getByText('Saved · synced').filter({ visible: true }).first()).toBeVisible();
+    const after = await read();
+    fact('GET', { submission: id, answers_version: after.answers_version, district: after.answers.church?._district?.head });
     await done(s);
   });
 });
