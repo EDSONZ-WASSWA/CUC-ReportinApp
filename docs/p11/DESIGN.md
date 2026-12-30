@@ -715,6 +715,25 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
    - The auditor gets the existing `finding_closed` notice, which says the row was removed, so they can raise a new finding on the report as it stands.
    - A direct `auditAdjustment` call on a gone row still refuses with 409 and writes nothing.
    - The app shows the closed finding with the server's words; no new screen is needed.
+**L337. The final look at L336 (de1255b, 30 December 2026): approve with nits.** The 409 window and rows without ids are closed, and the migration is sound: its compare-and-set holds under InnoDB, it is safe on MariaDB 10.4's longtext JSON, it covers soft-deleted reports and blocks, and it is idempotent. No value lands on another giver's row. Three minors are fixed before the PR.
+1. **A printed blank row gets a new id once its id is used (minor 1).** The blank row of a printed table kept one id for the table's whole life. So when the only row was removed, the blank row that took its place had the removed row's id. A new entry typed during that save was offered back as "someone removed this row", and "Leave it removed" lost it.
+   - The rule: the blank row gets a new id as soon as its id is among the rows, or whenever the table becomes empty.
+2. **Every answer older than the screen's is ignored (minor 2).** L336.3 guarded only the 15-second poll. A save's own answer and the 409's follow-up poll could still bring an older copy, when two saves were out and the newer answered first. The screen then moved back, and a false conflict followed.
+   - The rule: the same version check applies at all three places. An older save answer still clears what was in flight and the queue, but leaves the newer copy in place.
+3. **The deploy window (minor 3).** The migration of L336 changes no version. So a screen, or a phone's copy, loaded before it kept rows without ids, and its first table edit gave the server rows with new ids. "Restore my row" could then double a row. The rule has two parts:
+   - **Deployment.** A release that holds a data migration runs it with the site in maintenance mode (`php artisan down`, migrate, then the new app bundle, then `php artisan up`), as `docs/deployment.md` §5 now says.
+   - **The app.** It also takes an equal-version copy when its own copy holds a table with a row without an id. So a copy from before the migration is replaced before anything is typed.
+4. **Nits:**
+   - **N1:** refusal.ts patches a clone of the server copy, never the cached copy.
+   - **N2:** a whole-table conflict shows both tables as rows a person can read: names and amounts, never raw JSON or ids.
+   - **N3:** the renderer and the phone cash-book sheet write a row's cells by its id, not by its number.
+   - **N5:** "Review and send" stops while a field holds unfinished input, and names the field.
+   - **N4 is kept:** a queue written by a build before L336 could send paths by place, but no such build was ever released.
+5. **L336.8 and L336.9** (findings by id, and a gone-row finding closing as not applied) are reviewed with this round's fixes.
+6. **Proof:**
+   - Vitest for minors 1 and 2, the equal-version copy of minor 3, and nits 1 to 3 and 5.
+   - Real test 16 again.
+   - The whole Vitest suite once, `tsc` and lint.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 
