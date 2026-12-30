@@ -67,6 +67,13 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->append(SecurityHeaders::class);
         // G1 (phase 8, D2): an answer that showed members' giving is never cached or revalidated.
         $middleware->api(append: [NoStoreGiving::class]);
+        // L335.4: a draft save (PUT /submissions/{id}, the offline queue's replays too) keeps text
+        // as typed; the send, its preview and an edit trim it (SubmissionService::trimText). Global
+        // middleware runs before routing, so the request is matched by method and path. Every other
+        // request is trimmed as before; empty strings still become null.
+        $middleware->trimStrings(except: [
+            fn (Request $request) => $request->isMethod('PUT') && preg_match('#^api/v1/submissions/\d+$#', $request->path()) === 1,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions) use ($error): void {
         $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());

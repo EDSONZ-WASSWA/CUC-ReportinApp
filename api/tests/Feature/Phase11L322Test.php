@@ -691,3 +691,39 @@ test('the paper, its PDF and its Excel file print no row id (L335)', function ()
         }
     }
 });
+
+/** PUT a draft save of the head's book number and one other-currencies row with spaces around their text (L335.4). */
+function p3354Typed(User $treasurer, Submission $draft): TestResponse
+{
+    return test()->putJson("/api/v1/submissions/{$draft->id}", [
+        'answers' => ['head' => ['book_no' => '  B12 '], 'other_currencies' => [['_row' => 'usdnotes01', 'currency' => ' USD ', 'denomination' => '100  ']]],
+        'changed_paths' => ['head.book_no', 'other_currencies.~usdnotes01'],
+        'base_version' => $draft->refresh()->answers_version,
+    ], p322H($treasurer));
+}
+
+test('a draft save through PUT keeps text exactly as typed, leading and trailing spaces included, and GET returns it so (L335.4)', function () {
+    [, $treasurer, $form] = p322Setup('Typed Route Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+
+    p3354Typed($treasurer, $draft)->assertOk()->assertJsonPath('submission.answers.head.book_no', '  B12 ');
+    $this->getJson("/api/v1/submissions/{$draft->id}", p322H($treasurer))->assertOk()
+        ->assertJsonPath('submission.answers.head.book_no', '  B12 ')
+        ->assertJsonPath('submission.answers.other_currencies.0._row', 'usdnotes01')
+        ->assertJsonPath('submission.answers.other_currencies.0.currency', ' USD ')
+        ->assertJsonPath('submission.answers.other_currencies.0.denomination', '100  ');
+});
+
+test('the send through POST /submit trims the text the draft kept as typed (L335.4)', function () {
+    [, $treasurer, $form] = p322Setup('Trimmed Send Church');
+    $draft = p325Draft($treasurer, $form, '2026-11-14', p330Rows());
+    p3354Typed($treasurer, $draft)->assertOk();
+    $warnings = array_column(array_filter(p322In(fn () => SubmissionService::preview($draft->refresh()))['violations'], fn ($v) => $v['severity'] === 'warning'), 'id');
+
+    $this->postJson("/api/v1/submissions/{$draft->id}/submit", ['acknowledged_warnings' => $warnings], p322H($treasurer))->assertOk()
+        ->assertJsonPath('submission.status', 'submitted');
+    $this->getJson("/api/v1/submissions/{$draft->id}", p322H($treasurer))->assertOk()
+        ->assertJsonPath('submission.answers.head.book_no', 'B12')
+        ->assertJsonPath('submission.answers.other_currencies.0.currency', 'USD')
+        ->assertJsonPath('submission.answers.other_currencies.0.denomination', '100');
+});
