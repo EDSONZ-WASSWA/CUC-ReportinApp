@@ -16,7 +16,8 @@ import { pollSubmission, upgradeSubmission, useDraft, useEditDryRun, useEditSent
 import { EditReviewSheet, type EditReview } from '../../../../features/forms/EditReviewSheet';
 import { churchNames } from '../../../../features/forms/editChangeLabel';
 import { naFromSubmission, answerChurchNames, answersFor } from '../../../../features/forms/naFlags';
-import { dirtyAfterSave, editedPaths, keepBlankRows, typedPaths } from '../../../../features/forms/calculatedPaths';
+import { afterPoll, afterSave, conflictKeeps, sentCopy, type DroppedRows } from '../../../../features/forms/afterSave';
+import { editedPaths, typedPaths } from '../../../../features/forms/calculatedPaths';
 import { settleMarks, dropCovered, isMarkConflict, resolveMarkConflict, keepsTheirsMasked } from '../../../../features/forms/markConflicts';
 import { toReview, classifyEditFailure } from '../../../../features/forms/editReview';
 import { editErrorText } from '../../../../features/forms/editErrors';
@@ -95,6 +96,8 @@ export default function FillScreen() {
   const naFlagsRef = useRef<Record<string, boolean>>({});
   const baselineRef = useRef<Answers | null>(null); // last server copy — changed_paths are diffed against this
   const changedRef = useRef<string[]>([]);
+  // L334.4: the tables a row was removed from since the last send: their row numbers no longer match what was sent.
+  const removedRef = useRef(new Set<string>());
   // L193.1: a mark set or lifted travels as the path `na_flags.<key>`; only the keys the user touched are sent.
   const naTouchedRef = useRef<Record<string, boolean>>({});
   const versionRef = useRef(0);
@@ -204,12 +207,16 @@ export default function FillScreen() {
   const flush = useCallback((): Promise<void> => {
     const current = answersRef.current;
     // An edit of a sent report is saved once, with "Save changes"; there is no draft to autosave.
-    if (editMode || !id || !current || changedRef.current.length === 0) return Promise.resolve();
+    if (editMode || !id || !current) return Promise.resolve();
+    // Only what was typed is sent: the server works out the calculated figures itself (L334).
+    const paths = editedPaths(definition?.sections, changedRef.current);
+    if (paths.length === 0) return Promise.resolve();
     // Everything pending goes now, so a timer still waiting would only send it a second time.
     if (timerRef.current) clearTimeout(timerRef.current);
-    const paths = [...new Set(changedRef.current)];
     const sentNa = { ...naTouchedRef.current };
     setSync('saving');
+    const sent = sentCopy(definition?.sections, current, baselineRef.current, paths);
+    removedRef.current = new Set();
     const body = { id, answers: answersFor(paths, current), na_flags: sentNa, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined };
     // Promises, not mutate() callbacks: a save still has to be kept after its screen has gone (L210.1).
     return askSession(getToken).then((asked) => save.mutateAsync(body).then(
@@ -223,18 +230,20 @@ export default function FillScreen() {
           baselineRef.current = server;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
           formVersionRef.current = d.submission.form_version ?? formVersionRef.current;
-          // Anything typed while this save was in flight must survive. A path
-          // is still dirty when its local value differs from what the server
-          // now holds — re-editing a just-saved field mid-flight included.
+          // Anything typed while this save was in flight must survive (L334.3).
           const local = answersRef.current ?? {};
-          const stillDirty = dirtyAfterSave(d.submission.definition?.sections, changedRef.current, local, server);
+          const after = afterSave({
+            sections: d.submission.definition?.sections, changed: changedRef.current, sent, local, server,
+            dropped: d.submission.dropped_rows, removed: removedRef.current,
+          });
+          removedRef.current = new Set();
           // Keys the user touched while this save was in flight stay touched, and their paths stay to be sent (L196.4);
           // the server's marks fill in the rest.
           const settled = settleMarks(sentNa, naTouchedRef.current);
           naTouchedRef.current = settled.touched;
           const serverMarks = naFromSubmission(d.submission.na_flags);
           // A typed value under a mark the server holds is gone there: drop it from the dirty set so it is not re-sent in a loop.
-          const split = dropCovered(stillDirty, serverMarks);
+          const split = dropCovered(after.dirty, serverMarks);
           if (split.dropped.length > 0 && !droppedToldRef.current) {
             droppedToldRef.current = true;
             toast.info(t('fill.mark_dropped_value'));
@@ -246,10 +255,11 @@ export default function FillScreen() {
           setNaFlags(nextNa);
           if (asked.owner !== null) void clearQueue(id, asked.owner);
           setPendingCount(dirty.length);
-          const merged: Answers = JSON.parse(JSON.stringify(keepBlankRows(d.submission.definition?.sections, local, server)));
-          for (const p of split.kept) {
-            const r = readPath(local, p);
+          const merged = after.answers;
+          for (const p of split.dropped) {
+            const r = readPath(server, p);
             if (r.found) writePath(merged, p, r.value);
+            else removePath(merged, p);
           }
           answersRef.current = merged;
           setChurchRows(d.submission.church_rows);
@@ -279,25 +289,31 @@ export default function FillScreen() {
             setSync('offline');
           } else if (e instanceof ApiError && e.status === 409 && e.code === 'draft_conflict' && id) {
             // D66: the server kept every other path; the user chooses theirs or mine for these.
-            const d = e.details as { paths?: DraftConflict[]; answers_version?: number } | undefined;
+            const d = e.details as { paths?: DraftConflict[]; answers_version?: number; dropped_rows?: DroppedRows } | undefined;
             const list = d?.paths ?? [];
             // A mark-and-value conflict covers the value path too, so the server's copy of it merges in below.
             const conflictPaths = list.flatMap((c) => (isMarkConflict(c) ? [c.path, c.value_path] : [c.path]));
             if (d?.answers_version) versionRef.current = d.answers_version;
-            changedRef.current = changedRef.current.filter((p) => conflictPaths.includes(p));
+            const removed = removedRef.current;
             void pollSubmission(id, null).then((res) => {
               if (res.notModified) return;
               etagRef.current = res.etag;
               const remote = asAnswers(res.submission.answers, res.submission.definition);
               baselineRef.current = remote;
               versionRef.current = res.submission.answers_version ?? versionRef.current;
-              setDraftAnswers((cur) => {
-                const merged = cur ? mergeRemoteAnswers(cur, remote, conflictPaths).merged : remote;
-                answersRef.current = merged;
-                return merged;
+              // What the save did merge is stored, blank rows dropped: the rows are renumbered as after any save.
+              const after = afterSave({
+                sections: res.submission.definition?.sections, changed: changedRef.current, sent,
+                local: answersRef.current ?? {}, server: remote, dropped: d?.dropped_rows, removed,
+                keep: conflictKeeps(changedRef.current, conflictPaths, paths),
               });
-            }).catch(() => undefined);
-            setConflicts(list);
+              changedRef.current = after.dirty;
+              answersRef.current = after.answers;
+              setDraftAnswers(after.answers);
+              setConflicts(list.map((c) => (isMarkConflict(c)
+                ? { ...c, path: after.renumber(c.path), value_path: after.renumber(c.value_path) }
+                : { ...c, path: after.renumber(c.path) })));
+            }).catch(() => setConflicts(list));
             setSync('failed');
           } else {
             setSync('failed');
@@ -308,7 +324,7 @@ export default function FillScreen() {
       },
     // L216.5: a storage failure while the answer is kept says so.
     )).catch(() => setSync('failed'));
-  }, [id, save, editMode, toast, t, noteReplaced]);
+  }, [id, save, editMode, toast, t, noteReplaced, definition]);
 
   useEffect(() => {
     flushRef.current = flush;
@@ -330,6 +346,7 @@ export default function FillScreen() {
       if (res.notModified) return;
       etagRef.current = res.etag;
       const remote = asAnswers(res.submission.answers, res.submission.definition);
+      const base = baselineRef.current;
       baselineRef.current = remote;
       noteReplaced(applyRollups(answersRef.current ?? {}, res.submission.rollups).replaced);
       if (res.submission.rollups) setRollups(res.submission.rollups);
@@ -339,21 +356,13 @@ export default function FillScreen() {
       naFlagsRef.current = polledNa;
       setNaFlags(polledNa);
       const pending = changedRef.current;
-      // A row just added and still blank stays on the screen (L332).
-      const sections = res.submission.definition?.sections;
-      if (pending.length === 0) {
-        formVersionRef.current = res.submission.form_version ?? formVersionRef.current;
-        const shown = keepBlankRows(sections, answersRef.current ?? {}, remote);
-        answersRef.current = shown;
-        setDraftAnswers(shown);
-      } else {
-        setDraftAnswers((cur) => {
-          const merged = cur ? mergeRemoteAnswers(cur, keepBlankRows(sections, cur, remote), pending).merged : remote;
-          answersRef.current = merged;
-          return merged;
-        });
-        flush(); // connectivity is back — replay pending changes
-      }
+      // The screen's rows the server has not got yet go after its rows (L334.4).
+      const merged = afterPoll(res.submission.definition?.sections, answersRef.current ?? {}, base, remote, pending);
+      changedRef.current = merged.pending;
+      answersRef.current = merged.answers;
+      setDraftAnswers(merged.answers);
+      if (pending.length === 0) formVersionRef.current = res.submission.form_version ?? formVersionRef.current;
+      else flush(); // connectivity is back — replay pending changes
       if (res.submission.last_edit?.user_name) setUpdatedBy(res.submission.last_edit.user_name);
     } catch {
       // poll failure is silent — the next tick retries
@@ -406,12 +415,14 @@ export default function FillScreen() {
     setNaFlags(marks);
     answersRef.current = next;
     setDraftAnswers(next);
-    changedRef.current = paths;
+    // What was typed beside the conflicts is still waiting (L334.7).
+    const decided = new Set(list.flatMap((c) => (isMarkConflict(c) ? [c.path, c.value_path] : [c.path])));
+    changedRef.current = [...new Set([...changedRef.current.filter((p) => !decided.has(p)), ...paths])];
     resolvedRef.current = resolved;
     setConflicts(null);
     setSync('idle');
     // Every choice was "theirs" and nothing is left to send: nothing is waiting either.
-    if (paths.length === 0 && id) void clearQueue(id);
+    if (changedRef.current.length === 0 && id) void clearQueue(id);
     flush();
   };
 
@@ -468,6 +479,7 @@ export default function FillScreen() {
 
   const onRemoveRow = useCallback(
     (sectionKey: string, index: number) => {
+      removedRef.current.add(sectionKey);
       setDraftAnswers((current) => {
         const next: Answers = JSON.parse(JSON.stringify(current ?? {}));
         const rows: unknown[] = Array.isArray(next[sectionKey]) ? [...next[sectionKey]] : [];

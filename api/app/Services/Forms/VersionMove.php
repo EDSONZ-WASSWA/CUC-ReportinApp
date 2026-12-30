@@ -307,7 +307,7 @@ final class VersionMove
      * or is the draft's own.
      *
      * @param  list<string>|null  $changedPaths
-     * @return array{answers: array<string, mixed>, paths: list<string>, removed: array<string, mixed>, dropped: list<string>, old_answers: array<string, mixed>, from: int, from_id: int}|null
+     * @return array{answers: array<string, mixed>, paths: list<string>, removed: array<string, mixed>, dropped: list<string>, old_answers: array<string, mixed>, from: int, from_id: int, dropped_rows: array<string, list<int>>}|null
      */
     public static function mapSave(Submission $submission, int $clientVersion, array $clientAnswers, ?array $changedPaths): ?array
     {
@@ -324,7 +324,9 @@ final class VersionMove
         $new = new Definition($current->definition ?? []);
         // L330.2: a save with changed paths keeps the client's rows where they are (a cleared row
         // included), so each path still names its row once carried; blank rows are dropped after.
-        $oldAnswers = SubmissionService::sanitiseAnswers($old, $clientAnswers, $submission, asSent: $changedPaths !== null);
+        // L334: a whole document's blank rows are dropped here; the save reports them.
+        $droppedRows = [];
+        $oldAnswers = SubmissionService::sanitiseAnswers($old, $clientAnswers, $submission, $changedPaths !== null, $droppedRows);
         $carried = self::carry($old, $new, $oldAnswers);
         $map = self::pathMap($old, $new);
 
@@ -351,6 +353,7 @@ final class VersionMove
         return [
             'answers' => $carried['answers'], 'paths' => array_values(array_unique($paths)), 'removed' => $removed,
             'dropped' => $dropped, 'old_answers' => $oldAnswers, 'from' => (int) $from->version, 'from_id' => (int) $from->id,
+            'dropped_rows' => $droppedRows,
         ];
     }
 

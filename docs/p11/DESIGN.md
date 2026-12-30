@@ -574,6 +574,44 @@ Two older faults and five nits were found. All but N5 are fixed with L331, becau
    - L329 and L331 state the rule, that a plain name never reads a table, and the app follows it. The server's second loop followed it; its first did not.
 2. **The rule.** The first look skips a key that is a table at that level (the definition's tables at the top, a block's tables inside a block), as the second loop does.
 3. **Proof.** A Pest case on `church_weekly`: `funds_remitted.cash` = 500 with the declaration table empty (`[]`) gives `grand_total` 500 plus the other parts, not blank. A block case in `RowCalcVectorsTest` covers the same for a block. The L322 and row-vector files are run once.
+**L334. After a save the app works from facts, not guesses (the review of 44a21fd, 76ee8b1 and 83ce3a5, 30 December 2026: changes required, 2 major).** 76ee8b1 and 83ce3a5 are right as they stand. The faults are in the app's after-save logic. It guessed which rows the server had dropped, and it compared values with the server's copy. Each guess has now failed in a new way: L329, L331, L332 and the two below. So the rule changes from comparing values to two facts: what was sent, and what the server says it dropped.
+1. **The faults:**
+   - **Major 1, a doubled or lost row (a regression from L332.1).** The app treated the first blank rows on the screen as the ones the server dropped.
+     - Two new rows, the second typed in and changed again during the save, came back as [A, B, C, D100, D150].
+     - A row cleared during a save that cleared another row was never sent, and the report saved itself without end.
+   - **Major 2, `stewardship_q` saves itself without end.** The calculator wrote an empty object into every block for each missing inner section. The server does not store empty sections, so about 6 paths per church stayed "changed" against absent ones, every 1.5 s. L332.2 spread this to `_district`.
+   - **Minor 1.** A value the server stores in another form, such as `''` as null or a trimmed trailing space, stayed changed for ever.
+   - **Minor 2.** A 409 dropped what was typed while the save was in flight.
+   - **Minor 3.** The app applied L333 only at the top level.
+2. **The server says which rows it dropped.** The save response, and the response for each queued offline save, carries `dropped_rows`: for each repeating table, the old row numbers it dropped (`<section>` or `<section>.<block>.<table>`, as L330.1 names them). It is written in the contract first. The app never works out for itself which rows the server dropped.
+3. **A sent value that has not changed since is settled.** The app keeps a copy of the answers as sent.
+   - After the save, a sent path whose value on screen still equals the copy is settled, and the server's value replaces it. Only what changed after the send stays changed.
+   - So no difference of form (`''` and null, a trimmed space, an empty section, key order or a calculated cell) can keep a path changed. This replaces the value comparisons of L331.3 and L332.1.
+4. **Rows after a save:**
+   - A dropped row is trailing when every row after it in what was sent was dropped too. A trailing dropped row stays on the screen after the server's rows, so Add row's row does not vanish (L332.1).
+   - Any other dropped row, such as a cleared middle row, leaves the screen (L327.2).
+   - Every path still changed in that table is renumbered to the server's rows: minus the dropped rows before it; a kept trailing row takes the numbers after the server's rows.
+   - If a still-changed path lies in a middle row the server dropped (the row was typed in again during the save), the whole table is sent next time, as the screen shows it.
+   - After a poll, the screen's unsent trailing rows go after the server's rows, never in place of a row a co-editor added (N1).
+5. **What counts as blank is the server's rule.** Where the app still asks whether a row is blank (Add row does not save by itself):
+   - an input is a column without `calc` or `read_only`;
+   - an empty list counts as filled;
+   - a seeded row is never blank.
+   These are the rules of `SubmissionService` (L327.2).
+6. **The calculator never writes empty sections.** It works on a copy, and writes back only what holds a value: no empty inner section in a block and no `_totals` with no figure (Major 2).
+7. **A 409 keeps the user's later typing.** The conflict paths stay changed, and so does every path not in the sent set (Minor 2).
+8. **The search applies L333 at every level** (Minor 3). The app runs the server's two L333 cases (the empty declaration and the same-named block table) with the same expected values.
+9. **Kept:** N2 (`prev` inside a block reads the form's previous answers; no published block formula uses `prev`) and N3 (`renumberRows` keeps stored order). Both are recorded so they are known.
+10. **Proof:**
+    - **Pest:** the save response carries `dropped_rows` for a cleared middle row and for a trailing blank row, and for a block's table; the queued offline save carries it too.
+    - **Vitest:**
+      - the reviewer's scenarios A (stores [A, B, C, D150], no doubled row) and B (B's clear is sent, then no more saves);
+      - a `stewardship_q` keystroke sends only the typed path, and after the save nothing more is sent, in church and district scope;
+      - `''` and a trailing space settle after one save;
+      - a 409 keeps what was typed during the flight;
+      - the two L333 cases;
+      - a poll after a co-editor added a row keeps both rows.
+    - **Real tests on 8021:** 13 and 14 again, since the save path changed, plus a district-scope `stewardship_q` that saves exactly once per edit.
 
 ## 3. The proposal for the owner and the Executive Treasurer (D1)
 

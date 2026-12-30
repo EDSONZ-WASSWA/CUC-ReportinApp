@@ -502,7 +502,10 @@ final class SubmissionService
      *                                             `$changedPaths` names as `na_flags.<key>` are read; true sets a mark, false lifts it
      * @param  list<string>|null  $resolvedPaths
      */
-    public static function saveDraft(Submission $submission, array $clientAnswers, ?array $naFlags = null, ?User $editor = null, ?array $changedPaths = null, ?int $baseVersion = null, ?array $resolvedPaths = null, ?int $formVersion = null): Submission
+    /**
+     * @param  array<string, list<int>>|null  $droppedRows  set to the rows the save dropped as blank, by table path (L334)
+     */
+    public static function saveDraft(Submission $submission, array $clientAnswers, ?array $naFlags = null, ?User $editor = null, ?array $changedPaths = null, ?int $baseVersion = null, ?array $resolvedPaths = null, ?int $formVersion = null, ?array &$droppedRows = null): Submission
     {
         // L209.6: a sent report changes only through POST /submissions/{id}/edits (with base_version).
         // This is the fast path; the locked row below decides.
@@ -555,7 +558,9 @@ final class SubmissionService
             }
 
             $moved = [];
-            $sanitised = self::applyPaths($submission, $clientAnswers, $changedPaths, $moved);
+            // L334: a save across a version move dropped the blank rows of a whole document there.
+            $dropped = $offline['dropped_rows'] ?? [];
+            $sanitised = self::applyPaths($submission, $clientAnswers, $changedPaths, $moved, $dropped);
             if ($changedPaths !== null && $editor) {
                 // L330.1 (D66): the rows a dropped blank row moved count as changed by this save, so
                 // a concurrent edit naming one of them is a conflict, not a stray part-row.
@@ -601,12 +606,13 @@ final class SubmissionService
                 self::notifyMerged($submission, $editor, $mergedWith, $conflicts, $resolvedPaths ?? []);
             }
 
-            return [$submission->refresh(), $conflicts];
+            return [$submission->refresh(), $conflicts, $dropped];
         });
-        [$saved, $conflicts] = $result;
+        [$saved, $conflicts, $dropped] = $result;
+        $droppedRows = self::droppedRows($dropped);
         if ($conflicts !== []) {
             // What merged is committed; the client chooses for the remaining paths and re-sends.
-            throw new DraftConflictException($conflicts, $saved->answers_version);
+            throw new DraftConflictException($conflicts, $saved->answers_version, $droppedRows);
         }
 
         return $saved;
@@ -722,18 +728,40 @@ final class SubmissionService
     }
 
     /**
+     * L334: the dropped rows by table path, each an ascending list of distinct row numbers.
+     *
+     * @param  array<string, list<int>>  $dropped
+     * @return array<string, list<int>>
+     */
+    private static function droppedRows(array $dropped): array
+    {
+        $out = [];
+        foreach ($dropped as $path => $rows) {
+            $rows = array_values(array_unique(array_map('intval', $rows)));
+            sort($rows);
+            if ($rows !== []) {
+                $out[(string) $path] = $rows;
+            }
+        }
+        ksort($out);
+
+        return $out;
+    }
+
+    /**
      * Sanitised answers after applying the client's payload to the stored answers: full replace
      * without paths, otherwise only the listed paths. Server-owned structure survives.
      *
      * @param  list<string>|null  $changedPaths
      * @param  list<string>  $moved  set to the row paths that dropping blank rows moved or removed (L330.1)
+     * @param  array<string, list<int>>  $dropped  set to the rows dropped as blank, by table path (L334)
      */
-    public static function applyPaths(Submission $submission, array $clientAnswers, ?array $changedPaths, array &$moved = []): array
+    public static function applyPaths(Submission $submission, array $clientAnswers, ?array $changedPaths, array &$moved = [], array &$dropped = []): array
     {
         $definition = new Definition($submission->formVersion->definition);
         // L327.2: with paths, the client's rows keep their keys and a cleared row stays (blank), so
         // each path reads the row it names; blank rows are dropped once the paths are applied.
-        $sanitised = self::sanitise($definition, $clientAnswers, $submission, asSent: $changedPaths !== null);
+        $sanitised = self::sanitise($definition, $clientAnswers, $submission, $changedPaths !== null, $dropped);
 
         if ($changedPaths !== null) {
             $base = $submission->answers ?? [];
@@ -748,7 +776,7 @@ final class SubmissionService
                     self::removePath($base, (string) $path);
                 }
             }
-            $sanitised = self::dropBlankRows($definition, $base, $moved);
+            $sanitised = self::dropBlankRows($definition, $base, $moved, '', $dropped);
         }
 
         // Structural rows the server owns (church register rows) survive every save.
@@ -1192,9 +1220,12 @@ final class SubmissionService
      * it again). L330.1: `$moved` gets the path of every row whose place changed or that was
      * dropped, from the first such row to the table's old end.
      *
+     * L334: `$dropped` gets, by table path, the old number of each row dropped.
+     *
      * @param  list<string>  $moved
+     * @param  array<string, list<int>>  $dropped
      */
-    private static function dropBlankRows(Definition $definition, array $answers, array &$moved = [], string $prefix = ''): array
+    private static function dropBlankRows(Definition $definition, array $answers, array &$moved = [], string $prefix = '', array &$dropped = []): array
     {
         foreach ($definition->sections() as $section) {
             $key = $section['key'];
@@ -1206,7 +1237,7 @@ final class SubmissionService
                 $inner = $definition->blockDefinition($section);
                 foreach ($answers[$key] as $blockKey => $block) {
                     if (is_array($block) && ! in_array((string) $blockKey, ['_meta', '_totals'], true)) {
-                        $answers[$key][$blockKey] = self::dropBlankRows($inner, $block, $moved, "{$prefix}{$key}.{$blockKey}.");
+                        $answers[$key][$blockKey] = self::dropBlankRows($inner, $block, $moved, "{$prefix}{$key}.{$blockKey}.", $dropped);
                     }
                 }
 
@@ -1256,6 +1287,8 @@ final class SubmissionService
                 }
                 if ($filled) {
                     $rows[] = $row;
+                } else {
+                    $dropped["{$prefix}{$key}"][] = is_int($rowKey) ? $rowKey : $index;
                 }
             }
             foreach (array_keys($touched) as $place) {
@@ -1940,9 +1973,9 @@ final class SubmissionService
 
     /** The answers as a save keeps them for the definition (undeclared, calculated and read-only values dropped). */
     /** @param  bool  $asSent  the client's rows keep their keys and blank rows stay (a save with changed paths, L327.2) */
-    public static function sanitiseAnswers(Definition $definition, array $clientAnswers, Submission $submission, bool $asSent = false): array
+    public static function sanitiseAnswers(Definition $definition, array $clientAnswers, Submission $submission, bool $asSent = false, ?array &$dropped = null): array
     {
-        return self::sanitise($definition, $clientAnswers, $submission, $asSent);
+        return self::sanitise($definition, $clientAnswers, $submission, $asSent, $dropped);
     }
 
     /**
@@ -1951,7 +1984,8 @@ final class SubmissionService
      *
      * @return array<string, mixed>
      */
-    private static function sanitise(Definition $definition, array $clientAnswers, Submission $submission, bool $asSent = false): array
+    /** @param  array<string, list<int>>|null  $dropped  set to the rows dropped as blank, by table path (L334) */
+    private static function sanitise(Definition $definition, array $clientAnswers, Submission $submission, bool $asSent = false, ?array &$dropped = null, string $prefix = ''): array
     {
         $out = [];
         $scalarTypes = [];
@@ -1982,7 +2016,7 @@ final class SubmissionService
                     if (! is_array($block) || $blockKey === '_totals') {
                         continue;
                     }
-                    $sanitisedBlock = self::sanitise($inner, $block, $submission, $asSent);
+                    $sanitisedBlock = self::sanitise($inner, $block, $submission, $asSent, $dropped, "{$prefix}{$sectionKey}.{$blockKey}.");
                     // Block metadata is server-owned; the inner sanitise sees it as undeclared keys.
                     foreach ($block as $k => $v) {
                         if (str_starts_with((string) $k, '_') && $k !== '_meta') {
@@ -2056,6 +2090,9 @@ final class SubmissionService
                     }
                     if ($anyValue || ! empty($section['derive_rows']) || $asSent) {
                         $rowsOut[$at] = $rowOut;
+                    } else {
+                        // L334: the row's number as the client sent it.
+                        $dropped["{$prefix}{$sectionKey}"][] = is_int($inputKey) ? $inputKey : $index;
                     }
                     // fully blank rows are dropped entirely (spec 9.3) — except on derived
                     // tables, where position in the list must stay aligned with the source,
