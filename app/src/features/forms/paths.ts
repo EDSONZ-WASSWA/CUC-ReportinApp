@@ -63,8 +63,9 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
-/** A table's rows: objects, at least one of them with an id. */
-const isRowList = (v: unknown): v is Node[] => Array.isArray(v) && v.every(isPlainObject) && v.some((row) => typeof row._row === 'string');
+/** A list of rows (a repeating table); a choice list holds no objects. */
+const isRows = (v: unknown) => Array.isArray(v) && v.some(isPlainObject);
+const allNamed = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((row) => isPlainObject(row) && typeof row._row === 'string'));
 
 function equal(a: unknown, b: unknown): boolean {
   // L335: `''`, null and absent are the same value.
@@ -92,8 +93,10 @@ export function diffPaths(prev: Answers, next: Answers, prefix = ''): string[] {
     if (equal(before, after)) continue;
     if (isPlainObject(before) && isPlainObject(after)) {
       paths.push(...diffPaths(before, after, path));
-    } else if ((isRowList(before) && (after === undefined || Array.isArray(after))) || (isRowList(after) && (before === undefined || Array.isArray(before)))) {
-      paths.push(...diffRows((before ?? []) as Node[], (after ?? []) as Node[], path));
+    } else if ((isRows(before) || isRows(after)) && (before === undefined || Array.isArray(before)) && (after === undefined || Array.isArray(after))) {
+      if (allNamed(before) && allNamed(after)) paths.push(...diffRows((before ?? []) as Node[], (after ?? []) as Node[], path));
+      // A row without an id is never named by its place (L336): the table goes whole.
+      else if (!sameUnnamed((before ?? []) as Node[], (after ?? []) as Node[])) paths.push(path);
     } else if (Array.isArray(before) && Array.isArray(after)) {
       const max = Math.max(before.length, after.length);
       for (let i = 0; i < max; i++) {
@@ -109,9 +112,11 @@ export function diffPaths(prev: Answers, next: Answers, prefix = ''): string[] {
   return paths;
 }
 
+const sameUnnamed = (before: Node[], after: Node[]) =>
+  before.length === after.length && before.every((row, i) => diffPaths(row, after[i]!).length === 0);
+
 function diffRows(before: Node[], after: Node[], path: string): string[] {
-  // A row without an id (a copy saved before rows had one) keeps its place as its name.
-  const named = (rows: Node[]) => new Map(rows.map((row, i) => [typeof row._row === 'string' ? `~${row._row}` : String(i), row]));
+  const named = (rows: Node[]) => new Map(rows.map((row) => [`~${row._row}`, row]));
   const was = named(before);
   const is = named(after);
   return [...new Set([...was.keys(), ...is.keys()])].flatMap((name) => {

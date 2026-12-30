@@ -14,7 +14,7 @@ import { fillLayout } from '../fillLayout';
 import { groupDigits } from '../numberFormat';
 import { label, type FieldDef } from '../types';
 import { FieldFocus } from '../fieldFocus';
-import { numericText, typedValue } from '../typedInput';
+import { draftAfterBlur, halfTypedKey, numericText, shownDraft, typedValue, type Draft } from '../typedInput';
 import type { RollupMeta } from '../rollups';
 import { GiverCell } from '../../treasury/live/GiverCell';
 
@@ -45,17 +45,20 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const [focused, setFocused] = useState(false);
-  const [draft, setDraft] = useState<string | null>(null);
+  // The text as typed, and the value it stands over: a value that arrives from elsewhere replaces it.
+  const [draft, setDraft] = useState<Draft>(null);
   const cursor = useContext(FieldFocus);
   const width = useViewportWidth();
   const layout = fillLayout(width);
   const type = normType(field.type);
   const inputHeight = compact && !layout.fixedChrome ? 40 : layout.inputMinHeight;
   const issue = !error ? fieldIssue(field, value) : null;
-  const shownError = error ?? (issue ? t(issue.key, issue.params ?? {}) : undefined);
   const isCalculated = Boolean(field.calc) || type === 'auto' || field.read_only === true;
   const disabled = readOnly || locked || na === true || isCalculated;
   const showValue = value === null || value === undefined || value === '' ? '' : String(value);
+  const typing = shownDraft(draft, focused, showValue);
+  const halfTyped = !focused && typing !== null ? halfTypedKey(type, typing) : null;
+  const shownError = error ?? (halfTyped ? t(halfTyped) : issue ? t(issue.key, issue.params ?? {}) : undefined);
 
   if (rollup?.locked) {
     // The report's own figure: on a sent report it stays as sent, while `rollup` holds what the weeks add up to today.
@@ -225,7 +228,7 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
       <View style={styles.row}>
         <TextInput
           // Thousand separators while reading; the raw digits while editing. The stored value stays a plain number.
-          value={focused && draft !== null ? draft : NUMERIC.has(type) && !focused ? groupDigits(showValue, i18n.language) : showValue}
+          value={typing !== null ? typing : NUMERIC.has(type) && !focused ? groupDigits(showValue, i18n.language) : showValue}
           editable={!disabled}
           onChangeText={(text) => {
             if (!HELD.has(type)) {
@@ -234,7 +237,8 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
             }
             // The field shows what is typed; the form gets it once it is complete and valid.
             const shown = NUMERIC.has(type) ? numericText(type, text) : type === 'month' ? maskMonth(text) : text;
-            setDraft(shown);
+            if (shown === null) return;
+            setDraft({ text: shown });
             const next = typedValue(type, shown);
             if (next !== undefined) onChange(next);
           }}
@@ -255,7 +259,8 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
           }}
           onBlur={() => {
             setFocused(false);
-            setDraft(null);
+            // Half-typed text stays in the field, with its error, until it is a value or is cleared.
+            setDraft((d) => draftAfterBlur(type, d, showValue));
             cursor?.(false);
           }}
           style={[

@@ -1,7 +1,7 @@
 /**
  * L334, L335: what the screen holds and what stays to be sent once a save, a poll or a refused save has answered. The
  * app goes by facts: what was sent, what changed on the screen since, the rows the server says it dropped, and the
- * id of each row. A row is never matched by its place.
+ * id of each row. A row is never matched by its place, and no save path names one by place.
  */
 import { editedPaths, isCalculatedPath } from './calculatedPaths';
 import { diffPaths, readPath, removePath, writePath } from './paths';
@@ -44,6 +44,9 @@ export function rowPath(path: string): { table: string; id: string; row: string;
   const table = parts.slice(0, at).join('.');
   return { table, id: parts[at]!.slice(1), row: `${table}.${parts[at]}`, column: parts.slice(at + 1).join('.') };
 }
+
+/** A poll's answer at or before the version the screen already has holds no newer answers (L336). */
+export const isOldAnswer = (polled: number | undefined, mine: number) => polled !== undefined && polled <= mine;
 
 /** One of the paths lies inside the other. */
 export const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
@@ -103,6 +106,20 @@ function isBlankRow(sections: SectionDef[] | undefined, table: string, row: Row)
   return (section.columns ?? []).every((c) => !!c.calc || !!c.read_only || isBlankValue(row[c.key]));
 }
 
+/** A path into a table that holds a row without an id, or that names a row by place, becomes the table's own (L336). */
+function byTable(answers: Answers, path: string): string {
+  const parts = path.split('.');
+  let node: unknown = answers;
+  for (let i = 0; i < parts.length; i++) {
+    if (Array.isArray(node) && node.some((r) => !!r && typeof r === 'object')) {
+      const rows = node as (Row | null)[];
+      if (/^\d+$/.test(parts[i]!) || !rows.every((r) => typeof r?._row === 'string')) return parts.slice(0, i).join('.');
+      node = rows.find((r) => `~${r!._row}` === parts[i]);
+    } else node = (node as Row | undefined)?.[parts[i]!];
+  }
+  return path;
+}
+
 /**
  * The paths a save sends now. Left out: the calculated ones, those of a conflict the user has not decided (L335.5),
  * and a row this device added that is still blank or was removed again before the server ever had it (L335.3).
@@ -116,7 +133,8 @@ export function sendable(input: {
   sentRows?: ReadonlySet<string>;
 }): string[] {
   const { sections, current, baseline, held = [], sentRows } = input;
-  const out = editedPaths(sections, input.changed).flatMap((path) => {
+  const out = editedPaths(sections, input.changed).flatMap((changed) => {
+    const path = byTable(current, changed);
     if (held.some((h) => overlaps(path, h))) return [];
     const at = rowPath(path);
     if (!at) return [path];
@@ -130,42 +148,11 @@ export function sendable(input: {
 }
 
 /**
- * A table stored before L335 has no row ids until a save or a version move gives them. Once the server names a row, the
- * screen's copies take that id for the row in the same place, and what waits under its index is named by it from then
- * on. The app never makes an id for a stored row: the server would take it for another row.
- */
-function withStoredIds<T extends { sections: SectionDef[] | undefined; local: Answers; server: Answers; sent?: Answers; base: Answers | null; seen?: Answers | null; changed: string[]; held?: string[]; focus?: string | null }>(input: T): T {
-  const named = (copy: Answers) => {
-    const out = clone(copy);
-    let any = false;
-    for (const table of tablesIn(input.sections, copy)) {
-      const theirs = rowsAt(input.server, table);
-      const taken = new Set(rowsAt(out, table).map((r) => r?._row));
-      rowsAt(out, table).forEach((row, i) => {
-        const id = theirs[i]?._row;
-        if (row && row._row === undefined && typeof id === 'string' && !taken.has(id)) {
-          row._row = id;
-          any = true;
-        }
-      });
-    }
-    return any ? out : copy;
-  };
-  const local = named(input.local);
-  const sent = input.sent && named(input.sent);
-  const base = input.base && named(input.base);
-  const seen = input.seen && named(input.seen);
-  if (local === input.local && sent === input.sent && base === input.base) return input;
-  const rename = (path: string) => byRowId(local === input.local ? (sent ?? base ?? local) : local, path);
-  return { ...input, local, sent, base, seen, changed: input.changed.map(rename), held: input.held?.map(rename), focus: input.focus && rename(input.focus) };
-}
-
-/**
  * The screen under a newer server copy. Each row is the server's row with the same id, with the screen's still-changed
  * cells over it. A row the server does not hold stays only while this device added it and has not sent it, or while the
  * user has changed it (a conflict). After a save, `sent` is the copy that went: a value unchanged since is settled.
  */
-export function reconcile(raw: {
+export function reconcile(input: {
   sections: SectionDef[] | undefined;
   changed: string[];
   /** The server copy the screen was built on. */
@@ -184,7 +171,6 @@ export function reconcile(raw: {
   /** The path of the field being typed: nothing overwrites it. */
   focus?: string | null;
 }): { answers: Answers; dirty: string[]; conflicts: DeviceConflict[] } {
-  const input = withStoredIds(raw);
   const { sections, local, server, sent, held = [], focus } = input;
   const base = input.base ?? {};
   // Ids are unique, so the table's name (which a version move may change) does not matter.
@@ -261,7 +247,8 @@ export function reconcile(raw: {
   }
 
   // The field being typed is not overwritten; a change someone else made to it is a conflict.
-  const focused = focus && !isHeld(focus) && readPath(local, focus).found ? focus : null;
+  // A field in a row without an id is left to the whole table's own path (L336).
+  const focused = focus && !isHeld(focus) && readPath(local, focus).found && byTable(local, focus) === focus ? focus : null;
   if (focused) {
     const at = rowPath(focused);
     if (at && !rowById(server, at.table, at.id)) {
@@ -279,37 +266,34 @@ export function reconcile(raw: {
   const answers = clone(server);
   const tables = tablesIn(sections, local);
   for (const table of tables) {
+    const mineById = new Map(rowsAt(local, table).flatMap((r) => (typeof r?._row === 'string' ? [[r._row, r] as const] : [])));
     const theirs = rowsAt(server, table);
-    const byId = new Map(theirs.flatMap((r) => (typeof r._row === 'string' ? [[r._row, r] as const] : [])));
-    const onScreen = new Set<string>();
-    const rows: Row[] = [];
-    // A table stored before rows had ids keeps the server's order: its rows are named by their place.
-    const unnamed = theirs.some((r) => typeof r._row !== 'string');
-    if (unnamed) rows.push(...clone(theirs));
-    for (const mine of rowsAt(local, table)) {
-      if (typeof mine._row !== 'string' || byId.has(mine._row) && unnamed) continue;
-      const name = `${table}.~${mine._row}`;
-      onScreen.add(mine._row);
-      const stored = byId.get(mine._row);
+    const onServer = new Set(theirs.map((r) => r._row));
+    // The server's rows in its order (the paper's numbering), each with what is still the screen's.
+    const rows: Row[] = theirs.flatMap((stored) => {
+      const id = typeof stored._row === 'string' ? stored._row : null;
+      if (id === null) return [stored];
+      const name = `${table}.~${id}`;
+      const mine = mineById.get(id);
+      // Removed here and not yet sent: it stays away.
+      if (!mine) return dirty.includes(name) ? [] : [stored];
       const changed = dirty.filter((p) => overlaps(p, name));
-      const typing = focused?.startsWith(`${name}.`) ? focused : null;
-      if (!stored) {
-        const unsent = !sentIds.has(mine._row) && !rowById(base, table, mine._row) && !dropped.has(mine._row);
-        if (unsent || changed.length > 0 || typing || isHeld(name)) rows.push(mine);
-      } else if (changed.includes(name)) {
-        rows.push(mine);
-      } else {
-        const row = clone(stored);
-        for (const path of [...changed, ...(typing ? [typing] : [])]) {
-          const cell = path.slice(name.length + 1);
-          if (cell in mine) row[cell] = clone(mine[cell]);
-          else delete row[cell];
-        }
-        rows.push(row);
+      if (changed.includes(name)) return [mine];
+      const row = clone(stored);
+      for (const path of [...changed, ...(focused?.startsWith(`${name}.`) ? [focused] : [])]) {
+        const cell = path.slice(name.length + 1);
+        if (cell in mine) row[cell] = clone(mine[cell]);
+        else delete row[cell];
       }
+      return [row];
+    });
+    // Then the rows only this screen has.
+    for (const [id, mine] of mineById) {
+      if (onServer.has(id)) continue;
+      const name = `${table}.~${id}`;
+      const unsent = !sentIds.has(id) && !rowById(base, table, id) && !dropped.has(id);
+      if (unsent || isHeld(name) || focused?.startsWith(`${name}.`) || dirty.some((p) => overlaps(p, name))) rows.push(mine);
     }
-    // Rows the screen does not have yet: a co-editor's. One removed here and not yet sent stays away.
-    if (!unnamed) rows.push(...theirs.filter((r) => !onScreen.has(r._row as string) && !dirty.includes(`${table}.~${r._row}`)));
     if (rows.length > 0 || readPath(server, table).found) writePath(answers, table, clone(rows));
   }
 

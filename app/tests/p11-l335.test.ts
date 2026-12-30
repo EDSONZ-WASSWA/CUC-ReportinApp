@@ -271,32 +271,3 @@ describe('an added row is sent once something is typed in it (review minor 2, N1
     expect(fieldLabelForPath({ sections }, `${at(cato)}.a`, { book: [akello, cato] })).toContain('2');
   });
 });
-
-describe('rows stored before they had ids (L335)', () => {
-  const [a, b] = [{ name: 'Akello', a: 1 }, { name: 'Bosa', a: 2 }];
-  const stored = { h: {}, book: [a, b] };
-
-  it('an edit sends the index path, and after the answer gives ids the next edit uses the id', () => {
-    const local = clone(stored);
-    writePath(local, 'book.1.a', 5);
-    const paths = diffPaths(stored, local);
-    expect(paths).toEqual(['book.1.a']);
-    const server = { h: {}, book: [{ ...a, _row: akello._row }, { ...b, a: 5, _row: bosa._row }] };
-    const sent = clone(local);
-    writePath(local, 'book.0.a', 7);
-    const after = reconcile({ sections, changed: [...paths, 'book.0.a'], base: stored, sent, sentPaths: paths, local, server });
-    expect(after.dirty).toEqual([`book.~${akello._row}.a`]);
-    expect(after.answers.book).toEqual([{ ...a, a: 7, _row: akello._row }, server.book[1]]);
-    const next = clone(after.answers);
-    writePath(next, `book.~${bosa._row}.a`, 6);
-    expect(diffPaths(server, next).sort()).toEqual([`book.~${akello._row}.a`, `book.~${bosa._row}.a`].sort());
-  });
-
-  it('a new row on such a table stays after the stored rows, and no stored row is given an id', () => {
-    const added = { _row: rowId(), name: 'Cato', a: 3 };
-    const local = { h: {}, book: [a, { ...b, a: 9 }, added] };
-    const after = reconcile({ sections, changed: diffPaths(stored, local), base: stored, local, server: clone(stored) });
-    expect(after.answers.book).toEqual([a, { ...b, a: 9 }, added]);
-    expect(after.dirty.sort()).toEqual([`book.~${added._row}`, 'book.1.a'].sort());
-  });
-});
