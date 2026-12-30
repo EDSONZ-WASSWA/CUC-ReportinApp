@@ -8,6 +8,7 @@ import { ApiError } from '../../lib/api';
 import { useConfig } from '../../lib/ConfigProvider';
 import { useTheme } from '../../lib/theme';
 import { GlassCard } from '../../ui/GlassCard';
+import { DatePicker } from '../../ui/DatePicker';
 import { NeuButton } from '../../ui/NeuButton';
 import { NeuInput } from '../../ui/NeuInput';
 import { NeuSelect } from '../../ui/NeuSelect';
@@ -126,7 +127,7 @@ function ItemForm({ refNode, node, disabled, onSaved }: { refNode: NodeRef; node
     const c = node as StructureChurch;
     return {
       name: c.name, type: c.type, sort: String(c.sort ?? 0), location: c.location ?? '', contact_name: c.contact_name ?? '',
-      contact_phone: c.contact_phone ?? '', contact_email: c.contact_email ?? '',
+      contact_phone: c.contact_phone ?? '', contact_email: c.contact_email ?? '', treasury_live_from: c.treasury_live_from ?? '',
     };
   };
   const [values, setValues] = useState<Record<string, string>>(initial);
@@ -137,7 +138,8 @@ function ItemForm({ refNode, node, disabled, onSaved }: { refNode: NodeRef; node
   const set = (k: string, v: string) => setValues((s) => ({ ...s, [k]: v }));
   const base = initial();
   const changed = Object.keys(values).filter((k) => values[k] !== base[k]);
-  const valid = values.name.trim() !== '' && (kind !== 'zone' || isZoneCode(values.code));
+  const liveFrom = values.treasury_live_from ?? '';
+  const valid = values.name.trim() !== '' && (kind !== 'zone' || isZoneCode(values.code)) && (liveFrom === '' || /^\d{4}-\d{2}-\d{2}$/.test(liveFrom));
 
   const save = (acknowledge: boolean) => {
     setError(null);
@@ -148,6 +150,7 @@ function ItemForm({ refNode, node, disabled, onSaved }: { refNode: NodeRef; node
       if (k === 'sort') body[k] = Number(v) || 0;
       else if (k === 'type' && kind === 'district') body[k] = v === '' ? null : v;
       else if (k === 'code') body[k] = v.trim().toUpperCase();
+      else if (k === 'treasury_live_from') body[k] = v === '' ? null : v;
       else body[k] = v.trim();
     }
     if (acknowledge) body.acknowledge_warnings = true;
@@ -206,6 +209,7 @@ function ItemForm({ refNode, node, disabled, onSaved }: { refNode: NodeRef; node
           {contactVisible(values.contact_name, !disabled) ? <NeuInput label={t('structure.contact_name')} value={values.contact_name} onChangeText={(v) => set('contact_name', v)} editable={!disabled} maxLength={120} /> : null}
           {contactVisible(values.contact_phone, !disabled) ? <NeuInput label={t('structure.contact_phone')} value={values.contact_phone} onChangeText={(v) => set('contact_phone', v)} editable={!disabled} keyboardType="phone-pad" error={fields.contact_phone?.[0]} /> : null}
           {contactVisible(values.contact_email, !disabled) ? <NeuInput label={t('structure.contact_email')} value={values.contact_email} onChangeText={(v) => set('contact_email', v)} editable={!disabled} keyboardType="email-address" autoCapitalize="none" maxLength={191} error={fields.contact_email?.[0]} /> : null}
+          <DatePicker label={t('p11.workspace.start_date')} value={values.treasury_live_from} onChange={(v) => set('treasury_live_from', v)} disabled={disabled} clearable helper={t('p11.workspace.start_hint')} error={fields.treasury_live_from?.[0]} />
         </>
       ) : null}
       <ErrorLine>{error}</ErrorLine>

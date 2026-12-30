@@ -9,13 +9,15 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import i18n from '../i18n';
 import { AuthProvider, useAuth } from '../lib/auth';
 import { ConfigProvider } from '../lib/ConfigProvider';
 import { getLocalPreferences } from '../lib/preferences';
 import { ThemeProvider, useTheme } from '../lib/theme';
-import { ToastProvider } from '../ui/ToastProvider';
+import { ToastProvider, useToast } from '../ui/ToastProvider';
+import { onRollupIgnored } from '../offline/send';
 import { WebGlobalStyles } from '../ui/WebGlobalStyles';
 
 const queryClient = new QueryClient({
@@ -46,6 +48,14 @@ function ThemedStatusBar() {
   return <StatusBar style={resolved === 'dark' ? 'light' : 'dark'} />;
 }
 
+/** L307.4: a value typed offline into a field the weekly reports fill is not dropped without a word. */
+function IgnoredValuesNotice() {
+  const toast = useToast();
+  const { t } = useTranslation();
+  useEffect(() => onRollupIgnored((count) => toast.info(t('p11.rollup.ignored_offline', { count }))), [toast, t]);
+  return null;
+}
+
 export default function RootLayout() {
   // Bundled fonts only (spec 7.1) — the google-fonts packages embed .ttf assets,
   // so the app makes zero runtime font requests.
@@ -70,6 +80,7 @@ export default function RootLayout() {
           <WebGlobalStyles />
           <ToastProvider>
           <ThemedStatusBar />
+          <IgnoredValuesNotice />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: 'transparent' } }}>
             <Stack.Screen name="index" />
             <Stack.Screen name="login" />

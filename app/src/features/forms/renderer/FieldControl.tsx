@@ -13,6 +13,7 @@ import { choiceMode, displayNumber, fieldIssue, maskMonth, normType, orderedSele
 import { fillLayout } from '../fillLayout';
 import { groupDigits } from '../numberFormat';
 import { label, type FieldDef } from '../types';
+import type { RollupMeta } from '../rollups';
 import { GiverCell } from '../../treasury/live/GiverCell';
 
 export type ControlProps = {
@@ -27,12 +28,16 @@ export type ControlProps = {
   compact?: boolean;
   /** A line under a read-only value (the sender's name preview on an auto field, L135). */
   hint?: string;
+  /** L307.4: the server fills this figure from the confirmed weekly reports; it cannot be typed. */
+  rollup?: RollupMeta;
+  /** The different figure that was here before the weekly reports' figure took its place. */
+  replaced?: unknown;
 };
 
 const NUMERIC = new Set(['integer', 'decimal', 'percent', 'currency']);
 
 /** One control per field type (spec 9.2). Neumorphic inset input, 1px border, error style. */
-export function FieldControl({ field, value, onChange, onToggleNa, na, locked, readOnly, error, compact, hint }: ControlProps) {
+export function FieldControl({ field, value, onChange, onToggleNa, na, locked, readOnly, error, compact, hint, rollup, replaced }: ControlProps) {
   const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const [focused, setFocused] = useState(false);
@@ -45,6 +50,24 @@ export function FieldControl({ field, value, onChange, onToggleNa, na, locked, r
   const isCalculated = Boolean(field.calc) || type === 'auto' || field.read_only === true;
   const disabled = readOnly || locked || na === true || isCalculated;
   const showValue = value === null || value === undefined || value === '' ? '' : String(value);
+
+  if (rollup?.locked) {
+    // The report's own figure: on a sent report it stays as sent, while `rollup` holds what the weeks add up to today.
+    const figure = showValue === '' ? '—' : displayNumber(field, type, showValue, i18n.language);
+    const today = rollup.value === null ? null : String(Number(rollup.value));
+    const moved = today !== null && showValue !== '' && Number(today) !== Number(showValue);
+    return (
+      <View style={styles.wrap}>
+        <View accessible accessibilityLabel={`${label(field.label) || field.key}: ${figure}`} style={[fieldBox(theme, {}), styles.input, styles.readonly, { backgroundColor: theme.hover, borderColor: theme.border }, compact && styles.compact]}>
+          <Text style={[styles.readonlyText, { color: theme.text }]}>{figure}</Text>
+        </View>
+        <Text style={[styles.lockHint, { color: theme.textSoft }]}>{t('p11.rollup.from_weekly', { n: rollup.weeks_final, m: rollup.weeks_expected })}</Text>
+        {moved ? <Text style={[styles.lockHint, { color: theme.textSoft }]}>{t('p11.rollup.today', { value: displayNumber(field, type, today, i18n.language) })}</Text> : null}
+        {replaced !== undefined ? <Text accessibilityRole="alert" style={[styles.lockHint, { color: theme.text }]}>{t('p11.rollup.replaced', { value: displayNumber(field, type, String(replaced), i18n.language) })}</Text> : null}
+        {shownError ? <Text accessibilityRole="alert" style={[styles.error, { color: theme.danger }]}>{shownError}</Text> : null}
+      </View>
+    );
+  }
 
   if (type === 'yes_no' || type === 'declaration') {
     const strVal = value === true || value === 'yes' || value === 'true' ? 'yes' : value === false || value === 'no' || value === 'false' ? 'no' : null;

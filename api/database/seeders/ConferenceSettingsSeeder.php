@@ -66,7 +66,7 @@ class ConferenceSettingsSeeder extends Seeder
         ['key' => 'camp_meeting_expense', 'label' => ['en' => 'Camp Meeting Expense'], 'kind' => 'local', 'order' => 100, 'active' => true],
         ['key' => 'hope_channel', 'label' => ['en' => 'Hope Channel'], 'kind' => 'trust', 'order' => 110, 'active' => true],
         ['key' => 'hope_tv', 'label' => ['en' => 'Hope TV'], 'kind' => 'trust', 'order' => 120, 'active' => true],
-        ['key' => 'cuc_media_center', 'label' => ['en' => 'CUC Media Center'], 'kind' => 'trust', 'order' => 130, 'active' => true],
+        ['key' => 'cuc_media_center', 'label' => ['en' => 'CUC Media Centre'], 'kind' => 'trust', 'order' => 130, 'active' => true],
         ['key' => 'adra', 'label' => ['en' => 'ADRA'], 'kind' => 'trust', 'order' => 140, 'active' => true],
         ['key' => 'local_offering', 'label' => ['en' => 'Local Offering'], 'kind' => 'local', 'order' => 150, 'active' => true],
     ];

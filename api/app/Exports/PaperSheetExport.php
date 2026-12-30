@@ -150,6 +150,17 @@ class PaperSheetExport implements FromArray, WithEvents, WithStrictNullCompariso
 
     private function sectionTitle(array $block): void
     {
+        // Phase 11 (P54): a page that is a paper of its own repeats the letterhead above its title.
+        if (! empty($block['letterhead'])) {
+            $this->blankUnlessTop();
+            $this->line((string) ($this->paper['letterhead']['conference'] ?? ''), ['font' => ['bold' => true, 'size' => 12]], 'center');
+            foreach ($this->paper['letterhead']['lines'] ?? [] as $line) {
+                $this->line((string) $line, ['font' => ['size' => 9]], 'center');
+            }
+            $this->line((string) ($block['title'] ?? ''), ['font' => ['bold' => true, 'size' => 13]], 'center');
+
+            return;
+        }
         $text = PaperPrint::sectionHeading($block);
         if (! empty($block['review_panel']) && ($label = (string) ($this->paper['letterhead']['office_use_label'] ?? '')) !== '') {
             $text .= ' '.$label;

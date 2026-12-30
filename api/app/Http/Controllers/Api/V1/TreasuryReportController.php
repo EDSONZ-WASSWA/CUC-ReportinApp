@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Church;
 use App\Models\District;
+use App\Models\Form;
 use App\Models\Period;
+use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\GivingAccess;
 use App\Services\Structure\StructureTimeline;
@@ -50,7 +52,8 @@ class TreasuryReportController extends Controller
         $churchIds = StructureTimeline::churchIds((int) $district->id, $today);
         $allowed = $user->can('treasury.workspace')
             || ($user->hasPermissionTo('reports.sign_off') && $user->currentDistrictIds()->contains((int) $district->id))
-            || array_intersect($churchIds, TreasuryAccess::auditedChurchIds($user)) !== [];
+            || array_intersect($churchIds, TreasuryAccess::auditedChurchIds($user)) !== []
+            || self::ownsWeeklyForm($user);
         abort_unless($allowed, 403);
         $report = TreasuryReports::analysis($district, (int) $data['year']);
         $name = 'analysis-'.$district->id.'-'.$data['year'].'.'.$format;
@@ -60,5 +63,18 @@ class TreasuryReportController extends Controller
             'xlsx' => TreasuryDocument::xlsx($report['document'], $name),
             default => response()->json($report),
         };
+    }
+
+    /**
+     * The contract's last audience of the analysis: a person posted today to the unit that owns a
+     * weekly treasury form (the Executive Treasurer's office for the proposal). Never an IT admin
+     * or system owner (D37): the analysis carries the churches' figures.
+     */
+    private static function ownsWeeklyForm(User $user): bool
+    {
+        $units = $user->currentUnitIds();
+
+        return $units->isNotEmpty() && ! $user->holdsAdminRole()
+            && Form::query()->where('filler', 'treasury')->where('cycle', 'weekly')->whereIn('department_id', $units)->exists();
     }
 }

@@ -709,11 +709,14 @@ final class PaperData
                 if ($pageBlocks === []) {
                     continue;
                 }
-                if ($blocks !== []) {
+                $later = $blocks !== [];
+                if ($later) {
                     $blocks[] = ['kind' => 'page_break'];
                 }
                 if (($title = self::label($page['title'] ?? null)) !== '') {
-                    $blocks[] = self::sectionTitle(['key' => null, 'title' => $title], null);
+                    // Phase 11 (P54): a titled page after the first is a paper of its own (the cash
+                    // declaration): it prints the conference letterhead again with its title under it.
+                    $blocks[] = self::sectionTitle(['key' => null, 'title' => $title], null) + ['page_title' => true, 'letterhead' => $later];
                 }
                 array_push($blocks, ...$pageBlocks);
             }
@@ -1086,8 +1089,18 @@ final class PaperData
         $typed = array_values(array_filter($section['columns'] ?? [], fn ($c) => is_array($c) && isset($c['key'])));
         $numbered = ($section['row_numbers'] ?? true) !== false;
         $columns = $numbered ? [self::column('_no', __('cuc.print.no', [], self::$locale), self::noWidth($typed), 'center')] : [];
+        // Phase 11 (L302.5): a giver column with `gender_label` prints as the paper's two columns,
+        // the name and then the gender ("Name | Gender M/F").
+        $printCols = [];
+        $split = [];
         foreach ($typed as $c) {
             $columns[] = self::typedColumn($c);
+            $printCols[] = ['column' => $c, 'gender' => false];
+            if (($c['type'] ?? null) === 'giver' && ($genderLabel = self::label($c['gender_label'] ?? null)) !== '') {
+                $columns[] = self::column($c['key'].'__gender', $genderLabel, 0.5, 'center');
+                $printCols[] = ['column' => $c, 'gender' => true];
+                $split[$c['key']] = true;
+            }
         }
         $lead = $numbered ? 1 : 0;
 
@@ -1101,10 +1114,17 @@ final class PaperData
             }
             $n++;
             $cells = $numbered ? [self::cell((string) $n)] : [];
-            foreach ($typed as $c) {
-                $cells[] = self::typedCell($c, $row[$c['key']] ?? null);
-                if (($c['total'] ?? null) === 'sum' && is_numeric($row[$c['key']] ?? null)) {
-                    $sums[$c['key']] = ($sums[$c['key']] ?? 0) + $row[$c['key']];
+            foreach ($printCols as ['column' => $c, 'gender' => $gender]) {
+                $value = $row[$c['key']] ?? null;
+                if ($gender) {
+                    $cells[] = self::cell(is_array($value) && empty($value['loose']) && empty($value['anonymised'])
+                        ? self::nullable((string) ($value['gender'] ?? '')) : null);
+
+                    continue;
+                }
+                $cells[] = self::typedCell($c, isset($split[$c['key']]) && is_array($value) ? array_diff_key($value, ['gender' => true]) : $value);
+                if (($c['total'] ?? null) === 'sum' && is_numeric($value)) {
+                    $sums[$c['key']] = ($sums[$c['key']] ?? 0) + $value;
                 }
             }
             $rows[] = ['kind' => 'data', 'cells' => $cells];
@@ -1121,8 +1141,29 @@ final class PaperData
 
         $totals = null;
         if (collect($typed)->contains(fn ($c) => ($c['total'] ?? null) === 'sum') && $lead + count($typed) > 1) {
+            // Phase 11 (P57): the paper's own words for the row ("TOTAL CASH") span the number and
+            // the leading columns that have no total; without `totals_label` the row is unchanged.
+            $summed = fn (array $p) => ! $p['gender'] && ($p['column']['total'] ?? null) === 'sum';
+            $own = self::label($section['totals_label'] ?? null);
+            $span = $lead;
+            while ($span - $lead < count($printCols) - 1 && ! $summed($printCols[$span - $lead])) {
+                $span++;
+            }
+            if ($own !== '' && $span > 0) {
+                $cells = [['kind' => 'heading', 'text' => $own, 'colspan' => $span]];
+                foreach (array_slice($printCols, $span - $lead) as $p) {
+                    $cells[] = $summed($p) ? self::typedCell($p['column'], $sums[$p['column']['key']] ?? null, 'calc') : self::cell(null, 'value');
+                }
+
+                return self::table($meta, $columns, self::groupedHeader($columns, $lead, $section['column_groups'] ?? []), $rows, ['cells' => $cells]);
+            }
             $cells = $lead > 0 ? [['kind' => 'heading', 'text' => __('cuc.print.total', [], self::$locale), 'colspan' => $lead]] : [];
-            foreach ($typed as $i => $c) {
+            foreach ($printCols as $i => ['column' => $c, 'gender' => $gender]) {
+                if ($gender) {
+                    $cells[] = self::cell(null, 'value');
+
+                    continue;
+                }
                 if ($lead === 0 && $i === 0 && ($c['total'] ?? null) !== 'sum') {
                     $cells[] = ['kind' => 'heading', 'text' => __('cuc.print.total', [], self::$locale)];
 

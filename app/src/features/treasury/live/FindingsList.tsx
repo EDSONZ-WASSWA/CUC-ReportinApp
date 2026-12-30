@@ -14,17 +14,17 @@ import { giverText } from './model';
  * Audit findings (L310.4): the note, the proposed correction, and the step that is the caller's: the treasurer
  * accepts or disputes an open one; the district pastor or an associate confirms the answered one.
  */
-export function FindingsList({ findings, openReport }: { findings: readonly Finding[]; openReport?: boolean }) {
+export function FindingsList({ findings, openReport, describe }: { findings: readonly Finding[]; openReport?: boolean; describe?: (path: string) => string | null }) {
   return (
     <View>
-      {findings.map((f) => <FindingCard key={f.id} finding={f} openReport={openReport} />)}
+      {findings.map((f) => <FindingCard key={f.id} finding={f} openReport={openReport} describe={describe} />)}
     </View>
   );
 }
 
 const TONE = { open: 'due_soon', accepted: 'draft', disputed: 'returned', closed: 'received' } as const;
 
-function FindingCard({ finding: f, openReport }: { finding: Finding; openReport?: boolean }) {
+function FindingCard({ finding: f, openReport, describe }: { finding: Finding; openReport?: boolean; describe?: (path: string) => string | null }) {
   const { t } = useTranslation();
   const { can } = useAuth();
   const cd = useConfDate();
@@ -35,10 +35,12 @@ function FindingCard({ finding: f, openReport }: { finding: Finding; openReport?
   const { amount } = useAmount();
   // A cash book cell reads as its row and column; another path is shown as it is.
   const cell = (path: string) => {
+    const named = describe?.(path);
+    if (named) return named;
     const m = /^cash_book\.(\d+)\.(.+)$/.exec(path);
     return m ? t('p11.findings.cell_name', { row: Number(m[1]) + 1, column: m[2].replace(/^fund_/, '').replace(/_/g, ' ') }) : path;
   };
-  const value = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : giverText(v, words) ?? (typeof v === 'object' ? JSON.stringify(v) : typeof v === 'number' ? amount(v) : String(v)));
+  const value = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : giverText(v, words) ?? (typeof v === 'object' ? JSON.stringify(v) : typeof v === 'number' ? amount(v) : typeof v === 'boolean' ? t(v ? 'common.yes' : 'common.no') : String(v)));
 
   const answer = f.status === 'open' && can('audit.findings.answer');
   const confirm = (f.status === 'accepted' || f.status === 'disputed') && can('audit.findings.confirm');

@@ -27,8 +27,12 @@ const SCREENS: [string, P11Who, string, string | RegExp][] = [
   ['analysis', 'pastor', '/treasury/analysis', 'SABBATH COLLECTIONS ANALYSIS'],
   ['workspace-weekly', 'et', '/workspace', 'Wandegeya Church'],
   ['workspace-ledger', 'et', '/workspace?tab=ledger', 'Tithe'],
-  ['workspace-trust-local', 'et', '/workspace?tab=trust_local', 'Wandegeya Church'],
+  ['workspace-trust-local', 'et', '/workspace?tab=trust_local', 'Combined, kept'],
   ['workspace-exceptions', 'et', '/workspace?tab=exceptions', /Receipt 57/],
+  ['workspace-remittances', 'et', '/workspace?tab=remittances', 'R-0042, R-0043, R-0051'],
+  ['workspace-trends', 'et', '/workspace?tab=trends', '13.64%'],
+  ['settings-funds', 'it', '/admin/settings?section=money', 'Sabbath School'],
+  ['rollup-locked', 'treasurer', '/forms/1', /Sabbaths confirmed/],
   ['workspace-statements', 'et', '/workspace?tab=statements', 'Statements'],
   ['workspace-start-dates', 'et', '/workspace?tab=start_dates', 'Start dates'],
   ['auditors', 'et', '/auditors', 'Ben Auditor'],
@@ -39,11 +43,9 @@ const SCREENS: [string, P11Who, string, string | RegExp][] = [
   ['audit-findings', 'auditor', '/audit/findings', /receipt book shows/],
 ];
 
-async function open(page: Page, who: P11Who, url: string, text: string | RegExp) {
-  const mocks = await mockP11(page, who);
+async function open(page: Page, who: P11Who, url: string, text: string | RegExp, filled = false) {
+  const mocks = await mockP11(page, who, { filled });
   await page.goto(url);
-  // A phone shows one section at a time: the cash book is one step after the report's head.
-  if (url === '/treasury/sabbath' && (page.viewportSize()?.width ?? 0) < 600) await page.getByRole('button', { name: /Next: CASH BOOK/ }).click();
   await expect(page.getByText(text).first()).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(800);
   return mocks;
@@ -60,13 +62,24 @@ test.describe('p11 treasury', () => {
         await page.emulateMedia({ colorScheme: scheme });
         const errors: string[] = [];
         page.on('pageerror', (e) => errors.push(e.message));
-        await open(page, who, url, text);
+        await open(page, who, url, text, name === 'rollup-locked');
         // A missing translation shows as its key.
         await expect(page.getByText(/\bp11\.|\bnav\./)).toHaveCount(0);
         await page.screenshot({ path: path.join(OUT, `${name}-${size}-${scheme}.png`) });
         expect(errors).toEqual([]);
       });
     }
+  }
+
+  for (const { size, scheme } of LOOKS) {
+    test(`correction and church start date ${size} ${scheme}`, async ({ page }) => {
+      await page.setViewportSize({ width: Number(size), height: size === '1440' ? 1100 : 1400 });
+      await page.emulateMedia({ colorScheme: scheme });
+      await open(page, 'auditor', '/reports/2', /Deposit slip/);
+      await page.getByRole('button', { name: 'Raise a finding' }).click();
+      await expect(page.getByText('Part of the report').first()).toBeVisible();
+      await page.screenshot({ path: path.join(OUT, `finding-raise-${size}-${scheme}.png`) });
+    });
   }
 
   test('D2: a pastor sees the merge by name, the IT admin sees no giving screen', async ({ page }) => {

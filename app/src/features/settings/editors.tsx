@@ -9,6 +9,7 @@ import { NeuInput } from '../../ui/NeuInput';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { labelStyle, errorStyle, helperStyle } from '../../ui/field';
 import { label } from '../forms/types';
+import { asFunds, cleanFunds, fundProblem, FUND_KINDS, MAX_FUNDS, moveFund, type Fund } from './funds';
 import { Tag, ToggleChip } from './parts';
 import {
   figureFieldsOf, figureFieldText, figureForms, figureOptions, normaliseDenominations, parseDenomination, pickFigureForm,
@@ -83,23 +84,46 @@ export function DenominationsEditor({ label, value, currencies, onChange, error 
   );
 }
 
-/** Fund columns are shown read-only: set up with the treasurer work (phase 11, L4). */
-export function FundColumnsView({ label, value }: { label: string; value: unknown }) {
-  const { t, i18n } = useTranslation();
+/** The fund list (D91): each fund on or off, its names, kind, group and order. A saved key never changes. */
+export function FundColumnsEditor({ label: title, value, saved, onChange, error }: {
+  label: string; value: unknown; saved: unknown; onChange: (v: Fund[]) => void; error?: string;
+}) {
+  const { t } = useTranslation();
   const { theme } = useTheme();
-  const cols = Array.isArray(value) ? (value as { key: string; label?: { en?: string; lg?: string }; kind?: string; active?: boolean }[]) : [];
+  const funds = asFunds(value);
+  const known = new Set(asFunds(saved).map((f) => f.key));
+  const set = (i: number, change: Partial<Fund>) => onChange(cleanFunds(funds.map((f, at) => (at === i ? { ...f, ...change } : f))));
   return (
     <View style={styles.block}>
-      <Text style={labelStyle(theme)}>{label}</Text>
+      <Text style={labelStyle(theme)}>{title}</Text>
       <Text style={helperStyle(theme)}>{t('settings.fund_columns_note')}</Text>
-      {cols.length === 0 ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('settings.fund_columns_none')}</Text> : null}
-      {cols.map((c) => (
-        <View key={c.key} style={[styles.fundRow, { borderColor: theme.border }]}>
-          <Text style={[styles.fundName, { color: theme.text }]}>{c.label?.[i18n.language as 'en' | 'lg'] || c.label?.en || c.key}</Text>
-          {c.kind ? <Tag label={c.kind} /> : null}
-          {c.active === false ? <Tag label={t('common.inactive')} tone="warn" /> : null}
-        </View>
-      ))}
+      {funds.length === 0 ? <Text style={[styles.note, { color: theme.textSoft }]}>{t('settings.fund_columns_none')}</Text> : null}
+      {funds.map((f, i) => {
+        const problem = fundProblem(funds, i);
+        const name = f.label.en || f.key || String(i + 1);
+        return (
+          <View key={i} testID={`fund-${f.key}`} style={[styles.card, { borderColor: theme.border }]}>
+            <View style={styles.chips}>
+              <ToggleChip label={`${name}: ${f.active ? t('settings.fund_on') : t('settings.fund_off')}`} on={f.active} onPress={() => set(i, { active: !f.active })} />
+              <NeuButton title="↑" size="sm" variant="secondary" accessibilityLabel={t('settings.fund_up', { name })} disabled={i === 0} onPress={() => onChange(moveFund(funds, i, -1))} />
+              <NeuButton title="↓" size="sm" variant="secondary" accessibilityLabel={t('settings.fund_down', { name })} disabled={i === funds.length - 1} onPress={() => onChange(moveFund(funds, i, 1))} />
+              {!known.has(f.key) ? <NeuButton title={t('settings.fund_remove')} size="sm" variant="ghost" onPress={() => onChange(cleanFunds(funds.filter((_, at) => at !== i)))} /> : null}
+            </View>
+            {known.has(f.key)
+              ? <Text style={[styles.note, { color: theme.textSoft }]}>{`${t('settings.fund_key')}: ${f.key}`}</Text>
+              : <NeuInput label={t('settings.fund_key')} value={f.key} autoCapitalize="none" onChangeText={(key) => set(i, { key })} />}
+            <NeuInput label={t('settings.fund_name_en')} value={f.label.en} onChangeText={(en) => set(i, { label: { ...f.label, en } })} />
+            <NeuInput label={t('settings.fund_name_lg')} value={f.label.lg ?? ''} onChangeText={(lg) => set(i, { label: { ...f.label, lg } })} />
+            <NeuSelect label={t('settings.fund_kind')} value={f.kind} options={FUND_KINDS.map((k) => ({ value: k, label: t(`p11.kind.${k}`) }))} onChange={(kind) => set(i, { kind: kind as Fund['kind'] })} />
+            {f.kind === 'combined' ? <NeuInput label={t('settings.fund_group')} value={f.group ?? ''} autoCapitalize="none" onChangeText={(group) => set(i, { group })} /> : null}
+            {problem ? <Text accessibilityRole="alert" style={errorStyle(theme)}>{t(`settings.fund_problem.${problem}`)}</Text> : null}
+          </View>
+        );
+      })}
+      {funds.length < MAX_FUNDS ? (
+        <NeuButton title={t('settings.fund_add')} variant="secondary" onPress={() => onChange(cleanFunds([...funds, { key: '', label: { en: '' }, kind: 'local', order: funds.length + 1, active: true }]))} />
+      ) : null}
+      {error ? <Text accessibilityRole="alert" style={errorStyle(theme)}>{error}</Text> : null}
     </View>
   );
 }

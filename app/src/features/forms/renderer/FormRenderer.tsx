@@ -21,6 +21,7 @@ import { isVisible, visibleItems } from '../visibility';
 import { confirmationText, type Confirmations } from '../signOff';
 import { sectionHeadingText } from '../sectionLabel';
 import { label, type Answers, type FieldDef, type FormDefinition, type RowDef, type SectionDef } from '../types';
+import type { Replaced, Rollups } from '../rollups';
 import { FieldControl } from './FieldControl';
 import { useAuth } from '../../../lib/auth';
 import { CashBookPhone } from '../../treasury/live/CashBookPhone';
@@ -51,6 +52,9 @@ export type RendererProps = {
   /** L186: the server's church status after a save, and the answer paths typed since (those rows use the local rule). */
   churchRows?: ChurchRowStatus[];
   pendingPaths?: () => string[];
+  /** L307.4: the figures the weekly reports fill, and those that replaced another figure, by answer path. */
+  rollups?: Rollups;
+  replaced?: Replaced;
   confirmations?: Confirmations; // sign_off sections: who confirmed, from the submission (the server stores no answers for them)
 };
 
@@ -134,12 +138,14 @@ function Field({
   compact,
   hint,
   isNew,
+  rollups,
+  replaced,
 }: {
   field: FieldDef;
   value: unknown;
   onChange: (v: unknown) => void;
   prefix: string;
-} & Pick<RendererProps, 'readOnly' | 'errors' | 'missing'> & {
+} & Pick<RendererProps, 'readOnly' | 'errors' | 'missing' | 'rollups' | 'replaced'> & {
   locked?: boolean;
   na?: boolean;
   onToggleNa?: () => void;
@@ -180,6 +186,7 @@ function Field({
           error={errors?.[`${prefix}.${field.key}`] ?? (isMissing ? t('common.required') : undefined)}
           compact={compact}
           hint={hint}
+          {...filled({ rollups, replaced }, `${prefix}.${field.key}`)}
         />
       )}
     </View>
@@ -212,6 +219,8 @@ function SectionBody({
               locked={isLocked(props, prefix, f.key)}
               errors={props.errors}
               missing={props.missing}
+              rollups={props.rollups}
+              replaced={props.replaced}
               na={props.naFlags?.[markKey(prefix, f.key)]}
               onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, markKey(prefix, f.key)) : undefined}
               hint={hintFor(f, `${prefix}.${f.key}`)}
@@ -240,6 +249,8 @@ function SectionBody({
                   locked={isLocked(props, prefix, f.key)}
                   errors={props.errors}
                   missing={props.missing}
+                  rollups={props.rollups}
+                  replaced={props.replaced}
                   na={props.naFlags?.[markKey(prefix, f.key)]}
                   onToggleNa={props.onToggleNa ? () => props.onToggleNa!(`${prefix}.${f.key}`, markKey(prefix, f.key)) : undefined}
                   hint={hintFor(f, `${prefix}.${f.key}`)}
@@ -345,6 +356,7 @@ function TableRow({ row, data, set, prefix, section, ...props }: { row: RowDef; 
           locked={isLocked(props, prefix, row.key)}
           error={props.errors?.[`${prefix}.${row.key}`] ?? (props.missing?.has(`${prefix}.${row.key}`) ? t('common.required') : undefined)}
           hint={senderHint(row, `${prefix}.${row.key}`, props, t)}
+          {...filled(props, `${prefix}.${row.key}`)}
           compact
         />
       </View>
@@ -366,6 +378,12 @@ function CardField({ column, children }: { column: FieldDef; children: ReactNode
       {children}
     </View>
   );
+}
+
+/** L307.4: what a control needs when the weekly reports fill its path. */
+function filled(props: Pick<RendererProps, 'rollups' | 'replaced'>, path: string) {
+  const rollup = props.rollups?.[path];
+  return rollup ? { rollup, replaced: props.replaced?.[path] } : {};
 }
 
 function isLocked(props: RendererProps, prefix: string, key: string): boolean {
@@ -395,6 +413,7 @@ function GridTable({ section, data, set, prefix, ...props }: { section: SectionD
       onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${column.key}`, v)}
       readOnly={props.readOnly}
       locked={cellLocked(props, section.key, rowKey, column.key, column.read_only)}
+      {...filled(props, `${prefix}.${rowKey}.${column.key}`)}
       error={props.errors?.[`${prefix}.${rowKey}.${column.key}`]}
       compact={!phone}
     />
@@ -496,6 +515,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
                       onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${c.key}`, v)}
                       readOnly={props.readOnly}
                       locked={cellLocked(props, section.key, rowKey, c.key, c.read_only || c.carry_forward)}
+                      {...filled(props, `${prefix}.${rowKey}.${c.key}`)}
                       error={props.errors?.[`${prefix}.${rowKey}.${c.key}`]}
                       compact
                     />
@@ -511,6 +531,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
                     onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${c.key}`, v)}
                     readOnly={props.readOnly}
                     locked={cellLocked(props, section.key, rowKey, c.key, c.read_only || c.carry_forward)}
+                    {...filled(props, `${prefix}.${rowKey}.${c.key}`)}
                     error={props.errors?.[`${prefix}.${rowKey}.${c.key}`]}
                   />
                 </View>
@@ -586,6 +607,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
                     onChange={(v) => props.onChange?.(`${prefix}.${rowKey}.${c.key}`, v)}
                     readOnly={props.readOnly}
                     locked={cellLocked(props, section.key, rowKey, c.key, c.read_only || c.carry_forward)}
+                    {...filled(props, `${prefix}.${rowKey}.${c.key}`)}
                     error={props.errors?.[`${prefix}.${rowKey}.${c.key}`]}
                     compact
                   />
@@ -634,6 +656,7 @@ function ChurchTable({ section, data, prefix, ...props }: { section: SectionDef;
               onChange={(v) => props.onChange?.(cellPath, v)}
               readOnly={props.readOnly}
               locked={cellLocked(props, section.key, activeRow, c.key, c.read_only || c.carry_forward)}
+              {...filled(props, `${prefix}.${activeRow}.${c.key}`)}
               error={props.errors?.[cellPath] ?? (props.missing?.has(cellPath) ? t('common.required') : undefined)}
             />
           </View>

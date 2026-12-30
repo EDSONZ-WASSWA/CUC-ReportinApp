@@ -48,6 +48,8 @@ export type FillStepperProps = {
   finishLabel?: string;
   /** L209.3: no last-step button at all, for a report with nothing left to send. */
   noFinish?: boolean;
+  /** The section a phone opens on (L311: "This Sabbath" opens at the cash book). */
+  initialSectionKey?: string;
   /** `screen` wraps the page in the app's Screen; `bare` draws only the content (a preview pane). */
   frame?: 'screen' | 'bare';
 };
@@ -61,7 +63,10 @@ export function FillStepper(p: FillStepperProps) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
-  const [sectionIdx, setSectionIdx] = useState(0);
+  const [sectionIdx, setSectionIdx] = useState(() => {
+    const visible = (p.definition.sections ?? []).filter((s) => !s.review_panel && isVisible(s.visible_if, undefined, p.answers));
+    return Math.max(0, visible.findIndex((s) => s.key === p.initialSectionKey));
+  });
   const [jumpOpen, setJumpOpen] = useState(false);
   const wide = p.variant === 'wide';
   const phone = p.variant === 'phone';

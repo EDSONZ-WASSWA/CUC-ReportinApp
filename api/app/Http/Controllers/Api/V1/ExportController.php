@@ -197,12 +197,19 @@ class ExportController extends Controller
         $blocks = $paper['blocks'] ?? [];
         $at = null;
         foreach ($blocks as $i => $block) {
-            if (($block['kind'] ?? null) === 'section_title' && ! empty($block['page_break_before'])) {
+            if (($block['kind'] ?? null) === 'section_title' && (! empty($block['letterhead']) || ! empty($block['page_break_before']))) {
                 $at = $i;
                 break;
             }
         }
         abort_if($at === null, 422, __('cuc.errors.validation_failed'));
+        if (! empty($blocks[$at]['letterhead'])) {
+            // P54: the declaration's own page: its title under the letterhead, and its own header
+            // lines (DATE, CHURCH, DISTRICT) in place of the cash book's.
+            $paper['title'] = (string) $blocks[$at]['title'];
+            $paper['title_block'] = [];
+            $at++;
+        }
         $paper['blocks'] = array_values(array_slice($blocks, $at));
         $paper['page']['orientation'] = 'portrait';
 

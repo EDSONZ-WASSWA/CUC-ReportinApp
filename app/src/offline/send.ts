@@ -20,6 +20,13 @@ export type QueuedPut = {
   form_version?: number;
 };
 
+const ignoredListeners = new Set<(count: number) => void>();
+/** L307.4: told when a queued value was not kept because the weekly reports fill that field. */
+export function onRollupIgnored(listener: (count: number) => void): () => void {
+  ignoredListeners.add(listener);
+  return () => void ignoredListeners.delete(listener);
+}
+
 /** Returns the ids of the reports that were sent. */
 export async function sendQueued(userId: number, put: (submissionId: number, body: QueuedPut) => Promise<unknown>): Promise<number[]> {
   const sent: number[] = [];
@@ -37,7 +44,8 @@ export async function sendQueued(userId: number, put: (submissionId: number, bod
     }
     if (getOwner() !== userId) break;
     try {
-      await put(id, { answers: answersFor(paths, answers), na_flags, changed_paths: paths, base_version, form_version });
+      const reply = (await put(id, { answers: answersFor(paths, answers), na_flags, changed_paths: paths, base_version, form_version })) as { rollup_ignored?: unknown[] } | undefined;
+      if (reply?.rollup_ignored?.length) ignoredListeners.forEach((tell) => tell(reply.rollup_ignored!.length));
     } catch (error) {
       const status = (error as { status?: number }).status ?? 0;
       // No connection or no server: the rest would fail the same way. Anything else concerns this report only.

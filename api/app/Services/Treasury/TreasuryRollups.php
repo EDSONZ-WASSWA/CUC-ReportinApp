@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * The week totals of final weekly reports and their sums (L307). A final report writes one row per
  * fund column of its cash book (`line = fund`) and one per combined group (`line = group`, with the
- * remitted and local shares rounded half-up to 4 places as the paper's "Combined Offerings − 50%"
+ * remitted and local shares rounded half-up to 4 places as the paper's "Combined Offerings - 50%"
  * row). Sums are done in SQL on DECIMAL(20,4) columns; nothing goes through a float.
  */
 final class TreasuryRollups

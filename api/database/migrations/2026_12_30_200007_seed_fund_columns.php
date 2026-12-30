@@ -24,7 +24,7 @@ return new class extends Migration
         ['camp_meeting_expense', 'Camp Meeting Expense', 'local', null],
         ['hope_channel', 'Hope Channel', 'trust', null],
         ['hope_tv', 'Hope TV', 'trust', null],
-        ['cuc_media_center', 'CUC Media Center', 'trust', null],
+        ['cuc_media_center', 'CUC Media Centre', 'trust', null],
         ['adra', 'ADRA', 'trust', null],
         ['local_offering', 'Local Offering', 'local', null],
     ];

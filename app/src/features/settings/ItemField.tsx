@@ -13,7 +13,7 @@ import { NeuInput } from '../../ui/NeuInput';
 import { NeuSelect } from '../../ui/NeuSelect';
 import { labelStyle, helperStyle } from '../../ui/field';
 import { HistoryButton } from './history';
-import { DenominationsEditor, FiguresEditor, FundColumnsView } from './editors';
+import { DenominationsEditor, FiguresEditor, FundColumnsEditor } from './editors';
 import { Banner, ToggleChip } from './parts';
 import { TimezonePicker } from './TimezonePicker';
 import { choicesOf, controlFor, dateText, dateValue, localizedOf, localizedValue, type FigureSource, type SettingItem } from './model';
@@ -224,7 +224,7 @@ export function ItemField({ item, value, onChange, errors }: {
       break;
     }
     case 'fund_columns':
-      body = <FundColumnsView label={label} value={value} />;
+      body = <FundColumnsEditor label={label} value={value} saved={item.value} onChange={onChange} error={err} />;
       break;
     case 'figures':
       body = <FiguresEditor item={item} value={(value && typeof value === 'object' ? value : {}) as Record<string, FigureSource>} onChange={onChange} errors={errors} />;

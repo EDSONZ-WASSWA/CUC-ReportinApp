@@ -104,12 +104,9 @@ export function baselineOf(item: SettingItem): unknown {
   return item.pending ? item.pending.value : item.value;
 }
 
-/** Items that can be edited (read-only ones, such as the logo URL and fund columns, never travel in a PUT). */
+/** Items that can be edited (read-only ones, such as the logo URL, never travel in a PUT). */
 export function editableItems(group: SettingGroup): SettingItem[] {
-  return group.items.filter((i) => {
-    const c = controlFor(i);
-    return c !== 'readonly' && c !== 'fund_columns';
-  });
+  return group.items.filter((i) => controlFor(i) !== 'readonly');
 }
 
 /** `values` of one section's PUT: only keys whose draft differs from where the editor started. */

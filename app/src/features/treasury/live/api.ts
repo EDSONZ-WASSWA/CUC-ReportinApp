@@ -95,7 +95,7 @@ export type Range = { district?: number; church?: number; from?: string; to?: st
 export type Named = { id: number; name: string };
 export type Meta = { page: number; per_page: number; total: number };
 
-export type WeekRow = { church: Named; district: Named | null; sabbath: string; submission_id: number; status: 'draft' | 'sent' | 'final' | 'returned' | 'not_sent'; sent_by: Named | null; sent_at: string | null; finalised_at: string | null; deposit_slip_missing: boolean | null; total: string | null; currency: string; exceptions?: number };
+export type WeekRow = { church: Named; district: Named | null; sabbath: string; submission_id: number | null; status: 'draft' | 'sent' | 'final' | 'returned' | 'not_sent'; sent_by: Named | null; sent_at: string | null; finalised_at: string | null; deposit_slip_missing: boolean | null; total: string | null; currency: string; exceptions?: number };
 export type ExceptionRow = { type: TreasuryExceptionType; church: Named; district: Named | null; sabbath: string; submission_id: number | null; detail: Record<string, unknown>; acknowledged_note: string | null };
 
 export const useWeekly = (params: Range & { status?: string }, enabled = true, audit?: number) =>
@@ -103,15 +103,47 @@ export const useWeekly = (params: Range & { status?: string }, enabled = true, a
 export const useExceptions = (params: Range & { type?: string; sort?: string; dir?: string }, enabled = true, audit?: number) =>
   useQuery({ queryKey: ['treasury', 'exceptions', audit ?? null, params], enabled, queryFn: () => api<{ data: ExceptionRow[]; meta: Meta }>(`${audit ? `audit/churches/${audit}` : 'treasury'}/exceptions${query(params)}`) });
 
-/** The ledger's row per fund with a column per month. */
-export type Ledger = { months: string[]; rows: { fund: string; kind: string; label?: string; months: Record<string, string>; total: string }[]; currency: string };
-export const useLedger = (params: Range & { by: 'fund' | 'church' }, enabled = true) =>
-  useQuery({ queryKey: ['treasury', 'ledger', params], enabled, queryFn: () => api<Ledger>(`treasury/ledger${query(params)}`) });
+// The shapes of the workspace routes (API_CONTRACT, L309). Money is a 4-place string.
 
-/** Workspace lists whose columns the server names: rows are shown as they come (see `rowsOf`). */
-export type Loose = Record<string, unknown>;
-export const useWorkspaceList = (path: 'trust-local' | 'remittances' | 'reconciliation' | 'trends' | 'statements', params: Record<string, string | number | undefined>, enabled = true) =>
-  useQuery({ queryKey: ['treasury', path, params], enabled, retry: false, queryFn: () => api<Loose>(`treasury/${path}${query(params)}`) });
+export type Fund = { fund: string; kind: string; label: string };
+type Place = { church: Named; district: Named | null };
+
+export type LedgerByFund = {
+  by: 'fund'; months: string[]; currency: string;
+  rows: (Fund & { months: Record<string, string>; total: string })[];
+  totals: { months: Record<string, string>; total: string };
+};
+export type LedgerByChurch = {
+  by: 'church'; funds: Fund[]; currency: string;
+  rows: (Place & { funds: Record<string, string>; total: string })[];
+  totals: { funds: Record<string, string>; total: string };
+};
+export const useLedger = (params: Range & { by: 'fund' | 'church' }, enabled = true) =>
+  useQuery({ queryKey: ['treasury', 'ledger', params], enabled, queryFn: () => api<LedgerByFund | LedgerByChurch>(`treasury/ledger${query(params)}`) });
+
+export const TRUST_LOCAL_KEYS = ['trust', 'combined_remitted', 'combined_local', 'local', 'remitted', 'retained', 'total'] as const;
+export type TrustLocalFigures = Record<(typeof TRUST_LOCAL_KEYS)[number], string>;
+export type TrustLocal = { data: ({ month: string; from: string; to: string } & TrustLocalFigures)[]; totals: TrustLocalFigures; currency: string };
+
+export type RemittanceRow = Place & { month: string; weeks_final: number; due: string; received_weeks: number; received: string; outstanding: string; receipts: string[] };
+export type Remittances = { data: RemittanceRow[]; totals: { due: string; received: string; outstanding: string }; meta: Meta; currency: string };
+
+export type ReconciliationRow = {
+  sabbath: string; submission_id: number; status: 'sent' | 'final';
+  cash_book: string; declaration: string | null; slips: string; slips_count: number;
+  cash_book_less_declaration: string | null; declaration_less_slips: string | null; cash_book_less_slips: string;
+};
+export type Reconciliation = { data: ReconciliationRow[]; meta: Meta; currency: string };
+
+export type TrendRow = Fund & { period: string; from: string; to: string; amount: string; previous: string; change: string; change_pct: string | null };
+export type Trends = { by: 'month' | 'quarter'; data: TrendRow[]; currency: string };
+
+/** A church's statement: `document` is the one model its PDF and Excel print (D30). */
+export type Statement = { document: PaperDoc; meta: { weeks_final: number; weeks_expected: number }; currency: string };
+
+export function useWorkspace<T>(path: 'trust-local' | 'remittances' | 'reconciliation' | 'trends' | 'statements', params: Record<string, string | number | undefined>, enabled = true) {
+  return useQuery({ queryKey: ['treasury', path, params], enabled, retry: false, queryFn: () => api<T>(`treasury/${path}${query(params)}`) });
+}
 
 // ---- auditors (L310)
 

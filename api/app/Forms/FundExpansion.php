@@ -196,7 +196,7 @@ final class FundExpansion
         }
         // A combined group's row sits where its first fund is, as the paper lists it.
         if (in_array('combined', $kinds, true)) {
-            $label = $from['combined_label'] ?? ['en' => 'Combined Offerings − {remitted_pct}%'];
+            $label = $from['combined_label'] ?? ['en' => 'Combined Offerings - {remitted_pct}%'];
             $position = [];
             foreach ($groups as $group => $keys) {
                 $sum = 'sum('.implode(', ', array_map(fn ($k) => "sumcol(\${$of}.fund_{$k})", $keys)).')';

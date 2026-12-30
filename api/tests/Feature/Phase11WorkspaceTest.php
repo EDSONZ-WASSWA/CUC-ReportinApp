@@ -12,6 +12,7 @@ use App\Models\Submission;
 use App\Models\TreasuryWeekTotal;
 use App\Models\User;
 use App\Services\SubmissionService;
+use App\Services\Treasury\FindingPaths;
 use App\Services\Treasury\RollupFill;
 use App\Support\Access;
 use App\Support\CurrentConference;
@@ -197,6 +198,45 @@ test('finding paths are 0-based and checked; a correction may name any input fie
         'name_normalised' => Giver::normalise('Okello Peter'), 'gender' => 'M', 'notice_version' => 1, 'informed_at' => now(), 'added_by' => $treasurer->id]));
     $raise(['correction' => ['path' => 'cash_book.0.giver', 'value' => ['giver_id' => $stranger->id]]])->assertStatus(422)->assertJsonPath('error.code', 'giver_not_in_church');
     $raise(['correction' => ['path' => 'cash_book.0.giver', 'value' => ['loose' => true]]])->assertCreated();
+});
+
+test('a correction may name a table row (section.row) or a matrix cell (section.row.column), checked against the version (L310.4)', function () {
+    $definition = ['sections' => [
+        ['key' => 'st', 'layout' => 'table', 'rows' => [
+            ['key' => 'paid', 'label' => ['en' => 'Less Payment'], 'type' => 'currency'],
+            ['type' => 'heading', 'label' => ['en' => 'Break Down']],
+            ['key' => 'balance', 'label' => ['en' => 'Balance'], 'type' => 'calculated', 'calc' => '$paid'],
+            ['key' => 'fixed', 'label' => ['en' => 'Fixed'], 'type' => 'currency', 'read_only' => true],
+        ]],
+        ['key' => 'mx', 'layout' => 'matrix',
+            'columns' => [['key' => 'm1', 'type' => 'currency'], ['key' => 'all', 'type' => 'calculated', 'calc' => '$m1']],
+            'rows' => [
+                ['key' => 'tithe', 'label' => ['en' => 'Tithe']],
+                ['type' => 'heading', 'label' => ['en' => 'Offerings']],
+                ['key' => 'sum', 'label' => ['en' => 'Total'], 'type' => 'calculated', 'calc' => '$tithe'],
+                ['key' => 'locked', 'label' => ['en' => 'Locked'], 'read_only' => true],
+            ]],
+    ]];
+    $answers = ['st' => ['paid' => 500], 'mx' => ['tithe' => ['m1' => 100]]];
+
+    // A table row: the row is the cell; an input row only; nothing below a row.
+    expect(FindingPaths::inputCell($definition, $answers, 'st.paid'))->toMatchArray(['key' => 'paid', 'type' => 'currency'])
+        ->and(FindingPaths::exists($definition, $answers, 'st.balance'))->toBeTrue()
+        ->and(FindingPaths::inputCell($definition, $answers, 'st.balance'))->toBeNull()
+        ->and(FindingPaths::inputCell($definition, $answers, 'st.fixed'))->toBeNull()
+        ->and(FindingPaths::exists($definition, $answers, 'st.paid.value'))->toBeFalse()
+        ->and(FindingPaths::exists($definition, $answers, 'st.nothing'))->toBeFalse();
+
+    // A matrix cell: row and column of the version; neither may be calculated or read-only.
+    expect(FindingPaths::inputCell($definition, $answers, 'mx.tithe.m1'))->toMatchArray(['key' => 'm1', 'type' => 'currency'])
+        ->and(FindingPaths::exists($definition, $answers, 'mx.tithe'))->toBeTrue()
+        ->and(FindingPaths::inputCell($definition, $answers, 'mx.tithe'))->toBeNull()
+        ->and(FindingPaths::inputCell($definition, $answers, 'mx.tithe.all'))->toBeNull()
+        ->and(FindingPaths::inputCell($definition, $answers, 'mx.sum.m1'))->toBeNull()
+        ->and(FindingPaths::inputCell($definition, $answers, 'mx.locked.m1'))->toBeNull()
+        ->and(FindingPaths::exists($definition, $answers, 'mx.tithe.m2'))->toBeFalse()
+        ->and(FindingPaths::exists($definition, $answers, 'mx.nobody.m1'))->toBeFalse()
+        ->and(FindingPaths::exists($definition, $answers, 'mx.tithe.m1.more'))->toBeFalse();
 });
 
 test('a locked roll-up field: a typed value is ignored with a warning on a draft and refused in an edit (L307.4, B7)', function () {

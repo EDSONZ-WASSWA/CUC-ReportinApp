@@ -98,6 +98,74 @@ function submission(id: number, sent: boolean, who: P11Who) {
   };
 }
 
+/**
+ * The weekly report's paper (§17 cash book, then §18 declaration on a new page), laid out from the same proposed
+ * definition in the block kinds `GET /submissions/{id}/paper` answers. A mock: the server's own model is the truth.
+ */
+function weeklyPaper(id: number, sent: boolean) {
+  const def = weeklyDefinition() as unknown as { title: { en: string }; sections: (Obj & { key: string; layout: string; title?: { en: string }; columns?: Obj[]; rows?: Obj[]; fields?: Obj[]; entries?: Obj[]; page_break_before?: boolean })[] };
+  const answers = ANSWERS as unknown as Record<string, unknown>;
+  const en = (v: unknown) => (v as { en?: string } | undefined)?.en ?? '';
+  const show = (v: unknown): string | null => {
+    if (v === null || v === undefined || v === '') return null;
+    if (typeof v === 'number') return v.toLocaleString('en-US');
+    if (typeof v === 'object') return (v as { name?: string }).name ?? 'Loose cash';
+    return String(v);
+  };
+  const table = (columns: { label: string; width: number; align: string }[], rows: (string | null)[][], totals: (string | null)[] | null) => ({
+    kind: 'table', repeat_header: true,
+    columns: columns.map((c, i) => ({ key: `c${i}`, ...c })),
+    header_rows: [columns.map((c) => ({ text: c.label, colspan: 1, rowspan: 1 }))],
+    rows: rows.map((r) => ({ kind: 'data', cells: r.map((text) => ({ kind: 'value', text })) })),
+    totals: totals ? { cells: totals.map((text) => ({ kind: 'calc', text })) } : null,
+  });
+  const blocks: unknown[] = [];
+  for (const section of def.sections.slice(1)) {
+    if (section.layout === 'fields' && section.fields?.every((f) => f.type === 'attachment')) continue;
+    if (section.page_break_before) blocks.push({ kind: 'page_break' });
+    if (section.layout !== 'sign_off') blocks.push({ kind: 'section_title', section: section.key, letter: null, title: en(section.title), instructions: null, keep_together: true });
+    const values = (answers[section.key] ?? {}) as Record<string, unknown>;
+    if (section.layout === 'fields') {
+      blocks.push({ kind: 'lines', section: section.key, items: section.fields!.map((f) => ({ no: null, label: en(f.label), value: show(values[f.key as string]) })) });
+    } else if (section.layout === 'table') {
+      blocks.push(table(
+        [{ label: en(section.columns![0]!.label), width: 4, align: 'left' }, { label: en(section.columns![1]!.label), width: 1.5, align: 'right' }],
+        section.rows!.map((r) => [en(r.label), show(values[r.key as string])]), null,
+      ));
+    } else if (section.layout === 'repeating_table') {
+      const data = (Array.isArray(answers[section.key]) ? answers[section.key] : []) as Record<string, unknown>[];
+      const cols = section.columns!;
+      const giver = cols.findIndex((c) => c.type === 'giver');
+      const headed = cols.map((c) => ({ label: en(c.label), width: c.type === 'giver' ? 2.2 : 1, align: c.type === 'giver' || c.type === 'text' ? 'left' : 'right' }));
+      if (giver >= 0) headed.splice(giver + 1, 0, { label: en(cols[giver]!.gender_label), width: 0.7, align: 'center' });
+      const cells = (read: (c: Obj, i: number) => string | null, sex: string | null) => {
+        const out = cols.map(read);
+        if (giver >= 0) out.splice(giver + 1, 0, sex);
+        return out;
+      };
+      const rows = data.map((r) => cells((c) => show(r[c.key as string]), (r.giver as { gender?: string } | undefined)?.gender ?? null));
+      const totals = cols.some((c) => c.total) ? cells((c, i) => (c.total ? show(data.reduce((sum, r) => sum + Number(r[c.key as string] ?? 0), 0)) : i === 0 ? 'TOTAL' : null), null) : null;
+      blocks.push(table(headed, rows, totals));
+    } else if (section.layout === 'sign_off') {
+      blocks.push({ kind: 'sign_off', section: section.key, entries: section.entries!.map((e) => ({
+        role: e.role, label: en(e.label), name: sent && e.role === 'treasurer' ? 'Tina Treasurer' : null, at: sent && e.role === 'treasurer' ? '2026-12-19T16:10:00Z' : null,
+      })) });
+    }
+  }
+  return {
+    model: 1, locale: 'en', form: { key: 'church_weekly', version: 1, entry_mode: 'district' },
+    submission: { id, status: sent ? 'submitted' : 'draft', revision: sent ? 1 : null, latest_revision: sent ? 1 : null },
+    page: { size: 'A4', orientation: 'landscape', font_pt: 8, margins_mm: { top: 12, right: 10, bottom: 12, left: 10 }, width_mm: 297, height_mm: 210 },
+    letterhead: { conference: 'Central Uganda Conference', lines: [], logo_url: null, office_use_label: null },
+    title: def.title.en, subtitle: null,
+    title_block: [{ label: 'Church/Company', value: CHURCH.name }, { label: 'District', value: DISTRICT.name }, { label: 'Sabbath', value: '19 December 2026' }, { label: 'Book no.', value: '14' }],
+    meta: { period: 'Sabbath 19 December 2026', subject: CHURCH.name, subject_level: 'church', submitted_by: sent ? 'Tina Treasurer' : null, submitted_at: sent ? '2026-12-19T16:10:00Z' : null, received_at: null },
+    blocks,
+    footer: { reference_no: sent ? `CUC/W/${id}/2026` : null, version: sent ? 1 : null, verify: null, edited: null, text: null },
+    warnings: [],
+  };
+}
+
 const myForm = (id: number, sent: boolean) => ({
   form: { key: 'church_weekly', title: 'Church Weekly Treasury Report', cycle: 'weekly' },
   period: { id: 400 + id, label: sent ? 'Sabbath 19 December 2026' : 'Sabbath 26 December 2026', due_on: sent ? '2026-12-22' : '2026-12-29', starts_on: sent ? '2026-12-13' : '2026-12-20' },
@@ -147,7 +215,8 @@ const USERS: Record<P11Who, Obj> = {
   it: { ...USER, name: 'Ivan Admin', roles: ['it_admin'], permissions: ['users.manage', 'auditors.assign', 'targets.manage', 'staff.view', 'settings.manage'], views: [], postings: [], zone_leaderships: [] },
 };
 
-export async function mockP11(page: Page, who: P11Who) {
+/** `filled`: the draft's "Book no." is a roll-up field, only to show how a locked figure reads (L307.4). */
+export async function mockP11(page: Page, who: P11Who, { filled = false }: { filled?: boolean } = {}) {
   // The pastor's Home is the district view, which the phase 6 mocks answer.
   const requests: { method: string; path: string; search: string; body: unknown }[] = [];
   if (who === 'pastor') await mockP6(page, 'pastor');
@@ -176,13 +245,36 @@ export async function mockP11(page: Page, who: P11Who) {
         const part = sub[2];
         if (part === 'preview') return { answers: ANSWERS, completeness: { pct: 100, missing: [] }, violations: [] };
         if (part === 'revisions') return { data: [] };
+        if (part === 'paper') return { paper: weeklyPaper(id, id !== 1) };
         if (part === 'suggestions') return { cells: [] };
-        if (!part) return { submission: submission(id, id !== 1, who) };
+        if (!part) {
+          const rollups = filled ? { 'head.book_no': { value: '14.0000', currency: 'UGX', weeks_final: 3, weeks_expected: 4, locked: true } } : {};
+          return { submission: { ...submission(id, id !== 1, who), rollups } };
+        }
       }
       if (p === 'treasury/weekly' || p === 'audit/churches/1/weekly') return { data: p.startsWith('audit') ? WEEKS.filter((w) => w.church.id === 1) : WEEKS, meta: { page: 1, per_page: 50, total: WEEKS.length } };
       if (p === 'treasury/exceptions' || p === 'audit/churches/1/exceptions') return { data: EXCEPTIONS, meta: { page: 1, per_page: 50, total: 3 } };
-      if (p === 'treasury/ledger') return { months: ['2026-10', '2026-11', '2026-12'], currency: 'UGX', rows: [{ fund: 'Tithe', kind: 'trust', months: { '2026-10': '5100000.0000', '2026-11': '5600000.0000', '2026-12': '4900000.0000' }, total: '15600000.0000' }, { fund: 'Offering', kind: 'trust', months: { '2026-10': '900000.0000', '2026-11': '840000.0000', '2026-12': '1100000.0000' }, total: '2840000.0000' }] };
-      if (/^treasury\/(trust-local|remittances|reconciliation|trends|statements)$/.test(p)) return { data: [{ church: CHURCH, trust: '2400000.0000', local: '310000.0000', remitted: '2400000.0000', difference: '0.0000' }, { church: { id: 2, name: 'Wandegeya Church' }, trust: '3100000.0000', local: '280000.0000', remitted: '2900000.0000', difference: '200000.0000' }] };
+      if (p === 'treasury/ledger') return {
+        by: 'fund', currency: 'UGX', months: ['2026-10', '2026-11'],
+        rows: [{ fund: 'tithe', kind: 'trust', label: 'Tithe', months: { '2026-10': '5100000.0000', '2026-11': '5600000.0000' }, total: '10700000.0000' }, { fund: 'building', kind: 'local', label: 'Church Building', months: { '2026-10': '900000.0000', '2026-11': '840000.0000' }, total: '1740000.0000' }],
+        totals: { months: { '2026-10': '6000000.0000', '2026-11': '6440000.0000' }, total: '12440000.0000' },
+      };
+      if (p === 'treasury/trust-local') {
+        const f = { trust: '5100000.0000', combined_remitted: '250000.0000', combined_local: '250000.0000', local: '900000.0000', remitted: '5350000.0000', retained: '1150000.0000', total: '6500000.0000' };
+        return { data: [{ month: '2026-10', from: '2026-10-01', to: '2026-10-31', ...f }, { month: '2026-11', from: '2026-11-01', to: '2026-11-30', ...f }], totals: f, currency: 'UGX' };
+      }
+      if (p === 'treasury/remittances') return {
+        data: [{ church: CHURCH, district: DISTRICT, month: '2026-11', weeks_final: 4, due: '5060002.0000', received_weeks: 3, received: '3795001.5000', outstanding: '1265000.5000', receipts: ['R-0042', 'R-0043', 'R-0051'] }],
+        totals: { due: '5060002.0000', received: '3795001.5000', outstanding: '1265000.5000' }, meta: { page: 1, per_page: 50, total: 1 }, currency: 'UGX',
+      };
+      if (p === 'treasury/trends') return { by: 'month', currency: 'UGX', data: [{ period: '2026-11', from: '2026-11-01', to: '2026-11-30', fund: 'tithe', kind: 'trust', label: 'Tithe', amount: '1250000.0000', previous: '1100000.0000', change: '150000.0000', change_pct: '13.64' }] };
+      if (p === 'admin/settings' && who === 'it') return {
+        settings: { name: 'Central Uganda Conference', logo_url: null, default_language: 'en', default_currency: 'UGX', due_offset_days: 5, reminder_days_before: [3], reminder_days_after: [1] },
+        groups: [{ key: 'money', items: [
+          { key: 'money.fund_columns', type: 'fund_columns', applies: 'now', value: [{ key: 'tithe', label: { en: 'Tithe' }, kind: 'trust', order: 1, active: true }, { key: 'sabbath_school', label: { en: 'Sabbath School' }, kind: 'combined', group: 'combined_offering', order: 2, active: true }, { key: 'building', label: { en: 'Church Building' }, kind: 'local', order: 3, active: false }] },
+          { key: 'money.combined_local_pct', type: 'number', applies: 'now', value: 50 },
+        ] }],
+      };
       if (p === 'districts/3') return { district: DISTRICT, churches: [{ id: 1, name: 'Kasubi Church', treasury_live_from: '2027-01-01' }, { id: 2, name: 'Wandegeya Church', treasury_live_from: null }] };
       if (p === 'treasury/register') return REGISTER;
       if (p === 'treasury/analysis') return ANALYSIS;

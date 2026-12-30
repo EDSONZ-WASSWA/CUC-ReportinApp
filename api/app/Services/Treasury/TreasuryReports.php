@@ -75,7 +75,7 @@ final class TreasuryReports
                 $totals[$k] = $totals[$k]->plus($v);
                 $cells[] = TreasuryDocument::money((string) BigDecimal::of($v)->toScale(4));
             }
-            $tableRows[] = [(string) ++$n, $row['name'], (string) $row['gender'], '', ...$cells];
+            $tableRows[] = [(string) ++$n, $row['name'], '', (string) $row['gender'], ...$cells];
         }
         $expected = RollupFill::sabbaths($from, $to);
         $meta = [
@@ -88,7 +88,8 @@ final class TreasuryReports
             $t('church').': '.$church->name, $t('district').': '.($church->district?->name ?? ''),
             $t('period_line', ['period' => $period->label]), $t('register_subtitle').': '.$meta['givers'],
         ], [[
-            'head' => ['#', $t('member_name'), $t('sex'), $t('age'), ...array_values($funds)],
+            // The paper's order: No., Member's Name, Age (blank, D93), Sex, then the funds.
+            'head' => ['#', $t('member_name'), $t('age'), $t('sex'), ...array_values($funds)],
             'align' => ['r', 'l', 'l', 'l', ...array_fill(0, count($funds), 'r')],
             'rows' => $tableRows,
             'foot' => ['', $t('total'), '', '', ...array_map(fn ($v) => TreasuryDocument::money((string) $v->toScale(4)), array_values($totals))],
@@ -137,8 +138,10 @@ final class TreasuryReports
                     $raw = $by[$church->id][$fund['key']][$m] ?? null;
                     $value = $raw === null ? null : BigDecimal::of($raw);
                     $values[] = $value === null ? '' : TreasuryDocument::money((string) $value->toScale(4));
-                    $variance[] = ($value === null || $previous === null || $previous->isZero()) ? ''
-                        : (string) $value->minus($previous)->multipliedBy(100)->dividedBy($previous, 2, RoundingMode::HalfUp).'%';
+                    // Correction 82: a month with no figure (or nothing given) is blank, never -100.00;
+                    // two places, as the printout shows them.
+                    $variance[] = ($value === null || $value->isZero() || $previous === null || $previous->isZero()) ? ''
+                        : (string) $value->minus($previous)->multipliedBy(100)->dividedBy($previous, 2, RoundingMode::HalfUp);
                     if ($value !== null) {
                         $total = $total->plus($value);
                         $columnTotals[$m] = $columnTotals[$m]->plus($value);

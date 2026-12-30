@@ -165,7 +165,7 @@ export default function PreviewScreen() {
         <>
           <ErrorState message={t('fill.preview_offline')} onRetry={() => preview.mutate(numId)} />
           <GlassCard style={{ marginTop: 12 }}>
-            <FormRenderer
+            <FormRenderer rollups={submission.rollups}
               definition={submission.definition}
               answers={submission.answers as Answers}
               readOnly
@@ -204,7 +204,7 @@ export default function PreviewScreen() {
             <PaperPanel
               submissionId={numId}
               details={(
-                <FormRenderer
+                <FormRenderer rollups={submission.rollups}
                   definition={submission.definition!}
                   answers={result.answers}
                   readOnly
