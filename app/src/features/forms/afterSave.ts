@@ -4,7 +4,7 @@
  * id of each row. A row is never matched by its place.
  */
 import { editedPaths, isCalculatedPath } from './calculatedPaths';
-import { readPath, removePath, writePath } from './paths';
+import { diffPaths, readPath, removePath, writePath } from './paths';
 import type { Answers, SectionDef } from './types';
 
 /** `dropped_rows` and `removed_rows`: by table, the ids of its rows. */
@@ -127,6 +127,10 @@ export function reconcile(input: {
   server: Answers;
   sent?: Answers;
   sentPaths?: string[];
+  /** The server copy the screen last had, when `server` may hold other people's newer work (L335.8). */
+  seen?: Answers | null;
+  /** Paths of other saves still on their way: what the server holds there may be the screen's own. */
+  inFlight?: string[];
   dropped?: RowsByTable;
   /** Paths that stay the screen's whatever the server holds: an undecided conflict's. */
   held?: string[];
@@ -147,8 +151,30 @@ export function reconcile(input: {
   };
   const isHeld = (path: string) => held.some((h) => overlaps(path, h));
 
+  // L335.8: the server's copy moved at a path the screen changed and has not sent: someone else wrote there. Two
+  // server copies are compared, so a choice once made is not asked again. The same value on both sides needs none.
+  const unsent = [...(input.sentPaths ?? []), ...(input.inFlight ?? [])];
+  const changed = editedPaths(sections, input.changed).flatMap((path) => {
+    const seen = input.seen;
+    if (!seen || isHeld(path) || unsent.some((p) => overlaps(p, path))) return [path];
+    const at = rowPath(path);
+    if (at && (!rowById(seen, at.table, at.id) || !rowById(server, at.table, at.id))) return [path];
+    if (same(sections, seen, server, path) || same(sections, local, server, path)) return [path];
+    const mine = readPath(local, path).value;
+    // A whole node written here for the first time goes field by field, so what the other person put in it stays.
+    if (!at && mine && typeof mine === 'object' && !Array.isArray(mine)) {
+      const was = (readPath(seen, path).value ?? {}) as Answers;
+      return diffPaths(was, mine as Answers, path).flatMap((leaf) => {
+        if (!same(sections, seen, server, leaf) && !same(sections, local, server, leaf)) conflict(leaf);
+        return [leaf];
+      });
+    }
+    conflict(path);
+    return [path];
+  });
+
   const dirty: string[] = [];
-  for (const path of editedPaths(sections, input.changed)) {
+  for (const path of changed) {
     const at = rowPath(path);
     if (!at) {
       if (!sent || isHeld(path) || !same(sections, local, sent, path)) dirty.push(path);

@@ -100,6 +100,8 @@ export default function FillScreen() {
   const changedRef = useRef<string[]>([]);
   // L335: the ids of the rows this screen has sent; a row never sent goes only once something is typed in it.
   const sentRowsRef = useRef(new Set<string>());
+  // The paths of the saves still on their way.
+  const flyingRef = useRef(new Set<string[]>());
   // The field with the cursor: no save or poll writes over it.
   const focusRef = useRef<string | null>(null);
   const typingRef = useRef(false);
@@ -246,15 +248,18 @@ export default function FillScreen() {
       if (at) sentRowsRef.current.add(at.id);
     }
     const body = { id, answers: answersFor(paths, current), na_flags: sentNa, changed_paths: paths, base_version: versionRef.current, form_version: formVersionRef.current, resolved_paths: resolvedRef.current.length ? resolvedRef.current : undefined };
+    flyingRef.current.add(paths);
     // Promises, not mutate() callbacks: a save still has to be kept after its screen has gone (L210.1).
     return askSession(getToken).then((asked) => save.mutateAsync(body).then(
       async (d) => {
+          flyingRef.current.delete(paths);
           if (!(await asked.unchanged())) {
             if (asked.owner !== null) await clearQueue(id, asked.owner);
             return;
           }
           resolvedRef.current = [];
           const server = asAnswers(d.submission.answers, d.submission.definition);
+          const seen = baselineRef.current;
           baselineRef.current = server;
           versionRef.current = d.submission.answers_version ?? versionRef.current + 1;
           formVersionRef.current = d.submission.form_version ?? formVersionRef.current;
@@ -262,7 +267,7 @@ export default function FillScreen() {
           const local = answersRef.current ?? {};
           const after = reconcile({
             sections: d.submission.definition?.sections, changed: changedRef.current, base: sent, local, server, sent, sentPaths: paths,
-            dropped: d.submission.dropped_rows, held: heldPaths(), focus: focusRef.current,
+            seen, inFlight: [...flyingRef.current].flat(), dropped: d.submission.dropped_rows, held: heldPaths(), focus: focusRef.current,
           });
           holdConflicts(after.conflicts);
           // Keys the user touched while this save was in flight stay touched, and their paths stay to be sent (L196.4);
@@ -304,6 +309,7 @@ export default function FillScreen() {
           }
         },
       async (e: unknown) => {
+          flyingRef.current.delete(paths);
           // Offline or a server that cannot answer (L210.3): the pending paths are kept and replay on reconnect.
           const values: Record<string, unknown> = {};
           for (const p of paths) {
@@ -326,12 +332,13 @@ export default function FillScreen() {
               if (res.notModified) return;
               etagRef.current = res.etag;
               const remote = asAnswers(res.submission.answers, res.submission.definition);
+              const seen = baselineRef.current;
               baselineRef.current = remote;
               versionRef.current = res.submission.answers_version ?? versionRef.current;
               // What the save did merge is stored; the conflicting paths stay the screen's until the choice.
               const after = reconcile({
                 sections: res.submission.definition?.sections, changed: changedRef.current, base: sent, local: answersRef.current ?? {},
-                server: remote, sent, sentPaths: paths, dropped: d?.dropped_rows, held: [...heldPaths(), ...conflictPaths], focus: focusRef.current,
+                server: remote, sent, sentPaths: paths, seen, inFlight: [...flyingRef.current].flat(), dropped: d?.dropped_rows, held: [...heldPaths(), ...conflictPaths], focus: focusRef.current,
               });
               changedRef.current = after.dirty;
               answersRef.current = after.answers;
@@ -383,7 +390,7 @@ export default function FillScreen() {
       const pending = changedRef.current;
       // Rows are matched by id; what is pending stays the screen's (L335).
       const sections = res.submission.definition?.sections;
-      const merged = reconcile({ sections, changed: pending, base, local: answersRef.current ?? {}, server: remote, held: heldPaths(), focus: focusRef.current });
+      const merged = reconcile({ sections, changed: pending, base, local: answersRef.current ?? {}, server: remote, seen: base, inFlight: [...flyingRef.current].flat(), held: heldPaths(), focus: focusRef.current });
       holdConflicts(merged.conflicts);
       changedRef.current = merged.dirty;
       answersRef.current = merged.answers;

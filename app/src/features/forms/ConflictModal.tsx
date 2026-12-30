@@ -26,14 +26,14 @@ export type DraftConflict = {
 
 export type ConflictChoice = 'theirs' | 'mine';
 
-const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
-
-/** What a removed row held, to tell it apart. */
+/** What a row holds, to tell it apart. */
 const rowText = (row: unknown) => Object.entries((row ?? {}) as Record<string, unknown>)
   .filter(([k, v]) => !k.startsWith('_') && v !== null && v !== '')
   .map(([, v]) => (typeof v === 'object' ? (v as { name?: string }).name ?? '' : String(v)))
   .filter(Boolean)
   .join(' · ');
+
+const show = (v: unknown): string => (v === null || v === undefined || v === '' ? '—' : typeof v !== 'object' ? String(v) : '_row' in v ? rowText(v) : JSON.stringify(v));
 
 /** Asks, per field, whether to keep the other person's value or your own. */
 export function ConflictModal({

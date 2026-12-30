@@ -150,6 +150,43 @@ describe('a conflict waits for the choice (L335, review major 3 and minor 1)', (
   });
 });
 
+describe('a change someone else made to what I have not sent yet (L335.8)', () => {
+  const seen = { h: { book_no: '1' }, book: [akello] };
+  const local = { h: { book_no: '3' }, book: [{ ...akello, a: 7 }] };
+  const changed = ['h.book_no', `${at(akello)}.a`];
+  const server = { h: { book_no: '2' }, book: [{ ...akello, a: 9 }] };
+  const poll = (s: Answers, base: Answers, held: string[] = [], inFlight: string[] = []) =>
+    reconcile({ sections, changed, base, seen: base, local, server: s, held, inFlight });
+
+  it('is held as a conflict and not sent', () => {
+    const after = poll(server, seen);
+    expect(after.conflicts.map((c) => [c.path, c.theirs, c.mine])).toEqual([['h.book_no', '2', '3'], [`${at(akello)}.a`, 9, 7]]);
+    expect(sendable({ sections, changed: after.dirty, current: after.answers, baseline: server, held: after.conflicts.map((c) => c.path) })).toEqual([]);
+  });
+
+  it('is not asked again once chosen: the two server copies then agree', () => {
+    expect(poll(server, server).conflicts).toEqual([]);
+  });
+
+  it('is not raised by a server that did not move, by my own value, or by a save of mine still on its way', () => {
+    expect(poll(seen, seen).conflicts).toEqual([]);
+    expect(poll(local, seen).conflicts).toEqual([]);
+    expect(poll(server, seen, [], changed).conflicts).toEqual([]);
+  });
+
+  it('a row I removed that someone else changed is a conflict too', () => {
+    const after = reconcile({ sections, changed: [at(akello)], base: seen, seen, local: { h: seen.h, book: [] }, server });
+    expect(after.conflicts).toMatchObject([{ path: at(akello) }]);
+    expect(after.answers.book).toEqual([]);
+  });
+
+  it('a section first written here goes field by field when someone else wrote in it', () => {
+    const after = reconcile({ sections, changed: ['h'], base: { book: [] }, seen: { book: [] }, local: { h: { book_no: '3' }, book: [] }, server: { h: { note: 'theirs' }, book: [] } });
+    expect(after.dirty).toEqual(['h.book_no']);
+    expect(after.answers.h).toEqual({ note: 'theirs', book_no: '3' });
+  });
+});
+
 describe('what is typed is what is stored (L335, review major 2)', () => {
   it('a pause in the middle of a text keeps the text', () => {
     const local = { h: { note: 'Members travel far and ' }, book: [] };
