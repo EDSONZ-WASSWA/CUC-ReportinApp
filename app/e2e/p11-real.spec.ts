@@ -25,6 +25,7 @@ const expect = baseExpect.configure({ timeout: SLOW });
 
 // The test accounts of api/provision-e2e.php on the scratch database.
 const TREASURER = { id: 'p11.treasurer@example.test', pw: 'R5b-Smoke1' };
+const TREASURER_2 = { id: 'p11.treasurer2@example.test', pw: 'R5b-Smoke1' };
 const PASTOR = { id: 'test.pastor@example.test', pw: 'Pastor-Test1' };
 const ET = { id: 'p11.et@example.test', pw: 'R5b-Smoke1' };
 const AUDITOR = { id: 'p11.auditor@example.test', pw: 'R5b-Smoke1' };
@@ -821,10 +822,87 @@ test.describe('phase 11 real API', () => {
     expect(writes[0]).toEqual(['church._district.head.tithe_participants']);
     const note = `Checked ${total}`;
     await step('challenges', () => s.page.getByLabel('What Challenges do you face in this ministry?', { exact: true }).first().fill(`${note} `),
-      async () => (await district()).questions?.challenges, note);
+      // L335: a draft keeps text as typed.
+      async () => (await district()).questions?.challenges, `${note} `);
     await expect(s.page.getByText('Saved · synced').filter({ visible: true }).first()).toBeVisible();
     const after = await read();
     fact('GET', { submission: id, answers_version: after.answers_version, district: after.answers.church?._district?.head });
     await done(s);
+  });
+
+  test('16. two people on one cash book: a removed row stays removed and the other\'s typing lands on its own row (L335)', async ({ browser, request }) => {
+    // The second treasurer, where the scratch database holds one; else a second session of the same treasurer.
+    const other = await tokenFor(request, TREASURER_2).then(() => TREASURER_2, () => TREASURER);
+    fact('16. second session', other.id);
+    const id = (await call(request, TREASURER, 'POST', 'forms/church_weekly/periods/71/draft', {})).body.submission.id;
+    const read = async () => (await call(request, TREASURER, 'GET', `submissions/${id}`)).body.submission;
+    const book = async () => ((await read()).answers.cash_book ?? []) as any[];
+    const brief = (rows: any[]) => rows.map((r) => [r._row, r.giver?.name ?? 'loose', r.fund_tithe ?? null]);
+
+    // Four named rows to start from.
+    let sub = await read();
+    const rows = (sub.answers.cash_book ?? []) as any[];
+    const missing = ['Akello Grace', 'Bosa Peter', 'Cato John', 'Daka Mary'].slice(0, Math.max(0, 4 - rows.length));
+    if (missing.length > 0) {
+      const added = missing.map((name, i) => ({ _row: `t16${String(Date.now() % 1_000_000).padStart(6, '0')}${i}`, giver: { ...rows[0]?.giver, name }, fund_tithe: 1000 }));
+      const put = await call(request, TREASURER, 'PUT', `submissions/${id}`, {
+        answers: { ...sub.answers, cash_book: [...rows, ...added] }, changed_paths: added.map((r) => `cash_book.~${r._row}`), base_version: sub.answers_version, form_version: sub.form_version,
+      });
+      expect(put.status).toBe(200);
+    }
+    const before = await book();
+    fact('16. before', brief(before));
+
+    const a = await open(browser, request, TREASURER, `/forms/${id}`);
+    const b = await open(browser, request, other, `/forms/${id}`);
+    const tithe = (s: Session, i: number) => s.page.getByLabel('Tithe', { exact: true }).nth(i);
+    const type = async (s: Session, i: number, value: string) => {
+      await tithe(s, i).focus();
+      await expect(tithe(s, i)).toHaveValue(/^\d*$/);
+      await tithe(s, i).fill(value);
+    };
+    for (const s of [a, b]) await expect(s.page.getByRole('button', { name: /^Name: / })).toHaveCount(before.length);
+    const puts: { who: string; paths: string[] }[] = [];
+    for (const [who, s] of [['A', a], ['B', b]] as const) s.page.on('request', (r) => { if (r.url().startsWith(API) && r.method() === 'PUT') puts.push({ who, paths: r.postDataJSON()?.changed_paths }); });
+
+    // A removes the second row while B types in the third.
+    const value = (Number(before[2].fund_tithe ?? 0) % 9000) + 100;
+    await button(a.page, 'Remove row 2').first().click();
+    await type(b, 2, String(value));
+    await expect.poll(async () => { const now = await book(); return [now.some((r) => r._row === before[1]._row), now.find((r) => r._row === before[2]._row)?.fund_tithe]; }, { timeout: SLOW }).toEqual([false, value]);
+    await tithe(b, 2).blur();
+    const after = await book();
+    fact('16. after', brief(after));
+    expect(after.map((r) => r._row)).toEqual(before.filter((_, i) => i !== 1).map((r) => r._row));
+    for (const s of [a, b]) {
+      await expect(s.page.getByRole('button', { name: /^Name: / })).toHaveCount(after.length, { timeout: SLOW });
+      await expect(tithe(s, 1)).toHaveValue(/./);
+    }
+
+    // B types in a row A removes before B has seen the removal: B is asked, and nothing is sent for the row until then.
+    const gone = after[1];
+    await button(a.page, 'Remove row 2').first().click();
+    await type(b, 1, String((Number(gone.fund_tithe ?? 0) % 9000) + 200));
+    const dialog = b.page.getByText('Restore my row').filter({ visible: true }).first();
+    await expect(dialog).toBeVisible({ timeout: SLOW });
+    await expect.poll(async () => (await book()).length, { timeout: SLOW }).toBe(after.length - 1);
+    await shots(b.page, 'conflict-dialog');
+    await b.page.getByRole('button', { name: /close/i }).filter({ visible: true }).first().click();
+    await expect(dialog).toBeHidden();
+    await expect(b.page.getByText(/Changes waiting for your choice/).filter({ visible: true }).first()).toBeVisible();
+    await shots(b.page, 'conflict-banner');
+    await b.page.waitForTimeout(17_000);
+    expect((await book()).some((r) => r._row === gone._row), 'not sent before the choice').toBe(false);
+    await button(b.page, 'Choose now').filter({ visible: true }).first().click();
+    await b.page.getByText('Leave it removed').filter({ visible: true }).first().click();
+    await button(b.page, 'Keep my choices').click();
+    await expect(b.page.getByRole('button', { name: /^Name: / })).toHaveCount(after.length - 1, { timeout: SLOW });
+    await b.page.waitForTimeout(8000);
+    const end = await book();
+    fact('16. end', brief(end));
+    fact('16. writes', puts);
+    expect(end.map((r) => r._row)).toEqual(after.filter((r) => r._row !== gone._row).map((r) => r._row));
+    await done(a);
+    await done(b);
   });
 });
